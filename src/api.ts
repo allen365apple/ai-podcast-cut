@@ -1,18 +1,37 @@
-// 最後更新：2026-12-26 01:32（台北時間）
+// 最後更新：2026-12-26 01:52（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增 codex_model
+// 修改摘要：新增模型清單、推理強度與一鍵安裝登入
 import { invoke } from "@tauri-apps/api/core";
 import type { RenderFxRegion, RenderRangeFx } from "./analysis/fx/regions";
 import type { RenderFormat } from "./analysis/formats";
 
 // 單一 Rust 邊界：所有 invoke 集中在此，型別對齊 src-tauri（snake_case 欄位照 Rust struct）。
 
+/** 一個可以選的模型；`efforts` 是它有的推理強度，由少到多。 */
+export interface AiModel {
+  id: string;
+  name: string;
+  efforts: string[];
+  default_effort: string | null;
+}
+
+/** 帳號能用的模型，以及官方程式自己現在的設定。 */
+export interface AiModels {
+  models: AiModel[];
+  model: string | null;
+  effort: string | null;
+}
+
 export interface AppSettings {
   ffmpeg_path: string | null;
   claude_model: string;
+  /** Claude 想多久（low / medium / high / xhigh / max）。 */
+  claude_effort: string;
   /** ChatGPT 訂閱用哪個模型；空＝照 codex 自己的設定。 */
   codex_model: string;
-  /** Gemini 訂閱用哪個模型；空＝預設（最快的）。 */
+  /** ChatGPT 想多久；空＝照 codex 自己的設定。 */
+  codex_effort: string;
+  /** Gemini 訂閱用哪個模型，名稱最後一段是想多久；空＝預設（最快的）。 */
   gemini_model: string;
   /** AI 後端："claude" / "codex" / "antigravity"（本機 CLI）或 "anthropic-api" / "openai-api"（HTTP 相容端點）。 */
   agent_backend: string;
@@ -555,6 +574,13 @@ export const api = {
   codexDetect: () => invoke<ClaudeStatus>("codex_detect"),
   /** Antigravity CLI（Gemini 訂閱）。舊版的程式沒有這個指令，會丟錯。 */
   agyDetect: () => invoke<ClaudeStatus>("agy_detect"),
+  /** 這個帳號能用的模型（ChatGPT、Gemini）。 */
+  aiModels: (backend: string) => invoke<AiModels>("ai_models", { backend }),
+  /** 裝好官方程式。 */
+  aiInstall: (backend: string) => invoke<void>("ai_install", { backend }),
+  /** 打開瀏覽器登入，登入完才回來。 */
+  aiLogin: (backend: string) => invoke<void>("ai_login", { backend }),
+  aiSetupCancel: () => invoke<void>("ai_setup_cancel"),
   localAsrDetect: () => invoke<LocalAsrStatus>("local_asr_detect"),
   /** 可以選的模型與規格（下載大小、參數量、顯存 / 記憶體估計、相對速度）。 */
   localAsrModels: () => invoke<AsrModelSpec[]>("local_asr_models"),

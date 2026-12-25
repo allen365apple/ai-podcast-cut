@@ -1,8 +1,9 @@
-// 最後更新：2026-12-26 01:17（台北時間）
+// 最後更新：2026-12-26 01:51（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：註冊 agy_detect
+// 修改摘要：註冊 ai_models 與安裝、登入 AI 的指令
 mod agent;
 mod agy;
+mod ai_setup;
 mod align;
 mod cleanup;
 mod codex;
@@ -150,6 +151,10 @@ pub fn run() {
             agent::claude_detect,
             agent::codex_detect,
             agent::agy_detect,
+            agent::ai_models,
+            ai_setup::ai_install,
+            ai_setup::ai_login,
+            ai_setup::ai_setup_cancel,
             commands::local_asr_detect,
             commands::local_asr_install,
             commands::local_asr_install_command,

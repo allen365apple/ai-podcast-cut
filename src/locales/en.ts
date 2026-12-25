@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 01:32（台北時間）
+// 最後更新：2026-12-26 01:52（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補上 ChatGPT 模型的翻譯
+// 修改摘要：新增 AI 模型、推理強度與登入的翻譯
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2030,6 +2030,23 @@ const en: Catalog = {
   "跟你在 Codex 裡設定的一樣": "Same as your Codex setting",
   "最聰明，額度用得比較快": "Smartest, uses your quota faster",
   "最快、最省額度": "Fastest and lightest on quota",
+  "推理強度": "Reasoning",
+  "想得越多越仔細，也越慢、越花額度": "More thinking is more careful, but slower and uses more quota",
+  "低": "Low",
+  "中": "Medium",
+  "高": "High",
+  "很高": "Extra high",
+  "最高": "Max",
+  "預設值": "Default",
+  "安裝中，大約一分鐘": "Installing, about a minute",
+  "在瀏覽器登入，完成後會自動接上": "Sign in in your browser; it connects by itself",
+  "安裝並登入 {name}": "Install and sign in to {name}",
+  "登入 {name}": "Sign in to {name}",
+  "按鈕沒反應？": "Button not working?",
+  "分析章節要先接上 AI": "Connect an AI to find chapters",
+  "接上 AI": "Connect AI",
+  "換 AI": "Change AI",
+  "一集大約一分鐘，推理越強越久": "About a minute per episode; stronger reasoning takes longer",
 };
 
 

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 01:32（台北時間）
+// 最後更新：2026-12-26 01:49（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增 codex_model 與 gemini_model
+// 修改摘要：新增推理強度 claude_effort 與 codex_effort
 //! App 設定持久化 + OS keychain。
 //!
 //! - `settings.json` 放 `<app_config_dir>`（原子寫入：tmp + rename）。
@@ -67,9 +67,13 @@ pub struct AppSettings {
     pub ffmpeg_path: Option<String>,
     /// claude CLI 的 --model（空＝CLI 預設）。
     pub claude_model: String,
+    /// Claude 想多久（low / medium / high / xhigh / max）。
+    pub claude_effort: String,
     /// ChatGPT（codex）的模型；空＝照使用者 codex 自己的設定。
     pub codex_model: String,
-    /// Gemini（agy）的 --model；空＝用預設的那個。
+    /// ChatGPT 想多久；空＝照使用者 codex 自己的設定。
+    pub codex_effort: String,
+    /// Gemini（agy）的 --model，名稱最後就是想多久（…-medium）；空＝用預設的那個。
     pub gemini_model: String,
     /// AI 後端："claude"（預設）/ "codex" / "antigravity" / "anthropic-api" / "openai-api"。
     ///
@@ -149,7 +153,9 @@ impl Default for AppSettings {
         Self {
             ffmpeg_path: None,
             claude_model: "sonnet".to_string(),
+            claude_effort: "medium".to_string(),
             codex_model: String::new(),
+            codex_effort: String::new(),
             gemini_model: String::new(),
             agent_backend: default_agent_backend(),
             llm_anthropic_base_url: default_anthropic_base_url(),

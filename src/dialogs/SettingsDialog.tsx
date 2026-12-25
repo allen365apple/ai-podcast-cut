@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 01:21（台北時間）
+// 最後更新：2026-12-26 01:52（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：AI 放最前面，少用到的收進「進階」
+// 修改摘要：AI 區塊加外框
 import { LOUDNESS_TARGETS } from "../analysis/exportPresets";
 import { useEffect, useRef, useState } from "react";
 import { BookMarked, ChevronRight, Cog } from "lucide-react";
@@ -121,7 +121,7 @@ export default function SettingsDialog({
     >
       <div className="space-y-4">
         <Section title={t("AI")}>
-          <AiBackendSettings />
+          <AiBackendSettings className="rounded-md border border-fg/10" />
         </Section>
 
         <Section title={t("輸出")}>

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 00:58（台北時間）
+// 最後更新：2026-12-26 01:52（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：章節面板預設打開，收合另外記
+// 修改摘要：選 AI 的選單可以從別處打開
 // 介面外觀狀態（右側欄分頁 / 寬度 / 密度）。存 localStorage —— 這些是「習慣」，
 // 不是專案內容，不該進專案檔、也不該跟著檔案走。
 import { create } from "zustand";
@@ -97,6 +97,9 @@ interface UiStore extends Persisted {
   toggleMode: () => void;
   setProfile: (p: WorkProfile | null) => void;
   markHintSeen: (id: string) => void;
+  /** 工具列「選 AI」的選單開著沒（章節面板也會打開它）。 */
+  aiMenu: boolean;
+  setAiMenu: (v: boolean) => void;
   /** 拖檔案進視窗的高亮（暫態）。 */
   dragOver: boolean;
   setDragOver: (v: boolean) => void;
@@ -112,6 +115,8 @@ export const useUi = create<UiStore>((set, get) => {
     ...init,
     transcriptSearch: false,
     setTranscriptSearch: (transcriptSearch) => set({ transcriptSearch }),
+    aiMenu: false,
+    setAiMenu: (aiMenu) => set({ aiMenu }),
     dragOver: false,
     setDragOver: (dragOver) => set({ dragOver }),
     setProfile: (profile) => {

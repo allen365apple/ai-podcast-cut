@@ -1,13 +1,12 @@
-// 最後更新：2026-12-26 00:49（台北時間）
+// 最後更新：2026-12-26 01:52（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：右側章節面板，整塊剪掉、放回、接順
+// 修改摘要：沒接 AI 時直接給「接上 AI」
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { ArchiveRestore, ChevronDown, ChevronRight, ListTree, MessagesSquare, Play, RefreshCw, Trash2, WandSparkles } from "lucide-react";
+import { ArchiveRestore, Bot, ChevronDown, ChevronRight, ListTree, MessagesSquare, Play, RefreshCw, Trash2, WandSparkles } from "lucide-react";
 import { activeCuts, coverage, joinMeta } from "../analysis/cuts";
 import { joinedSentences, joinSpot } from "../analysis/join";
 import { cutRangeOf, restoreRangeOf, sentenceText, spanOf, transcriptKey, type Outline, type OutlinePart, type OutlinePoint } from "../analysis/outline";
 import type { Candidate, DecisionMap, Transcript } from "../analysis/types";
-import { openSettings } from "../commands/appActions";
 import { useT } from "../i18n";
 import { runJoin } from "../pipeline/join";
 import { runOutline } from "../pipeline/outline";
@@ -17,8 +16,10 @@ import { useJobs } from "../store/jobs";
 import { useOutline } from "../store/outline";
 import { usePlayback } from "../store/playback";
 import { selectActiveMedia, useProject } from "../store/project";
+import { aiState, agentBackend, useSettings } from "../store/settings";
 import { useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
+import { useUi } from "../store/ui";
 import { formatDuration } from "../time";
 import { cutRanges, restoreRange, revertJoin } from "../timeline/selectionActions";
 import { Button, EmptyState, IconButton, Spinner } from "../ui/index";
@@ -44,6 +45,7 @@ export default function ChaptersPanel({ width }: { width: number }) {
   const decisions = useDecisions((s) => (mediaId ? (s.decisions[mediaId] ?? EMPTY_D) : EMPTY_D));
   const job = useJobs((s) => s.jobs.filter((j) => j.kind === "outline" && j.mediaId === mediaId).pop() ?? null);
   const busy = job?.status === "running";
+  const noAi = useSettings((x) => ["missing", "login", "unset"].includes(aiState(agentBackend(), x)));
   const outline = stored && transcript && stored.transcript === transcriptKey(transcript) ? stored : null;
   const cuts = useMemo(() => activeCuts(candidates, decisions), [candidates, decisions]);
   const joins = useMemo(() => (outline && transcript ? joinsAfter(outline, transcript, cuts) : NO_JOINS), [outline, transcript, cuts]);
@@ -75,17 +77,21 @@ export default function ChaptersPanel({ width }: { width: number }) {
         <EmptyState
           compact
           className="flex-1"
-          icon={ListTree}
-          title={busy ? t("AI 正在讀逐字稿") : job?.status === "error" ? <span className="break-words text-danger">{job.error}</span> : t("還沒有章節")}
-          hint={busy ? t("一集大約一分鐘") : undefined}
+          icon={noAi ? Bot : ListTree}
+          title={busy ? t("AI 正在讀逐字稿") : noAi ? t("分析章節要先接上 AI") : job?.status === "error" ? <span className="break-words text-danger">{job.error}</span> : t("還沒有章節")}
+          hint={busy ? t("一集大約一分鐘，推理越強越久") : undefined}
           action={
-            busy ? undefined : (
+            busy ? undefined : noAi ? (
+              // 選單是「點外面就關」，等這一下放開再打開
+              <Button variant="primary" onClick={() => setTimeout(() => useUi.getState().setAiMenu(true))}>
+                {t("接上 AI")}
+              </Button>
+            ) : (
               <span className="flex gap-2">
                 <Button variant="primary" onClick={run}>
                   {t("分析章節")}
                 </Button>
-                {/* 最常見的失敗是 AI 還沒登入或選錯，那要去設定改 */}
-                {job?.status === "error" && <Button onClick={() => openSettings()}>{t("設定")}</Button>}
+                {job?.status === "error" && <Button onClick={() => setTimeout(() => useUi.getState().setAiMenu(true))}>{t("換 AI")}</Button>}
               </span>
             )
           }

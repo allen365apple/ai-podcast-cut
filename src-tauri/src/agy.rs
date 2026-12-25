@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 01:23（台北時間）
+// 最後更新：2026-12-26 01:49（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：用 Antigravity CLI 接 Gemini 訂閱，可以選模型
+// 修改摘要：列出帳號能用的 Gemini 模型
 //! Antigravity CLI（`agy`）後端：用自己的 Google 訂閱跑 Gemini，不用 API 金鑰。
 //!
 //! 只啟動使用者自己裝、自己登入的官方程式，走它公開的非互動模式；
@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use tokio::io::AsyncWriteExt;
 
-use crate::codex::{make_cmd, resolve_bin, CodexBin};
+use crate::codex::{make_cmd, resolve_bin, AiModel, AiModels, CodexBin, EFFORTS};
 use crate::error::{AppError, AppResult};
 use crate::proc;
 
@@ -99,6 +99,32 @@ pub async fn detect() -> (bool, Option<String>, bool, Option<String>) {
     let (ver, login) = tokio::join!(proc::probe(ver), proc::probe(login));
     let version = ver.and_then(|(_, out)| out.lines().next().map(|l| l.trim().to_string())).filter(|l| !l.is_empty());
     (true, version, login.is_some_and(|(ok, _)| ok), Some(bin.display.clone()))
+}
+
+/// `agy models` 一行一個：`gemini-helium-medium<Tab>Gemini Helium (Medium)`。
+/// 同一個模型每種推理強度各一行，收成一個；別家的模型用它們自己的訂閱，不列在這裡。
+pub fn parse_models(out: &str) -> Vec<AiModel> {
+    let mut list: Vec<AiModel> = Vec::new();
+    for (slug, label) in out.lines().filter_map(|l| l.trim().split_once('\t')) {
+        let Some((id, effort)) = slug.rsplit_once('-').filter(|(id, e)| id.starts_with("gemini-") && EFFORTS.contains(e)) else { continue };
+        let name = label.split(" (").next().unwrap_or(label).trim();
+        match list.iter_mut().find(|m| m.id == id) {
+            Some(m) => m.efforts.push(effort.to_string()),
+            None => list.push(AiModel { id: id.to_string(), name: name.to_string(), efforts: vec![effort.to_string()], default_effort: Some("medium".into()) }),
+        }
+    }
+    for m in &mut list {
+        m.efforts.sort_by_key(|e| EFFORTS.iter().position(|x| x == e));
+    }
+    list
+}
+
+pub async fn models() -> AiModels {
+    let Some(bin) = resolve_agy_bin().await else { return AiModels::default() };
+    let mut c = make_cmd(&bin);
+    c.arg("models");
+    let models = proc::probe(c).await.map(|(_, out)| parse_models(&out)).unwrap_or_default();
+    AiModels { models, model: DEFAULT_MODEL.rsplit_once('-').map(|(id, _)| id.to_string()), effort: Some("medium".into()) }
 }
 
 async fn run(bin: &CodexBin, workspace: &Path, schema_path: &Path, model: Option<&str>, input: String, timeout: Duration) -> AppResult<Result<serde_json::Value, String>> {
@@ -213,5 +239,13 @@ mod tests {
     fn signed_out_says_what_to_do() {
         assert!(friendly("authentication failed or timed out".into()).contains("agy login"));
         assert_eq!(friendly("quota exceeded".into()), "quota exceeded");
+    }
+
+    #[test]
+    fn models_are_grouped_by_effort() {
+        let m = parse_models("Fetching available models...\ngemini-4-neon-high\tGemini Neon (High)\ngemini-4-neon-low\tGemini Neon (Low)\ngemini-pro-orchestrator\tOrchestrator (Carbon)\nclaude-opus-5-5-low\tClaude Opus 5.5 (Low)\n");
+        assert_eq!(m.len(), 1);
+        assert_eq!((m[0].id.as_str(), m[0].name.as_str()), ("gemini-4-neon", "Gemini Neon"));
+        assert_eq!(m[0].efforts, ["low", "high"]);
     }
 }

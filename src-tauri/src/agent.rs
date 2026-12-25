@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 01:23（台北時間）
+// 最後更新：2026-12-26 01:49（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上 Gemini（Antigravity）；登入狀態問 CLI 自己；不認得的後端直接報錯
+// 修改摘要：新增 ai_models；Claude 與 ChatGPT 帶上推理強度
 //! AI 助手 / AI 判讀：驅動本機 `claude` CLI（使用者的 Claude 訂閱登入）、`codex` CLI，
 //! 或直接以 HTTP 打 Anthropic / OpenAI 相容端點（見 `llm/`）。承襲 db-kit agent.rs。
 //!
@@ -28,7 +28,7 @@ use crate::error::{AppError, AppResult};
 use crate::proc;
 
 /// 解析後的 claude 執行方式。npm 安裝的 `.cmd` shim 需透過 `cmd /C` 呼叫（但優先解析成底下的 .exe）。
-struct ClaudeBin {
+pub(crate) struct ClaudeBin {
     program: String,
     prefix: Vec<String>,
     display: String,
@@ -81,7 +81,7 @@ fn classify(path: String) -> ClaudeBin {
     }
 }
 
-async fn resolve_claude_bin() -> Option<ClaudeBin> {
+pub(crate) async fn resolve_claude_bin() -> Option<ClaudeBin> {
     if let Ok(p) = std::env::var("AICUT_CLAUDE_BIN") {
         if !p.trim().is_empty() {
             return Some(classify(p));
@@ -114,7 +114,7 @@ async fn resolve_claude_bin() -> Option<ClaudeBin> {
     None
 }
 
-fn make_cmd(bin: &ClaudeBin) -> Command {
+pub(crate) fn make_cmd(bin: &ClaudeBin) -> Command {
     let mut c = proc::cmd(&bin.program);
     for a in &bin.prefix {
         c.arg(a);
@@ -263,6 +263,16 @@ pub async fn codex_detect() -> ClaudeStatus {
 pub async fn agy_detect() -> ClaudeStatus {
     let (installed, version, logged_in, path) = crate::agy::detect().await;
     ClaudeStatus { installed, version, logged_in, path }
+}
+
+/// 這個 AI 有哪些模型可以選。Claude 沒有列清單的指令，清單在前端。
+#[tauri::command]
+pub async fn ai_models(backend: String) -> crate::codex::AiModels {
+    match backend.as_str() {
+        "codex" => crate::codex::models().await,
+        "antigravity" => crate::agy::models().await,
+        _ => Default::default(),
+    }
 }
 
 #[tauri::command]
@@ -599,9 +609,14 @@ pub async fn claude_structured(
     timeout_ms: Option<u64>,
     backend: Option<String>,
 ) -> AppResult<serde_json::Value> {
+    let (claude_effort, codex_effort) = {
+        let state = app.state::<AppState>();
+        let s = state.settings.read();
+        (s.claude_effort.clone(), s.codex_effort.clone())
+    };
     if backend.as_deref() == Some("codex") {
         let workspace = workspace_dir(&app).await?;
-        return crate::codex::structured(workspace, prompt, schema, model, system_prompt, timeout_ms).await;
+        return crate::codex::structured(workspace, prompt, schema, model, Some(codex_effort), system_prompt, timeout_ms).await;
     }
     if backend.as_deref() == Some("antigravity") {
         let workspace = workspace_dir(&app).await?;
@@ -647,6 +662,9 @@ pub async fn claude_structured(
     }
     if let Some(m) = model.as_ref().filter(|s| !s.is_empty()) {
         cmd.arg("--model").arg(m);
+    }
+    if crate::codex::EFFORTS.contains(&claude_effort.as_str()) {
+        cmd.arg("--effort").arg(&claude_effort);
     }
     cmd.current_dir(&workspace).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
     let mut child = cmd.spawn().map_err(|e| AppError::Agent(format!("啟動 claude 失敗：{e}")))?;

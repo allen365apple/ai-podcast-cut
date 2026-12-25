@@ -1,16 +1,18 @@
-// 最後更新：2026-12-26 01:32（台北時間）
+// 最後更新：2026-12-26 01:52（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：ChatGPT 也可以選模型
+// 修改摘要：模型清單、推理強度、一鍵安裝登入
 import { create } from "zustand";
 import { setFillerRules } from "../analysis/lexicon";
 import { setPromptOverrides } from "../analysis/prompts";
-import { api, type AppPaths, type AppSettings, type ClaudeStatus, type FfmpegStatus, type LlmStatus } from "../api";
+import { api, errMessage, type AiModels, type AppPaths, type AppSettings, type ClaudeStatus, type FfmpegStatus, type LlmStatus } from "../api";
 import { isApiBackendId, LLM_BACKENDS } from "../llm/presets";
 
 export const DEFAULT_SETTINGS: AppSettings = {
   ffmpeg_path: null,
   claude_model: "sonnet",
+  claude_effort: "medium",
   codex_model: "",
+  codex_effort: "",
   gemini_model: "",
   agent_backend: "claude",
   llm_anthropic_base_url: "https://api.anthropic.com",
@@ -49,6 +51,11 @@ interface SettingsStore {
   agy: ClaudeStatus | null;
   /** HTTP AI 後端的狀態（key = "anthropic-api" / "openai-api"）。不開 process，隨時可重探。 */
   llm: Record<string, LlmStatus>;
+  /** 各家能用的模型（ChatGPT、Gemini）。打開選單時才問。 */
+  models: Record<string, AiModels>;
+  /** 正在幫忙安裝或登入哪一家。選單關掉也會繼續。 */
+  setup: { backend: string; step: "install" | "login" } | null;
+  setupError: { backend: string; text: string } | null;
   paths: AppPaths | null;
   probing: boolean;
   load: () => Promise<void>;
@@ -58,6 +65,8 @@ interface SettingsStore {
   probeAgy: () => Promise<void>;
   /** 四種都重查一次（打開選單時）。 */
   probeAi: () => Promise<void>;
+  /** 還沒裝就先裝，再打開瀏覽器登入。 */
+  connectAi: (backend: string) => Promise<void>;
   /** 重探一個 HTTP 後端（改完 Base URL / 金鑰 / 模型之後呼叫）。 */
   probeLlm: (kind: string) => Promise<void>;
 }
@@ -72,6 +81,9 @@ export const useSettings = create<SettingsStore>((set, get) => ({
   codex: null,
   agy: null,
   llm: {},
+  models: {},
+  setup: null,
+  setupError: null,
   paths: null,
   probing: false,
   load: async () => {
@@ -121,7 +133,31 @@ export const useSettings = create<SettingsStore>((set, get) => ({
   },
   probeAi: async () => {
     const claude = api.claudeDetect().then((c) => set({ claude: c })).catch(() => {});
-    await Promise.all([claude, get().probeCodex(), get().probeAgy(), ...LLM_BACKENDS.map((b) => get().probeLlm(b))]);
+    const models = ["codex", "antigravity"].map(async (b) => {
+      const m = await api.aiModels(b).catch(() => null);
+      if (m?.models.length) set({ models: { ...get().models, [b]: m } });
+    });
+    await Promise.all([claude, get().probeCodex(), get().probeAgy(), ...models, ...LLM_BACKENDS.map((b) => get().probeLlm(b))]);
+  },
+  connectAi: async (backend) => {
+    if (get().setup) return;
+    set({ setupError: null });
+    try {
+      if (aiState(backend, get()) === "missing") {
+        set({ setup: { backend, step: "install" } });
+        await api.aiInstall(backend);
+        await get().probeAi();
+      }
+      if (aiState(backend, get()) !== "ready") {
+        set({ setup: { backend, step: "login" } });
+        await api.aiLogin(backend);
+      }
+    } catch (e) {
+      // 自己按取消的不用再告訴他一次
+      if ((e as { kind?: string }).kind !== "canceled") set({ setupError: { backend, text: errMessage(e) } });
+    }
+    set({ setup: null });
+    await get().probeAi();
   },
   probeLlm: async (kind) => {
     const st = await api.llmStatus(kind).catch(() => null);

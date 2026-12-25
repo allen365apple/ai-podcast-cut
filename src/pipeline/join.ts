@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 00:49（台北時間）
+// 最後更新：2026-12-26 01:52（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：請 AI 找最順的接點
+// 修改摘要：推理強度高時等久一點
 // 接順：問 AI 這個接點前面停在哪、後面從哪接，直接套用（一筆 undo，按 ⌘Z 或再按一次就回去）。
 import { api, errMessage } from "../api";
 import { JOIN_SCHEMA, JOIN_SYSTEM, joinPrompt, joinSpot, normalizeJoin } from "../analysis/join";
@@ -13,7 +13,7 @@ import { useTranscript } from "../store/transcript";
 import { applyJoin, cutsOf } from "../timeline/selectionActions";
 import { toast } from "../ui";
 
-const TIMEOUT_MS = 180_000;
+const TIMEOUT_MS = 600_000;
 
 export async function runJoin(mediaId: string, cutId: string): Promise<void> {
   const { joining, setJoining } = useOutline.getState();

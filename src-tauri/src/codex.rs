@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 01:17（台北時間）
+// 最後更新：2026-12-26 01:49（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：找執行檔的方法給 agy 共用；查得到有沒有登入
+// 修改摘要：可以指定推理強度；列出帳號能用的模型
 //! Codex CLI 後端：結構化產出（判讀 / 審核 / 節目筆記）的第二個選擇。
 //!
 //! 為什麼只做結構化這一段：`codex exec --output-schema` 正好對得上 App 既有的
@@ -37,7 +37,7 @@ fn classify(path: String) -> CodexBin {
     }
 }
 
-pub async fn resolve_codex_bin() -> Option<CodexBin> {
+pub(crate) async fn resolve_codex_bin() -> Option<CodexBin> {
     resolve_bin("AICUT_CODEX_BIN", "codex").await
 }
 
@@ -81,7 +81,7 @@ pub fn make_cmd(bin: &CodexBin) -> tokio::process::Command {
 /// - `-o`：把最後一則訊息寫到檔案 —— **結果從這個檔案讀**，不從 stdout 撈，
 ///   因為 stdout 混著事件流，硬撈容易撿到別的 JSON。
 /// - `--skip-git-repo-check`：使用者的音檔資料夾通常不是 git repo
-pub fn exec_args(schema_path: &Path, out_path: &Path, model: Option<&str>) -> Vec<String> {
+pub fn exec_args(schema_path: &Path, out_path: &Path, model: Option<&str>, effort: Option<&str>) -> Vec<String> {
     let mut v = vec![
         "exec".to_string(),
         "--json".to_string(),
@@ -97,7 +97,67 @@ pub fn exec_args(schema_path: &Path, out_path: &Path, model: Option<&str>) -> Ve
         v.push("-c".to_string());
         v.push(format!("model=\"{m}\""));
     }
+    if let Some(e) = effort.filter(|e| EFFORTS.contains(e)) {
+        v.push("-c".to_string());
+        v.push(format!("model_reasoning_effort=\"{e}\""));
+    }
     v
+}
+
+/// 介面上給選的推理強度，由少到多。
+pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+
+/// 一個可以選的模型。
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct AiModel {
+    pub id: String,
+    pub name: String,
+    pub efforts: Vec<String>,
+    pub default_effort: Option<String>,
+}
+
+/// 這個帳號能用的模型，以及 codex 自己現在的設定（模型、推理強度）。
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct AiModels {
+    pub models: Vec<AiModel>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+
+/// codex 把帳號能用的模型存在 `models_cache.json`；格式不認得就回空的，前端有備用清單。
+pub fn parse_models(json: &str) -> Vec<AiModel> {
+    let v: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
+    let text = |m: &serde_json::Value, k: &str| m.get(k).and_then(|x| x.as_str()).map(str::to_string);
+    let list = v.get("models").and_then(|m| m.as_array()).cloned().unwrap_or_default();
+    list.iter()
+        .filter(|m| text(m, "visibility").as_deref() == Some("list"))
+        .filter_map(|m| {
+            let id = text(m, "slug")?;
+            let has: Vec<String> = m.get("supported_reasoning_levels")?.as_array()?.iter().filter_map(|l| text(l, "effort")).collect();
+            let efforts = EFFORTS.iter().filter(|e| has.iter().any(|h| h == *e)).map(|e| e.to_string()).collect();
+            Some(AiModel { name: text(m, "display_name").unwrap_or_else(|| id.clone()), id, efforts, default_effort: text(m, "default_reasoning_level") })
+        })
+        .collect()
+}
+
+/// `config.toml` 最上層的一個字串設定（第一個 `[區段]` 之前才算）。
+pub fn config_value(toml: &str, key: &str) -> Option<String> {
+    toml.lines()
+        .map(str::trim)
+        .take_while(|l| !l.starts_with('['))
+        .find_map(|l| l.strip_prefix(key)?.trim_start().strip_prefix('=')?.trim().strip_prefix('"')?.split('"').next().map(str::to_string))
+}
+
+pub async fn models() -> AiModels {
+    let Some(home) = std::env::var_os("CODEX_HOME").map(PathBuf::from).or_else(|| dirs::home_dir().map(|h| h.join(".codex"))) else {
+        return AiModels::default();
+    };
+    let read = |name: &str| {
+        let p = home.join(name);
+        async move { tokio::fs::read_to_string(p).await.unwrap_or_default() }
+    };
+    let (cache, config) = tokio::join!(read("models_cache.json"), read("config.toml"));
+    AiModels { models: parse_models(&cache), model: config_value(&config, "model"), effort: config_value(&config, "model_reasoning_effort") }
 }
 
 /// 把 `-o` 寫出來的那份最後訊息解析成 JSON（容忍 ```json 圍欄）。
@@ -144,6 +204,7 @@ pub async fn structured(
     prompt: String,
     schema: serde_json::Value,
     model: Option<String>,
+    effort: Option<String>,
     system_prompt: Option<String>,
     timeout_ms: Option<u64>,
 ) -> AppResult<serde_json::Value> {
@@ -161,7 +222,7 @@ pub async fn structured(
         .map_err(|e| AppError::Io(format!("寫入 schema 失敗：{e}")))?;
 
     let mut cmd = make_cmd(&bin);
-    for a in exec_args(&schema_path, &out_path, model.as_deref()) {
+    for a in exec_args(&schema_path, &out_path, model.as_deref(), effort.as_deref()) {
         cmd.arg(a);
     }
     cmd.current_dir(&workspace).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
@@ -213,7 +274,7 @@ mod tests {
 
     #[test]
     fn exec_args_uses_output_file_not_stdout() {
-        let a = exec_args(Path::new("/tmp/s.json"), Path::new("/tmp/o.txt"), None);
+        let a = exec_args(Path::new("/tmp/s.json"), Path::new("/tmp/o.txt"), None, None);
         assert!(a.contains(&"exec".to_string()));
         assert!(a.contains(&"--output-schema".to_string()));
         // 結果一定要從 -o 的檔案讀：stdout 混著 --json 的事件流，硬撈會撿到別的 JSON
@@ -225,12 +286,12 @@ mod tests {
 
     #[test]
     fn model_flag_only_when_asked() {
-        let none = exec_args(Path::new("s"), Path::new("o"), None);
+        let none = exec_args(Path::new("s"), Path::new("o"), None, None);
         assert!(!none.iter().any(|x| x.starts_with("model=")));
-        let some = exec_args(Path::new("s"), Path::new("o"), Some("gpt-5.5"));
+        let some = exec_args(Path::new("s"), Path::new("o"), Some("gpt-5.5"), None);
         assert!(some.contains(&"model=\"gpt-5.5\"".to_string()));
         // 空字串等於沒指定，不要送一個 model="" 出去
-        let empty = exec_args(Path::new("s"), Path::new("o"), Some("  "));
+        let empty = exec_args(Path::new("s"), Path::new("o"), Some("  "), None);
         assert!(!empty.iter().any(|x| x.starts_with("model=")));
     }
 
@@ -258,5 +319,33 @@ mod tests {
         assert!(parse_last_message("").is_none());
         assert!(parse_last_message("   \n ").is_none());
         assert!(parse_last_message("完全沒有 JSON").is_none());
+    }
+
+    #[test]
+    fn effort_flag_only_for_known_levels() {
+        let with = |e| exec_args(Path::new("s"), Path::new("o"), None, e);
+        assert!(with(Some("xhigh")).contains(&"model_reasoning_effort=\"xhigh\"".to_string()));
+        assert!(!with(Some("")).iter().any(|x| x.contains("effort")));
+        assert!(!with(Some("a\"b")).iter().any(|x| x.contains("effort")));
+    }
+
+    #[test]
+    fn models_come_from_the_account_cache() {
+        let j = r#"{"models":[
+            {"slug":"a","display_name":"A","visibility":"list","default_reasoning_level":"low","supported_reasoning_levels":[{"effort":"high"},{"effort":"low"},{"effort":"ultra"}]},
+            {"slug":"b","display_name":"B","visibility":"hide","supported_reasoning_levels":[]}]}"#;
+        let m = parse_models(j);
+        assert_eq!(m.len(), 1);
+        assert_eq!(m[0].efforts, ["low", "high"]);
+        assert_eq!(m[0].default_effort.as_deref(), Some("low"));
+        assert!(parse_models("壞掉").is_empty());
+    }
+
+    #[test]
+    fn config_value_reads_top_level_only() {
+        let t = "model = \"m1\"\nmodel_reasoning_effort = \"high\" # 註解\n[profiles.x]\nmodel = \"m2\"\nother = \"z\"\n";
+        assert_eq!(config_value(t, "model").as_deref(), Some("m1"));
+        assert_eq!(config_value(t, "model_reasoning_effort").as_deref(), Some("high"));
+        assert_eq!(config_value(t, "other"), None);
     }
 }

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 01:21（台北時間）
+// 最後更新：2026-12-26 01:52（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：沒登入也算沒有 AI，不自動分析
+// 修改摘要：推理強度高時等久一點
 // 分析章節：把整份逐字稿交給 AI，要回大段與小重點。
 import { api, errMessage } from "../api";
 import { outputLanguageLine } from "../analysis/lang";
@@ -13,14 +13,15 @@ import { useTranscript } from "../store/transcript";
 import { toast } from "../ui";
 
 /** 一集 90 分鐘實測約一分鐘；慢的模型給足時間，不要讀到一半被砍掉。 */
-const TIMEOUT_MS = 600_000;
+/** 推理強度開到最高，一集可能要十幾分鐘。 */
+const TIMEOUT_MS = 1_800_000;
 
 const running = new Set<string>();
 
 /** 確定沒有 AI 可以用（沒裝或沒登入）。還沒查完不算。 */
 function noAi(): boolean {
   const st = aiState(agentBackend(), useSettings.getState());
-  return st === "missing" || st === "login";
+  return st === "missing" || st === "login" || st === "unset";
 }
 
 /**
