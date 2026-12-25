@@ -1,7 +1,7 @@
 <!--
-最後更新：2026-12-26 07:02（台北時間）
+最後更新：2026-12-26 07:10（台北時間）
 誰幫忙的：Claude Code（Claude Opus 5.6）
-修改摘要：加上語音模型的說明（package.json 先前拿掉命令列工具的指令與不再使用的 wavesurfer.js）
+修改摘要：加上語音模型的說明（package.json：web:build 會把介面另放一份到程式資料夾）
 -->
 # AI Podcast Cut
 
