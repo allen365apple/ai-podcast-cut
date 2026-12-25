@@ -64,7 +64,7 @@ export default function TransportBar({ durationMs, cuts }: { durationMs: number;
       <IconButton icon={FastForward} label={t("快轉（L）—— 再按加速")} active={shuttle.dir > 0} onClick={() => setShuttle(nextShuttle(shuttle, "L"))} />
       {shuttle.dir !== 0 && (
         <span
-          className={`h-7 px-1.5 rounded-sm text-[11px] mono tabular-nums inline-flex items-center whitespace-nowrap ${shuttle.dir < 0 ? "bg-warning/15 text-warning" : "bg-accent/15 text-accent"}`}
+          className={`h-7 px-1.5 rounded-sm text-[11px] mono tabular-nums inline-flex items-center whitespace-nowrap ${shuttle.dir < 0 ? "bg-warning/15 text-warning" : "bg-fg/12 text-fg"}`}
           title={shuttle.dir < 0 ? t("倒退沒有聲音") : t("快轉")}
         >
           {shuttleLabel(shuttle)}
@@ -110,7 +110,7 @@ export default function TransportBar({ durationMs, cuts }: { durationMs: number;
             type="button"
             onClick={toggleBeats}
             title={`${t("拍線")}\n${beatGrid.bpm} BPM · ${Math.round(beatGrid.confidence * 100)}%`}
-            className={`h-7 px-2 rounded-sm text-[11px] mono tabular-nums inline-flex items-center gap-1 whitespace-nowrap ${showBeats ? "bg-accent/15 text-accent" : "text-fg/55 hover:bg-fg/5"}`}
+            className={`h-7 px-2 rounded-sm text-[11px] mono tabular-nums inline-flex items-center gap-1 whitespace-nowrap ${showBeats ? "bg-fg/12 text-fg" : "text-fg/55 hover:bg-fg/5"}`}
           >
             <Music2 size={13} />
             {beatGrid.bpm}

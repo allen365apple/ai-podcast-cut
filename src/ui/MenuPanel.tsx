@@ -346,7 +346,7 @@ function Panel({ items, onClose, anchor, level = 0, onCloseSub, autoFocus = fals
                 }
               }}
               onClick={() => activate(i)}
-              className={`w-full flex items-center gap-2 px-3 h-7 text-left disabled:opacity-40 disabled:pointer-events-none ${
+              className={`w-full flex items-center gap-2 px-3 h-7 text-left disabled:opacity-40 disabled:cursor-default ${
                 it.danger ? "text-danger hover:bg-danger/12" : "text-fg/85 hover:bg-fg/10"
               } ${it.muted ? "opacity-45" : ""} ${hi === i && !it.disabled ? (it.danger ? "bg-danger/12" : "bg-fg/10") : ""}`}
             >

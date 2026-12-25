@@ -12,7 +12,7 @@ export type ButtonSize = "sm" | "md";
 const base =
   "inline-flex items-center justify-center gap-1.5 font-medium rounded select-none " +
   "transition-[background-color,box-shadow,transform,color,border-color] duration-100 " +
-  "disabled:opacity-40 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-accent/60";
+  "disabled:opacity-40 disabled:cursor-default focus-visible:outline-2 focus-visible:outline-accent/60";
 
 const sizes: Record<ButtonSize, string> = {
   sm: "h-7 px-3 text-[13px]",

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:48（台北時間）
+// 最後更新：2026-12-25 22:57（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：開著的開關改用中性底色，強調色留給主要動作
+// 修改摘要：停用時也看得到提示框（改用 aria-disabled）；開著的開關用中性底色
 import type { ButtonHTMLAttributes } from "react";
 import type { LucideIcon } from "lucide-react";
 import Icon from "./Icon";
@@ -25,19 +25,30 @@ export default function IconButton({
   active = false,
   className = "",
   type = "button",
+  disabled = false,
+  onClick,
   ...rest
 }: IconButtonProps) {
   return (
     <button
       type={type}
+      // 不用原生 disabled：那樣滑過去收不到事件，看不到這顆是做什麼的
+      aria-disabled={disabled || undefined}
+      onClick={(e) => {
+        if (!disabled) return onClick?.(e);
+        e.preventDefault();
+        e.stopPropagation();
+      }}
       aria-label={label}
       title={label}
       className={
         `${box} grid place-items-center rounded shrink-0 transition-colors ` +
-        `disabled:opacity-40 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-accent/60 ` +
-        (active
+        `focus-visible:outline-2 focus-visible:outline-accent/60 ` +
+        (active && !disabled
           ? "bg-fg/12 text-fg "
-          : "text-fg/55 hover:text-fg hover:bg-fg/10 active:bg-fg/[0.14] ") +
+          : disabled
+            ? "text-fg/55 opacity-40 cursor-default "
+            : "text-fg/55 hover:text-fg hover:bg-fg/10 active:bg-fg/[0.14] ") +
         className
       }
       {...rest}

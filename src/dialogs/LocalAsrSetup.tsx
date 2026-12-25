@@ -1,3 +1,7 @@
+// 最後更新：2026-12-25 22:59（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：下載模型的說明收進 ⓘ
+import Hint from "../ui/Hint";
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { Download, RefreshCw } from "lucide-react";
@@ -165,6 +169,7 @@ export default function LocalAsrSetup() {
                 {t("改用建議的 {m}", { m: recommended.name })}
               </button>
             )}
+            <Hint text={`${t("不先下載的話，第一次分析時才會抓 —— 那時你正等著看結果，卻卡在一個沒有進度的下載上。越大越準也越慢。")}\n${t("顯存與記憶體是**估計值**：實際還會受音檔長度與其他程式佔用影響。")}`} />
           </label>
 
           {/*
@@ -190,12 +195,6 @@ export default function LocalAsrSetup() {
               <div className={FIT_CLASS[fit.fit]}>{fitLine}</div>
             </div>
           )}
-
-          <div className="text-fg/45 leading-snug">
-            {t("不先下載的話，第一次分析時才會抓 —— 那時你正等著看結果，卻卡在一個沒有進度的下載上。越大越準也越慢。")}
-            {" "}
-            {t("顯存與記憶體是**估計值**：實際還會受音檔長度與其他程式佔用影響。")}
-          </div>
 
           <div className="flex items-center gap-1">
             <code className="min-w-0 flex-1 truncate rounded bg-inset px-2 py-1 font-mono text-[11px] select-all" title={cmdLine}>

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:42（台北時間）
+// 最後更新：2026-12-25 22:59（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：標題旁可以放說明圖示；背板不再模糊
+// 修改摘要：標題旁可放說明圖示；打開時不會先選到它；拿掉模糊背景
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
@@ -119,7 +119,7 @@ export default function Modal({
       const shell = shellRef.current;
       if (!shell || shell.contains(document.activeElement)) return;
       const focusable = shell.querySelector<HTMLElement>(
-        'input:not([disabled]),textarea:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])'
+        'input:not([disabled]),textarea:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"]):not([data-hint])'
       );
       (focusable ?? shell).focus();
     });

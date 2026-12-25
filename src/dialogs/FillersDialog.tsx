@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:44（台北時間）
+// 最後更新：2026-12-25 22:59（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
+// 修改摘要：摘要拿掉外框，分頁用中性底色
 import { useMemo, useState } from "react";
 import { Check, Lightbulb, MessageSquareOff, Plus, RotateCw, Trash2, X } from "lucide-react";
 import { fillerTotals, groupFillers, type FillerGroup } from "../analysis/fillerStats";
@@ -188,7 +188,7 @@ export default function FillersDialog({ mediaId, onClose }: { mediaId: string | 
               key={k}
               type="button"
               onClick={() => setTab(k)}
-              className={`rounded-sm px-2 h-7 text-[12px] ${tab === k ? "bg-accent/15 text-accent" : "text-fg/60 hover:bg-fg/8"}`}
+              className={`rounded-sm px-2 h-7 text-[12px] ${tab === k ? "bg-fg/12 text-fg" : "text-fg/60 hover:bg-fg/8"}`}
             >
               {label}
               {k === "lexicon" && custom.length > 0 && <span className="ml-1 text-[10px] text-fg/40">{custom.length}</span>}
@@ -299,7 +299,7 @@ export default function FillersDialog({ mediaId, onClose }: { mediaId: string | 
             />
           ) : (
             <>
-              <div className="rounded-md border border-fg/10 px-3 py-2 text-[11px] text-fg/60 leading-relaxed">
+              <div className="text-xs text-fg/60">
                 {t("{w} 個詞、{n} 筆候選，全部剪掉可省 {all}；目前會剪 {c} 筆（省 {cut}），還有 {p} 筆待決。", {
                   w: totals.words,
                   n: totals.count,

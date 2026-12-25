@@ -81,7 +81,7 @@ export default function HistoryPanel() {
           <div key={r.index}>
             <div
               className={`flex w-full items-baseline gap-1 px-2 py-1 text-left text-[12px] ${
-                r.current ? "bg-accent/15 text-accent" : r.undone ? "text-fg/30 hover:bg-fg/5" : "text-fg/75 hover:bg-fg/5"
+                r.current ? "bg-fg/12 text-fg" : r.undone ? "text-fg/30 hover:bg-fg/5" : "text-fg/75 hover:bg-fg/5"
               }`}
             >
               {r.index > 0 ? (

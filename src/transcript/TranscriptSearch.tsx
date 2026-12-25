@@ -136,7 +136,7 @@ export default function TranscriptSearch({
               type="button"
               onClick={() => setQuery(f.query)}
               className={`rounded-xs px-1.5 py-0.5 text-[11px] tabular-nums transition-colors ${
-                query === f.query ? "bg-accent/20 text-accent" : "bg-fg/6 text-fg/60 hover:bg-fg/12"
+                query === f.query ? "bg-fg/12 text-fg" : "bg-fg/6 text-fg/60 hover:bg-fg/12"
               }`}
             >
               {f.query} <span className="mono opacity-60">×{f.count}</span>

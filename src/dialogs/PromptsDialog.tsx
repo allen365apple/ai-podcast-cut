@@ -103,7 +103,7 @@ export default function PromptsDialog({ onClose }: { onClose: () => void }) {
                 type="button"
                 onClick={() => setActive(s.id)}
                 className={`rounded-sm px-2 h-7 text-[12px] inline-flex items-center gap-1 ${
-                  active === s.id ? "bg-accent/15 text-accent" : "text-fg/60 hover:bg-fg/8"
+                  active === s.id ? "bg-fg/12 text-fg" : "text-fg/60 hover:bg-fg/8"
                 }`}
               >
                 {s.label}

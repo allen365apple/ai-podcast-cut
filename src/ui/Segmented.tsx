@@ -67,7 +67,7 @@ export default function Segmented<T extends string>({
             className={
               `inline-flex items-center justify-center gap-1.5 ${tight ? "px-1" : o.label === "" ? "px-2" : "px-3"} rounded whitespace-nowrap ${h} ` +
               (full ? "flex-1 " : "") +
-              `font-medium transition-colors disabled:opacity-40 disabled:pointer-events-none ` +
+              `font-medium transition-colors disabled:opacity-40 disabled:cursor-default ` +
               `focus-visible:outline-2 focus-visible:outline-accent/60 ` +
               (active
                 ? "bg-fg/15 text-fg"

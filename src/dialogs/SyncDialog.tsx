@@ -130,7 +130,7 @@ export default function SyncDialog({ onClose }: { onClose: () => void }) {
                   key={db}
                   type="button"
                   onClick={() => setCrosstalkDb(db)}
-                  className={`h-6 px-2 rounded-sm text-[11px] mono tabular-nums ${crosstalkDb === db ? "bg-accent/15 text-accent" : "text-fg/55 hover:bg-fg/5"}`}
+                  className={`h-6 px-2 rounded-sm text-[11px] mono tabular-nums ${crosstalkDb === db ? "bg-fg/12 text-fg" : "text-fg/55 hover:bg-fg/5"}`}
                 >
                   {db} dB
                 </button>

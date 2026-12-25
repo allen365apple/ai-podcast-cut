@@ -111,7 +111,7 @@ export default function AssistantPanel({ embedded = false }: { embedded?: boolea
                   onClick={() => void toggleSkill(sk.id)}
                   title={sk.body}
                   className={`px-1.5 py-0.5 rounded-xs border text-[11px] ${
-                    on ? "border-accent/60 bg-accent/15 text-accent" : "border-fg/10 text-fg/45 hover:text-fg/70 hover:bg-fg/5"
+                    on ? "border-fg/25 bg-fg/12 text-fg" : "border-fg/10 text-fg/45 hover:text-fg/70 hover:bg-fg/5"
                   }`}
                 >
                   {sk.name}

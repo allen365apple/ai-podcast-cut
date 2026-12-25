@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:44（台北時間）
+// 最後更新：2026-12-25 22:59（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
+// 修改摘要：長說明收進 ⓘ；修正內容太寬、右邊被切掉
 import { useEffect, useRef, useState } from "react";
 import { useDialogs } from "../store/dialogs";
 import { BookMarked, Cog, ScrollText } from "lucide-react";
@@ -124,7 +124,7 @@ export default function SettingsDialog({
       <div className="space-y-4">
         <Section title={t("逐字稿（辨識）")}>
           <FormGrid>
-            <div ref={asrSectionRef} tabIndex={-1} className="outline-none">
+            <div ref={asrSectionRef} tabIndex={-1} className="min-w-0 outline-none">
               <LocalAsrSetup />
             </div>
             <Field label={t("辨識語言")}>
