@@ -1,4 +1,15 @@
+<!--
+最後更新：2026-12-25 21:40（台北時間）
+誰幫忙的：Claude Code（Claude Opus 5.6）
+修改摘要：說明這個 fork 新增的功能
+-->
 # AI Podcast Cut
+
+> **這是 [markku636/ai-music-cut](https://github.com/markku636/ai-music-cut) 的 fork**，多了：
+> - **匯入現成的逐字稿（SRT / VTT）**：文字照用、不重新辨識，只把每個字對到音檔上。在「檔案 → 匯入逐字稿」或逐字稿區的按鈕。
+> - macOS 從 Dock 開啟時也找得到 Homebrew 的 python 與 claude。
+>
+> 注意：faster-whisper 1.2.1 與 PyAV 19 不合，請裝 `av<17`。
 
 > v0.108 起改名 **AI Podcast Cut**（原名 AI Music Cut）。GitHub repo 網址、部落格工具頁、設定與 API key 的存放位置都沒變；Windows 安裝資料夾與安裝檔檔名跟著新名字走。
 

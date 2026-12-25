@@ -1,5 +1,9 @@
+// 最後更新：2026-12-25 21:45（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：分析流程可改用匯入的 SRT / VTT，不重新辨識
 // 分析流程狀態機：probe → [本機波形/響度（waveform.ts，開檔時多半已好）∥ prepare → 本機轉寫] → normalize → 存 store / 專案。
 // 規則層 / LLM 判讀 / EDL 在 M3+ 接在 `afterTranscript` 之後。
+import { listen } from "@tauri-apps/api/event";
 import { api, errMessage, errKind } from "../api";
 import { ensureLocalAsrReady, localAsrNotReadyJob, LocalAsrNotReady, notifyLocalAsrNotReady } from "./localAsrReady";
 import { normalizeTranscript, type ServerTranscript } from "../analysis/normalize";
@@ -18,6 +22,8 @@ import { isAbort } from "./retry";
 export interface AnalyzeOptions {
   /** 忽略逐字稿快取，重新轉寫。 */
   forceTranscribe?: boolean;
+  /** 匯入現成的逐字稿（SRT / VTT）：文字照用、不重新辨識，並取代快取。 */
+  subtitlePath?: string;
   /** 轉寫完成後（規則層等）。 */
   afterTranscript?: (mediaId: string, transcript: Transcript) => Promise<void> | void;
 }
@@ -79,6 +85,22 @@ export async function runAnalyze(mediaId: string, opts: AnalyzeOptions = {}): Pr
     checkAbort(ac.signal);
 
     const transcribeTask = (async (): Promise<ServerTranscript> => {
+      if (opts.subtitlePath) {
+        await ensureLocalAsrReady();
+        const label = t("把匯入的逐字稿對到音檔上…");
+        step(label, null, "", "transcribe");
+        const un = await listen<{ job_id: string; event: string; pct?: number }>("local-asr", (ev) => {
+          if (ev.payload.job_id === jobId && ev.payload.event === "progress" && !ac.signal.aborted) step(label, ev.payload.pct ?? null, "", "transcribe");
+        });
+        try {
+          const doc = (await api.localAsrAlign(jobId, prep.upload_path, opts.subtitlePath)) as ServerTranscript;
+          checkAbort(ac.signal);
+          await api.mediaCacheWriteTranscript(fp, doc).catch(() => {});
+          return doc;
+        } finally {
+          un();
+        }
+      }
       if (!opts.forceTranscribe) {
         const cached = await api.mediaCacheReadTranscript(fp).catch(() => null);
         if (cached && typeof cached === "object" && Array.isArray((cached as ServerTranscript).segments)) {

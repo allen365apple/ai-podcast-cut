@@ -1,3 +1,6 @@
+//! 最後更新：2026-12-25 21:45（台北時間）
+//! 誰幫忙的：Claude Code（Claude Opus 5.6）
+//! 修改摘要：新增 local_asr_align 指令
 //! Tauri command 薄層：`AppState` + 設定 / ffmpeg / 媒體 / 專案 / 開啟路徑。
 use std::path::PathBuf;
 use std::collections::HashMap;
@@ -563,6 +566,17 @@ pub async fn local_asr_transcribe(
     language: String,
 ) -> AppResult<serde_json::Value> {
     crate::local_asr::transcribe(app, job_id, audio_path, model, language).await
+}
+
+/// 匯入現成的 SRT / VTT：文字照用，只把每個字對到音檔上。
+#[tauri::command]
+pub async fn local_asr_align(
+    app: tauri::AppHandle,
+    job_id: String,
+    audio_path: String,
+    subtitle_path: String,
+) -> AppResult<serde_json::Value> {
+    crate::local_asr::align(app, job_id, audio_path, subtitle_path).await
 }
 
 #[tauri::command]

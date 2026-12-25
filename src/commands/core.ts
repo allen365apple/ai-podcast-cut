@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 21:45（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：檔案選單新增「匯入逐字稿」
 import {
   AudioLines,
   BookMarked,
@@ -197,6 +200,7 @@ export const CORE_COMMANDS: Command[] = [
     },
   },
   { id: "file.splitExport", title: "依章節分割輸出（一次錄多集）", group: "file", section: "交付", icon: Scissors, enabled: needsMedia, run: () => openDialog("splitExport") },
+  { id: "file.importTranscript", title: "匯入逐字稿（SRT / VTT）…", group: "file", section: "檔案", icon: FileText, keywords: ["import", "srt", "vtt", "subtitle", "transcript"], enabled: needsNotAnalyzing, run: () => void A.importTranscript() },
   { id: "file.captions", title: "字幕與逐字稿（SRT / VTT / Markdown）", group: "file", section: "交付", icon: Captions, enabled: needsAnalysis, run: () => openDialog("captions") },
   { id: "file.bundle", title: "發布包（音檔＋字幕＋筆記＋章節）", group: "file", section: "交付", icon: Package, enabled: needsMedia, run: () => openDialog("bundle") },
   { id: "file.verify", title: "輸出驗收", group: "file", section: "交付", icon: ShieldCheck, enabled: needsMedia, run: () => A.openVerify() },

@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 21:45（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：新增 localAsrAlign
 import { invoke } from "@tauri-apps/api/core";
 import type { RenderFxRegion, RenderRangeFx } from "./analysis/fx/regions";
 import type { RenderFormat } from "./analysis/formats";
@@ -559,6 +562,9 @@ export const api = {
   /** 本機 faster-whisper 轉寫。 */
   localAsrTranscribe: (jobId: string, audioPath: string, model: string, language: string) =>
     invoke<unknown>("local_asr_transcribe", { jobId, audioPath, model, language }),
+  /** 匯入現成的 SRT / VTT：不重新辨識，只算每個字的時間。進度走 `local-asr` 事件。 */
+  localAsrAlign: (jobId: string, audioPath: string, subtitlePath: string) =>
+    invoke<unknown>("local_asr_align", { jobId, audioPath, subtitlePath }),
   claudeSend: (reqId: string, prompt: string, sessionId: string | null, model: string | null, mode: "agent" | "advise", systemPrompt: string | null) =>
     invoke<void>("claude_send", { reqId, prompt, sessionId, model, mode, systemPrompt }),
   claudeCancel: (reqId: string) => invoke<void>("claude_cancel", { reqId }),

@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 21:45（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：註冊 local_asr_align；從 Dock 開啟時補上 Homebrew 路徑
 mod agent;
 mod align;
 mod cleanup;
@@ -26,8 +29,27 @@ use tauri::Manager;
 
 use commands::AppState;
 
+/// 從 Dock / Finder 開的 App 只有系統預設的 PATH，找不到 Homebrew 的 ffmpeg、python 與 claude。
+#[cfg(target_os = "macos")]
+fn extend_path() {
+    let cur = std::env::var("PATH").unwrap_or_default();
+    let mut dirs: Vec<std::path::PathBuf> = std::env::split_paths(&cur).collect();
+    let mut extra = vec!["/opt/homebrew/bin".into(), "/usr/local/bin".into()];
+    if let Some(h) = proc::home_dir() {
+        extra.push(h.join(".local/bin"));
+    }
+    // 放在最前面：系統的 /usr/bin/python3 是 3.9，不該贏過使用者自己裝的
+    let missing: Vec<_> = extra.into_iter().filter(|d| !dirs.contains(d)).collect();
+    dirs.splice(0..0, missing);
+    if let Ok(p) = std::env::join_paths(dirs) {
+        std::env::set_var("PATH", p);
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "macos")]
+    extend_path();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::new())
@@ -116,6 +138,7 @@ pub fn run() {
             commands::local_separate_run,
             commands::local_asr_hardware,
             commands::local_asr_transcribe,
+            commands::local_asr_align,
             agent::claude_send,
             agent::claude_cancel,
             agent::claude_structured,

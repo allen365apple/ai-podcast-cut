@@ -1,3 +1,7 @@
+//! 最後更新：2026-12-25 21:45（台北時間）
+//! 誰幫忙的：Claude Code（Claude Opus 5.6）
+//! 修改摘要：新增匯入 SRT / VTT 的對齊流程，與轉寫共用同一個執行器
+//!
 //! 本機語音辨識（faster-whisper）：不想／不能連 ttls 伺服器時的替代路徑。
 //!
 //! 為什麼要有這條路：整個「分析」流程唯一的硬依賴就是那台轉寫伺服器。
@@ -189,11 +193,11 @@ pub async fn detect() -> LocalAsrStatus {
     LocalAsrStatus { python: version.is_some(), python_version: version, faster_whisper: has, install_hint: hint }
 }
 
-async fn write_sidecar(app: &AppHandle) -> AppResult<PathBuf> {
+async fn write_script(app: &AppHandle, name: &str, body: &str) -> AppResult<PathBuf> {
     let dir = crate::store::app_config_dir(app)?;
     tokio::fs::create_dir_all(&dir).await.map_err(|e| AppError::Storage(format!("建立設定目錄失敗：{e}")))?;
-    let p = dir.join("local_asr.py");
-    tokio::fs::write(&p, SIDECAR.as_bytes()).await.map_err(|e| AppError::Io(format!("寫入本機辨識腳本失敗：{e}")))?;
+    let p = dir.join(name);
+    tokio::fs::write(&p, body.as_bytes()).await.map_err(|e| AppError::Io(format!("寫入本機辨識腳本失敗：{e}")))?;
     Ok(p)
 }
 
@@ -492,17 +496,32 @@ pub async fn install(app: AppHandle, job_id: String, package: bool, model: Optio
     Ok(ok)
 }
 
+/// 匯入現成的 SRT / VTT 用的對齊腳本：文字照用，只算每個字的時間。
+const ALIGN_SIDECAR: &str = include_str!("align_transcript.py");
+
+/// 對齊不需要聽懂內容，small 就夠準，而且比 large-v3 快好幾倍。
+const ALIGN_MODEL: &str = "small";
+
+/// 匯入現成的逐字稿：不重新辨識，回傳與 `transcribe` 同一個形狀。
+pub async fn align(app: AppHandle, job_id: String, audio_path: String, subtitle_path: String) -> AppResult<serde_json::Value> {
+    let script = write_script(&app, "align_transcript.py", ALIGN_SIDECAR).await?;
+    run_sidecar(app, job_id, script, vec![audio_path, subtitle_path, ALIGN_MODEL.to_string()]).await
+}
+
 /// 跑一次本機轉寫。事件走 `local-asr` （與 ttls 那條路的進度分開，前端各自處理）。
 pub async fn transcribe(app: AppHandle, job_id: String, audio_path: String, model: String, language: String) -> AppResult<serde_json::Value> {
+    let script = write_script(&app, "local_asr.py", SIDECAR).await?;
+    run_sidecar(app, job_id, script, vec![audio_path, resolve_model(&model).to_string(), language]).await
+}
+
+/// 跑 sidecar：`python 腳本 參數… 輸出檔`，把進度事件轉給前端，回傳輸出的 JSON。
+async fn run_sidecar(app: AppHandle, job_id: String, script: PathBuf, args: Vec<String>) -> AppResult<serde_json::Value> {
     let py = python_bin().await.ok_or_else(|| AppError::Agent("找不到 python，無法用本機辨識".into()))?;
-    let script = write_sidecar(&app).await?;
     let out = std::env::temp_dir().join(format!("aicut-asr-{}.json", uuid::Uuid::new_v4()));
 
     let mut cmd = proc::cmd(&py);
     cmd.arg(&script)
-        .arg(&audio_path)
-        .arg(resolve_model(&model))
-        .arg(&language)
+        .args(&args)
         .arg(&out)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

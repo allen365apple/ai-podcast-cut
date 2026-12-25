@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 21:45（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：新增匯入 SRT / VTT 逐字稿的動作
 import { api, errMessage } from "../api";
 import { MEDIA_EXTENSIONS } from "../brand";
 import { nextSpeakerChange, speakerAtMs } from "../analysis/speakers";
@@ -23,7 +26,7 @@ import { formatMs } from "../time";
 import { clipboard, copySelection, cutSelectionToClipboard, moveSelectionToPlayhead, pasteAtPlayhead } from "../timeline/clipboard";
 import { clearSelection, cutSelection } from "../timeline/selectionActions";
 import { bladeAtPlayhead, currentEdl, liftSelection, seamsOfEdl } from "../timeline/trimActions";
-import { pickOpenFile, pickSaveFile, toast } from "../ui";
+import { pickOpenFile, pickSaveFile, toast, uiConfirm } from "../ui";
 
 /**
  * App 層的動作：從 App.tsx 的 closure 搬出來的 module 函式。
@@ -81,7 +84,7 @@ export function openSettings(focus: SettingsFocus = null): void {
 }
 
 /** 所有「分析」入口共用的前置檢查：缺 ffmpeg 就不動手，直接帶到該設定欄位。 */
-export function analyzeWithPreflight(mediaId?: string): void {
+export function analyzeWithPreflight(mediaId?: string, subtitlePath?: string): void {
   const id = mediaId ?? useProject.getState().activeMediaId;
   if (!id) return;
   const st = useSettings.getState();
@@ -90,7 +93,17 @@ export function analyzeWithPreflight(mediaId?: string): void {
     openSettings("ffmpeg");
     return;
   }
-  void runAnalyze(id).catch(() => {});
+  void runAnalyze(id, { subtitlePath }).catch(() => {});
+}
+
+/** 匯入現成的逐字稿（SRT / VTT），取代「重新辨識」那一步。 */
+export async function importTranscript(): Promise<void> {
+  const media = selectActiveMedia(useProject.getState());
+  if (!media) return;
+  const p = await pickOpenFile([{ name: t("字幕檔（SRT / VTT）"), extensions: ["srt", "vtt"] }]);
+  if (!p) return;
+  if (media.analysis === "ready" && !(await uiConfirm(t("這一集已經有逐字稿，要換成匯入的這一份嗎？剪輯候選會重新計算。")))) return;
+  analyzeWithPreflight(media.id, p);
 }
 
 export function judgeActive(): void {

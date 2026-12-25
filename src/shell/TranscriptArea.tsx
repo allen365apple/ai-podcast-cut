@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 21:45（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：接上匯入逐字稿
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Pencil } from "lucide-react";
 import { correctAll, correctWord, occurrences } from "../analysis/correct";
@@ -5,7 +8,7 @@ import { addHotword, parseHotwords, serializeHotwords } from "../analysis/hotwor
 import { assignWords, sentenceSpeakers, speakerColor, type SpeakerState } from "../analysis/speakers";
 import type { TextHit } from "../analysis/textSearch";
 import type { Candidate, DecisionMap, Sentence } from "../analysis/types";
-import { analyzeWithPreflight, openSettings } from "../commands/appActions";
+import { analyzeWithPreflight, importTranscript, openSettings } from "../commands/appActions";
 import { useT } from "../i18n";
 import { useDecisions } from "../store/decisions";
 import { usePlayback } from "../store/playback";
@@ -188,7 +191,7 @@ export default function TranscriptArea({ variant }: { variant: UiMode }) {
           onlySpeaker={onlySpeaker}
         />
       ) : (
-        <TranscriptPlaceholder mediaId={mediaId} onAnalyze={() => analyzeWithPreflight()} onOpenSettings={(focus) => openSettings(focus ?? null)} />
+        <TranscriptPlaceholder mediaId={mediaId} onAnalyze={() => analyzeWithPreflight()} onImport={() => void importTranscript()} onOpenSettings={(focus) => openSettings(focus ?? null)} />
       )}
       {wordMenu && <WaveContextMenu x={wordMenu.x} y={wordMenu.y} items={wordMenuItems(wordMenu.id)} onClose={() => setWordMenu(null)} />}
     </>

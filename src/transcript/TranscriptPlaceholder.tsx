@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 21:45（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：還沒有逐字稿時多一顆「匯入逐字稿」按鈕
 import { FileText } from "lucide-react";
 import { Button, EmptyState, Spinner } from "../ui/index";
 import { useT } from "../i18n";
@@ -8,6 +11,7 @@ import { formatDuration } from "../time";
 export interface TranscriptPlaceholderProps {
   mediaId: string | null;
   onAnalyze: () => void;
+  onImport: () => void;
   onOpenSettings: (focus?: "asr" | "ffmpeg") => void;
 }
 
@@ -21,7 +25,7 @@ export function estimateTranscribeMs(durationMs: number): number {
 /**
  * 逐字稿區在「還沒有逐字稿」時的內容：分析中顯示 4 步小清單與進度；未分析時給出唯一的下一步。
  */
-export default function TranscriptPlaceholder({ mediaId, onAnalyze, onOpenSettings }: TranscriptPlaceholderProps) {
+export default function TranscriptPlaceholder({ mediaId, onAnalyze, onImport, onOpenSettings }: TranscriptPlaceholderProps) {
   const t = useT();
   const media = useProject((s) => s.media.find((m) => m.id === mediaId) ?? null);
   const job = useJobs((s) => s.jobs.find((j) => j.kind === "analyze" && j.mediaId === mediaId && (j.status === "running" || j.status === "queued")));
@@ -108,9 +112,14 @@ export default function TranscriptPlaceholder({ mediaId, onAnalyze, onOpenSettin
       hint={t("在你電腦上辨識{est}，不上傳、不需要金鑰；波形已可先聽、先手動剪。", { est })}
       className="flex-1"
       action={
-        <Button size="sm" variant="primary" onClick={onAnalyze}>
-          {t("開始分析")}
-        </Button>
+        <>
+          <Button size="sm" variant="primary" onClick={onAnalyze}>
+            {t("開始分析")}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={onImport}>
+            {t("匯入逐字稿（SRT / VTT）…")}
+          </Button>
+        </>
       }
     />
   );

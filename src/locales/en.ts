@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 21:45（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：新增匯入逐字稿的翻譯
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -370,6 +373,10 @@ const en: Catalog = {
   "重試": "Retry",
   "金鑰已存入，但被伺服器拒絕（401）": "Key saved, but the server rejected it (401)",
   "金鑰有效，已存入 OS 鑰匙圈": "Key is valid and saved to the OS keychain",
+  "匯入逐字稿（SRT / VTT）…": "Import transcript (SRT / VTT)…",
+  "把匯入的逐字稿對到音檔上…": "Matching the imported transcript to the audio…",
+  "字幕檔（SRT / VTT）": "Subtitle file (SRT / VTT)",
+  "這一集已經有逐字稿，要換成匯入的這一份嗎？剪輯候選會重新計算。": "This episode already has a transcript. Replace it with the imported one? Edit candidates will be recalculated.",
   "開始分析": "Start analysis",
   "開始分離": "Start separation",
   "雙擊波形上的色塊": "Double-click a region on the waveform",
