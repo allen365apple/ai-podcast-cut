@@ -1,7 +1,8 @@
-// 最後更新：2026-12-25 22:07（台北時間）
+// 最後更新：2026-12-26 01:17（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上瀏覽器版（--web）的啟動方式
+// 修改摘要：註冊 agy_detect
 mod agent;
+mod agy;
 mod align;
 mod cleanup;
 mod codex;
@@ -148,6 +149,7 @@ pub fn run() {
             commands::open_external,
             agent::claude_detect,
             agent::codex_detect,
+            agent::agy_detect,
             commands::local_asr_detect,
             commands::local_asr_install,
             commands::local_asr_install_command,

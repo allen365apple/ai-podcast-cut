@@ -1,15 +1,16 @@
-// 最後更新：2026-12-26 00:39（台北時間）
+// 最後更新：2026-12-26 01:23（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：codex 不再收到 claude 的模型名稱
+// 修改摘要：加上 Gemini（Antigravity）、它的模型與統一的 AI 狀態
 import { create } from "zustand";
 import { setFillerRules } from "../analysis/lexicon";
 import { setPromptOverrides } from "../analysis/prompts";
 import { api, type AppPaths, type AppSettings, type ClaudeStatus, type FfmpegStatus, type LlmStatus } from "../api";
-import { isApiBackendId } from "../llm/presets";
+import { isApiBackendId, LLM_BACKENDS } from "../llm/presets";
 
 export const DEFAULT_SETTINGS: AppSettings = {
   ffmpeg_path: null,
   claude_model: "sonnet",
+  gemini_model: "",
   agent_backend: "claude",
   llm_anthropic_base_url: "https://api.anthropic.com",
   llm_anthropic_model: "claude-sonnet-5",
@@ -42,8 +43,9 @@ interface SettingsStore {
   loaded: boolean;
   ffmpeg: FfmpegStatus | null;
   claude: ClaudeStatus | null;
-  /** 只有選了 codex 後端、或使用者打開模型選單時才探（每探一次就是開一個 process）。 */
+  /** codex 與 agy：選了它、或打開選單時才探（每探一次就是開一個 process）。 */
   codex: ClaudeStatus | null;
+  agy: ClaudeStatus | null;
   /** HTTP AI 後端的狀態（key = "anthropic-api" / "openai-api"）。不開 process，隨時可重探。 */
   llm: Record<string, LlmStatus>;
   paths: AppPaths | null;
@@ -52,6 +54,9 @@ interface SettingsStore {
   save: (patch: Partial<AppSettings>) => Promise<void>;
   probeAll: () => Promise<void>;
   probeCodex: () => Promise<void>;
+  probeAgy: () => Promise<void>;
+  /** 四種都重查一次（打開選單時）。 */
+  probeAi: () => Promise<void>;
   /** 重探一個 HTTP 後端（改完 Base URL / 金鑰 / 模型之後呼叫）。 */
   probeLlm: (kind: string) => Promise<void>;
 }
@@ -64,6 +69,7 @@ export const useSettings = create<SettingsStore>((set, get) => ({
   key: null,
   claude: null,
   codex: null,
+  agy: null,
   llm: {},
   paths: null,
   probing: false,
@@ -103,10 +109,18 @@ export const useSettings = create<SettingsStore>((set, get) => ({
     set({ ffmpeg, claude, probing: false });
     const backend = get().s.agent_backend || "claude";
     if (backend === "codex") void get().probeCodex();
+    if (backend === "antigravity") void get().probeAgy();
     if (isApiBackendId(backend)) void get().probeLlm(backend);
   },
   probeCodex: async () => {
     set({ codex: await api.codexDetect().catch(() => null) });
+  },
+  probeAgy: async () => {
+    set({ agy: await api.agyDetect().catch(() => null) });
+  },
+  probeAi: async () => {
+    const claude = api.claudeDetect().then((c) => set({ claude: c })).catch(() => {});
+    await Promise.all([claude, get().probeCodex(), get().probeAgy(), ...LLM_BACKENDS.map((b) => get().probeLlm(b))]);
   },
   probeLlm: async (kind) => {
     const st = await api.llmStatus(kind).catch(() => null);
@@ -114,8 +128,24 @@ export const useSettings = create<SettingsStore>((set, get) => ({
   },
 }));
 
+export type AiState = "ready" | "login" | "missing" | "unset" | "checking";
+
+/** 這個 AI 現在能不能用。 */
+export function aiState(backend: string, st: Pick<SettingsStore, "claude" | "codex" | "agy" | "llm">): AiState {
+  if (isApiBackendId(backend)) return st.llm[backend]?.ready ? "ready" : "unset";
+  const cli = backend === "codex" ? st.codex : backend === "antigravity" ? st.agy : st.claude;
+  if (!cli) return "checking";
+  return !cli.installed ? "missing" : cli.logged_in ? "ready" : "login";
+}
+
+const AI_NAME: Record<string, string> = { claude: "Claude", codex: "ChatGPT", antigravity: "Gemini" };
+
+export function aiName(backend: string): string {
+  return AI_NAME[backend] ?? "API 金鑰";
+}
+
 /**
- * AI 後端：`"claude"` / `"codex"`（本機 CLI）或 `"anthropic-api"` / `"openai-api"`（HTTP 相容端點）。
+ * AI 後端：`"claude"` / `"codex"` / `"antigravity"`（本機 CLI）或 `"anthropic-api"` / `"openai-api"`（HTTP 相容端點）。
  *
  * codex 只吃結構化產出那條路 —— 它要連上 App 的 MCP server 得靠使用者自己的 config.toml，
  * App 寫不進去，所以選 codex 時助手仍走 claude。API 供應商沒有這個限制：
@@ -139,6 +169,7 @@ export function isApiBackend(backend = agentBackend()): boolean {
  */
 export function primaryModel(): string | null {
   const s = useSettings.getState().s;
+  if (s.agent_backend === "antigravity") return s.gemini_model || null;
   if ((s.agent_backend || "claude") !== "claude") return null;
   return s.claude_model || "sonnet";
 }
@@ -161,7 +192,7 @@ export function modelLabel(): string {
   const b = s.agent_backend || "claude";
   if (b === "anthropic-api") return s.llm_anthropic_model || "anthropic-api";
   if (b === "openai-api") return s.llm_openai_model || "openai-api";
-  if (b === "codex") return "codex";
+  if (b === "codex" || b === "antigravity") return b;
   return s.claude_model || "sonnet";
 }
 

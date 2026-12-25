@@ -1,3 +1,6 @@
+// 最後更新：2026-12-26 01:17（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：找執行檔的方法給 agy 共用；查得到有沒有登入
 //! Codex CLI 後端：結構化產出（判讀 / 審核 / 節目筆記）的第二個選擇。
 //!
 //! 為什麼只做結構化這一段：`codex exec --output-schema` 正好對得上 App 既有的
@@ -6,9 +9,7 @@
 //! 那是使用者環境的設定、不是 App 能替他寫的，所以助手仍然只走 claude。
 //! 這件事在設定畫面要講清楚，不要讓人以為切過去什麼都能用。
 //!
-//! **這個檔案的實機往返沒有驗證過** —— 開發機上沒有安裝 codex。
-//! 指令組法照官方文件（`codex exec` / `--json` / `--output-schema` / `-o`），
-//! 組指令與解析輸出的部分有單元測試，但沒跑過真的 codex。
+//! 2026-12-26 用真的 codex 跑過一整集的逐字稿（分析章節、接順）。
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -18,7 +19,7 @@ use tokio::io::AsyncWriteExt;
 use crate::error::{AppError, AppResult};
 use crate::proc;
 
-/// 找得到的 codex 執行檔。
+/// 找得到的 CLI 執行檔（codex 與 agy 共用）。
 pub struct CodexBin {
     pub program: String,
     pub prefix: Vec<String>,
@@ -37,12 +38,17 @@ fn classify(path: String) -> CodexBin {
 }
 
 pub async fn resolve_codex_bin() -> Option<CodexBin> {
-    if let Ok(p) = std::env::var("AICUT_CODEX_BIN") {
+    resolve_bin("AICUT_CODEX_BIN", "codex").await
+}
+
+/// 環境變數指定的優先，再來是 PATH 上的。
+pub async fn resolve_bin(env: &str, name: &str) -> Option<CodexBin> {
+    if let Ok(p) = std::env::var(env) {
         if !p.trim().is_empty() {
             return Some(classify(p));
         }
     }
-    let found = proc::which("codex").await;
+    let found = proc::which(name).await;
     let mut fallback: Option<String> = None;
     for line in found {
         let lower = line.to_lowercase();
@@ -60,7 +66,7 @@ pub async fn resolve_codex_bin() -> Option<CodexBin> {
     fallback.map(classify)
 }
 
-fn make_cmd(bin: &CodexBin) -> tokio::process::Command {
+pub fn make_cmd(bin: &CodexBin) -> tokio::process::Command {
     let mut c = proc::cmd(&bin.program);
     for a in &bin.prefix {
         c.arg(a);
@@ -118,20 +124,18 @@ pub fn parse_last_message(text: &str) -> Option<serde_json::Value> {
     })
 }
 
-pub async fn detect() -> (bool, Option<String>, Option<String>) {
+/// （裝了沒、版本、登入了沒、路徑）。
+pub async fn detect() -> (bool, Option<String>, bool, Option<String>) {
     let Some(bin) = resolve_codex_bin().await else {
-        return (false, None, None);
+        return (false, None, false, None);
     };
-    let mut c = make_cmd(&bin);
-    c.arg("--version").stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
-    let ver = match tokio::time::timeout(std::time::Duration::from_secs(10), c.output()).await {
-        Ok(Ok(o)) => {
-            let s = String::from_utf8_lossy(&o.stdout);
-            s.lines().next().map(|l| l.trim().to_string()).filter(|l| !l.is_empty())
-        }
-        _ => None,
-    };
-    (true, ver, Some(bin.display.clone()))
+    let mut ver = make_cmd(&bin);
+    ver.arg("--version");
+    let mut login = make_cmd(&bin);
+    login.args(["login", "status"]);
+    let (ver, login) = tokio::join!(proc::probe(ver), proc::probe(login));
+    let version = ver.and_then(|(_, out)| out.lines().next().map(|l| l.trim().to_string())).filter(|l| !l.is_empty());
+    (true, version, login.is_some_and(|(ok, _)| ok), Some(bin.display.clone()))
 }
 
 /// 結構化產出：給 schema、要一份符合它的 JSON 回來。
@@ -145,7 +149,7 @@ pub async fn structured(
 ) -> AppResult<serde_json::Value> {
     let bin = resolve_codex_bin()
         .await
-        .ok_or_else(|| AppError::Agent("找不到 codex CLI。安裝：npm i -g @openai/codex，然後執行 codex login".into()))?;
+        .ok_or_else(|| AppError::Agent("還沒安裝 Codex，到「設定」看安裝指令".into()))?;
 
     // schema 與輸出都用暫存檔：schema 太長塞不進命令列，輸出從檔案讀才不會撈到事件流裡的別的 JSON
     let dir = std::env::temp_dir().join(format!("aicut-codex-{}", uuid::Uuid::new_v4()));

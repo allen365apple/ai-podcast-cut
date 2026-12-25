@@ -1,3 +1,6 @@
+// 最後更新：2026-12-26 01:23（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：加上 Gemini（Antigravity）；登入狀態問 CLI 自己；不認得的後端直接報錯
 //! AI 助手 / AI 判讀：驅動本機 `claude` CLI（使用者的 Claude 訂閱登入）、`codex` CLI，
 //! 或直接以 HTTP 打 Anthropic / OpenAI 相容端點（見 `llm/`）。承襲 db-kit agent.rs。
 //!
@@ -119,6 +122,19 @@ fn make_cmd(bin: &ClaudeBin) -> Command {
     c
 }
 
+/// `claude auth status` 的輸出 → 登入了沒。舊版沒有這個指令，回 None。
+fn parse_auth_status(out: &str) -> Option<bool> {
+    serde_json::from_str::<serde_json::Value>(out.trim()).ok()?.get("loggedIn")?.as_bool()
+}
+
+/// Mac 的登入資料在鑰匙圈裡，不會有 `.credentials.json`，所以先問 claude 自己。
+async fn claude_logged_in(bin: &ClaudeBin) -> bool {
+    let mut c = make_cmd(bin);
+    c.args(["auth", "status"]);
+    let asked = proc::probe(c).await.and_then(|(_, out)| parse_auth_status(&out));
+    asked.unwrap_or(false) || logged_in()
+}
+
 fn logged_in() -> bool {
     if std::env::var("ANTHROPIC_API_KEY").map(|v| !v.trim().is_empty()).unwrap_or(false) {
         return true;
@@ -238,18 +254,23 @@ fn parse_and_emit(app: &AppHandle, req: &str, line: &str) {
 /// codex CLI 的狀態（設定畫面用）。
 #[tauri::command]
 pub async fn codex_detect() -> ClaudeStatus {
-    let (installed, version, path) = crate::codex::detect().await;
-    // codex 沒有「登入與否」的輕量查法（要真的送一次請求），所以裝了就當可用，
-    // 沒登入的話第一次呼叫會回錯誤訊息，比在這裡假裝知道誠實。
-    ClaudeStatus { installed, version, logged_in: installed, path }
+    let (installed, version, logged_in, path) = crate::codex::detect().await;
+    ClaudeStatus { installed, version, logged_in, path }
+}
+
+/// Antigravity CLI（Gemini）的狀態。
+#[tauri::command]
+pub async fn agy_detect() -> ClaudeStatus {
+    let (installed, version, logged_in, path) = crate::agy::detect().await;
+    ClaudeStatus { installed, version, logged_in, path }
 }
 
 #[tauri::command]
 pub async fn claude_detect() -> ClaudeStatus {
     match resolve_claude_bin().await {
         Some(bin) => {
-            let version = claude_version(&bin).await;
-            ClaudeStatus { installed: version.is_some(), version, logged_in: logged_in(), path: Some(bin.display) }
+            let (version, logged_in) = tokio::join!(claude_version(&bin), claude_logged_in(&bin));
+            ClaudeStatus { installed: version.is_some(), version, logged_in, path: Some(bin.display) }
         }
         None => ClaudeStatus { installed: false, version: None, logged_in: logged_in(), path: None },
     }
@@ -582,6 +603,10 @@ pub async fn claude_structured(
         let workspace = workspace_dir(&app).await?;
         return crate::codex::structured(workspace, prompt, schema, model, system_prompt, timeout_ms).await;
     }
+    if backend.as_deref() == Some("antigravity") {
+        let workspace = workspace_dir(&app).await?;
+        return crate::agy::structured(workspace, prompt, schema, model, system_prompt, timeout_ms).await;
+    }
     // HTTP 供應商：走 llm::structured（Anthropic 強制 tool_choice、OpenAI response_format，各有降級鏈）。
     if let Some(kind) = backend.as_deref().and_then(crate::llm::LlmKind::parse) {
         let state = app.state::<AppState>();
@@ -601,7 +626,11 @@ pub async fn claude_structured(
             Err(_) => Err(AppError::Timeout(timeout.as_millis() as u64)),
         };
     }
-    let bin = resolve_claude_bin().await.ok_or_else(|| AppError::Agent("找不到 claude CLI，請先安裝 Claude Code 並登入".into()))?;
+    // 不認得的後端一定要停下來：默默改用 claude 會花掉別的訂閱的額度
+    if let Some(other) = backend.as_deref().filter(|b| !b.is_empty() && *b != "claude") {
+        return Err(AppError::Agent(format!("不認得的 AI：{other}")));
+    }
+    let bin = resolve_claude_bin().await.ok_or_else(|| AppError::Agent("還沒安裝 Claude Code，到「設定」看安裝指令".into()))?;
     let workspace = workspace_dir(&app).await?;
     let mut cmd = make_cmd(&bin);
     cmd.arg("-p")
@@ -665,4 +694,18 @@ pub async fn claude_structured(
 #[allow(dead_code)]
 pub fn app_state(app: &AppHandle) -> tauri::State<'_, AppState> {
     app.state::<AppState>()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_claude_sign_in_state() {
+        assert_eq!(parse_auth_status("{\n  \"loggedIn\": true,\n  \"authMethod\": \"x\"\n}\n"), Some(true));
+        assert_eq!(parse_auth_status(r#"{"loggedIn":false}"#), Some(false));
+        // 舊版沒有這個指令，回來的不是 JSON
+        assert_eq!(parse_auth_status("error: unknown command"), None);
+        assert_eq!(parse_auth_status(""), None);
+    }
 }

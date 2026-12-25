@@ -1,3 +1,6 @@
+// 最後更新：2026-12-26 01:23（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：新增 gemini_model
 //! App 設定持久化 + OS keychain。
 //!
 //! - `settings.json` 放 `<app_config_dir>`（原子寫入：tmp + rename）。
@@ -64,9 +67,11 @@ pub struct AppSettings {
     pub ffmpeg_path: Option<String>,
     /// claude CLI 的 --model（空＝CLI 預設）。
     pub claude_model: String,
-    /// AI 後端："claude"（預設）/ "codex" / "anthropic-api" / "openai-api"。
+    /// Gemini（agy）的 --model；空＝用預設的那個。
+    pub gemini_model: String,
+    /// AI 後端："claude"（預設）/ "codex" / "antigravity" / "anthropic-api" / "openai-api"。
     ///
-    /// 前兩個是本機 CLI（吃使用者的訂閱登入），後兩個直接打相容端點。
+    /// 前三個是本機 CLI（吃使用者的訂閱登入），後兩個直接打相容端點。
     /// codex 的助手工具迴圈仍走 claude（App 寫不進使用者的 config.toml），
     /// 但 API 供應商的助手是自家 agent loop（`llm::agent_loop`），工具照樣可用。
     #[serde(default = "default_agent_backend")]
@@ -142,6 +147,7 @@ impl Default for AppSettings {
         Self {
             ffmpeg_path: None,
             claude_model: "sonnet".to_string(),
+            gemini_model: String::new(),
             agent_backend: default_agent_backend(),
             llm_anthropic_base_url: default_anthropic_base_url(),
             llm_anthropic_model: default_anthropic_model(),

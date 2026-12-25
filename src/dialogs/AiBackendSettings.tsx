@@ -1,268 +1,276 @@
-// 最後更新：2026-12-25 22:48（台北時間）
+// 最後更新：2026-12-26 01:23（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：說明收進 ⓘ，勾選框顏色跟著主題
-// 設定對話框的「AI 後端」區塊：HTTP 供應商（Anthropic / OpenAI 相容）的連線設定 + 助手技能。
+// 修改摘要：只問用哪個 AI、能不能用；加上 Gemini 與它的模型；API 設定縮成服務、金鑰、模型
+// 選 AI：工具列的小選單與設定畫面共用這一份。
 //
-// 金鑰只寫進 OS keychain，前端拿不到明文 —— 所以輸入框永遠是空的，旁邊用「已設定 / 未設定」
-// 表示狀態，要換就直接覆寫、要刪就按清除。
-import { useEffect, useState } from "react";
-import { Check, Plus, Trash2 } from "lucide-react";
+// 前三個用各自的訂閱登入（本機裝的官方程式），最後一個是自己貼 API 金鑰。
+// 每一列只回答「能不能用」；不能用的時候才出現那一行要貼的指令。
+import { useCallback, useEffect, useState } from "react";
+import { Check, Copy, RefreshCw, Trash2 } from "lucide-react";
 import { api, type AppSettings } from "../api";
-import { Button, Field, Input, Select, Hint } from "../ui/index";
-import { toast } from "../ui";
-import Icon from "../ui/Icon";
+import { Badge, Button, Field, IconButton, Input, Segmented, Select, type BadgeTone } from "../ui/index";
+import { copyToClipboard, toast } from "../ui";
 import { useT } from "../i18n";
-import { endpointOf, isApiBackendId, presetsFor, type LlmBackend } from "../llm/presets";
-import { allSkills, addSkill, removeSkill, toggleSkill, updateSkill, type Skill } from "../assistant/skills";
-import { useSettings } from "../store/settings";
+import { isApiBackendId, LLM_PRESETS, normalizeBase, type LlmBackend } from "../llm/presets";
+import { aiState, useSettings, type AiState } from "../store/settings";
 
-/** 這個後端的 Base URL / 模型設定欄位名（兩組欄位長一樣，只有 key 不同）。 */
-function fieldsOf(backend: LlmBackend): { base: keyof AppSettings; model: keyof AppSettings } {
-  return backend === "anthropic-api"
-    ? { base: "llm_anthropic_base_url", model: "llm_anthropic_model" }
-    : { base: "llm_openai_base_url", model: "llm_openai_model" };
+/** 安裝指令是各家官方的 Mac 版。 */
+const SUBSCRIPTIONS = [
+  { id: "claude", name: "Claude", hint: "用你的 Claude 訂閱（Claude Code）", install: "curl -fsSL https://claude.ai/install.sh | bash", login: "claude auth login" },
+  { id: "codex", name: "ChatGPT", hint: "用你的 ChatGPT 訂閱（Codex）", install: "curl -fsSL https://chatgpt.com/codex/install.sh | sh", login: "codex login" },
+  { id: "antigravity", name: "Gemini", hint: "用你的 Google 帳號或訂閱（Antigravity）", install: "curl -fsSL https://antigravity.google/cli/install.sh | bash", login: "agy login" },
+] as const;
+
+const STATE: Record<AiState, { text: string; tone: BadgeTone }> = {
+  ready: { text: "可以用", tone: "success" },
+  login: { text: "要登入", tone: "warning" },
+  missing: { text: "沒安裝", tone: "neutral" },
+  unset: { text: "沒設定", tone: "neutral" },
+  checking: { text: "檢查中", tone: "neutral" },
+};
+
+const CLAUDE_MODELS = [
+  { value: "opus", label: "Opus", title: "最仔細，比較慢" },
+  { value: "sonnet", label: "Sonnet", title: "一般用這個" },
+  { value: "haiku", label: "Haiku", title: "最快" },
+];
+
+/** 名稱照 Google 的；同一集實測分別約 40 秒、100 秒、450 秒。 */
+const GEMINI_MODELS = [
+  { value: "", label: "Helium", title: "最快，一般用這個" },
+  { value: "gemini-4-neon-medium", label: "Neon", title: "想得比較久，一集約兩分鐘" },
+  { value: "gemini-4-carbon-medium", label: "Carbon", title: "想得最久，一集要七八分鐘" },
+];
+
+function Row({ name, hint, state, active, disabled, onPick }: { name: string; hint: string; state: AiState; active: boolean; disabled?: boolean; onPick: () => void }) {
+  const t = useT();
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={active}
+      aria-disabled={disabled || undefined}
+      title={hint}
+      onClick={() => !disabled && onPick()}
+      className={`flex h-9 w-full items-center gap-2.5 rounded px-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-accent/60 ${active ? "bg-fg/12 text-fg" : "text-fg/70 hover:bg-fg/5 hover:text-fg"}`}
+    >
+      <span className={`grid h-3.5 w-3.5 shrink-0 place-items-center rounded-full border ${active ? "border-accent" : "border-fg/30"}`} aria-hidden>
+        {active && <span className="h-1.5 w-1.5 rounded-full bg-accent" />}
+      </span>
+      <span className="flex-1 text-left">{name}</span>
+      <Badge tone={STATE[state].tone}>{t(STATE[state].text)}</Badge>
+    </button>
+  );
 }
 
-export default function AiBackendSettings({
-  draft,
-  patch,
-  commit,
-}: {
-  draft: AppSettings;
-  /** 只更新草稿（打字中）。 */
-  patch: (p: Partial<AppSettings>) => void;
-  /** 更新草稿並存檔（下拉、離開欄位時）。 */
-  commit: (p: Partial<AppSettings>) => Promise<void>;
-}) {
+export default function AiBackendSettings() {
   const t = useT();
+  const s = useSettings((x) => x.s);
+  const save = useSettings((x) => x.save);
+  const claude = useSettings((x) => x.claude);
+  const codex = useSettings((x) => x.codex);
+  const agy = useSettings((x) => x.agy);
   const llm = useSettings((x) => x.llm);
-  const probeLlm = useSettings((x) => x.probeLlm);
-  const backend = draft.agent_backend || "claude";
+  const probeAi = useSettings((x) => x.probeAi);
+  const [checking, setChecking] = useState(false);
+  const backend = s.agent_backend || "claude";
+  const states = { claude, codex, agy, llm };
 
-  // 設定畫面獨立於「使用中的後端」：可以先把 API 設好，之後再切過去。
-  const [target, setTarget] = useState<LlmBackend>(isApiBackendId(backend) ? backend : "openai-api");
+  const check = useCallback(async () => {
+    setChecking(true);
+    await probeAi();
+    setChecking(false);
+  }, [probeAi]);
+  // 打開就重查一次：剛在終端機裝好或登入完回來，要看得到變化
+  useEffect(() => void check(), [check]);
+
+  const cli = SUBSCRIPTIONS.find((x) => x.id === backend);
+  const cliState = cli ? aiState(cli.id, states) : null;
+  const command = cliState === "missing" ? cli!.install : cliState === "login" ? cli!.login : null;
+  const apiKind: LlmBackend = isApiBackendId(backend) ? backend : "openai-api";
+
+  return (
+    <div className="space-y-2">
+      <div role="radiogroup" aria-label={t("AI")} className="space-y-0.5">
+        {SUBSCRIPTIONS.map((x) => (
+          <Row
+            key={x.id}
+            name={x.name}
+            hint={t(x.hint)}
+            state={aiState(x.id, states)}
+            active={backend === x.id}
+            // 查不到狀態＝這個版本的程式還不認得它，選了也不會動
+            disabled={x.id === "antigravity" && !agy}
+            onPick={() => void save({ agent_backend: x.id })}
+          />
+        ))}
+        <Row name={t("API 金鑰")} hint={t("沒有訂閱才需要，用多少付多少")} state={aiState(apiKind, states)} active={isApiBackendId(backend)} onPick={() => void save({ agent_backend: apiKind })} />
+      </div>
+
+      {backend === "claude" && cliState === "ready" && (
+        <Segmented full ariaLabel={t("模型")} value={s.claude_model || "sonnet"} onChange={(v) => void save({ claude_model: v })} options={CLAUDE_MODELS.map((m) => ({ ...m, title: t(m.title) }))} />
+      )}
+
+      {backend === "antigravity" && cliState === "ready" && (
+        <Segmented full ariaLabel={t("模型")} value={s.gemini_model ?? ""} onChange={(v) => void save({ gemini_model: v })} options={GEMINI_MODELS.map((m) => ({ ...m, title: t(m.title) }))} />
+      )}
+
+      {command && (
+        <div className="space-y-1.5 px-1 pt-1">
+          <div className="text-xs text-fg/60">{cliState === "missing" ? t("打開「終端機」，貼上這行安裝：") : t("打開「終端機」，貼上這行登入：")}</div>
+          <div className="flex items-center gap-1">
+            <code className="min-w-0 flex-1 select-all truncate rounded bg-inset px-2 py-1.5 font-mono text-[11px]" title={command}>
+              {command}
+            </code>
+            <IconButton icon={Copy} label={t("複製")} onClick={() => void copyToClipboard(command)} />
+            <IconButton icon={RefreshCw} label={t("好了，再檢查一次")} disabled={checking} className={checking ? "animate-spin" : ""} onClick={() => void check()} />
+          </div>
+        </div>
+      )}
+
+      {isApiBackendId(backend) && <ApiKeyForm key={backend} backend={backend} />}
+    </div>
+  );
+}
+
+const CUSTOM = "custom:";
+
+/** 服務、金鑰、模型。金鑰只寫進系統鑰匙圈，前端拿不到內容，所以輸入框永遠是空的。 */
+function ApiKeyForm({ backend }: { backend: LlmBackend }) {
+  const t = useT();
+  const s = useSettings((x) => x.s);
+  const save = useSettings((x) => x.save);
+  const status = useSettings((x) => x.llm[backend]);
+  const probeLlm = useSettings((x) => x.probeLlm);
+  const baseKey: keyof AppSettings = backend === "anthropic-api" ? "llm_anthropic_base_url" : "llm_openai_base_url";
+  const modelKey: keyof AppSettings = backend === "anthropic-api" ? "llm_anthropic_model" : "llm_openai_model";
+  const base = (s[baseKey] as string) ?? "";
+  const savedModel = (s[modelKey] as string) ?? "";
+  const preset = LLM_PRESETS.find((p) => p.backend === backend && normalizeBase(p.baseUrl) === normalizeBase(base));
+  const [custom, setCustom] = useState(false);
+  const [url, setUrl] = useState(base);
+  const [model, setModel] = useState(savedModel);
   const [key, setKey] = useState("");
-  const [hasKey, setHasKey] = useState(false);
   const [models, setModels] = useState<string[]>([]);
   const [testing, setTesting] = useState(false);
-  const f = fieldsOf(target);
-  const baseUrl = (draft[f.base] as string) ?? "";
-  const model = (draft[f.model] as string) ?? "";
-  const status = llm[target];
+  const showUrl = custom || !preset;
+  useEffect(() => setUrl(base), [base]);
+  useEffect(() => setModel(savedModel), [savedModel]);
 
-  useEffect(() => {
-    setKey("");
-    setModels([]);
-    api.llmKeyStatus(target).then(setHasKey).catch(() => setHasKey(false));
-    void probeLlm(target);
-  }, [target, probeLlm]);
-
-  const saveKey = async (value: string) => {
-    try {
-      await api.llmKeySet(target, value);
-      setKey("");
-      setHasKey(await api.llmKeyStatus(target).catch(() => false));
-      await probeLlm(target);
-      toast.success(value ? t("金鑰已存入系統金鑰庫") : t("金鑰已清除"));
-    } catch {
-      toast.error(t("金鑰寫入失敗"));
-    }
+  const put = async (p: Partial<AppSettings>) => {
+    await save(p);
+    await probeLlm((p.agent_backend as string) ?? backend);
   };
 
-  const test = async () => {
+  const pickService = (value: string) => {
+    setModels([]);
+    if (value.startsWith(CUSTOM)) {
+      setCustom(true);
+      const kind = value.slice(CUSTOM.length);
+      if (kind !== backend) void put({ agent_backend: kind });
+      return;
+    }
+    setCustom(false);
+    const p = LLM_PRESETS.find((x) => x.id === value);
+    if (!p) return;
+    const anthropic = p.backend === "anthropic-api";
+    // 換一家，原本的模型名稱在那邊不存在；清掉也讓它在選好之前不會送出任何東西
+    void put({
+      agent_backend: p.backend,
+      [anthropic ? "llm_anthropic_base_url" : "llm_openai_base_url"]: p.baseUrl,
+      [anthropic ? "llm_anthropic_model" : "llm_openai_model"]: "",
+    } as Partial<AppSettings>);
+  };
+
+  const loadModels = async () => {
     setTesting(true);
     try {
-      const list = await api.llmListModels(target, baseUrl);
+      const list = await api.llmListModels(backend, base);
       setModels(list);
-      if (list.length) toast.success(t("連線成功，取得 {n} 個模型", { n: list.length }));
-      else toast.info(t("連得上，但這個端點沒有回模型清單（模型請自己填）"));
-      await probeLlm(target);
+      if (list.length) toast.success(t("連上了，選一個模型"));
+      else toast.info(t("沒有拿到模型清單，請自己填模型名稱"));
     } catch {
-      toast.error(t("測試失敗，請檢查 Base URL 與金鑰"));
+      toast.error(t("連不上，檢查金鑰對不對"));
     } finally {
       setTesting(false);
     }
   };
 
-  const skills = allSkills(draft);
-  const on = new Set(draft.assistant_skills_on ?? []);
-  // 技能的名稱 / 內容打字中先留在本地，離開欄位才寫回設定檔（避免每敲一個字存一次）。
-  const [edits, setEdits] = useState<Record<string, { name?: string; body?: string }>>({});
-  const editOf = (id: string, field: "name" | "body", fallback: string) => edits[id]?.[field] ?? fallback;
-  const setEdit = (id: string, field: "name" | "body", v: string) =>
-    setEdits((m) => ({ ...m, [id]: { ...m[id], [field]: v } }));
-  const flush = (id: string, field: "name" | "body") => {
-    const v = edits[id]?.[field];
-    if (v === undefined) return;
-    setEdits((m) => {
-      const next = { ...m, [id]: { ...m[id] } };
-      delete next[id][field];
-      return next;
-    });
-    void updateSkill(id, { [field]: v } as Partial<Pick<Skill, "name" | "body">>);
+  const saveKey = async (value: string) => {
+    try {
+      await api.llmKeySet(backend, value);
+      setKey("");
+      await probeLlm(backend);
+      if (value) await loadModels();
+      else toast.success(t("金鑰已清除"));
+    } catch {
+      toast.error(t("金鑰寫入失敗"));
+    }
   };
 
+  const hasKey = !!status?.has_key;
   return (
-    <div className="space-y-3">
-      <Field
-        label={t("AI 後端")}
-        hint={t("claude / codex 用你自己的訂閱登入；API 後端直接打相容端點（地端的 Ollama / LM Studio 免金鑰）。判讀、審核、節目筆記與助手都走這裡選的後端。")}
-      >
-        <Select value={backend} onChange={(e) => void commit({ agent_backend: e.target.value })}>
-          <option value="claude">{t("Claude Code（claude CLI）")}</option>
-          <option value="codex">{t("Codex（codex CLI）")}</option>
-          <option value="anthropic-api">{t("Anthropic 相容 API")}</option>
-          <option value="openai-api">{t("OpenAI 相容 API")}</option>
+    <div className="space-y-2.5 px-1 pt-1">
+      <Field label={t("服務")}>
+        <Select value={showUrl ? CUSTOM + backend : preset!.id} onChange={(e) => pickService(e.target.value)}>
+          {LLM_PRESETS.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.label}
+              {p.local ? t("（自己的電腦）") : p.id === "deepseek-anthropic" ? t("（Anthropic 格式）") : ""}
+            </option>
+          ))}
+          <option value={`${CUSTOM}openai-api`}>{t("其他（OpenAI 格式）")}</option>
+          <option value={`${CUSTOM}anthropic-api`}>{t("其他（Anthropic 格式）")}</option>
         </Select>
       </Field>
 
-      <div className="rounded-md border border-fg/10 p-2.5 space-y-2.5">
-        <div className="flex items-center gap-2">
-          <span className="text-[11px] text-fg/45">{t("API 後端設定")}</span>
-          <Select className="w-44" value={target} onChange={(e) => setTarget(e.target.value as LlmBackend)}>
-            <option value="anthropic-api">{t("Anthropic 相容 API")}</option>
-            <option value="openai-api">{t("OpenAI 相容 API")}</option>
-          </Select>
-        </div>
-
-        <Field label={t("預設服務")} hint={t("選一個就帶入它的 Base URL；也可以自己填。")}>
-          <Select
-            value=""
-            onChange={(e) => {
-              const p = presetsFor(target).find((x) => x.id === e.target.value);
-              if (p) void commit({ [f.base]: p.baseUrl } as Partial<AppSettings>);
-            }}
-          >
-            <option value="">{t("（選擇以帶入）")}</option>
-            {presetsFor(target).map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.label}
-                {p.local ? t("（地端）") : ""} · {p.baseUrl}
-              </option>
-            ))}
-          </Select>
+      {showUrl && (
+        <Field label={t("網址")}>
+          <Input value={url} placeholder="https://…/v1" spellCheck={false} onChange={(e) => setUrl(e.target.value)} onBlur={() => url.trim() !== base && void put({ [baseKey]: url.trim() } as Partial<AppSettings>)} />
         </Field>
+      )}
 
-        <Field
-          label={t("Base URL")}
-          hint={baseUrl ? t("實際會打：{url}", { url: endpointOf(target, baseUrl) }) : t("結尾有沒有 /v1 都可以，自帶路徑（如 /anthropic）會照原樣使用。")}
-        >
-          <Input
-            value={baseUrl}
-            onChange={(e) => patch({ [f.base]: e.target.value } as Partial<AppSettings>)}
-            onBlur={(e) => void commit({ [f.base]: e.target.value.trim() } as Partial<AppSettings>)}
-            placeholder="https://api.openai.com/v1"
-          />
-        </Field>
-
-        <Field
-          label={t("API Key")}
-          hint={hasKey ? t("已設定（存在系統金鑰庫，不會顯示明文）") : status?.local ? t("地端端點不需要金鑰。") : t("未設定。也可以用環境變數 ANTHROPIC_API_KEY / OPENAI_API_KEY。")}
-        >
-          <div className="flex gap-2">
-            <Input type="password" className="flex-1" value={key} placeholder={hasKey ? "••••••••" : t("貼上金鑰")} onChange={(e) => setKey(e.target.value)} />
-            <Button variant="secondary" disabled={!key.trim()} onClick={() => void saveKey(key.trim())}>
-              {t("儲存")}
-            </Button>
-            {hasKey && (
-              <Button variant="ghost" icon={Trash2} onClick={() => void saveKey("")}>
-                {t("清除")}
-              </Button>
+      {!status?.local && (
+        <Field label={t("金鑰")} hint={t("存在這台電腦的鑰匙圈")}>
+          <div className="flex items-center gap-1">
+            <Input
+              type="password"
+              className="flex-1"
+              value={key}
+              placeholder={hasKey ? t("已經存好了") : t("貼上金鑰")}
+              onChange={(e) => setKey(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && key.trim() && void saveKey(key.trim())}
+            />
+            {key.trim() ? (
+              <IconButton icon={Check} label={t("儲存")} onClick={() => void saveKey(key.trim())} />
+            ) : (
+              hasKey && <IconButton icon={Trash2} label={t("清除")} onClick={() => void saveKey("")} />
             )}
           </div>
         </Field>
+      )}
 
-        <Field label={t("模型")} hint={t("按「測試連線」可從端點抓清單；抓不到就直接填模型名稱。")}>
-          <div className="flex gap-2">
-            {models.length > 0 ? (
-              <Select className="flex-1" value={model} onChange={(e) => void commit({ [f.model]: e.target.value } as Partial<AppSettings>)}>
-                <option value="">{t("（未指定）")}</option>
+      <Field label={t("模型")}>
+        <div className="flex gap-1">
+          {models.length > 0 ? (
+            <div className="min-w-0 flex-1">
+              <Select value={savedModel} onChange={(e) => void put({ [modelKey]: e.target.value } as Partial<AppSettings>)}>
+                {!models.includes(savedModel) && <option value={savedModel}>{savedModel || t("選一個")}</option>}
                 {models.map((m) => (
                   <option key={m} value={m}>
                     {m}
                   </option>
                 ))}
               </Select>
-            ) : (
-              <Input
-                className="flex-1"
-                value={model}
-                placeholder="gpt-5 / claude-sonnet-5 / qwen3…"
-                onChange={(e) => patch({ [f.model]: e.target.value } as Partial<AppSettings>)}
-                onBlur={(e) => void commit({ [f.model]: e.target.value.trim() } as Partial<AppSettings>)}
-              />
-            )}
-            <Button variant="secondary" disabled={testing || !baseUrl.trim()} onClick={() => void test()}>
-              {testing ? t("測試中…") : t("測試連線")}
-            </Button>
-          </div>
-        </Field>
-
-        {status && (
-          <div className="text-[11px] text-fg/45">
-            {status.ready ? t("這個後端已就緒。") : status.base ? t("還缺模型或金鑰。") : t("還沒設定 Base URL。")}
-          </div>
-        )}
-      </div>
-
-      <div className="rounded-md border border-fg/10 p-2.5 space-y-2">
-        <div className="flex items-center gap-2">
-          <span className="text-[11px] text-fg/45">{t("助手技能")}</span>
-          <Hint text={t("勾起來的會接在人設後面，可複選")} />
-          <Button className="ml-auto" variant="ghost" icon={Plus} onClick={() => void addSkill(t("新技能"), "")}>
-            {t("新增")}
+            </div>
+          ) : (
+            <Input className="flex-1" value={model} placeholder={t("模型名稱")} spellCheck={false} onChange={(e) => setModel(e.target.value)} onBlur={() => model.trim() !== savedModel && void put({ [modelKey]: model.trim() } as Partial<AppSettings>)} />
+          )}
+          <Button size="sm" loading={testing} disabled={!base.trim() || (!hasKey && !status?.local)} onClick={() => void loadModels()}>
+            {t("列出模型")}
           </Button>
         </div>
-        <Hint inTitle text={t("人設（助手是誰）在「維護提示詞」裡改；技能是「這一集想怎麼剪」，可以隨時換。四種後端都吃同一份。")} />
-        <div className="space-y-1.5">
-          {skills.map((sk) => (
-            <div key={sk.id} className="rounded-sm border border-fg/10 bg-inset/40 p-2 space-y-1.5">
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => void toggleSkill(sk.id)}
-                  title={on.has(sk.id) ? t("停用") : t("啟用")}
-                  className={`w-4 h-4 rounded-xs border flex items-center justify-center shrink-0 ${
-                    on.has(sk.id) ? "bg-accent border-accent text-on-accent" : "border-fg/25 text-transparent"
-                  }`}
-                >
-                  <Icon icon={Check} size={11} />
-                </button>
-                {sk.builtin ? (
-                  <span className="text-[12px] text-fg/80">{sk.name}</span>
-                ) : (
-                  <Input
-                    className="flex-1"
-                    value={editOf(sk.id, "name", sk.name)}
-                    onChange={(e) => setEdit(sk.id, "name", e.target.value)}
-                    onBlur={() => flush(sk.id, "name")}
-                  />
-                )}
-                {sk.builtin ? (
-                  <Button className="ml-auto" variant="ghost" icon={Plus} onClick={() => void addSkill(`${sk.name}（${t("自訂")}）`, sk.body)}>
-                    {t("複製為自訂")}
-                  </Button>
-                ) : (
-                  <Button className="ml-auto" variant="ghost" icon={Trash2} onClick={() => void removeSkill(sk.id)}>
-                    {t("刪除")}
-                  </Button>
-                )}
-              </div>
-              {sk.builtin ? (
-                <div className="text-[11px] text-fg/50 leading-relaxed pl-6">{sk.body}</div>
-              ) : (
-                <textarea
-                  rows={3}
-                  value={editOf(sk.id, "body", sk.body)}
-                  onChange={(e) => setEdit(sk.id, "body", e.target.value)}
-                  onBlur={() => flush(sk.id, "body")}
-                  className="w-full resize-y rounded-sm bg-inset border border-fg/10 px-2 py-1.5 text-[12px] outline-none focus:border-accent/60"
-                />
-              )}
-            </div>
-          ))}
-        </div>
-      </div>
+      </Field>
     </div>
   );
 }

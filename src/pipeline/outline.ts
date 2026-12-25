@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 00:58（台北時間）
+// 最後更新：2026-12-26 01:21（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：同一份逐字稿分過就不自動重分
+// 修改摘要：沒登入也算沒有 AI，不自動分析
 // 分析章節：把整份逐字稿交給 AI，要回大段與小重點。
 import { api, errMessage } from "../api";
 import { outputLanguageLine } from "../analysis/lang";
@@ -8,7 +8,7 @@ import { normalizeOutline, OUTLINE_SCHEMA, OUTLINE_SYSTEM, outlinePrompt, transc
 import { aiOutputLanguage, t } from "../i18n";
 import { newJobId, useJobs } from "../store/jobs";
 import { outlineOf, useOutline } from "../store/outline";
-import { agentBackend, primaryModel, useSettings } from "../store/settings";
+import { agentBackend, aiState, primaryModel, useSettings } from "../store/settings";
 import { useTranscript } from "../store/transcript";
 import { toast } from "../ui";
 
@@ -17,13 +17,10 @@ const TIMEOUT_MS = 600_000;
 
 const running = new Set<string>();
 
-/** 確定沒有 AI 可以用（沒裝 CLI）。還沒偵測完不算。 */
+/** 確定沒有 AI 可以用（沒裝或沒登入）。還沒查完不算。 */
 function noAi(): boolean {
-  const s = useSettings.getState();
-  const b = agentBackend();
-  if (b === "claude") return s.claude?.installed === false;
-  if (b === "codex") return s.codex?.installed === false;
-  return false;
+  const st = aiState(agentBackend(), useSettings.getState());
+  return st === "missing" || st === "login";
 }
 
 /**

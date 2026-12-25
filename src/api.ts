@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 21:45（台北時間）
+// 最後更新：2026-12-26 01:23（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增 localAsrAlign
+// 修改摘要：新增 agyDetect 與 gemini_model
 import { invoke } from "@tauri-apps/api/core";
 import type { RenderFxRegion, RenderRangeFx } from "./analysis/fx/regions";
 import type { RenderFormat } from "./analysis/formats";
@@ -10,7 +10,9 @@ import type { RenderFormat } from "./analysis/formats";
 export interface AppSettings {
   ffmpeg_path: string | null;
   claude_model: string;
-  /** AI 後端："claude" / "codex"（本機 CLI）或 "anthropic-api" / "openai-api"（HTTP 相容端點）。 */
+  /** Gemini 訂閱用哪個模型；空＝預設（最快的）。 */
+  gemini_model: string;
+  /** AI 後端："claude" / "codex" / "antigravity"（本機 CLI）或 "anthropic-api" / "openai-api"（HTTP 相容端點）。 */
   agent_backend: string;
   /** Anthropic 相容端點（金鑰在 OS keychain，不在這裡）。 */
   llm_anthropic_base_url: string;
@@ -549,6 +551,8 @@ export const api = {
   openExternal: (url: string) => invoke<void>("open_external", { url }),
   claudeDetect: () => invoke<ClaudeStatus>("claude_detect"),
   codexDetect: () => invoke<ClaudeStatus>("codex_detect"),
+  /** Antigravity CLI（Gemini 訂閱）。舊版的程式沒有這個指令，會丟錯。 */
+  agyDetect: () => invoke<ClaudeStatus>("agy_detect"),
   localAsrDetect: () => invoke<LocalAsrStatus>("local_asr_detect"),
   /** 可以選的模型與規格（下載大小、參數量、顯存 / 記憶體估計、相對速度）。 */
   localAsrModels: () => invoke<AsrModelSpec[]>("local_asr_models"),

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 00:49（台北時間）
+// 最後更新：2026-12-26 01:21（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：側欄開關改成章節面板
+// 修改摘要：語音辨識安裝的說明改寫
 import {
   ArchiveRestore,
   ArrowLeftToLine,
@@ -499,7 +499,7 @@ export const CORE_COMMANDS: Command[] = [
     surfaces: ["menu", "palette", "simple"],
     simple: true,
     simpleLabel: "安裝語音辨識",
-    simpleHint: "「自動剪掉贅字」要用它；第一次用要先裝，會先給你看指令",
+    simpleHint: "沒有逐字稿檔時用它聽出文字；第一次用要先裝",
     keywords: ["install", "whisper", "faster-whisper", "asr", "setup", "python"],
     enabled: () => OK,
     run: () => A.openSettings("asr"),

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 00:49（台北時間）
+// 最後更新：2026-12-26 01:21（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：章節與接順的文字
+// 修改摘要：補上 AI 選單與設定的翻譯
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -1985,6 +1985,48 @@ const en: Catalog = {
   "讓 AI 接順": "Let AI smooth this join",
   "還原接點": "Restore original join",
   "按一下還原": "Click to restore",
+  "API 金鑰": "API key",
+  "沒有訂閱才需要，用多少付多少": "Only if you have no subscription; pay as you go",
+  "用你的 Claude 訂閱（Claude Code）": "Uses your Claude subscription (Claude Code)",
+  "用你的 ChatGPT 訂閱（Codex）": "Uses your ChatGPT subscription (Codex)",
+  "用你的 Google 帳號或訂閱（Antigravity）": "Uses your Google account or subscription (Antigravity)",
+  "可以用": "Ready",
+  "要登入": "Sign in",
+  "沒安裝": "Not installed",
+  "沒設定": "Not set",
+  "檢查中": "Checking",
+  "最仔細，比較慢": "Most careful, slower",
+  "一般用這個": "The usual choice",
+  "最快": "Fastest",
+  "打開「終端機」，貼上這行安裝：": "Open Terminal and paste this to install:",
+  "打開「終端機」，貼上這行登入：": "Open Terminal and paste this to sign in:",
+  "好了，再檢查一次": "Done, check again",
+  "連上了，選一個模型": "Connected. Pick a model",
+  "沒有拿到模型清單，請自己填模型名稱": "No model list. Type the model name yourself",
+  "連不上，檢查金鑰對不對": "Can't connect. Check the key",
+  "服務": "Service",
+  "（自己的電腦）": " (this computer)",
+  "（Anthropic 格式）": " (Anthropic format)",
+  "其他（OpenAI 格式）": "Other (OpenAI format)",
+  "其他（Anthropic 格式）": "Other (Anthropic format)",
+  "網址": "URL",
+  "金鑰": "Key",
+  "存在這台電腦的鑰匙圈": "Stored in this computer's keychain",
+  "已經存好了": "Saved",
+  "選一個": "Pick one",
+  "模型名稱": "Model name",
+  "列出模型": "List models",
+  "跟音檔放一起": "Next to the audio file",
+  "輸出時把整集音量調到平台要的大小": "Export levels the whole episode to what the platform expects",
+  "逐字稿": "Transcript",
+  "中文（可夾英文）": "Chinese (English mixed in is fine)",
+  "自動判斷": "Detect",
+  "自動尋找": "Find automatically",
+  "選 AI": "Choose AI",
+  "沒有逐字稿檔時用它聽出文字；第一次用要先裝": "Turns speech into text when you have no transcript file; install it once",
+  "最快，一般用這個": "Fastest, the usual choice",
+  "想得比較久，一集約兩分鐘": "Thinks longer, about two minutes per episode",
+  "想得最久，一集要七八分鐘": "Thinks longest, seven or eight minutes per episode",
 };
 
 

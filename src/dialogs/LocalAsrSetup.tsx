@@ -1,13 +1,13 @@
-// 最後更新：2026-12-25 22:59（台北時間）
+// 最後更新：2026-12-26 01:21（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：下載模型的說明收進 ⓘ
+// 修改摘要：裝好了就只顯示一行
 import Hint from "../ui/Hint";
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { Download, RefreshCw } from "lucide-react";
 import { api, errMessage, type AsrHardware, type AsrModelSpec, type LocalAsrInstallEvent, type LocalAsrStatus } from "../api";
 import { fitFor, formatMb, formatSpeed, recommendModel, type AsrFit } from "../analysis/asrFit";
-import { Button, Select } from "../ui/index";
+import { Button, IconButton, Select } from "../ui/index";
 import { copyToClipboard, toast } from "../ui";
 import { useT } from "../i18n";
 
@@ -44,6 +44,7 @@ export default function LocalAsrSetup() {
   const [cmd, setCmd] = useState<string[]>([]);
   const [probing, setProbing] = useState(false);
   const [running, setRunning] = useState(false);
+  const [more, setMore] = useState(false);
   const [step, setStep] = useState<string | null>(null);
   const [log, setLog] = useState<string[]>([]);
   const logRef = useRef<HTMLPreElement>(null);
@@ -127,23 +128,28 @@ export default function LocalAsrSetup() {
     <div className="min-w-0 rounded-md border border-fg/10 px-3 py-2 text-[11px] space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         <span className={ready ? "text-success" : "text-warning"}>{ready ? t("可以使用") : t("尚未就緒")}</span>
-        <span className="text-fg/45">
-          {st
+        <Hint
+          text={st
             ? `Python ${st.python ? (st.python_version ?? "OK") : t("找不到")} · faster-whisper ${st.faster_whisper ? "OK" : t("未安裝")} · ${
                 gpuName ? `${gpuName} ${formatMb(hw?.gpus?.[0]?.vram_mb ?? 0)}` : t("沒有 NVIDIA 顯示卡")
               }`
             : t("檢查中…")}
+        />
+        <span className="ml-auto flex items-center gap-1">
+          {ready && !running && (
+            <Button size="sm" variant="ghost" onClick={() => setMore((v) => !v)}>
+              {t("下載模型")}
+            </Button>
+          )}
+          <IconButton icon={RefreshCw} label={t("重新檢查")} disabled={probing} className={probing ? "animate-spin" : ""} onClick={() => void probe()} />
         </span>
-        <Button size="sm" variant="ghost" icon={RefreshCw} className="ml-auto" loading={probing} onClick={() => void probe()}>
-          {t("重新檢查")}
-        </Button>
       </div>
 
       {st && !st.python && (
         <div className="text-fg/60">{t("先安裝 Python 3.9 以上並確認它在 PATH 上；這個 App 不會替你裝 Python。")}</div>
       )}
 
-      {st?.python && (
+      {st?.python && (!ready || more || running || log.length > 0) && (
         <div className="space-y-2">
           {!ready && <div className="text-fg/60">{t("選好要裝什麼再按安裝。這一步會動到你的 Python 環境。")}</div>}
 

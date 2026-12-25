@@ -1,10 +1,9 @@
-// 最後更新：2026-12-26 00:49（台北時間）
+// 最後更新：2026-12-26 01:21（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上章節面板的開關
+// 修改摘要：AI 選單不再另外開設定
 import { commandLabel } from "../commands/menuModel";
 import { command, runCommand, useCommandTick } from "../commands/registry";
 import { formatShortcut } from "../commands/shortcut";
-import { openSettings } from "../commands/appActions";
 import type { Command } from "../commands/types";
 import { useT } from "../i18n";
 import { useProject } from "../store/project";
@@ -73,7 +72,7 @@ export default function Toolbar() {
       <span className="ml-auto flex items-center gap-1.5">
         {button("view.railToggle")}
         {button("view.webWindow")}
-        <ModelMenu side="bottom" onOpenSettings={() => openSettings(null)} />
+        <ModelMenu />
         {button("file.export", true)}
       </span>
     </div>
