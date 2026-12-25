@@ -1,21 +1,16 @@
-// 最後更新：2026-12-26 00:38（台北時間）
+// 最後更新：2026-12-26 04:42（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：只剩一種介面，拿掉簡易模式與審核入口
+// 修改摘要：拿掉已經停用的功能
 import { useEffect } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { api, errMessage } from "./api";
-import { installToolBridge } from "./assistant/tools";
+import { errMessage } from "./api";
 import { installCommands } from "./commands";
 import * as A from "./commands/appActions";
 import { installHotkeys } from "./hotkeys";
-import { runAnalyze } from "./pipeline/analyze";
-import { runJudge } from "./pipeline/judge";
 import { enrichAnalysis } from "./pipeline/persist";
 import AudioPlayer from "./preview/AudioPlayer";
 import DialogHost from "./shell/DialogHost";
 import ProShell from "./shell/ProShell";
-import { useAssistant } from "./store/assistant";
-import { useAssistantChat } from "./store/assistantChat";
 import { defaultAggressiveness, selectActiveMedia, useProject } from "./store/project";
 import { useSettings } from "./store/settings";
 import { useUi } from "./store/ui";
@@ -28,7 +23,6 @@ import { installWebSession, lastSession } from "./web/session";
 import { restorePlayhead } from "./web/window";
 import WebStatus from "./web/WebStatus";
 
-let devAutoOpened = false;
 let webSessionResumed = false;
 
 /** 開場畫面至少待這麼久（毫秒）：能開始剪了就不要讓人等。 */
@@ -76,33 +70,6 @@ export default function App() {
     // 直接 remove() 的話，開場動畫在快的機器上只會閃一下就不見（等於白做），
     // 所以從網頁開始算至少讓它待滿 SPLASH_MIN_MS 再淡出；減少動態偏好時不等。
     hideBootSplash();
-    // dev 煙霧測試：AICUT_DEV_OPEN=<音檔> [AICUT_DEV_ANALYZE=1 …] npm run tauri dev
-    void (async () => {
-      if (devAutoOpened) return; // React StrictMode 會跑兩次 effect
-      devAutoOpened = true;
-      const p = await api.devEnv("AICUT_DEV_OPEN").catch(() => null);
-      if (!p) return;
-      await A.openMedia(p);
-      if (await api.devEnv("AICUT_DEV_ANALYZE").catch(() => null)) {
-        const id = useProject.getState().activeMediaId;
-        if (!id) return;
-        const log = (tag: string) => (e: unknown) => void api.clientLog(`[dev ${tag}] ${errMessage(e)}`).catch(() => {});
-        await runAnalyze(id).catch(log("analyze"));
-        if (await api.devEnv("AICUT_DEV_JUDGE").catch(() => null)) await runJudge(id).catch(log("judge"));
-        if (await api.devEnv("AICUT_DEV_RENDER").catch(() => null)) {
-          const m = selectActiveMedia(useProject.getState());
-          if (m) {
-            const { defaultOutPath, runRender } = await import("./pipeline/render");
-            await runRender(id, { format: "mp3", outPath: defaultOutPath(m, "mp3", null), leveling: true, targetLufs: -16 }).catch(log("render"));
-          }
-        }
-        const ask = await api.devEnv("AICUT_DEV_ASK").catch(() => null);
-        if (ask) {
-          useAssistant.getState().setOpen(true);
-          void useAssistantChat.getState().send(ask);
-        }
-      }
-    })();
   }, []);
 
   // 自動儲存：專案已有路徑且 dirty → 2 秒後靜默存檔（含逐字稿 / 決策）。
@@ -123,31 +90,6 @@ export default function App() {
   }, []);
 
   useEffect(() => installWebSession(), []);
-
-  // MCP 工具橋：登記工具目錄並接工具呼叫。
-  //
-  // `cancelled` 不是可有可無的防禦，是這裡的**正確性條件**：
-  // installToolBridge 是非同步的，而 StrictMode 在 dev 會 mount → unmount → mount。
-  // 第一次的 cleanup 跑在 promise 解決之前，那時 `un` 還是 undefined，於是**什麼都沒拆**；
-  // 兩次註冊都留下來，之後每一個 MCP 工具呼叫都會被執行**兩次**。
-  //
-  // 冪等的工具看不出來（所以這個 bug 藏了很久），但 lift_selection 這種會「消耗」狀態的
-  // 就會炸：第一次成功並清掉選取，第二次找不到選取而丟例外，兩個結果在 Rust 那邊搶同一個
-  // oneshot —— 實測 claude 連續三次收到「目前沒有選取」，但靜音效果其實每次都做出來了。
-  useEffect(() => {
-    let un: (() => void) | undefined;
-    let cancelled = false;
-    installToolBridge()
-      .then((f) => {
-        if (cancelled) f(); // 已經卸載了：立刻拆掉，不要留下沒人管的監聽
-        else un = f;
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-      un?.();
-    };
-  }, []);
 
   // 拖放音檔 / 專案檔。
   useEffect(() => {

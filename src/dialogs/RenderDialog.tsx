@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 03:20（台北時間）
+// 最後更新：2026-12-26 04:42（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：時間改成剪完之後的時間
+// 修改摘要：拿掉已經停用的功能
 import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, FileMusic, FolderOpen, Play, Scissors } from "lucide-react";
 import { api, errMessage, type RenderDone, type RenderProgress } from "../api";
@@ -33,7 +33,6 @@ import type { Candidate, DecisionMap, Marker } from "../analysis/types";
 import { useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { useProject } from "../store/project";
-import { useVerify } from "../store/verify";
 import { useSettings } from "../store/settings";
 import { checkCompliance, explainMiss } from "../analysis/loudness/compliance";
 import { usePlayback } from "../store/playback";
@@ -183,13 +182,11 @@ export default function RenderDialog({
       if (stems && hasOverlays && !range && !reel?.length) {
         const files = await renderStems(mediaId, base, roles, (p) => setStemStep(p));
         setStemStep(null);
-        useVerify.getState().clear(mediaId);
         toast.success(t("分軌輸出完成：{files}", { files: files.map((f) => t(f.label)).join("、") }));
         setDone({ job_id: "", ok: true, out_path: files[0].path, error: null, input_lufs: null, output_lufs: null, output_tp: null, elapsed_ms: 0 });
       } else {
         const r = await runRender(mediaId, base, setProgress);
         setDone(r);
-        useVerify.getState().clear(mediaId); // 換了成品，舊的驗收報告就不算數
         if (r.ok) toast.success(t("輸出完成：{lufs} LUFS", { lufs: r.output_lufs?.toFixed(1) ?? "?" }));
         else if (r.error !== "已取消") toast.error(r.error ?? t("輸出失敗"));
       }

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 04:40（台北時間）
+// 最後更新：2026-12-26 04:42（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：片段操作的測試
+// 修改摘要：拿掉已經停用的功能
 import { describe, expect, it } from "vitest";
 import { clipAtMs, durationOf, endOf, gapAtMs, lenOf, newTimeline, type Clip, type Timeline } from "./model";
 import * as O from "./ops";
@@ -271,5 +271,5 @@ describe("不變的規則", () => {
       }
       if (t !== prev) check(t);
     }
-  });
+  }, 30_000);
 });

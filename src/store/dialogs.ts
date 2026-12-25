@@ -1,3 +1,6 @@
+// 最後更新：2026-12-26 04:42（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：拿掉已經停用的功能
 import { create } from "zustand";
 import type { ReelRange } from "../analysis/reel";
 
@@ -19,38 +22,18 @@ export type DialogId =
   | "shortcuts"
   | "palette"
   | "render"
-  | "verify"
-  | "separate"
-  | "sync"
-  | "highlight"
-  | "prompts"
-  | "fillers"
-  | "takes"
-  | "templates"
-  | "speakers"
   | "captions"
-  | "splitExport"
-  | "bundle"
-  | "batch"
-  | "autoCut"
-  | "showNotes"
   | "cleanup"
-  | "highlights"
   | "effect"
   | "introOutro"
   | "convert"
-  | "merge"
-  | "align"
-  | "record";
+  | "merge";
 
 /** 有參數的對話框；沒列在這裡的就是沒有參數。 */
 export interface DialogPropMap {
   settings: { focus?: SettingsFocus };
   convert: { paths?: string[] };
-  record: { mode: "new" | "retake"; range?: { startMs: number; endMs: number } | null };
   render: { range?: { startMs: number; endMs: number } | null; reel?: ReelRange[] | null; reelBed?: string | null };
-  verify: { outPath: string | null; outDurationMs: number | null };
-  style: { startMs: number; endMs: number };
   effect: { specId: string; initial?: Record<string, number | string | boolean>; range?: { startMs: number; endMs: number } | null };
   palette: { query?: string };
 }

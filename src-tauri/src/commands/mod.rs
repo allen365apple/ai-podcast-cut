@@ -1,9 +1,6 @@
 // 最後更新：2026-12-26 04:40（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：新增讀取聲音資料的指令
-//! 最後更新：2026-12-25 21:45（台北時間）
-//! 誰幫忙的：Claude Code（Claude Opus 5.6）
-//! 修改摘要：新增 local_asr_align 指令
 //! Tauri command 薄層：`AppState` + 設定 / ffmpeg / 媒體 / 專案 / 開啟路徑。
 use std::path::PathBuf;
 use std::collections::HashMap;

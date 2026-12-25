@@ -1,13 +1,11 @@
-// 最後更新：2026-12-26 00:49（台北時間）
+// 最後更新：2026-12-26 04:42（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：章節跟著專案存檔
+// 修改摘要：拿掉已經停用的功能
 // 專案檔 ↔ 執行期 store 的橋：存檔時把候選 / 決策併進 analysis[mediaId]；載入時還原。
 import type { Paste } from "../analysis/edl/arrange";
 import type { CleanupSpec } from "../analysis/cleanup";
 import type { NoisePrint } from "../analysis/levels";
 import { sanitizeNoisePrint } from "../project/sanitize";
-import type { ReelRange } from "../analysis/reel";
-import type { ShowNotes } from "../analysis/shownotes";
 import { normalizeOutline, transcriptKey, type Outline } from "../analysis/outline";
 import { activeCuts } from "../analysis/cuts";
 import type { AudioEffect } from "../analysis/effects";
@@ -28,8 +26,6 @@ import {
 import type { Candidate, DecisionMap, Marker, SplitPoint, Transcript } from "../analysis/types";
 import type { MediaAnalysisV1 } from "../project/format";
 import { useCleanup } from "../store/cleanup";
-import { useHighlights } from "../store/highlights";
-import { useShowNotes } from "../store/showNotes";
 import { outlineOf, useOutline } from "../store/outline";
 import { useDecisions } from "../store/decisions";
 import { useTranscript } from "../store/transcript";
@@ -49,10 +45,6 @@ export interface StoredAnalysis extends MediaAnalysisV1 {
   cleanup?: CleanupSpec;
   /** 噪音樣本（量測值，不進 undo）。 */
   noisePrint?: NoisePrint;
-  /** 精華片段（要串成預告的那幾段；不進 undo）。 */
-  highlights?: ReelRange[];
-  /** 節目筆記（產出物，不進 undo）。 */
-  showNotes?: ShowNotes;
   /** AI 分好的章節（不進 undo）。 */
   outline?: Outline;
   transcribedAt?: string;
@@ -63,10 +55,8 @@ export function enrichAnalysis(analysis: Record<string, MediaAnalysisV1>): Recor
   const ts = useTranscript.getState();
   const d = useDecisions.getState();
   const cl = useCleanup.getState();
-  const hl = useHighlights.getState();
-  const sn = useShowNotes.getState();
   const out: Record<string, MediaAnalysisV1> = { ...analysis };
-  const ids = new Set([...Object.keys(analysis), ...Object.keys(ts.byMedia), ...Object.keys(d.candidates), ...Object.keys(d.effects), ...Object.keys(d.splits), ...Object.keys(d.pastes), ...Object.keys(d.markers), ...Object.keys(d.overlays), ...Object.keys(d.speakers), ...Object.keys(cl.byMedia), ...Object.keys(hl.byMedia), ...Object.keys(sn.byMedia)]);
+  const ids = new Set([...Object.keys(analysis), ...Object.keys(ts.byMedia), ...Object.keys(d.candidates), ...Object.keys(d.effects), ...Object.keys(d.splits), ...Object.keys(d.pastes), ...Object.keys(d.markers), ...Object.keys(d.overlays), ...Object.keys(d.speakers), ...Object.keys(cl.byMedia)]);
   for (const id of ids) {
     const rec: StoredAnalysis = { ...(analysis[id] as StoredAnalysis | undefined) };
     if (ts.byMedia[id]) rec.transcript = ts.byMedia[id];
@@ -88,15 +78,11 @@ export function enrichAnalysis(analysis: Record<string, MediaAnalysisV1>): Recor
     else delete rec.cleanup;
     if (cl.noisePrint[id]) rec.noisePrint = cl.noisePrint[id];
     else delete rec.noisePrint;
-    if (hl.byMedia[id]?.length) rec.highlights = hl.byMedia[id];
-    else delete rec.highlights;
-    if (sn.byMedia[id]) rec.showNotes = sn.byMedia[id];
-    else delete rec.showNotes;
     const outline = outlineOf(id);
     if (outline) rec.outline = outline;
     else delete rec.outline;
     // 沒逐字稿也可能有人工剪輯 / 效果 / 切點（未分析就手動剪）
-    if (rec.transcript || rec.candidates?.length || rec.effects?.length || rec.splits?.length || rec.pastes?.length || rec.markers?.length || rec.overlays?.length || rec.speakers?.list.length || rec.cleanup || rec.noisePrint || rec.highlights?.length || rec.showNotes) out[id] = rec;
+    if (rec.transcript || rec.candidates?.length || rec.effects?.length || rec.splits?.length || rec.pastes?.length || rec.markers?.length || rec.overlays?.length || rec.speakers?.list.length || rec.cleanup || rec.noisePrint) out[id] = rec;
   }
   return out;
 }
@@ -125,8 +111,6 @@ export function restoreDecisions(mediaId: string, rec: StoredAnalysis | undefine
 
   useCleanup.getState().load(mediaId, sanitizeCleanup(rec?.cleanup, r) ?? null);
   useCleanup.getState().loadNoisePrint(mediaId, sanitizeNoisePrint(rec?.noisePrint, r) ?? null);
-  useHighlights.getState().load(mediaId, Array.isArray(rec?.highlights) ? rec.highlights : []);
-  useShowNotes.getState().load(mediaId, rec?.showNotes ?? null);
   useOutline.getState().load(mediaId, storedOutline(rec));
 
   const speakers = sanitizeSpeakers(rec?.speakers, r);

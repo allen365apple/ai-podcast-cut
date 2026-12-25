@@ -1,3 +1,6 @@
+// 最後更新：2026-12-26 04:42（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：拿掉已經停用的功能
 import { useEffect, type ComponentType } from "react";
 import { selectActiveMedia, useProject } from "../store/project";
 import { useDialogs, type DialogId } from "../store/dialogs";
@@ -25,29 +28,12 @@ const REG: Record<DialogId, { comp: AnyComp; needs: Needs }> = {
   shortcuts: { comp: dlg(() => import("../dialogs/ShortcutsHelp")), needs: "none" },
   palette: { comp: dlg(() => import("./CommandPalette")), needs: "none" },
   render: { comp: dlg(() => import("../dialogs/RenderDialog")), needs: "media" },
-  verify: { comp: dlg(() => import("../dialogs/VerifyDialog")), needs: "media" },
-  separate: { comp: dlg(() => import("../dialogs/SeparateDialog")), needs: "media" },
-  sync: { comp: dlg(() => import("../dialogs/SyncDialog")), needs: "none" },
-  highlight: { comp: dlg(() => import("../dialogs/HighlightDialog")), needs: "media" },
-  prompts: { comp: dlg(() => import("../dialogs/PromptsDialog")), needs: "none" },
-  fillers: { comp: dlg(() => import("../dialogs/FillersDialog")), needs: "none" },
-  takes: { comp: dlg(() => import("../dialogs/TakesDialog")), needs: "none" },
-  templates: { comp: dlg(() => import("../dialogs/TemplateDialog")), needs: "none" },
-  speakers: { comp: dlg(() => import("../dialogs/SpeakersDialog")), needs: "none" },
   captions: { comp: dlg(() => import("../dialogs/CaptionsDialog")), needs: "none" },
-  splitExport: { comp: dlg(() => import("../dialogs/SplitExportDialog")), needs: "none" },
-  bundle: { comp: dlg(() => import("../dialogs/BundleDialog")), needs: "none" },
-  batch: { comp: dlg(() => import("../dialogs/BatchDialog")), needs: "none" },
-  autoCut: { comp: dlg(() => import("../dialogs/AutoCutDialog")), needs: "media" },
-  showNotes: { comp: dlg(() => import("../dialogs/ShowNotesDialog")), needs: "media" },
   cleanup: { comp: dlg(() => import("../dialogs/CleanupDialog")), needs: "media" },
-  highlights: { comp: dlg(() => import("../dialogs/HighlightsDialog")), needs: "media" },
   effect: { comp: dlg(() => import("../dialogs/EffectDialog")), needs: "media" },
   introOutro: { comp: dlg(() => import("../dialogs/IntroOutroDialog")), needs: "media" },
   convert: { comp: dlg(() => import("../dialogs/ConvertDialog")), needs: "none" },
   merge: { comp: dlg(() => import("../dialogs/MergeDialog")), needs: "none" },
-  align: { comp: dlg(() => import("../dialogs/AlignDialog")), needs: "media" },
-  record: { comp: dlg(() => import("../dialogs/RecordDialog")), needs: "none" },
 };
 
 export default function DialogHost() {

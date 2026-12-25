@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 00:38（台北時間）
+// 最後更新：2026-12-26 04:43（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：不登記精簡版拿掉的指令
+// 修改摘要：停用的指令已經搬走，不用再過濾
 import { errMessage } from "../api";
 import { t } from "../i18n";
 import { setLocalAsrNotReadyHandler } from "../pipeline/localAsrReady";
@@ -8,7 +8,6 @@ import { openSettings } from "./appActions";
 import { toast } from "../ui";
 import { installCommandReactivity } from "./guards";
 import { registerCommands, setCommandHost } from "./registry";
-import { HIDDEN_COMMANDS } from "./lean";
 import { CORE_COMMANDS } from "./core";
 import { EFFECT_COMMANDS } from "./effectCommands";
 import { CLIP_COMMANDS } from "./clipCommands";
@@ -44,7 +43,7 @@ export function installCommands(): () => void {
     // 音色 / 動態 / 空間 / 時間（EQ / 壓縮 / 回音 / 殘響 / 反轉 / 變調）
     ...TONE_SPECS.flatMap((s) => registerEffectSpec(s)),
   ];
-  registerCommands(all.filter((c) => !HIDDEN_COMMANDS.has(c.id)));
+  registerCommands(all);
   return installCommandReactivity();
 }
 

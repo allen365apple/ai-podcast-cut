@@ -1,3 +1,6 @@
+// 最後更新：2026-12-26 04:42（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：拿掉命令列工具；package.json 拿掉它的指令
 <!--
 最後更新：2026-12-26 03:20（台北時間）
 誰幫忙的：Claude Code（Claude Opus 5.6）
@@ -402,24 +405,6 @@ AI Podcast / 音訊智慧剪輯桌面工具（Tauri 2 + React 18），也有 CLI
 專案存成 `*.aicut.json`（含逐字稿、候選、決策、效果、AI 判讀快取）；同一個音檔重開會沿用快取，不重跑 ASR。`F1` 看完整快捷鍵；`Ctrl+K` 搜任何功能。
 
 > 中文輸入法開著時字母快捷鍵會被輸入法接走，切到英數模式即可；所有動作也都有按鈕與右鍵。
-
-## CLI
-
-```bash
-npm run cli:build                                   # 打包成 dist-cli/aicut.mjs（單檔，Node 20+）
-node dist-cli/aicut.mjs transcribe ep12.m4a         # 逐字稿（--json out.json 存原始 JSON）
-node dist-cli/aicut.mjs analyze ep12.m4a --judge --project ep12.aicut.json   # 規則 + AI 判讀，存成專案給 App 微調
-node dist-cli/aicut.mjs cut ep12.m4a --judge -o ep12_cut.mp3               # 一路到輸出
-node dist-cli/aicut.mjs cut --project ep12.aicut.json                      # 沿用 App 存的決策 / 手動剪輯 / 效果
-node dist-cli/aicut.mjs separate song.mp3 --format wav                     # 去人聲：song_vocals.wav / song_accompaniment.wav
-node dist-cli/aicut.mjs beats song.mp3                                     # BPM / 拍點（--bars 列小節線）
-node dist-cli/aicut.mjs style song.mp3 "acoustic guitar" --from 30 --to 60   # 曲風轉換（--strength 貼近度 0–1）
-node dist-cli/aicut.mjs verify ep12.m4a ep12_cut.mp3                       # ASR 驗收（有漏字 / 該剪沒剪 → exit code 2，可接 CI）
-```
-
-金鑰：`--key`、環境變數 `AICUT_TTLS_API_KEY`、或專案根目錄 `.env.local`；不會印出、不寫進任何輸出。
-
-**CLI 與 App 的差別**（`cut --project` 會逐項提醒，不會安靜地少東西）：CLI 的剪接器是 ffmpeg 的 `atrim` + `concat`，所以只做全域 loudnorm（沒有逐段平衡）、**不會混入配樂 / 音效**、**不會寫章節**。專案裡有這些東西時 CLI 會出聲說它跳過了什麼；需要完整成品請用 App 輸出。切點、手動剪輯、效果與決策則完全沿用。
 
 ## 開發
 

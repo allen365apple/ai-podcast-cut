@@ -1,25 +1,17 @@
-// 最後更新：2026-12-26 04:20（台北時間）
+// 最後更新：2026-12-26 04:42（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：復原、分割、吸附、縮放搬到時間軸上方的工具列；S 也能分割
+// 修改摘要：拿掉已經停用的功能
 import {
   ArchiveRestore,
   ArrowLeftToLine,
   ArrowRightToLine,
   AppWindow,
   PanelTop,
-  AudioLines,
-  BookMarked,
-  ClipboardCheck,
   Captions,
-  Check,
   ChevronsLeft,
   ChevronsRight,
-  Clipboard,
-  ClipboardPaste,
   Cog,
-  Copy,
   Crop,
-  Download,
   FileMusic,
   FilePlus,
   FileText,
@@ -30,57 +22,39 @@ import {
   Keyboard,
   Languages,
   Layers,
-  LayoutTemplate,
-  Link2,
-  ListChecks,
   ListTree,
   Magnet,
-  MessageSquareOff,
-  Mic,
-  MicOff,
-  Move,
   MoveHorizontal,
   Music,
-  Package,
   Palette,
   Play,
   Redo2,
-  Repeat,
   Save,
   Scissors,
-  ScissorsLineDashed,
-  ScrollText,
   Search,
   Share2,
-  ShieldCheck,
   SkipBack,
   SkipForward,
   Slice,
-  MessageSquare,
   SquareDashed,
-  Star,
   Undo2,
-  Users,
   Volume2,
   VolumeX,
   ScanText,
-  Zap,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
 import { LANGUAGES, useLang } from "../i18n";
 import { playAround, playRange, seekTo, togglePlayback } from "../preview/playerRef";
-import { useAssistant } from "../store/assistant";
 import { useDecisions } from "../store/decisions";
 import { openDialog, useDialogs } from "../store/dialogs";
 import { usePlayback } from "../store/playback";
 import { useProject } from "../store/project";
 import { useSettings } from "../store/settings";
 import { activeRange, useTimeline } from "../store/timeline";
-import { useUi, type Density, type RailTab } from "../store/ui";
+import { useUi, type Density } from "../store/ui";
 import { useTheme } from "../theme";
 import { THEMES } from "../themes";
-import { useHighlights } from "../store/highlights";
 import { keepOnlySelection, selectionHasCut } from "../timeline/selectionActions";
 import { keepOnlyClips, stepEditPoint } from "../timeline/clipActions";
 import { toast } from "../ui";
@@ -88,9 +62,9 @@ import { canSwitchWindow, isAppWindow } from "../web/window";
 import { t } from "../i18n";
 import * as A from "./appActions";
 import { withUndoToast } from "./undoToast";
-import { activeId, needsAnalysis, needsAnyMedia, needsClaude, needsHistory, needsIdle, needsMedia, needsNotAnalyzing, needsClipsOrRange, needsSelectedCandidate, needsSelection, needsTwoMedia } from "./guards";
+import { needsAnalysis, needsHistory, needsIdle, needsMedia, needsNotAnalyzing, needsClipsOrRange, needsSelection } from "./guards";
 import { OK } from "./registry";
-import type { Command, Enabled } from "./types";
+import type { Command } from "./types";
 
 /**
  * 核心指令表：檔案 / 編輯 / 選取 / 播放 / 檢視 / 工具 / AI / 說明。
@@ -99,27 +73,10 @@ import type { Command, Enabled } from "./types";
  * 快捷鍵寫在這裡就是唯一的一份：hotkeys.ts 派發、ShortcutsHelp 列表、tooltip 都從這裡讀。
  */
 
-function both(...fs: (() => Enabled)[]): () => Enabled {
-  return () => {
-    for (const f of fs) {
-      const r = f();
-      if (!r.ok) return r;
-    }
-    return OK;
-  };
-}
-
 function baseName(p: string): string {
   return p.split(/[\\/]/).pop() ?? p;
 }
 
-const RAIL_TABS: { id: RailTab; title: string; icon: typeof ListChecks }[] = [
-  { id: "decisions", title: "側欄：決策", icon: ListChecks },
-  { id: "index", title: "側欄：索引", icon: ListTree },
-  { id: "history", title: "側欄：歷史", icon: History },
-  { id: "assistant", title: "側欄：AI 助手", icon: MessageSquare },
-  { id: "verify", title: "側欄：驗收", icon: ShieldCheck },
-];
 
 const DENSITIES: { id: Density; title: string }[] = [
   { id: "compact", title: "緊湊" },
@@ -152,22 +109,6 @@ export const CORE_COMMANDS: Command[] = [
   { id: "file.saveAs", title: "另存專案…", group: "file", section: "檔案", icon: Save, shortcuts: ["Ctrl+Shift+S"], enabled: () => OK, run: () => A.saveProject({ as: true }) },
   { id: "file.export", title: "輸出", group: "file", section: "輸出", icon: FileMusic, shortcuts: ["Ctrl+E"], surfaces: ["menu", "palette", "toolbar", "simple"], simple: true, simpleLabel: "輸出 mp3", simpleHint: "把剪好的結果存成 mp3 檔", simpleOrder: 8, keywords: ["export", "render"], enabled: needsMedia, run: () => A.openRender(null) },
   { id: "file.convert", title: "轉檔・抽聲軌…", group: "file", section: "輸出", icon: FileMusic, surfaces: ["menu", "palette", "simple"], simple: true, simpleLabel: "轉檔", simpleHint: "把音檔或影片換成 mp3 / wav / flac…，幾個一起選就是批次", keywords: ["convert", "transcode", "extract", "batch", "flac", "opus"], enabled: () => OK, run: () => openDialog("convert", {}) },
-  { id: "record.new", title: "錄音…", group: "file", section: "檔案", icon: Mic, surfaces: ["menu", "palette", "simple"], simple: true, simpleLabel: "錄音", simpleHint: "用麥克風先錄一段，錄完直接剪", keywords: ["record", "mic", "microphone"], enabled: () => OK, run: () => openDialog("record", { mode: "new" }) },
-  {
-    id: "record.retake",
-    title: "重錄這句（選取範圍）",
-    group: "edit",
-    section: "錄音",
-    icon: Mic,
-    surfaces: ["menu", "palette", "context", "simple"],
-    simple: true,
-    simpleLabel: "重錄這句",
-    simpleHint: "選一段講壞的，聽一次再錄，新錄的會自動塞回去",
-    simpleOrder: 7,
-    keywords: ["retake", "punch in", "redub", "re-record"],
-    enabled: needsSelection,
-    run: () => openDialog("record", { mode: "retake", range: activeRange() }),
-  },
   { id: "file.merge", title: "合併檔案…", group: "file", section: "輸出", icon: Layers, surfaces: ["menu", "palette", "simple"], simple: true, simpleLabel: "合併檔案", simpleHint: "把幾個音檔接成一個", keywords: ["merge", "join", "concat", "append"], enabled: () => OK, run: () => openDialog("merge") },
   {
     id: "file.exportRange",
@@ -206,11 +147,8 @@ export const CORE_COMMANDS: Command[] = [
       toast.info(next ? t("輸出時會逐段平衡音量") : t("輸出時不做逐段平衡"));
     },
   },
-  { id: "file.splitExport", title: "依章節分割輸出（一次錄多集）", group: "file", section: "交付", icon: Scissors, enabled: needsMedia, run: () => openDialog("splitExport") },
   { id: "file.importTranscript", title: "匯入逐字稿（SRT / VTT）…", group: "file", section: "檔案", icon: FileText, keywords: ["import", "srt", "vtt", "subtitle", "transcript"], enabled: needsNotAnalyzing, run: () => void A.importTranscript() },
   { id: "file.captions", title: "字幕與逐字稿（SRT / VTT / Markdown）", group: "file", section: "交付", icon: Captions, enabled: needsAnalysis, run: () => openDialog("captions") },
-  { id: "file.bundle", title: "發布包（音檔＋字幕＋筆記＋章節）", group: "file", section: "交付", icon: Package, enabled: needsMedia, run: () => openDialog("bundle") },
-  { id: "file.verify", title: "輸出驗收", group: "file", section: "交付", icon: ShieldCheck, enabled: needsMedia, run: () => A.openVerify() },
 
   // ---- 編輯 ----
   { id: "edit.undo", title: "復原", group: "edit", section: "歷史", icon: Undo2, shortcuts: ["Ctrl+Z"], surfaces: ["menu", "palette", "simple"], simple: true, enabled: () => needsHistory("undo"), run: () => useDecisions.getState().undo() },
@@ -267,18 +205,7 @@ export const CORE_COMMANDS: Command[] = [
   { id: "edit.blade", title: "在播放線切一刀", group: "edit", section: "剪輯", icon: Slice, shortcuts: ["Ctrl+B", "B", "S"], enabled: needsMedia, run: () => A.bladeWithToast() },
   { id: "edit.trimStart", title: "剪掉播放線前面（到上一刀）", group: "edit", section: "剪輯", icon: ArrowLeftToLine, shortcuts: ["Ctrl+[", "Q", "Ctrl+Shift+["], keywords: ["trim start", "ripple"], enabled: needsMedia, run: () => A.cutToEditPointWithToast("before") },
   { id: "edit.trimEnd", title: "剪掉播放線後面（到下一刀）", group: "edit", section: "剪輯", icon: ArrowRightToLine, shortcuts: ["Ctrl+]", "W", "Ctrl+Shift+]"], keywords: ["trim end", "ripple"], enabled: needsMedia, run: () => A.cutToEditPointWithToast("after") },
-  { id: "edit.cutClipboard", title: "剪下選取", group: "edit", section: "剪貼簿", icon: Clipboard, shortcuts: ["Ctrl+X"], enabled: needsSelection, run: () => A.cutToClipboard() },
-  { id: "edit.copy", title: "複製選取", group: "edit", section: "剪貼簿", icon: Copy, shortcuts: ["Ctrl+C"], enabled: needsSelection, run: () => A.copyToClipboardAction() },
-  { id: "edit.paste", title: "貼到播放線", group: "edit", section: "剪貼簿", icon: ClipboardPaste, shortcuts: ["Ctrl+V"], enabled: needsMedia, run: () => A.pasteAtPlayheadAction() },
-  { id: "edit.move", title: "把選取搬到播放線（剪下 + 貼上）", group: "edit", section: "剪貼簿", icon: Move, shortcuts: ["Ctrl+Shift+V"], enabled: needsSelection, run: () => A.moveToPlayheadAction() },
   { id: "edit.marker", title: "在播放線下標記", group: "edit", section: "標記", icon: Flag, shortcuts: ["M"], enabled: needsMedia, run: () => A.addMarkerAtPlayhead("standard") },
-  { id: "edit.chapter", title: "在播放線下章節", group: "edit", section: "標記", icon: BookMarked, shortcuts: ["Shift+M"], enabled: needsMedia, run: () => A.addMarkerAtPlayhead("chapter") },
-  { id: "edit.todo", title: "在播放線下待辦", group: "edit", section: "標記", icon: Check, shortcuts: ["Alt+M"], enabled: needsMedia, run: () => A.addMarkerAtPlayhead("todo") },
-  { id: "edit.accept", title: "接受選取的候選", group: "edit", section: "候選", icon: Check, shortcuts: ["A"], enabled: needsSelectedCandidate, run: () => A.decideSelected("accepted") },
-  { id: "edit.reject", title: "拒絕選取的候選", group: "edit", section: "候選", icon: MessageSquareOff, shortcuts: ["R"], enabled: needsSelectedCandidate, run: () => A.decideSelected("rejected") },
-  { id: "edit.previewCandidate", title: "預聽選取的候選", group: "edit", section: "候選", icon: Play, shortcuts: ["P"], enabled: needsSelectedCandidate, run: () => A.previewSelected() },
-  { id: "edit.prevCandidate", title: "上一個候選", group: "edit", section: "候選", icon: ChevronsLeft, shortcuts: ["["], enabled: needsMedia, run: () => A.stepCandidate(-1) },
-  { id: "edit.nextCandidate", title: "下一個候選", group: "edit", section: "候選", icon: ChevronsRight, shortcuts: ["]"], enabled: needsMedia, run: () => A.stepCandidate(1) },
 
   // ---- 選取 ----
   { id: "select.all", title: "全選", group: "select", section: "選取", icon: SquareDashed, shortcuts: ["Ctrl+A"], simple: true, enabled: needsMedia, run: () => A.selectAll() },
@@ -295,25 +222,7 @@ export const CORE_COMMANDS: Command[] = [
   { id: "select.nextEdit", title: "下一刀", group: "select", section: "導覽", icon: ChevronsRight, shortcuts: ["Down"], enabled: needsMedia, run: () => stepEditPoint(1) },
   { id: "select.prevMarker", title: "上一個標記", group: "select", section: "導覽", icon: Flag, shortcuts: ["Alt+[", "Shift+Up"], enabled: needsMedia, run: () => A.stepMarker(-1) },
   { id: "select.nextMarker", title: "下一個標記", group: "select", section: "導覽", icon: Flag, shortcuts: ["Alt+]", "Shift+Down"], enabled: needsMedia, run: () => A.stepMarker(1) },
-  { id: "select.prevSpeaker", title: "上一個換人處", group: "select", section: "導覽", icon: Users, shortcuts: ["Alt+Shift+["], enabled: needsMedia, run: () => A.stepSpeaker(-1) },
-  { id: "select.nextSpeaker", title: "下一個換人處", group: "select", section: "導覽", icon: Users, shortcuts: ["Alt+Shift+]"], enabled: needsMedia, run: () => A.stepSpeaker(1) },
   { id: "select.find", title: "在逐字稿裡找字", group: "select", section: "導覽", icon: Search, shortcuts: ["Ctrl+F"], keywords: ["find", "search"], enabled: needsAnalysis, run: () => useUi.getState().setTranscriptSearch(true) },
-  {
-    id: "select.highlight",
-    title: "加進精華片段（之後可以串成一支預告）",
-    group: "select",
-    section: "精華",
-    icon: Star,
-    surfaces: ["menu", "palette", "context"],
-    enabled: needsSelection,
-    run: () => {
-      const id = activeId();
-      const sel = activeRange();
-      if (!id || !sel) return;
-      useHighlights.getState().add(id, sel.startMs, sel.endMs);
-      toast.success(t("已加進精華片段（共 {n} 段）").replace("{n}", String(useHighlights.getState().list(id).length)));
-    },
-  },
 
   // ---- 播放 ----
   { id: "playback.toggle", title: "播放 / 暫停", group: "playback", section: "播放", icon: Play, shortcuts: ["Space"], simple: true, enabled: needsMedia, run: () => togglePlayback() },
@@ -333,9 +242,7 @@ export const CORE_COMMANDS: Command[] = [
       if (sel) playRange(sel.startMs, sel.endMs, { skip: true, loop: useTimeline.getState().loopSelection });
     },
   },
-  { id: "playback.loop", title: "循環播放", group: "playback", section: "播放", icon: Repeat, shortcuts: ["Ctrl+/"], surfaces: ["menu", "palette", "context"], checked: () => useTimeline.getState().loopSelection, enabled: needsMedia, run: () => useTimeline.getState().toggleLoop() },
   { id: "playback.around", title: "試聽播放線前後（各 2 秒）", group: "playback", section: "播放", icon: Play, shortcuts: ["/"], enabled: needsMedia, run: () => playAround() },
-  { id: "playback.skip", title: "跳過剪掉的段落", group: "playback", section: "播放", icon: SkipForward, checked: () => usePlayback.getState().skipEnabled, enabled: needsMedia, run: () => usePlayback.getState().toggleSkip() },
   { id: "playback.home", title: "跳到開頭", group: "playback", section: "跳轉", icon: SkipBack, shortcuts: ["Home"], enabled: needsMedia, run: () => seekTo(0) },
   { id: "playback.end", title: "跳到結尾", group: "playback", section: "跳轉", icon: SkipForward, shortcuts: ["End"], enabled: needsMedia, run: () => seekTo(Number.MAX_SAFE_INTEGER) },
   { id: "playback.shuttle", title: "轉盤：倒退 / 停 / 前進", group: "playback", section: "跳轉", icon: MoveHorizontal, shortcuts: ["J", "K", "L"], shortcutManual: true, surfaces: [], enabled: needsMedia, run: () => {} },
@@ -343,19 +250,7 @@ export const CORE_COMMANDS: Command[] = [
   // ---- 檢視 ----
   { id: "view.snap", title: "吸附", group: "view", section: "波形", icon: Magnet, shortcuts: ["N"], checked: () => useTimeline.getState().snap.enabled, enabled: () => OK, run: () => A.toggleSnapWithToast() },
   { id: "view.skim", title: "滑過波形就聽得到（skimming）開關", group: "view", section: "波形", icon: Volume2, shortcuts: ["Shift+S"], checked: () => useTimeline.getState().skim, enabled: () => OK, run: () => useTimeline.getState().toggleSkim() },
-  { id: "view.beats", title: "顯示拍線", group: "view", section: "波形", icon: Music, checked: () => useTimeline.getState().showBeats, enabled: () => (useTimeline.getState().beatGrid ? OK : { ok: false, why: "這個檔案沒有偵測到拍子" }), run: () => useTimeline.getState().toggleBeats() },
   { id: "view.loudness", title: "顯示響度（即時表 + 整集形狀）", group: "view", section: "波形", icon: Volume2, keywords: ["loudness", "lufs", "meter", "quiet"], checked: () => useTimeline.getState().showLoudness, enabled: () => OK, run: () => useTimeline.getState().toggleLoudness() },
-  {
-    id: "view.spectrogram",
-    title: "波形 / 頻譜 / 疊合",
-    group: "view",
-    section: "波形",
-    icon: AudioLines,
-    keywords: ["spectrogram", "spectrum", "frequency"],
-    checked: () => useTimeline.getState().viewMode !== "wave",
-    enabled: needsMedia,
-    run: () => useTimeline.getState().cycleViewMode(),
-  },
   { id: "view.follow", title: "跟隨播放線：翻頁 / 置中 / 關", group: "view", section: "波形", icon: MoveHorizontal, enabled: () => OK, run: () => usePlayback.getState().cycleFollow() },
   { id: "view.zoomIn", title: "放大", group: "view", section: "縮放", icon: ZoomIn, shortcuts: ["Ctrl+=", "Ctrl+Shift+="], simple: true, enabled: needsMedia, run: () => useTimeline.getState().zoomBy(1.25) },
   { id: "view.zoomOut", title: "縮小", group: "view", section: "縮放", icon: ZoomOut, shortcuts: ["Ctrl+-"], simple: true, enabled: needsMedia, run: () => useTimeline.getState().zoomBy(0.8) },
@@ -375,29 +270,7 @@ export const CORE_COMMANDS: Command[] = [
         } satisfies Command,
       ]
     : []),
-  ...RAIL_TABS.map<Command>((x) => ({
-    id: `view.rail.${x.id}`,
-    title: x.title,
-    group: "view",
-    section: "側欄",
-    icon: x.icon,
-    checked: () => useUi.getState().railOpen && useUi.getState().tab === x.id,
-    enabled: () => OK,
-    run: () => useUi.getState().toggleTab(x.id),
-  })),
   { id: "view.railToggle", title: "章節", group: "view", section: "側欄", icon: ListTree, checked: () => useUi.getState().railOpen, enabled: () => OK, run: () => useUi.getState().setRailOpen(!useUi.getState().railOpen) },
-  {
-    id: "view.mode.toggle",
-    title: "切換簡易 / 專業模式",
-    group: "view",
-    section: "側欄",
-    icon: LayoutTemplate,
-    simple: true,
-    keywords: ["simple", "pro", "mode"],
-    checked: () => useUi.getState().mode === "pro",
-    enabled: () => OK,
-    run: () => useUi.getState().toggleMode(),
-  },
   ...DENSITIES.map<Command>((d) => ({
     id: `view.density.${d.id}`,
     title: d.title,
@@ -445,20 +318,9 @@ export const CORE_COMMANDS: Command[] = [
   },
 
   // ---- 工具 ----
-  { id: "tool.fillers", title: "贅字管理（依詞整群處理）", group: "tool", section: "這一集", icon: MessageSquareOff, enabled: () => OK, run: () => openDialog("fillers") },
-  { id: "tool.takes", title: "替代 take（同一句講了好幾次）", group: "tool", section: "這一集", icon: Layers, enabled: needsAnalysis, run: () => openDialog("takes") },
-  { id: "tool.speakers", title: "講者（誰講了多久 / 改名 / 手動指派）", group: "tool", section: "這一集", icon: Users, enabled: () => OK, run: () => openDialog("speakers") },
-  { id: "tool.sync", title: "同步麥克風", group: "tool", section: "這一集", icon: Link2, enabled: needsTwoMedia, run: () => openDialog("sync") },
-  { id: "tool.align", title: "對齊（Guide / Dub：補錄對回原位、漂移、疊錄）", group: "tool", section: "這一集", icon: Link2, keywords: ["align", "vocalign", "dtw", "adr", "drift", "double"], enabled: needsTwoMedia, run: () => openDialog("align") },
-  { id: "tool.batch", title: "批次處理（多集一次跑完）", group: "tool", section: "跨集", icon: Layers, enabled: needsAnyMedia, run: () => openDialog("batch") },
-  { id: "tool.templates", title: "專案範本（開場 / 片尾 / 目標響度）", group: "tool", section: "跨集", icon: LayoutTemplate, enabled: () => OK, run: () => openDialog("templates") },
-  { id: "tool.prompts", title: "提示詞", group: "tool", section: "設定", icon: ScrollText, enabled: () => OK, run: () => openDialog("prompts") },
   { id: "tool.settings", title: "設定", group: "tool", section: "設定", icon: Cog, shortcuts: ["Ctrl+,"], keywords: ["settings", "preferences"], enabled: () => OK, run: () => A.openSettings() },
 
   // ---- AI ----
-  { id: "ai.assistant", title: "AI 助手", group: "ai", section: "AI", icon: MessageSquare, checked: () => useAssistant.getState().open, enabled: () => OK, run: () => useAssistant.getState().toggle() },
-  { id: "ai.judge", title: "AI 判讀（剪輯＋審核）", group: "ai", section: "這一集", icon: ClipboardCheck, enabled: both(needsAnalysis, needsClaude), run: () => A.judgeActive() },
-  { id: "ai.autoCut", title: "自動剪", group: "ai", section: "這一集", icon: ScissorsLineDashed, surfaces: ["menu", "palette", "toolbar"], enabled: needsMedia, run: () => openDialog("autoCut") },
   {
     id: "ai.analyze",
     title: "語音辨識",
@@ -484,24 +346,6 @@ export const CORE_COMMANDS: Command[] = [
     },
   },
   {
-    // 安裝面板一直在（設定 → 逐字稿），但只有知道它在那裡的人找得到。
-    // 第一次用的人是從「自動剪掉贅字」失敗才知道有這件事的，那時候他要的是
-    // 「怎麼裝」，不是「哪個分頁」。
-    id: "ai.localAsrSetup",
-    title: "安裝本機語音辨識（faster-whisper）…",
-    group: "ai",
-    section: "聲音",
-    icon: Download,
-    surfaces: ["menu", "palette", "simple"],
-    simple: true,
-    simpleLabel: "安裝語音辨識",
-    simpleHint: "沒有逐字稿檔時用它聽出文字；第一次用要先裝",
-    keywords: ["install", "whisper", "faster-whisper", "asr", "setup", "python"],
-    enabled: () => OK,
-    run: () => A.openSettings("asr"),
-  },
-  { id: "ai.separate", title: "去人聲", group: "ai", section: "聲音", icon: MicOff, enabled: needsMedia, run: () => openDialog("separate") },
-  {
     id: "ai.music.introOutro",
     title: "加片頭 / 片尾音樂",
     group: "edit",
@@ -516,9 +360,6 @@ export const CORE_COMMANDS: Command[] = [
     enabled: needsMedia,
     run: () => openDialog("introOutro"),
   },
-  { id: "ai.highlight", title: "精華片段", group: "ai", section: "精華", icon: Zap, enabled: needsMedia, run: () => openDialog("highlight") },
-  { id: "ai.highlights", title: "精華合輯（串成一支預告）", group: "ai", section: "精華", icon: Star, enabled: needsMedia, run: () => openDialog("highlights") },
-  { id: "ai.showNotes", title: "節目筆記（摘要 / 章節 / 節錄）", group: "ai", section: "交付", icon: FileText, enabled: needsMedia, run: () => openDialog("showNotes") },
 
   // ---- 說明 ----
   {

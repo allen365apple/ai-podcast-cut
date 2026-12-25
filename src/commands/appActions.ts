@@ -1,17 +1,12 @@
-// 最後更新：2026-12-26 03:20（台北時間）
+// 最後更新：2026-12-26 04:42（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：選取的可以是片段，也可以是一段範圍
+// 修改摘要：拿掉已經停用的功能
 import { api, errMessage } from "../api";
 import { MEDIA_EXTENSIONS } from "../brand";
-import { nextSpeakerChange, speakerAtMs } from "../analysis/speakers";
-import { isActiveState } from "../analysis/types";
 import { t } from "../i18n";
 import { runAnalyze } from "../pipeline/analyze";
-import { runJudge } from "../pipeline/judge";
 import { enrichAnalysis } from "../pipeline/persist";
-import { runRulesFor } from "../pipeline/rules";
-import { runVerify } from "../pipeline/verify";
-import { playRange, seekBy, seekTo } from "../preview/playerRef";
+import { seekBy, seekTo } from "../preview/playerRef";
 import { nextShuttle } from "../preview/shuttle";
 import { defaultProjectFileName } from "../project/format";
 import { useDecisions } from "../store/decisions";
@@ -21,11 +16,9 @@ import { selectActiveMedia, useProject } from "../store/project";
 import { useSettings } from "../store/settings";
 import { useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
-import { useVerify } from "../store/verify";
-import { clipboard, copySelection, cutSelectionToClipboard, moveSelectionToPlayhead, pasteAtPlayhead } from "../timeline/clipboard";
 import { clearSelection, cutSelection, restoreSelection } from "../timeline/selectionActions";
 import { cutClips, cutToEditPoint, selectAllClips, selectClipAt } from "../timeline/clipActions";
-import { bladeAt, currentEdl, liftSelection, seamsOfEdl } from "../timeline/trimActions";
+import { bladeAt, liftSelection } from "../timeline/trimActions";
 import { pickOpenFile, pickSaveFile, toast, uiConfirm } from "../ui";
 import { isWeb } from "../web/env";
 import { earlierProject, isDraftPath } from "../web/session";
@@ -158,100 +151,8 @@ export async function importTranscript(): Promise<void> {
   analyzeWithPreflight(media.id, p);
 }
 
-export function judgeActive(): void {
-  const id = useProject.getState().activeMediaId;
-  if (!id) return;
-  void runJudge(id).catch((e) => toast.error(errMessage(e)));
-}
-
-export function rerunRules(): void {
-  const id = useProject.getState().activeMediaId;
-  if (id) runRulesFor(id, { label: t("調整激進度"), record: true });
-}
-
 export function openRender(range?: { startMs: number; endMs: number } | null): void {
   openDialog("render", { range: range ?? null, reel: null, reelBed: null });
-}
-
-/** 開驗收報告：已有報告就直接看，否則對最近一次輸出跑一次。 */
-export function openVerify(): void {
-  const id = useProject.getState().activeMediaId;
-  if (!id) return;
-  const v = useVerify.getState();
-  const last = v.lastOutput[id] ?? null;
-  // durationMs 交給 runVerify 自己去 probe 成品；這裡不再塞「期望長度」進去（那會讓時長檢查失效）
-  openDialog("verify", { outPath: last?.path ?? v.byMedia[id]?.outPath ?? null, outDurationMs: null });
-  if (!v.byMedia[id] && last) void runVerify(id, { outPath: last.path }).catch(() => {});
-}
-
-/** 輸出完成 → 直接跑 ASR 驗收並開報告（人只要聽機器標出來的可疑處）。 */
-export function startVerify(outPath: string, durationMs: number | null): void {
-  const id = useProject.getState().activeMediaId;
-  if (!id) return;
-  openDialog("verify", { outPath, outDurationMs: durationMs });
-  void runVerify(id, { outPath, outDurationMs: durationMs }).catch(() => {});
-}
-
-// ---- 候選導覽 ----
-
-/** 精準修剪器開著時在接縫之間跳；沒開就回 false 讓 [ ] 回到候選導覽。 */
-function stepSeam(dir: 1 | -1): boolean {
-  const focus = useTimeline.getState().focusSeamMs;
-  if (focus == null) return false;
-  const seams = seamsOfEdl(currentEdl());
-  if (!seams.length) return false;
-  let idx = 0;
-  let best = Infinity;
-  seams.forEach((s, i) => {
-    const d = Math.abs(s.srcBeforeMs - focus);
-    if (d < best) {
-      best = d;
-      idx = i;
-    }
-  });
-  const next = seams[Math.max(0, Math.min(seams.length - 1, idx + dir))];
-  if (next) {
-    useTimeline.getState().setFocusSeam(next.srcBeforeMs);
-    seekTo(Math.max(0, next.srcBeforeMs - 300));
-  }
-  return true;
-}
-
-/** 依時間順序選上一個 / 下一個候選並 seek。 */
-export function stepCandidate(dir: 1 | -1): void {
-  if (stepSeam(dir)) return;
-  const id = useProject.getState().activeMediaId;
-  if (!id) return;
-  const d = useDecisions.getState();
-  const list = d.candidates[id] ?? [];
-  if (!list.length) return;
-  const cur = list.findIndex((c) => d.selectedIds.includes(c.id));
-  let next: number;
-  if (cur < 0) {
-    const now = usePlayback.getState().currentMs;
-    next = dir > 0 ? list.findIndex((c) => c.startMs > now) : list.length - 1;
-    if (next < 0) next = 0;
-  } else next = Math.max(0, Math.min(list.length - 1, cur + dir));
-  const c = list[next];
-  d.select([c.id]);
-  usePlayback.getState().seek(Math.max(0, c.startMs - 300));
-  // 捲進視野交給 DecisionPanel：清單虛擬化之後，那一列可能不在 DOM 裡，querySelector 會落空。
-}
-
-export function decideSelected(state: "accepted" | "rejected"): void {
-  const id = useProject.getState().activeMediaId;
-  const d = useDecisions.getState();
-  if (!id || !d.selectedIds.length) return;
-  d.decide(id, d.selectedIds, state);
-}
-
-export function previewSelected(): void {
-  const id = useProject.getState().activeMediaId;
-  const d = useDecisions.getState();
-  if (!id || !d.selectedIds.length) return;
-  const c = (d.candidates[id] ?? []).find((x) => x.id === d.selectedIds[0]);
-  if (!c) return;
-  playRange(c.startMs - 1000, c.endMs + 1000, { skip: isActiveState(d.decisions[id]?.[c.id]?.state) });
 }
 
 /** Delete：剪掉選取的片段或範圍，後面自動接上。 */
@@ -313,24 +214,6 @@ export function stepMarker(dir: 1 | -1): void {
   if (next) seekTo(next.ms);
 }
 
-export function stepSpeaker(dir: 1 | -1): void {
-  const id = useProject.getState().activeMediaId;
-  if (!id) return;
-  const st = useDecisions.getState().speakers[id];
-  if (!st?.turns.length) {
-    toast.info(t("這一集還沒有講者標籤"));
-    return;
-  }
-  const next = nextSpeakerChange(st.turns, usePlayback.getState().currentMs, dir);
-  if (next == null) {
-    toast.info(dir > 0 ? t("後面沒有換人了") : t("前面沒有換人了"));
-    return;
-  }
-  seekTo(next);
-  const who = st.list.find((x) => x.id === speakerAtMs(st.turns, next))?.label;
-  if (who) toast.info(t("換到 {who}", { who }));
-}
-
 /** 切在播放線正下方，不吸附：線畫在哪裡就切在哪裡。 */
 export function bladeWithToast(): void {
   if (!bladeAt(usePlayback.getState().currentMs)) toast.info(t("這裡切不了"));
@@ -355,26 +238,6 @@ export function liftWithToast(): void {
 export const selectAll = selectAllClips;
 
 export { clearSelection };
-
-// ---- 剪貼簿 ----
-
-export function cutToClipboard(): void {
-  if (!cutSelectionToClipboard()) toast.info(t("先在波形上拖一段"));
-}
-
-export function copyToClipboardAction(): void {
-  if (!copySelection()) toast.info(t("先在波形上拖一段"));
-  else toast.success(t("已複製"));
-}
-
-export function pasteAtPlayheadAction(): void {
-  if (!clipboard()) return toast.info(t("剪貼簿是空的"));
-  if (!pasteAtPlayhead()) toast.error(t("貼不上去：別的音檔，或那一段太短"));
-}
-
-export function moveToPlayheadAction(): void {
-  if (!moveSelectionToPlayhead()) toast.info(t("播放線在選取範圍裡，搬不過去"));
-}
 
 export function openPath(path: string): void {
   void api.openPath(path).catch((e) => toast.error(errMessage(e)));

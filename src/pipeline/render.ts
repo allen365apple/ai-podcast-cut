@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 02:27（台北時間）
+// 最後更新：2026-12-26 04:42（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：剪掉一大塊時接點自動交叉淡化 0.2 秒，總長不變
+// 修改摘要：拿掉已經停用的功能
 // 輸出流程：EDL → 響度單元 / 增益 → RenderPlan → Rust（串流剪接 + loudnorm 兩趟）；進度 / 完成事件回報。
 import { TRUE_PEAK_DBTP } from "../analysis/loudness/compliance";
 import { listen } from "@tauri-apps/api/event";
@@ -36,7 +36,6 @@ import { useCleanup } from "../store/cleanup";
 import { useDecisions } from "../store/decisions";
 import { newJobId, useJobs } from "../store/jobs";
 import { useProject, type MediaItem } from "../store/project";
-import { useVerify } from "../store/verify";
 import { useTranscript } from "../store/transcript";
 import { edlFor } from "./rules";
 
@@ -394,16 +393,6 @@ export async function runRender(mediaId: string, opts: RenderOptions, onProgress
     if (r.dropped?.length) toast.info(t("這個格式寫不進：{items}（成品裡沒有）", { items: r.dropped.join("、") }));
     // 太短的範圍效果沒套（放不下兩端 10 ms 的交叉）—— 不講的話使用者只會覺得「效果沒作用」
     if (built.droppedFx.length) toast.info(t("有 {n} 段效果太短（不到 20 ms）沒有套用", { n: built.droppedFx.length }));
-    // 預覽檔不算「最近一次輸出」：驗收要對的是成品
-    if (r.out_path && !opts.preview && (opts.stem ?? "full") === "full")
-      useVerify.getState().setLastOutput(mediaId, {
-        path: r.out_path,
-        expectedOutMs: built.expectedOutMs,
-        outputLufs: r.output_lufs,
-        outputTp: r.output_tp,
-        targetLufs: opts.targetLufs,
-        fxSpans: built.fxRegions.map((x) => ({ startMs: x.out_start_ms, endMs: x.out_end_ms, correlated: x.correlated })),
-      });
     jobs.upsert({ id: jobId, status: "done", step: t("完成"), pct: 100, message: `${r.out_path ?? ""} · ${r.output_lufs?.toFixed(1) ?? "?"} LUFS`, endedAt: Date.now() });
   } else if (r.error === "已取消") {
     jobs.upsert({ id: jobId, status: "canceled", step: t("已取消"), endedAt: Date.now() });
