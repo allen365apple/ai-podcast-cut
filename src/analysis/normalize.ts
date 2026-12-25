@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 21:45（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：匯入的字幕一則算一句
 // 伺服器 /v1/transcribe 結果 → Transcript（ms、字 id、句子切分）。
 import type { Segment, Sentence, Transcript, VadRegion, Word } from "./types";
 
@@ -6,6 +9,8 @@ export interface ServerTranscript {
   model?: string | null;
   language?: string | null;
   duration_sec: number;
+  /** 匯入的字幕：一則就是一句（字幕常常沒有標點，靠標點與停頓會黏成幾千字的一句）。 */
+  segment_is_sentence?: boolean;
   segments: {
     id: number;
     start: number;
@@ -71,7 +76,7 @@ export function normalizeTranscript(src: ServerTranscript): Transcript {
   for (const seg of segments) seg.wordIds = words.filter((w) => w.segId === seg.id).map((w) => w.id);
 
   const vad: VadRegion[] = (src.vad ?? []).map((r) => ({ startMs: msOf(r.start), endMs: msOf(r.end) }));
-  const sentences = splitSentences(words, vad);
+  const sentences = splitSentences(words, vad, !!src.segment_is_sentence);
   return {
     words,
     segments,
@@ -101,7 +106,7 @@ function vadIndexAt(vad: VadRegion[], ms: number): number {
   return -1;
 }
 
-export function splitSentences(words: Word[], vad: VadRegion[]): Sentence[] {
+export function splitSentences(words: Word[], vad: VadRegion[], bySegment = false): Sentence[] {
   const out: Sentence[] = [];
   let cur: number[] = [];
   const flush = () => {
@@ -124,6 +129,10 @@ export function splitSentences(words: Word[], vad: VadRegion[]): Sentence[] {
     const gap = next.startMs - w.endMs;
     const punct = SENTENCE_END_RE.test(w.text);
     const crossVad = vad.length > 0 && vadIndexAt(vad, w.endMs - 1) !== vadIndexAt(vad, next.startMs + 1) && gap >= 250;
+    if (bySegment) {
+      if (next.segId !== w.segId) flush();
+      continue;
+    }
     if (punct || gap >= SENTENCE_GAP_MS || crossVad) flush();
   }
   flush();

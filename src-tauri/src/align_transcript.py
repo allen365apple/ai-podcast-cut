@@ -115,7 +115,7 @@ def tidy(cues, db, np):
 def to_doc(cues, duration):
     # 字幕是人給的，視為已確認：信心一律 1，才不會整集被標成「含糊」。
     return {
-        "model": "匯入的逐字稿", "language": "zh", "duration_sec": duration,
+        "model": "匯入的逐字稿", "language": "zh", "duration_sec": duration, "segment_is_sentence": True,
         "segments": [{
             "id": i, "start": c["w"][0][1], "end": c["w"][-1][2], "text": c["text"],
             "avg_logprob": 0.0, "no_speech_prob": 0.0, "compression_ratio": 1.0,

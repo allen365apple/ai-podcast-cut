@@ -48,10 +48,12 @@ print(json.dumps({"bad":bad,"w":w,"bad2":A.split_by_cue(c,al[:1],10.0)}))`);
 
   it("輸出能直接餵給 normalizeTranscript，文字一字不差", () => {
     const doc = py<ServerTranscript>(`
-c=[{"s":1,"e":2,"text":"陶陶","w":[["陶",1.0,1.5],["陶",1.5,2.0]]}]
+c=[{"s":1,"e":2,"text":"陶陶","w":[["陶",1.0,1.5],["陶",1.5,2.0]]},{"s":2,"e":3,"text":"好","w":[["好",2.0,3.0]]}]
 print(json.dumps(A.to_doc(c, 5.0)))`);
     const tr = normalizeTranscript(doc);
-    expect(tr.words.map((w) => w.text).join("")).toBe("陶陶");
+    expect(tr.words.map((w) => w.text).join("")).toBe("陶陶好");
+    // 沒標點、沒停頓也照字幕分句
+    expect(tr.sentences.map((s) => s.wordIds.length)).toEqual([2, 1]);
     expect(tr.durationMs).toBe(5000);
     expect(tr.words.every((w) => w.prob === 1)).toBe(true);
   });
