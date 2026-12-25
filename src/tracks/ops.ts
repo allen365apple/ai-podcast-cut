@@ -1,0 +1,617 @@
+// 最後更新：2026-12-26 04:40（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：新增：片段的分割、搬移、修剪、重疊、自動接合
+// 時間軸能做的事，一律是「舊的進、新的出」：不碰 store、不改原本的物件，沒有變化就回同一個物件。
+// 鎖住的軌道在這一層就動不了，介面只負責講原因。
+import type { CutRange } from "../analysis/cuts";
+import { clipAtMs, clipId, continuous, endOf, findClip, lastStartingBy, lenOf, MIN_CLIP_MS, trackEnd, trackId, type Clip, type Timeline, type Track } from "./model";
+
+const byStart = (a: Clip, b: Clip) => a.startMs - b.startMs || a.inMs - b.inMs;
+
+/**
+ * 從頭排一次：同一時間最多兩段，重疊不會超過任何一段的長度（超過的往後讓，不剪掉聲音）。
+ * join：前後靠攏，沒有空白；原本就重疊的留著重疊的長度。
+ */
+function layout(clips: Clip[], join: boolean): Clip[] {
+  const out: Clip[] = [];
+  let lapBefore = 0;
+  clips.forEach((c, i) => {
+    let startMs = join ? 0 : c.startMs;
+    if (i) {
+      const p = out[i - 1];
+      const want = Math.max(0, (join ? endOf(clips[i - 1]) : endOf(p)) - c.startMs);
+      const lap = Math.min(want, lenOf(p) - lapBefore, lenOf(c));
+      startMs = join ? endOf(p) - lap : Math.max(c.startMs, endOf(p) - lap);
+      lapBefore = Math.max(0, endOf(p) - startMs);
+    }
+    out.push(startMs === c.startMs ? c : { ...c, startMs });
+  });
+  return out;
+}
+
+function clampFades(c: Clip): Clip {
+  const len = lenOf(c);
+  const a = c.fadeInMs ?? 0;
+  const b = c.fadeOutMs ?? 0;
+  if (a + b <= len) return c;
+  const k = len / (a + b);
+  return { ...c, fadeInMs: Math.floor(a * k), fadeOutMs: Math.floor(b * k) };
+}
+
+function tidyTrack(t: Track, join: boolean): Track {
+  let clips = t.clips.filter((c) => lenOf(c) >= Math.min(MIN_CLIP_MS, 10)).map(clampFades);
+  if (clips.some((c, i) => i > 0 && byStart(clips[i - 1], c) > 0)) clips.sort(byStart);
+  clips = layout(clips, join);
+  return clips.length === t.clips.length && clips.every((c, i) => c === t.clips[i]) ? t : { ...t, clips };
+}
+
+/** 每次改完都過一次：順序、最短長度、重疊、淡化、主軌相連。 */
+export function tidy(tl: Timeline): Timeline {
+  const tracks = tl.tracks.map((t) => tidyTrack(t, tl.autoJoin && t.kind === "main"));
+  return tracks.every((t, i) => t === tl.tracks[i]) ? tl : { ...tl, tracks };
+}
+
+/** 只換掉幾條軌的片段；鎖住的略過。都沒變就回原本的。 */
+function mapTracks(tl: Timeline, fn: (t: Track) => Clip[]): Timeline {
+  const tracks = tl.tracks.map((t) => {
+    if (t.locked) return t;
+    const clips = fn(t);
+    return clips === t.clips ? t : { ...t, clips };
+  });
+  return tracks.every((t, i) => t === tl.tracks[i]) ? tl : tidy({ ...tl, tracks });
+}
+
+const mapClips = (tl: Timeline, ids: ReadonlySet<string>, fn: (c: Clip) => Clip) =>
+  mapTracks(tl, (t) => {
+    if (!t.clips.some((c) => ids.has(c.id))) return t.clips;
+    const next = t.clips.map((c) => (ids.has(c.id) ? fn(c) : c));
+    return next.every((c, i) => c === t.clips[i]) ? t.clips : next;
+  });
+
+// ---- 內容移到哪裡去了 ----
+
+/**
+ * 主軌改過之後，原本在 ms 的內容現在在哪。內容被剪掉了就是它後面第一段還在的內容。
+ * 播放線、其他軌道、都靠這個跟著內容走。
+ */
+export function remap(before: readonly Clip[], after: readonly Clip[], ms: number): number {
+  const i = lastStartingBy(before, ms);
+  if (i < 0) return before.length && after.length ? Math.max(0, remap(before, after, before[0].startMs) - (before[0].startMs - ms)) : ms;
+  const at = ms < endOf(before[i]) ? i : i > 0 && ms < endOf(before[i - 1]) ? i - 1 : -1;
+  if (at < 0) {
+    // 在空白裡或結尾之後：跟前一段的結尾保持距離
+    const c = before[i];
+    const end = contentAt(after, c, c.outMs, true) ?? remap(before, after, Math.max(c.startMs, endOf(c) - 1));
+    return end + ms - endOf(c);
+  }
+  for (let j = at; j < before.length; j++) {
+    const c = before[j];
+    const src = j === at ? c.inMs + ms - c.startMs : c.inMs;
+    const hit = contentAt(after, c, src, false);
+    if (hit !== null) return hit;
+    // 這一格被剪掉了：同一段裡後面還有沒有留下來的
+    let next: Clip | null = null;
+    for (const x of after) if (x.mediaId === c.mediaId && x.inMs > src && x.inMs < c.outMs && (!next || x.inMs < next.inMs)) next = x;
+    if (next) return next.startMs;
+  }
+  return after.reduce((e, c) => Math.max(e, endOf(c)), 0);
+}
+
+/** 來源時間 src 在哪裡。先找同一個片段，再找蓋得到這段來源的。atEnd：src 是片段的結尾。 */
+function contentAt(after: readonly Clip[], from: Clip, src: number, atEnd: boolean): number | null {
+  const has = (c: Clip) => c.mediaId === from.mediaId && (atEnd ? src > c.inMs && src <= c.outMs : src >= c.inMs && src < c.outMs);
+  let best: Clip | null = null;
+  for (const c of after) {
+    if (!has(c)) continue;
+    if (c.id === from.id) return c.startMs + src - c.inMs;
+    if (!best || Math.abs(c.startMs - from.startMs) < Math.abs(best.startMs - from.startMs)) best = c;
+  }
+  return best && best.startMs + src - best.inMs;
+}
+
+/** 主軌變長變短之後，其他沒鎖的軌跟著它底下的內容移；不會因此跟前一段撞在一起。 */
+export function follow(before: Timeline, after: Timeline): Timeline {
+  const a = before.tracks[0].clips;
+  const b = after.tracks[0].clips;
+  if (a === b || !a.length) return after;
+  const tracks = after.tracks.map((t, i) => {
+    if (i === 0 || t.locked || !t.clips.length) return t;
+    let changed = false;
+    let end = -Infinity;
+    let oldEnd = -Infinity;
+    const clips = t.clips.map((c) => {
+      let startMs = Math.max(0, Math.round(remap(a, b, c.startMs)));
+      if (c.startMs >= oldEnd) startMs = Math.max(startMs, end);
+      oldEnd = Math.max(oldEnd, endOf(c));
+      end = Math.max(end, startMs + lenOf(c));
+      if (startMs === c.startMs) return c;
+      changed = true;
+      return { ...c, startMs };
+    });
+    return changed ? { ...t, clips } : t;
+  });
+  return tracks.every((t, i) => t === after.tracks[i]) ? after : tidy({ ...after, tracks });
+}
+
+const rippled = (before: Timeline, after: Timeline) => (after === before ? before : follow(before, after));
+
+// ---- 分割、刪除 ----
+
+/** 在片段內部 ms（時間軸時間）切一刀。離邊緣太近回 null。 */
+function splitClip(c: Clip, ms: number): [Clip, Clip] | null {
+  if (ms - c.startMs < MIN_CLIP_MS || endOf(c) - ms < MIN_CLIP_MS) return null;
+  const mid = c.inMs + ms - c.startMs;
+  const { fadeInMs, fadeOutMs, join, ...rest } = c;
+  return [
+    { ...rest, outMs: mid, ...(fadeInMs ? { fadeInMs } : {}), ...(join ? { join } : {}) },
+    { ...rest, id: clipId(), inMs: mid, startMs: ms, ...(fadeOutMs ? { fadeOutMs } : {}) },
+  ];
+}
+
+/** 把這幾段在 ms 切開。 */
+export function splitAt(tl: Timeline, ms: number, ids: readonly string[]): Timeline {
+  const want = new Set(ids);
+  const at = Math.round(ms);
+  return mapTracks(tl, (t) => {
+    if (!t.clips.some((c) => want.has(c.id) && c.startMs < at && endOf(c) > at)) return t.clips;
+    let cut = false;
+    const next = t.clips.flatMap((c) => {
+      const parts = want.has(c.id) ? splitClip(c, at) : null;
+      if (parts) cut = true;
+      return parts ?? [c];
+    });
+    return cut ? next : t.clips;
+  });
+}
+
+/** 刪掉片段。主軌開著自動接合時後面補上，其他情況留空白。 */
+export function removeClips(tl: Timeline, ids: readonly string[]): Timeline {
+  const gone = new Set(ids);
+  const next = mapTracks(tl, (t) => (t.clips.some((c) => gone.has(c.id)) ? t.clips.filter((c) => !gone.has(c.id)) : t.clips));
+  return tl.autoJoin ? rippled(tl, next) : next;
+}
+
+/** 從一串片段裡挖掉時間軸上的 [from, to)。 */
+function carve(clips: readonly Clip[], from: number, to: number): Clip[] {
+  return clips.flatMap((c) => {
+    const end = endOf(c);
+    if (end <= from || c.startMs >= to) return [c];
+    const { fadeInMs, fadeOutMs, join, ...rest } = c;
+    const out: Clip[] = [];
+    if (from - c.startMs >= MIN_CLIP_MS) out.push({ ...rest, outMs: c.inMs + from - c.startMs, ...(fadeInMs ? { fadeInMs } : {}), ...(join ? { join } : {}) });
+    if (end - to >= MIN_CLIP_MS) out.push({ ...rest, id: out.length ? clipId() : c.id, inMs: c.inMs + to - c.startMs, startMs: to, ...(fadeOutMs ? { fadeOutMs } : {}) });
+    return out;
+  });
+}
+
+const shiftFrom = (clips: Clip[], from: number, by: number) => (by ? clips.map((c) => (c.startMs >= from ? { ...c, startMs: c.startMs + by } : c)) : clips);
+
+/** 剪掉時間軸上的一段（入點到出點）：每條沒鎖的軌都剪，後面整個往前補上。 */
+export function cutRange(tl: Timeline, fromMs: number, toMs: number): Timeline {
+  const from = Math.max(0, Math.round(fromMs));
+  const to = Math.round(toMs);
+  if (to <= from) return tl;
+  return mapTracks(tl, (t) => {
+    if (!t.clips.some((c) => endOf(c) > from)) return t.clips;
+    return shiftFrom(carve(t.clips, from, to), to, from - to);
+  });
+}
+
+/** 只在某一條軌上剪掉一段並補上；主軌的話其他軌跟著內容移。 */
+export function cutOnTrack(tl: Timeline, track: string, fromMs: number, toMs: number): Timeline {
+  const from = Math.max(0, Math.round(fromMs));
+  const to = Math.round(toMs);
+  if (to <= from) return tl;
+  const next = mapTracks(tl, (t) => (t.id === track && t.clips.some((c) => endOf(c) > from && c.startMs < to) ? shiftFrom(carve(t.clips, from, to), to, from - to) : t.clips));
+  return track === tl.tracks[0].id ? rippled(tl, next) : next;
+}
+
+/** 收掉一段空白：後面的往前補上。 */
+export function closeGap(tl: Timeline, track: string, gap: CutRange): Timeline {
+  const next = mapTracks(tl, (t) => (t.id === track ? shiftFrom(t.clips, gap.endMs, gap.startMs - gap.endMs) : t.clips));
+  return track === tl.tracks[0].id ? rippled(tl, next) : next;
+}
+
+// ---- 用來源時間剪（逐字稿、章節） ----
+
+/** 剪完剩下不到這麼長、裡面又沒有字，就一起剪掉。 */
+const SLIVER_MS = 80;
+
+/**
+ * 把來源的這幾段從所有沒鎖的軌拿掉，後面補上。
+ * hasWord：這段來源裡有沒有還留著的字（有的話再短也不丟）。
+ */
+export function cutSource(tl: Timeline, mediaId: string, ranges: readonly CutRange[], hasWord: (r: CutRange) => boolean = () => false): Timeline {
+  const rs = ranges.map((r) => ({ startMs: Math.round(r.startMs), endMs: Math.round(r.endMs) })).filter((r) => r.endMs > r.startMs);
+  if (!rs.length) return tl;
+  const next = mapTracks(tl, (t) => {
+    if (!t.clips.some((c) => c.mediaId === mediaId && rs.some((r) => r.startMs < c.outMs && r.endMs > c.inMs))) return t.clips;
+    // 補上的量只往「連在一起的後面幾段」傳：其他軌上隔著空白的片段有自己的位置
+    let shift = 0;
+    let oldEnd = -Infinity;
+    const out: Clip[] = [];
+    for (const c of t.clips) {
+      if (t.kind !== "main" && c.startMs > oldEnd) shift = 0;
+      oldEnd = Math.max(oldEnd, endOf(c));
+      let parts: CutRange[] = [{ startMs: c.inMs, endMs: c.outMs }];
+      if (c.mediaId === mediaId) {
+        for (const r of rs)
+          parts = parts.flatMap((p) =>
+            r.endMs <= p.startMs || r.startMs >= p.endMs ? [p] : [{ startMs: p.startMs, endMs: r.startMs }, { startMs: r.endMs, endMs: p.endMs }].filter((x) => x.endMs > x.startMs),
+          );
+        parts = parts.filter((p) => (p.startMs === c.inMs && p.endMs === c.outMs) || p.endMs - p.startMs >= SLIVER_MS || (p.endMs - p.startMs >= 10 && hasWord(p)));
+      }
+      const { fadeInMs, fadeOutMs, join, ...rest } = c;
+      let at = c.startMs + shift;
+      parts.forEach((p, i) => {
+        const keepsHead = p.startMs === c.inMs;
+        out.push({ ...rest, id: i ? clipId() : c.id, inMs: p.startMs, outMs: p.endMs, startMs: at, ...(fadeInMs && keepsHead ? { fadeInMs } : {}), ...(join && keepsHead ? { join } : {}), ...(fadeOutMs && p.endMs === c.outMs ? { fadeOutMs } : {}) });
+        at += p.endMs - p.startMs;
+      });
+      shift = at - endOf(c);
+    }
+    return out;
+  });
+  return rippled(tl, next);
+}
+
+/** 沒有任何片段用到的來源範圍（被剪掉的部分），依時間排。 */
+export function holesOf(tl: Timeline, mediaId: string, durationMs: number): CutRange[] {
+  const used = tl.tracks.flatMap((t) => t.clips.filter((c) => c.mediaId === mediaId)).sort((a, b) => a.inMs - b.inMs);
+  const out: CutRange[] = [];
+  let at = 0;
+  for (const c of used) {
+    if (c.inMs > at) out.push({ startMs: at, endMs: c.inMs });
+    at = Math.max(at, c.outMs);
+  }
+  if (durationMs > at) out.push({ startMs: at, endMs: Math.round(durationMs) });
+  return out;
+}
+
+/** 放回來時剩下不到這麼長的空隙，乾脆整個放回來。 */
+const MIN_HOLE_MS = 20;
+
+/**
+ * 把來源的一段放回主軌：接在原本就在它前面的那段內容後面。
+ * 跟前後接得起來就併成同一段。
+ */
+export function restoreSource(tl: Timeline, mediaId: string, range: CutRange, durationMs: number): Timeline {
+  const main = tl.tracks[0];
+  if (main.locked) return tl;
+  let clips = main.clips.slice();
+  let done = false;
+  for (const h of holesOf(tl, mediaId, durationMs)) {
+    let a = Math.max(h.startMs, Math.round(range.startMs));
+    let b = Math.min(h.endMs, Math.round(range.endMs));
+    if (b <= a) continue;
+    if (a - h.startMs < MIN_HOLE_MS) a = h.startMs;
+    if (h.endMs - b < MIN_HOLE_MS) b = h.endMs;
+    done = true;
+    clips = insertSource(clips, mediaId, a, b);
+  }
+  if (!done) return tl;
+  return rippled(tl, tidy({ ...tl, tracks: tl.tracks.map((t, i) => (i ? t : { ...t, clips })) }));
+}
+
+function insertSource(clips: Clip[], mediaId: string, inMs: number, outMs: number): Clip[] {
+  // 前面最近的內容；都沒有就放在後面最近的內容之前
+  let prev = -1;
+  let next = -1;
+  clips.forEach((c, i) => {
+    if (c.mediaId !== mediaId) return;
+    if (c.outMs <= inMs && (prev < 0 || c.outMs > clips[prev].outMs)) prev = i;
+    if (c.inMs >= outMs && (next < 0 || c.inMs < clips[next].inMs)) next = i;
+  });
+  const at = prev >= 0 ? prev + 1 : next >= 0 ? next : clips.length;
+  const startMs = prev >= 0 ? endOf(clips[prev]) : next >= 0 ? clips[next].startMs : trackEnd({ clips });
+  const len = outMs - inMs;
+  const out = [...clips.slice(0, at), { id: clipId(), mediaId, inMs, outMs, startMs }, ...clips.slice(at).map((c) => ({ ...c, startMs: c.startMs + len }))];
+  return mergeAt(mergeAt(out, at), at - 1);
+}
+
+/** 第 i 段跟下一段接得起來就併成一段。 */
+function mergeAt(clips: Clip[], i: number): Clip[] {
+  const a = clips[i];
+  const b = clips[i + 1];
+  if (!a || !b || !continuous(a, b) || a.fadeOutMs || b.fadeInMs) return clips;
+  const joined: Clip = { ...a, outMs: b.outMs, ...(b.fadeOutMs ? { fadeOutMs: b.fadeOutMs } : {}) };
+  return [...clips.slice(0, i), joined, ...clips.slice(i + 2)];
+}
+
+/** 把切開但聽起來連續的兩段接回去（移除切點）。 */
+export function mergeWithNext(tl: Timeline, id: string): Timeline {
+  return mapTracks(tl, (t) => {
+    const i = t.clips.findIndex((c) => c.id === id);
+    return i < 0 ? t.clips : mergeAt(t.clips, i);
+  });
+}
+
+// ---- 修剪 ----
+
+export type Side = "head" | "tail";
+
+/** 主軌上這一段是不是「修了後面就跟著補」。 */
+const ripples = (tl: Timeline, t: Track) => tl.autoJoin && t.kind === "main";
+
+/**
+ * 邊緣最多能拉多遠（來源時間的增減，負 = 往前）。
+ * 來源沒有了、碰到隔壁、只剩最短長度都會停；同一份錄音的隔壁不會被唸兩次。
+ */
+export function trimLimits(tl: Timeline, id: string, side: Side, durationMs: number): [number, number] {
+  const f = findClip(tl, id);
+  if (!f) return [0, 0];
+  const { clip: c, track: t, index: i } = f;
+  const before = t.clips[i - 1];
+  const after = t.clips[i + 1];
+  const room = lenOf(c) - MIN_CLIP_MS;
+  const free = !ripples(tl, t);
+  // 自由擺放而且跟隔壁重疊時，不能縮到整段都在隔壁裡面
+  const inner = free ? (side === "head" ? (after ? after.startMs - c.startMs : room) : before ? endOf(c) - endOf(before) : room) : room;
+  if (side === "head") {
+    let lo = -c.inMs;
+    if (before?.mediaId === c.mediaId && before.outMs <= c.inMs) lo = Math.max(lo, before.outMs - c.inMs);
+    if (free) lo = Math.max(lo, Math.min(0, (before ? endOf(before) : 0) - c.startMs));
+    return [Math.min(0, lo), Math.max(0, Math.min(room, inner))];
+  }
+  let hi = Math.max(0, durationMs - c.outMs);
+  if (after?.mediaId === c.mediaId && after.inMs >= c.outMs) hi = Math.min(hi, after.inMs - c.outMs);
+  if (free && after) hi = Math.min(hi, Math.max(0, after.startMs - endOf(c)));
+  return [Math.min(0, -Math.min(room, inner)), Math.max(0, hi)];
+}
+
+/** 拉邊緣。delta 是來源時間的增減；主軌自動接合時後面跟著移，其他情況另一側不動。 */
+export function trim(tl: Timeline, id: string, side: Side, delta: number, durationMs: number): Timeline {
+  const [lo, hi] = trimLimits(tl, id, side, durationMs);
+  const d = Math.round(Math.min(hi, Math.max(lo, delta)));
+  const f = findClip(tl, id);
+  if (!d || !f || f.track.locked) return tl;
+  const push = ripples(tl, f.track);
+  const next = mapTracks(tl, (t) => {
+    if (t.id !== f.track.id) return t.clips;
+    return t.clips.map((c, i) => {
+      if (c.id === id) {
+        if (side === "tail") return { ...c, outMs: c.outMs + d };
+        const { join: _drop, ...rest } = c;
+        return { ...rest, inMs: c.inMs + d, startMs: push ? c.startMs : c.startMs + d };
+      }
+      // 接點動過就不再是 AI 接順的那個樣子
+      if (side === "tail" && i === f.index + 1) {
+        const { join: _drop, ...rest } = c;
+        return { ...rest, startMs: push ? c.startMs + d : c.startMs };
+      }
+      return push && i > f.index ? { ...c, startMs: c.startMs + (side === "tail" ? d : -d) } : c;
+    });
+  });
+  return push ? rippled(tl, next) : next;
+}
+
+/** 拖接縫：前一段多幾毫秒、後一段就少幾毫秒，總長不變。 */
+export function rollLimits(tl: Timeline, id: string, durationMs: number): [number, number] {
+  const f = findClip(tl, id);
+  const b = f?.track.clips[f.index + 1];
+  if (!f || !b) return [0, 0];
+  const a = f.clip;
+  return [Math.min(0, Math.max(MIN_CLIP_MS - lenOf(a), -b.inMs)), Math.max(0, Math.min(durationMs - a.outMs, lenOf(b) - MIN_CLIP_MS))];
+}
+
+export function roll(tl: Timeline, id: string, delta: number, durationMs: number): Timeline {
+  const [lo, hi] = rollLimits(tl, id, durationMs);
+  const d = Math.round(Math.min(hi, Math.max(lo, delta)));
+  const f = findClip(tl, id);
+  if (!d || !f || f.track.locked) return tl;
+  const nextId = f.track.clips[f.index + 1].id;
+  return mapTracks(tl, (t) =>
+    t.id !== f.track.id
+      ? t.clips
+      : t.clips.map((c) => {
+          if (c.id === id) return { ...c, outMs: c.outMs + d };
+          if (c.id !== nextId) return c;
+          const { join: _drop, ...rest } = c;
+          return { ...rest, inMs: c.inMs + d, startMs: c.startMs + d };
+        }),
+  );
+}
+
+// ---- 搬移、複製 ----
+
+/**
+ * 放進來的片段蓋掉底下的：整段蓋住的拿掉，蓋在中間的切成前後兩塊，只碰到一部分的留著重疊（交叉淡化）。
+ * 原本就疊在一起的兩段又被同時蓋到時，只留離得近的那一段跟它重疊。
+ */
+function settle(still: readonly Clip[], put: readonly Clip[]): Clip[] {
+  let out = still.slice();
+  for (const m of put) {
+    const [a, b] = [m.startMs, endOf(m)];
+    out = out.flatMap((c) => (c.startMs >= a && endOf(c) <= b ? [] : c.startMs <= a && endOf(c) >= b ? carve([c], a, b) : [c]));
+    const left = out.filter((c) => c.startMs < a && endOf(c) > a).sort((x, y) => endOf(x) - endOf(y));
+    const right = out.filter((c) => c.startMs > a && c.startMs < b).sort(byStart);
+    const cap = right[0]?.startMs ?? b;
+    out = out.flatMap((c) => {
+      const l = left.indexOf(c);
+      if (l >= 0) {
+        const end = l === left.length - 1 ? Math.min(endOf(c), cap) : a;
+        return end - c.startMs >= MIN_CLIP_MS ? [{ ...c, outMs: c.outMs - (endOf(c) - end) }] : [];
+      }
+      return right.indexOf(c) > 0 ? carve([c], a, b) : [c];
+    });
+  }
+  return [...out, ...put];
+}
+
+export interface Drop {
+  /** 放到哪一條軌。 */
+  track: string;
+  /** 這群片段最左邊的起點。 */
+  startMs: number;
+}
+
+/** 主軌自動接合時放下去的樣子：跟隔壁重疊一點（交叉淡化），或插進某兩段之間。 */
+export type MainDrop = { kind: "overlap"; at: number; side: "prev" | "next"; ms: number } | { kind: "insert"; at: number };
+
+/**
+ * 一塊 [startMs, startMs + len) 拖到主軌上會怎樣。rest 是其他片段（位置還沒補上）。
+ * 只蓋到隔壁不到一半 = 重疊；過了一半 = 換到它的另一邊。
+ */
+export function planMainDrop(rest: readonly Clip[], home: number | null, startMs: number, len: number): MainDrop {
+  const mid = (c: Clip) => c.startMs + lenOf(c) / 2;
+  const end = startMs + len;
+  if (home !== null) {
+    const prev = rest[home - 1];
+    const next = rest[home];
+    if (prev && startMs < endOf(prev) && startMs > mid(prev)) return { kind: "overlap", at: home, side: "prev", ms: endOf(prev) - startMs };
+    if (next && end > next.startMs && end < mid(next)) return { kind: "overlap", at: home, side: "next", ms: end - next.startMs };
+    if ((!prev || startMs >= endOf(prev)) && (!next || end <= next.startMs)) return { kind: "insert", at: home };
+    let at = home;
+    if (prev && startMs <= mid(prev)) while (at > 0 && startMs <= mid(rest[at - 1])) at--;
+    else while (at < rest.length && end >= mid(rest[at])) at++;
+    return { kind: "insert", at };
+  }
+  let at = 0;
+  while (at < rest.length && startMs > mid(rest[at])) at++;
+  return { kind: "insert", at };
+}
+
+/** 選到的片段裡，拿得動的（沒鎖）依時間排。 */
+export function movable(tl: Timeline, ids: readonly string[]): Clip[] {
+  const want = new Set(ids);
+  return tl.tracks.flatMap((t) => (t.locked ? [] : t.clips.filter((c) => want.has(c.id)))).sort(byStart);
+}
+
+/** 一群片段要放到哪幾條軌：以被拖的那一段為準，其他的保持相對的軌數，超出去的靠邊。 */
+function targets(tl: Timeline, clips: readonly Clip[], lead: string, to: string): Map<string, string> {
+  const rows = tl.tracks.map((t) => t.id);
+  const rowOf = (id: string) => findClip(tl, id)?.trackIndex ?? 0;
+  const by = Math.max(0, rows.indexOf(to)) - rowOf(lead);
+  return new Map(clips.map((c) => [c.id, rows[Math.min(rows.length - 1, Math.max(0, rowOf(c.id) + by))]]));
+}
+
+/**
+ * 把片段搬到別的時間或別的軌。copy = 原本的留著，放下去的是新的一份。
+ * lead 是滑鼠抓著的那一段，drop.startMs 是它要放的位置。
+ */
+export function moveClips(tl: Timeline, ids: readonly string[], lead: string, drop: Drop, copy = false): { tl: Timeline; ids: string[] } {
+  const picked = movable(tl, ids);
+  const head = picked.find((c) => c.id === lead);
+  const none = { tl, ids: [...ids] };
+  if (!head) return none;
+  const to = targets(tl, picked, lead, drop.track);
+  if ([...to.values()].some((id) => tl.tracks.find((t) => t.id === id)?.locked)) return none;
+  const by = Math.max(-picked[0].startMs, Math.round(drop.startMs) - head.startMs);
+  if (!by && !copy && picked.every((c) => to.get(c.id) === findClip(tl, c.id)?.track.id)) return none;
+  const main = tl.tracks[0];
+  const taken = new Set(copy ? [] : picked.map((c) => c.id));
+  const placed = picked.map((c) => ({ from: c, track: to.get(c.id)!, clip: { ...c, id: copy ? clipId() : c.id, startMs: c.startMs + by } }));
+  for (const p of placed) delete p.clip.join;
+
+  const tracks = tl.tracks.map((t) => {
+    const put = placed.filter((p) => p.track === t.id).map((p) => p.clip);
+    const rest = taken.size && t.clips.some((c) => taken.has(c.id)) ? t.clips.filter((c) => !taken.has(c.id)) : t.clips;
+    if (!put.length) return rest === t.clips ? t : { ...t, clips: rest };
+    return { ...t, clips: t.id === main.id && tl.autoJoin ? dropOnMain(main.clips, rest, put, copy) : settle(rest, put) };
+  });
+  return { tl: tidy({ ...tl, tracks }), ids: placed.map((p) => p.clip.id) };
+}
+
+/** 自動接合的主軌：放下去之後大家重新前後相連。 */
+function dropOnMain(before: readonly Clip[], rest: readonly Clip[], put: readonly Clip[], copy: boolean): Clip[] {
+  const wasHere = !copy && before.some((c) => c.id === put[0].id);
+  const home = wasHere ? before.findIndex((c) => c.id === put[0].id) : null;
+  const len = Math.max(...put.map(endOf)) - put[0].startMs;
+  const plan = planMainDrop(rest, home, put[0].startMs, len);
+  // 先全部靠攏（保留原有的重疊），再決定新來的要不要跟隔壁重疊
+  const order = [...rest.slice(0, plan.at), ...put, ...rest.slice(plan.at)];
+  const lapOf = (list: readonly Clip[], i: number) => (i > 0 ? Math.max(0, endOf(list[i - 1]) - list[i].startMs) : 0);
+  const laps = new Map<string, number>();
+  before.forEach((c, i) => laps.set(`${before[i - 1]?.id}|${c.id}`, lapOf(before, i)));
+  put.forEach((c, i) => i && laps.set(`${put[i - 1].id}|${c.id}`, lapOf(put, i)));
+  let end = 0;
+  return order.map((c, i) => {
+    let lap = laps.get(`${order[i - 1]?.id}|${c.id}`) ?? 0;
+    if (plan.kind === "overlap") {
+      if (plan.side === "prev" && c === put[0]) lap = plan.ms;
+      if (plan.side === "next" && i === plan.at + put.length) lap = plan.ms;
+    }
+    const startMs = i ? end - Math.min(lap, end) : 0;
+    end = startMs + lenOf(c);
+    return { ...c, startMs };
+  });
+}
+
+/** 貼上：第一段放在 atMs（主軌自動接合時插在播放線所在那一段的後面）。 */
+export function paste(tl: Timeline, items: readonly { clip: Clip; row: number }[], atMs: number, track: string): { tl: Timeline; ids: string[] } {
+  const rowOf = tl.tracks.findIndex((t) => t.id === track);
+  if (!items.length || rowOf < 0) return { tl, ids: [] };
+  const first = Math.min(...items.map((x) => x.clip.startMs));
+  const top = Math.min(...items.map((x) => x.row));
+  const main = tl.tracks[0];
+  const placed = items.map((x) => {
+    const { join: _drop, ...rest } = x.clip;
+    return { row: Math.min(tl.tracks.length - 1, rowOf + x.row - top), clip: { ...rest, id: clipId(), startMs: Math.max(0, Math.round(atMs) + x.clip.startMs - first) } };
+  });
+  if (placed.some((p) => tl.tracks[p.row].locked)) return { tl, ids: [] };
+  const tracks = tl.tracks.map((t, i) => {
+    const put = placed.filter((p) => p.row === i).map((p) => p.clip);
+    if (!put.length) return t;
+    if (t.id !== main.id || !tl.autoJoin) return { ...t, clips: settle(t.clips, put) };
+    // 插在播放線所在那一段的後面
+    const under = clipAtMs(t, atMs);
+    const at = under ? t.clips.indexOf(under) + 1 : lastStartingBy(t.clips, atMs) + 1;
+    const len = put.reduce((s, c) => s + lenOf(c), 0);
+    let start = at > 0 ? endOf(t.clips[at - 1]) : 0;
+    const row = put.map((c) => {
+      const x = { ...c, startMs: start };
+      start += lenOf(c);
+      return x;
+    });
+    return { ...t, clips: [...t.clips.slice(0, at), ...row, ...t.clips.slice(at).map((c) => ({ ...c, startMs: c.startMs + len }))] };
+  });
+  const next = tidy({ ...tl, tracks });
+  return { tl: rippled(tl, next), ids: placed.map((p) => p.clip.id) };
+}
+
+// ---- 片段與軌道的設定 ----
+
+/** 0、false 就把欄位拿掉：存檔與比對都比較乾淨。 */
+function patch<T extends object>(o: T, p: Partial<NoInfer<T>>): T {
+  const next = { ...o, ...p } as Record<string, unknown>;
+  for (const k of Object.keys(p)) if (!next[k]) delete next[k];
+  return Object.keys({ ...o, ...next }).every((k) => (o as Record<string, unknown>)[k] === next[k]) ? o : (next as T);
+}
+
+export function setClip(tl: Timeline, ids: readonly string[], p: Partial<Pick<Clip, "gainDb" | "muted" | "fadeInMs" | "fadeOutMs">>): Timeline {
+  return mapClips(tl, new Set(ids), (c) => patch(c, p));
+}
+
+export function setTrack(tl: Timeline, id: string, p: Partial<Pick<Track, "name" | "muted" | "locked" | "duck" | "gainDb">>): Timeline {
+  const tracks = tl.tracks.map((t) => (t.id === id ? patch(t, p) : t));
+  return tracks.every((t, i) => t === tl.tracks[i]) ? tl : { ...tl, tracks };
+}
+
+export function setAutoJoin(tl: Timeline, on: boolean): Timeline {
+  if (tl.autoJoin === on) return tl;
+  const next = tidy({ ...tl, autoJoin: on });
+  return on ? rippled(tl, next) : next;
+}
+
+/** 加一條音軌；不說位置就加在最下面。回傳新軌的 id。 */
+export function addTrack(tl: Timeline, near?: { id: string; where: "above" | "below" }): { tl: Timeline; id: string } {
+  const id = trackId();
+  const i = near ? tl.tracks.findIndex((t) => t.id === near.id) + (near.where === "below" ? 1 : 0) : tl.tracks.length;
+  const at = Math.max(1, i < 0 ? tl.tracks.length : i);
+  return { tl: { ...tl, tracks: [...tl.tracks.slice(0, at), { id, kind: "audio", clips: [] }, ...tl.tracks.slice(at)] }, id };
+}
+
+export function removeTrack(tl: Timeline, id: string): Timeline {
+  const i = tl.tracks.findIndex((t) => t.id === id);
+  return i <= 0 || tl.tracks[i].locked ? tl : { ...tl, tracks: tl.tracks.filter((t) => t.id !== id) };
+}
+
+/** 把軌道移到第 to 個位置。主軌固定在最上面。 */
+export function reorderTrack(tl: Timeline, id: string, to: number): Timeline {
+  const from = tl.tracks.findIndex((t) => t.id === id);
+  const at = Math.min(tl.tracks.length - 1, Math.max(1, to));
+  if (from <= 0 || from === at) return tl;
+  const tracks = tl.tracks.filter((t) => t.id !== id);
+  tracks.splice(at, 0, tl.tracks[from]);
+  return { ...tl, tracks };
+}

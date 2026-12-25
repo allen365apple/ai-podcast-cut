@@ -1,3 +1,6 @@
+// 最後更新：2026-12-26 04:40（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：新增讀取聲音資料的指令
 //! 最後更新：2026-12-25 21:45（台北時間）
 //! 誰幫忙的：Claude Code（Claude Opus 5.6）
 //! 修改摘要：新增 local_asr_align 指令
@@ -330,6 +333,29 @@ pub async fn media_combine(
 
 
 
+
+// ---------------- 時間軸的聲音 ----------------
+
+/// 播放前先準備好：不是 48 kHz WAV 的要先解碼，長的檔案會花幾秒。
+#[tauri::command]
+pub async fn pcm_prepare(app: AppHandle, state: State<'_, AppState>, path: String) -> AppResult<()> {
+    crate::pcm::ready(&app, state.ffmpeg_bins(), &path).await.map(|_| ())
+}
+
+/// 讀一段聲音：48 kHz、左右交錯的 f32（little endian）。檔案以外是 0。
+#[tauri::command]
+pub async fn pcm_read(app: AppHandle, state: State<'_, AppState>, path: String, start: i64, frames: u32) -> AppResult<tauri::ipc::Response> {
+    let file = crate::pcm::ready(&app, state.ffmpeg_bins(), &path).await?;
+    let n = frames.min(crate::pcm::SR * 20) as usize;
+    let bytes = tokio::task::spawn_blocking(move || -> AppResult<Vec<u8>> {
+        let mut out = vec![0f32; n * 2];
+        crate::pcm::Reader::open(&file)?.ok_or_else(|| AppError::Invalid("讀不到聲音".into()))?.read(start, &mut out)?;
+        Ok(out.iter().flat_map(|v| v.to_le_bytes()).collect())
+    })
+    .await
+    .map_err(|e| AppError::Io(e.to_string()))??;
+    Ok(tauri::ipc::Response::new(bytes))
+}
 
 // ---------------- 輸出 ----------------
 

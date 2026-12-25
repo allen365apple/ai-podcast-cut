@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 01:51（台北時間）
+// 最後更新：2026-12-26 04:40（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：註冊 ai_models 與安裝、登入 AI 的指令
+// 修改摘要：登記讀取聲音資料的指令
 mod agent;
 mod agy;
 mod ai_setup;
@@ -20,12 +20,14 @@ mod mcp;
 mod merge;
 mod mix;
 mod media;
+mod pcm;
 mod proc;
 mod project;
 mod record;
 mod render;
 mod spectrum;
 mod store;
+mod timeline;
 mod web;
 mod web_dialog;
 
@@ -130,6 +132,8 @@ pub fn run() {
             commands::media_cache_clear,
             commands::media_clip,
             commands::media_combine,
+            commands::pcm_prepare,
+            commands::pcm_read,
             commands::render_start,
             commands::render_cancel,
             commands::fx_preview,

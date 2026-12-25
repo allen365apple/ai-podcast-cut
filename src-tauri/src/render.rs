@@ -1,3 +1,6 @@
+// 最後更新：2026-12-26 04:40（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：輸出可以改用時間軸的片段清單
 //! 輸出：Rust 串流剪接（依保留段切、逐段增益、等功率 crossfade、room tone gap）→ concat.wav
 //! → ffmpeg loudnorm 兩趟（量測 → 線性套用）+ alimiter → 編碼 mp3 / m4a / wav。
 //!
@@ -67,6 +70,9 @@ pub fn validate_effects(plan: &RenderPlan) -> AppResult<()> {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct RenderPlan {
+    /// 時間軸的片段（timeline.rs）。有這個就照它混音，`segs`、`joins`、`effects`、`overlays` 都不看。
+    #[serde(default)]
+    pub clips: Vec<crate::timeline::MixClip>,
     pub segs: Vec<RenderSeg>,
     #[serde(default)]
     pub effects: Vec<RenderEffect>,
@@ -1016,6 +1022,20 @@ pub async fn encode(app: &AppHandle, bins: &FfmpegBins, wav_path: &Path, plan: &
     ))
 }
 
+/// 混一批片段（人聲或配樂）。大量讀寫檔案，放到專門跑這種工作的執行緒。
+#[allow(clippy::too_many_arguments)]
+async fn mix_tracks(app: &AppHandle, plan: &RenderPlan, bed: bool, files: &Arc<std::collections::HashMap<String, PathBuf>>, base: Option<PathBuf>, total: u64, out: &Path, job_id: &str, cancel: &Arc<AtomicBool>) -> AppResult<()> {
+    let clips: Vec<_> = plan.clips.iter().filter(|c| c.bed == bed).cloned().collect();
+    let (app, files, out, job_id, cancel, ch) = (app.clone(), files.clone(), out.to_path_buf(), job_id.to_string(), cancel.clone(), plan.channels.clamp(1, 2) as usize);
+    tokio::task::spawn_blocking(move || {
+        let list: Vec<_> = clips.iter().collect();
+        // 配樂是第二趟：進度停在 100%，不要倒退
+        crate::timeline::render(&list, &files, base.as_deref(), total, ch, &out, &cancel, |pct| emit_progress(&app, &job_id, "cut", if bed { 100.0 } else { pct }))
+    })
+    .await
+    .map_err(|e| AppError::Io(format!("混音中斷：{e}")))?
+}
+
 /// 整條輸出流程（背景任務呼叫）。
 pub async fn run(app: AppHandle, bins: FfmpegBins, src: String, plan: RenderPlan, work_dir: PathBuf, job_id: String, cancel: Arc<AtomicBool>) -> RenderDone {
     let t0 = Instant::now();
@@ -1023,7 +1043,7 @@ pub async fn run(app: AppHandle, bins: FfmpegBins, src: String, plan: RenderPlan
     let out_part = PathBuf::from(format!("{}.part", plan.out_path));
     let wav_path = work_dir.join(format!("concat-{job_id}.wav"));
     let result: AppResult<(Option<f64>, Option<f64>, f64, LoudnormStats)> = async {
-        if plan.segs.is_empty() {
+        if plan.segs.is_empty() && plan.clips.is_empty() {
             return Err(AppError::Invalid("沒有可輸出的保留段".into()));
         }
         // 格式先驗：不認得就現在報，不要剪完 20 秒才發現
@@ -1033,10 +1053,22 @@ pub async fn run(app: AppHandle, bins: FfmpegBins, src: String, plan: RenderPlan
         if let Some(dir) = out_path.parent() {
             tokio::fs::create_dir_all(dir).await?;
         }
-        let total = total_out_frames(&plan);
+        let tracks = !plan.clips.is_empty();
+        let total = if tracks { crate::timeline::total_frames(&plan.clips) } else { total_out_frames(&plan) };
         // 範圍濾波的區域先驗（排序 / 不重疊 / 長度）—— 錯的 plan 不要等剪完 20 秒才發現
-        crate::fx::validate_regions(&plan.fx_regions, plan_out_frames(&plan))?;
-        cut_to_wav(&app, &bins, &src, &plan, &wav_path, &job_id, &cancel).await?;
+        crate::fx::validate_regions(&plan.fx_regions, if tracks { total } else { plan_out_frames(&plan) })?;
+        let mut files = std::collections::HashMap::new();
+        for c in &plan.clips {
+            if !files.contains_key(&c.path) {
+                files.insert(c.path.clone(), crate::pcm::ready(&app, async { Ok(bins.clone()) }, &c.path).await?);
+            }
+        }
+        let files = Arc::new(files);
+        if tracks {
+            mix_tracks(&app, &plan, false, &files, None, total, &wav_path, &job_id, &cancel).await?;
+        } else {
+            cut_to_wav(&app, &bins, &src, &plan, &wav_path, &job_id, &cancel).await?;
+        }
         // 範圍濾波（降噪 / 去爆音…）：在成品時間軸上 punch-in。在 mix 之前 —— 修的是人聲，
         // 不是配樂；在整檔 cleanup 之前 —— 那一條在量測 / 編碼兩趟裡，會疊在這上面。
         let fx_path = work_dir.join(format!("fx-{job_id}.wav"));
@@ -1051,7 +1083,10 @@ pub async fn run(app: AppHandle, bins: FfmpegBins, src: String, plan: RenderPlan
         // 墊樂 / 音效疊在主聲軌上。**一定要在量測之前**：loudnorm 要對的是使用者聽到的
         // 那一份（含配樂），先量主聲軌再加音樂的話成品會比目標響度大。
         let mixed_path = work_dir.join(format!("mixed-{job_id}.wav"));
-        let stage_wav = if plan.overlays.is_empty() && !plan.mute_main {
+        let stage_wav = if tracks && plan.clips.iter().any(|c| c.bed) {
+            mix_tracks(&app, &plan, true, &files, Some(cut_wav.clone()), total, &mixed_path, &job_id, &cancel).await?;
+            mixed_path.clone()
+        } else if tracks || (plan.overlays.is_empty() && !plan.mute_main) {
             cut_wav.clone()
         } else {
             crate::mix::mix_overlays(&app, &bins, &plan, &cut_wav, &mixed_path, &job_id, &cancel).await?;
@@ -1101,6 +1136,7 @@ mod tests {
 
     fn plan(segs: &[(f64, f64, f64)], joins: &[(&str, f64)]) -> RenderPlan {
         RenderPlan {
+            clips: vec![],
             segs: segs.iter().map(|&(a, b, g)| RenderSeg { src_start_ms: a, src_end_ms: b, gain_db: g }).collect(),
             effects: vec![],
             joins: joins.iter().map(|&(k, ms)| RenderJoin { kind: k.into(), ms, fade_out_ms: None, fade_in_ms: None }).collect(),
