@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 02:30（台北時間）
+// 最後更新：2026-12-26 02:55（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：播放時接點真的交叉淡化，不斷音
+// 修改摘要：接回原本播放器時先用聽不到的音量跑著，兩邊對準到 1 毫秒左右才交棒
 // 播放時的接點：真的聽得到交叉淡化，而且不斷音。
 //
 // 只有一個 <audio> 的話，遇到剪掉的地方只能跳過去：聲音硬切，跳的時候還會空一小段。
@@ -32,8 +32,17 @@ const RETURN_MS = 24;
 /** 主機對不準時最多重對幾次、誤差多少以內算對準。 */
 const MAX_ALIGN = 3;
 const ALIGN_OK_MS = 6;
-/** 主機跳過去之後，跑這麼久位置才可信。 */
-const SETTLE_MS = 45;
+/**
+ * 主機跳過去之後，它回報的位置會先停住幾十毫秒才又往前走。
+ * 兩邊的差要在這麼長的時間裡都沒什麼變才算數；太早相信會漏掉那一小段聲音。
+ */
+const SETTLE_MS = 100;
+const STEADY_MS = 16;
+/**
+ * 先跑著、還不要出聲的那一邊用這個音量（−60 dB，聽不到）。
+ * 不能用 0：瀏覽器對完全靜音的播放器會少報約 45 ms，一出聲位置才跳過去，兩邊就對不準。
+ */
+const HUSH = 0.001;
 /** 副機這麼久沒有前進就當作卡住。 */
 const STALL_MS = 160;
 
@@ -55,7 +64,7 @@ type Phase =
   | { k: "rolling"; j: LiveJoin; atMs: number }
   | { k: "fading"; j: LiveJoin }
   /** 副機在出聲，主機靜音跳過來。 */
-  | { k: "carry"; tries: number; movedAt: number; from: number }
+  | { k: "carry"; tries: number; from: number; seen: { t: number; off: number }[] }
   | { k: "return"; t0: number };
 
 export interface JoinCover {
@@ -145,9 +154,8 @@ export function createJoinCover({ main, cover, now, setGains }: CoverDeps): Join
   };
 
   const carry = (tries: number) => {
-    const t = now();
     hop(ms(cover) + hopCost * rate());
-    phase = { k: "carry", tries, movedAt: t, from: own! };
+    phase = { k: "carry", tries, from: own!, seen: [] };
   };
 
   const step = () => {
@@ -169,7 +177,7 @@ export function createJoinCover({ main, cover, now, setGains }: CoverDeps): Join
           const early = left - j.halfMs - phase.leadMs;
           // 晚了太多就不用：副機會落後，剪掉的那一段會多漏一點出來
           if (early <= 0 && early > -MIN_LEAD_MS * rate() && !cover.seeking && cover.readyState >= 3) {
-            setGains(1, 0);
+            setGains(1, HUSH);
             coverAt = -1;
             void cover.play().catch(() => {});
             phase = { k: "rolling", j, atMs: phase.atMs };
@@ -196,12 +204,12 @@ export function createJoinCover({ main, cover, now, setGains }: CoverDeps): Join
         if (!coverAlive(t)) return bail();
         const p = Math.min(1, (at - (j.startMs - j.halfMs)) / (2 * j.halfMs));
         if (p >= 1) {
-          setGains(0, 1);
+          setGains(HUSH, 1);
           return carry(0);
         }
         // 兩邊是不同的聲音：等功率，中間才不會凹下去
         const th = (Math.max(0, p) * Math.PI) / 2;
-        setGains(Math.cos(th), Math.sin(th));
+        setGains(Math.cos(th), Math.max(HUSH, Math.sin(th)));
         return;
       }
       case "carry": {
@@ -211,14 +219,20 @@ export function createJoinCover({ main, cover, now, setGains }: CoverDeps): Join
         const hurry = !!next && next.startMs - next.halfMs - ms(cover) < (LEAD_MS + RETURN_MS) * rate();
         // 位置還沒動 = 還在跳
         if (main.seeking || at <= phase.from * 1000 + 1) {
-          phase.movedAt = t;
+          phase.seen = [];
           return;
         }
-        if (t - phase.movedAt < SETTLE_MS && !hurry) return;
-        const off = (at - ms(cover)) / rate();
-        if (Math.abs(off) > ALIGN_OK_MS && phase.tries < MAX_ALIGN && !hurry) {
-          hopCost = Math.min(600, Math.max(0, hopCost - off));
-          return carry(phase.tries + 1);
+        const seen = phase.seen;
+        seen.push({ t, off: (at - ms(cover)) / rate() });
+        while (seen.length > 1 && t - seen[1].t >= SETTLE_MS) seen.shift();
+        if (!hurry) {
+          const offs = seen.map((x) => x.off).sort((a, b) => a - b);
+          if (t - seen[0].t < SETTLE_MS || offs[offs.length - 1] - offs[0] > STEADY_MS) return;
+          const off = offs[offs.length >> 1];
+          if (Math.abs(off) > ALIGN_OK_MS && phase.tries < MAX_ALIGN) {
+            hopCost = Math.min(600, Math.max(0, hopCost - off));
+            return carry(phase.tries + 1);
+          }
         }
         phase = { k: "return", t0: t };
         return;
@@ -227,7 +241,7 @@ export function createJoinCover({ main, cover, now, setGains }: CoverDeps): Join
         const p = (t - phase.t0) / RETURN_MS;
         if (p < 1 && coverAlive(t)) {
           // 同一段聲音疊在一起：線性，加起來剛好是原本的大小
-          setGains(p, 1 - p);
+          setGains(Math.max(HUSH, p), 1 - p);
           return;
         }
         release();

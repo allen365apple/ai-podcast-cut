@@ -1,18 +1,25 @@
-// 最後更新：2026-12-26 02:30（台北時間）
+// 最後更新：2026-12-26 02:55（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：用假播放器測接點淡化與跨接點移動
+// 修改摘要：加上播放器跳完會先停住再往前跳的情況
 import { describe, expect, it } from "vitest";
 import { createJoinCover, type LiveJoin } from "./joinCover";
 import { moveEdited } from "./skip";
 
 /** 假的播放器：照虛擬時間前進；跳位置要花時間，起播也有延遲。 */
-function deck(clock: { t: number }, opts: { seekMs?: number; startMs?: number; dead?: boolean } = {}) {
+function deck(clock: { t: number }, opts: { seekMs?: number; startMs?: number; dead?: boolean; freezeMs?: number; leapMs?: number } = {}) {
   let pos = 0;
   let last = 0;
   let readyAt = 0;
   let paused = true;
+  let frozen = false;
   const sync = () => {
-    if (!paused && !opts.dead) pos += Math.max(0, clock.t - Math.max(last, readyAt)) * (d.playbackRate / 1000);
+    // 真的瀏覽器：跳完先走一點點就停住，走個 40 ms 位置再往前跳一下
+    const from = readyAt + (opts.freezeMs ?? 0);
+    if (frozen && !paused && clock.t >= from + 40) {
+      frozen = false;
+      pos += (opts.leapMs ?? 0) / 1000;
+    }
+    if (!paused && !opts.dead) pos += Math.max(0, clock.t - Math.max(last, from)) * (d.playbackRate / 1000);
     last = clock.t;
   };
   const d = {
@@ -32,7 +39,8 @@ function deck(clock: { t: number }, opts: { seekMs?: number; startMs?: number; d
     },
     set currentTime(v: number) {
       sync();
-      pos = v;
+      pos = v + (opts.freezeMs && !paused ? 0.002 : 0);
+      frozen = !!opts.freezeMs && !paused;
       d.seeks.push(v);
       readyAt = clock.t + (opts.seekMs ?? 30);
     },
@@ -52,9 +60,9 @@ function deck(clock: { t: number }, opts: { seekMs?: number; startMs?: number; d
 
 const J: LiveJoin = { startMs: 10_000, endMs: 20_000, halfMs: 100 };
 
-function setup(joins: LiveJoin[], o: { rate?: number; from?: number; seekMs?: number; dead?: boolean } = {}) {
+function setup(joins: LiveJoin[], o: { rate?: number; from?: number; seekMs?: number; dead?: boolean; freezeMs?: number; leapMs?: number } = {}) {
   const clock = { t: 0 };
-  const main = deck(clock, { seekMs: o.seekMs });
+  const main = deck(clock, { seekMs: o.seekMs, freezeMs: o.freezeMs, leapMs: o.leapMs });
   const cover = deck(clock, { seekMs: o.seekMs, dead: o.dead });
   main.playbackRate = o.rate ?? 1;
   const gains = { main: 1, cover: 0 };
@@ -98,6 +106,19 @@ describe("joinCover", () => {
       // 沒有多播也沒有漏播：聽到的長度跟走過的時間一樣
       const played = s.main.currentTime * 1000 - J.endMs + (J.startMs - 8000);
       expect(Math.abs(played - (s.clock.t - 100) * rate)).toBeLessThan(120);
+    });
+  }
+
+  for (const rate of [1, 2]) {
+    it(`${rate} 倍速：主機跳完會先停住再往前跳一下，換回來時兩邊還是同一個位置`, () => {
+      const s = setup([J], { rate, seekMs: 48, freezeMs: 46, leapMs: 38 });
+      let off: number | null = null;
+      for (let i = 0; i < 1000 && off === null; i++) {
+        s.run(4);
+        if (s.jc.phase() === "return") off = (s.main.currentTime - s.cover.currentTime) * 1000;
+      }
+      expect(off).not.toBeNull();
+      expect(Math.abs(off! / rate)).toBeLessThanOrEqual(6);
     });
   }
 
