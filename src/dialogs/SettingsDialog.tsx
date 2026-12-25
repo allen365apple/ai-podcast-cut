@@ -1,6 +1,7 @@
-// 最後更新：2026-12-25 22:59（台北時間）
+// 最後更新：2026-12-25 23:11（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：長說明收進 ⓘ；修正內容太寬、右邊被切掉
+// 修改摘要：響度選項改用平台名稱，與輸出視窗共用
+import { LOUDNESS_TARGETS } from "../analysis/exportPresets";
 import { useEffect, useRef, useState } from "react";
 import { useDialogs } from "../store/dialogs";
 import { BookMarked, Cog, ScrollText } from "lucide-react";
@@ -289,10 +290,11 @@ export default function SettingsDialog({
             </Field>
             <Field label={t("目標響度（LUFS）")}>
               <Select value={String(draft.target_lufs)} onChange={(e) => void commit({ target_lufs: Number(e.target.value) })}>
-                <option value="-14">-14（Spotify / YouTube）</option>
-                <option value="-16">-16（Podcast 立體聲）</option>
-                <option value="-19">-19（Podcast 單聲道）</option>
-                <option value="-23">-23（EBU R128 廣播）</option>
+                {LOUDNESS_TARGETS.map((x) => (
+                  <option key={x.value} value={x.value}>
+                    {t(x.label)}
+                  </option>
+                ))}
               </Select>
             </Field>
           </FormGrid>

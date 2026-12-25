@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:50（台北時間）
+// 最後更新：2026-12-25 23:11（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補上精簡介面後的新字串
+// 修改摘要：更新平台響度預設的翻譯
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -1934,6 +1934,13 @@ const en: Catalog = {
   "雙擊從頭播放": "Double-click to play from the start",
   "響度": "Loudness",
   "預聽（P）": "Preview (P)",
+  "Podcast（Apple / Spotify）": "Podcast (Apple / Spotify)",
+  "音樂（Spotify / YouTube）": "Music (Spotify / YouTube)",
+  "YouTube 沒公布數字；−14 是外界實測的播放基準。比它大聲會被壓小，比它小聲不會被拉大。": "YouTube publishes no figure; −14 is the playback level others have measured. Louder uploads are turned down, quieter ones are not turned up.",
+  "Apple 官方：−16 ±1，峰值不超過 −1。Spotify 沒有規定單集響度，它的 Podcast 廣告也是 −16。": "Apple's spec: −16 ±1, peak no higher than −1. Spotify sets no loudness for episodes; its podcast ads also use −16.",
+  "Spotify 官方：播放時把歌曲調到 −14。逐段平衡關掉，音樂的動態要留著。": "Spotify plays songs back at −14. Levelling is off so the music keeps its dynamics.",
+  "−19　單聲道 Podcast": "−19　Mono podcast",
+  "−23　廣播 EBU R128": "−23　Broadcast EBU R128",
 };
 
 

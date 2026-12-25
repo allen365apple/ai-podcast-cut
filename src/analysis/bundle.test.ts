@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 23:11（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：真實峰值上限改 −2 之後，測試數字跟著改
 import { describe, expect, it } from "vitest";
 import { bundleStem, includedItems, planBundle, reconcileBundleItems, renderChapterList, renderManifest, type BundleItem, type BundleItemKind } from "./bundle";
 import type { PreflightFinding } from "./preflight";
@@ -163,8 +166,8 @@ describe("renderManifest：響度驗收", () => {
     const md = renderManifest({
       ...base,
       measuredLufs: -16.1,
-      compliance: checkCompliance({ outputLufs: -16.1, outputTp: -1.6, targetLufs: -16 }),
-      miss: explainMiss({ outputLufs: -16.1, outputTp: -1.6, targetLufs: -16 }),
+      compliance: checkCompliance({ outputLufs: -16.1, outputTp: -2.1, targetLufs: -16 }),
+      miss: explainMiss({ outputLufs: -16.1, outputTp: -2.1, targetLufs: -16 }),
     });
     expect(md).toContain("## 響度驗收");
     expect(md).toContain("都達標");
@@ -174,8 +177,8 @@ describe("renderManifest：響度驗收", () => {
     const md = renderManifest({
       ...base,
       measuredLufs: -17.3,
-      compliance: checkCompliance({ outputLufs: -17.3, outputTp: -1.5, targetLufs: -16 }),
-      miss: explainMiss({ outputLufs: -17.3, outputTp: -1.5, targetLufs: -16 }),
+      compliance: checkCompliance({ outputLufs: -17.3, outputTp: -2, targetLufs: -16 }),
+      miss: explainMiss({ outputLufs: -17.3, outputTp: -2, targetLufs: -16 }),
     });
     expect(md).toContain("被真實峰值上限擋住了");
     expect(md).toContain("-17.3 LUFS");

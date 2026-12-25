@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:07（台北時間）
+// 最後更新：2026-12-25 23:11（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上 YouTube 講話節目（−14）預設
+// 修改摘要：照 2026-12-25 查到的平台規範更新預設，並讓各平台的檔名分開
 // 輸出預設集（Premiere / Audition 的 Export Presets）。
 //
 // 每一集輸出前都要重複做同樣四個決定：格式、目標響度、要不要逐段平衡、要不要分軌。
@@ -26,42 +26,51 @@ export interface ExportPreset {
   builtin?: boolean;
   /** 為什麼是這些值 —— 使用者要判斷該選哪一個。 */
   note?: string;
+  /** 檔名加在副檔名前面：同一集輸出兩個平台的版本，後一個才不會蓋掉前一個。 */
+  suffix?: string;
 }
 
 /**
- * 內建預設。數字是平台自己公布的規範，不是我們調出來的。
- * 真實峰值一律 −1.5 dBTP（見 render.ts），所以預設裡不放。
+ * 內建預設。平台規範查核日期 2026-12-25：
+ * - Apple Podcasts：−16 LKFS ±1、真實峰值 ≤ −1（podcasters.apple.com/support/audio-requirements）
+ * - Spotify Podcast：Delivery Specification v1.10 沒有響度要求；廣告規格是 −16 ±1.5、峰值 ≤ −2
+ * - Spotify 音樂：播放時調到 −14、峰值 ≤ −1（support.spotify.com 的 Loudness normalization）
+ * - YouTube：官方沒公布數字；−14 是外界實測的播放基準，只會把太大聲的壓小
+ *
+ * 真實峰值一律用 TRUE_PEAK_DBTP（見 loudness/compliance.ts），所以預設裡不放。
  */
 export const BUILTIN_PRESETS: ExportPreset[] = [
   {
+    id: "youtube-talk",
+    label: "YouTube",
+    format: "mp3",
+    targetLufs: -14,
+    leveling: true,
+    stems: false,
+    builtin: true,
+    suffix: "_YouTube",
+    note: "YouTube 沒公布數字；−14 是外界實測的播放基準。比它大聲會被壓小，比它小聲不會被拉大。",
+  },
+  {
     id: "podcast",
-    label: "Podcast（Apple / Spotify 播客）",
+    label: "Podcast（Apple / Spotify）",
     format: "mp3",
     targetLufs: -16,
     leveling: true,
     stems: false,
     builtin: true,
-    note: "立體聲 podcast 的通用值。單聲道節目改用 −19。",
+    suffix: "_Podcast",
+    note: "Apple 官方：−16 ±1，峰值不超過 −1。Spotify 沒有規定單集響度，它的 Podcast 廣告也是 −16。",
   },
   {
     id: "music-platform",
-    label: "音樂平台（Spotify / YouTube）",
+    label: "音樂（Spotify / YouTube）",
     format: "mp3",
     targetLufs: -14,
     leveling: false,
     stems: false,
     builtin: true,
-    note: "串流平台會自己正規化到 −14；逐段平衡關掉，音樂的動態要留著。",
-  },
-  {
-    id: "youtube-talk",
-    label: "YouTube 講話節目",
-    format: "mp3",
-    targetLufs: -14,
-    leveling: true,
-    stems: false,
-    builtin: true,
-    note: "響度跟 YouTube 一樣是 −14，但開著逐段平衡：講話節目要把忽大忽小的音量拉平。",
+    note: "Spotify 官方：播放時把歌曲調到 −14。逐段平衡關掉，音樂的動態要留著。",
   },
   {
     id: "broadcast",
@@ -83,6 +92,14 @@ export const BUILTIN_PRESETS: ExportPreset[] = [
     builtin: true,
     note: "人聲一軌、每個角色各一軌，讓影片端自己決定音樂多大聲。",
   },
+];
+
+/** 目標響度的選項（輸出與設定共用）。 */
+export const LOUDNESS_TARGETS: { value: number; label: string }[] = [
+  { value: -14, label: "−14　YouTube" },
+  { value: -16, label: "−16　Apple / Spotify Podcast" },
+  { value: -19, label: "−19　單聲道 Podcast" },
+  { value: -23, label: "−23　廣播 EBU R128" },
 ];
 
 /** 預設集的可比較部分 —— 用來判斷目前的設定跟哪一個預設一致。 */

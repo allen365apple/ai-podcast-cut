@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:49（台北時間）
+// 最後更新：2026-12-25 23:33（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：摘要改成一行（細節放提示框），拿掉外框與小標
+// 修改摘要：響度選項改用平台名稱；檔名跟著平台分開；講話節目不再誤報「勉強可用」
 import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, BadgeCheck, FileMusic, FolderOpen, Play, Scissors } from "lucide-react";
 import { api, errMessage, type RenderDone, type RenderProgress } from "../api";
@@ -18,6 +18,7 @@ import { renderStems, type StemProgress } from "../pipeline/stems";
 import { useDecisions } from "../store/decisions";
 import { roleLabel, rolesInUse } from "../analysis/roles";
 import {
+  LOUDNESS_TARGETS,
   allPresets,
   matchPreset,
   parseUserPresets,
@@ -92,6 +93,7 @@ export default function RenderDialog({
   const presets = useMemo(() => allPresets(userPresets), [userPresets]);
   const shape = { format, targetLufs: target, leveling, stems };
   const active = matchPreset(shape, userPresets);
+  const suffix = active?.suffix ?? "";
 
   const applyPreset = (id: string) => {
     const p = presets.find((x) => x.id === id);
@@ -109,8 +111,9 @@ export default function RenderDialog({
   useEffect(() => {
     if (!media) return;
     const base = defaultOutPath(media, format, settings.output_dir);
-    setOutPath(reel?.length ? clipPath(base, "_reel") : range ? clipPath(base) : base);
-  }, [media, format, settings.output_dir, range, reel]);
+    const full = suffix ? clipPath(base, suffix) : base;
+    setOutPath(reel?.length ? clipPath(full, "_reel") : range ? clipPath(full) : full);
+  }, [media, format, settings.output_dir, range, reel, suffix]);
 
   const built = useMemo(
     () => (media ? buildRenderPlan(mediaId, { format, outPath, leveling, targetLufs: target, rangeMs: reel?.length ? null : (range ?? null), reelRanges: reel ?? null, reelBedMediaId: reelBed ?? null }) : null),
@@ -205,10 +208,11 @@ export default function RenderDialog({
             targetLufs: target,
             // 我們送的是 linear=true，但那只是請求 —— ffmpeg 拉不動時會自己退回 dynamic
             // （動態壓縮）。它只在 JSON 裡講一次，不帶進來就永遠不知道成品被壓過。
-            normalizationType: done.measured?.normalization_type ?? null,
+            // 開了逐段平衡就是要把音量拉平，壓動態是預期中的事，不用警告。
+            normalizationType: leveling ? null : (done.measured?.normalization_type ?? null),
           })
         : null,
-    [done, target],
+    [done, target, leveling],
   );
   const miss = useMemo(
     () => (done?.ok ? explainMiss({ outputLufs: done.output_lufs, outputTp: done.output_tp, targetLufs: target }) : null),
@@ -389,10 +393,11 @@ export default function RenderDialog({
           </Field>
           <Field label={t("目標響度")}>
             <Select value={String(target)} onChange={(e) => setTarget(Number(e.target.value))} disabled={busy}>
-              <option value="-14">-14 LUFS（Spotify / YouTube）</option>
-              <option value="-16">-16 LUFS（Podcast 立體聲）</option>
-              <option value="-19">-19 LUFS（Podcast 單聲道）</option>
-              <option value="-23">-23 LUFS（EBU R128）</option>
+              {LOUDNESS_TARGETS.map((x) => (
+                <option key={x.value} value={x.value}>
+                  {t(x.label)}
+                </option>
+              ))}
             </Select>
           </Field>
         </FormGrid>

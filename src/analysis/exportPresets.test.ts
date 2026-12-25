@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 23:11（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：加上 YouTube 目標與檔名不相撞的測試
 import { describe, expect, it } from "vitest";
 import {
   allPresets,
@@ -33,7 +36,15 @@ describe("BUILTIN_PRESETS", () => {
   it("平台規範沒寫錯", () => {
     expect(BUILTIN_PRESETS.find((p) => p.id === "podcast")!.targetLufs).toBe(-16);
     expect(BUILTIN_PRESETS.find((p) => p.id === "music-platform")!.targetLufs).toBe(-14);
+    expect(BUILTIN_PRESETS.find((p) => p.id === "youtube-talk")!.targetLufs).toBe(-14);
     expect(BUILTIN_PRESETS.find((p) => p.id === "broadcast")!.targetLufs).toBe(-23);
+  });
+
+  it("YouTube 與 Podcast 的檔名不同，先後輸出不會互相蓋掉", () => {
+    const of = (id: string) => BUILTIN_PRESETS.find((p) => p.id === id)!.suffix;
+    expect(of("youtube-talk")).toBeTruthy();
+    expect(of("podcast")).toBeTruthy();
+    expect(of("youtube-talk")).not.toBe(of("podcast"));
   });
 
   it("交件用的走 wav（不收失真壓縮）", () => {

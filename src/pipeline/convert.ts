@@ -1,4 +1,8 @@
+// 最後更新：2026-12-25 23:11（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：真實峰值上限改用共用常數 −2 dBTP
 // 轉檔 / 抽聲軌：一批檔案**序列**跑（ffmpeg 一次一個，不搶 CPU），逐檔 try/catch —— 一個壞檔不讓整批停。
+import { TRUE_PEAK_DBTP } from "../analysis/loudness/compliance";
 import { api, errMessage, type ConvertDone } from "../api";
 import { effectiveBitDepth, outPathFor, type ConvertOptions } from "../analysis/convertPlan";
 import { t } from "../i18n";
@@ -86,7 +90,7 @@ export async function runConvertBatch(srcs: readonly string[], opts: ConvertBatc
         // 送實際會編成的深度（FLAC 選 32 → 24），跟 describeConvert 講的一致
         bit_depth: effectiveBitDepth(opts.format, opts.bitDepth) ?? opts.bitDepth,
         target_lufs: opts.targetLufs,
-        true_peak_dbtp: -1.5,
+        true_peak_dbtp: TRUE_PEAK_DBTP,
         copy_if_possible: opts.copyIfPossible,
       });
       r = { src, outPath, ok: true, done };

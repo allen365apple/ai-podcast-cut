@@ -1,4 +1,8 @@
+// 最後更新：2026-12-25 23:11（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：真實峰值上限改用共用常數 −2 dBTP
 // 輸出流程：EDL → 響度單元 / 增益 → RenderPlan → Rust（串流剪接 + loudnorm 兩趟）；進度 / 完成事件回報。
+import { TRUE_PEAK_DBTP } from "../analysis/loudness/compliance";
 import { listen } from "@tauri-apps/api/event";
 import { toast } from "../ui";
 import { api, type LoudnormStats, type RenderDone, type RenderJoin, type RenderOverlay, type RenderPlan, type RenderProgress, type RenderSeg } from "../api";
@@ -305,7 +309,7 @@ export function buildRenderPlan(mediaId: string, opts: RenderOptions): BuiltPlan
       crossfade_ms: DEFAULT_EDL_OPTIONS.crossfadeMs,
       preview: opts.preview === true,
       target_lufs: opts.targetLufs,
-      true_peak_dbtp: -1.5,
+      true_peak_dbtp: TRUE_PEAK_DBTP,
       format: opts.format,
       ...(opts.bitDepth && opts.bitDepth !== 16 ? { bit_depth: opts.bitDepth } : {}),
       out_path: opts.outPath,

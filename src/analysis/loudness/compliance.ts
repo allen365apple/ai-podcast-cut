@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 23:11（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：真實峰值上限改 −2，編碼後才守得住 Apple 的 −1
 // 交付前的響度守門：輸出完成後用 ffmpeg 回報的實測值判斷這個檔能不能直接上架。
 // 平台會依 integrated loudness 自動調整增益，超標的 true peak 則會在轉檔時破音，所以兩個都要看。
 export interface ComplianceInput {
@@ -6,7 +9,7 @@ export interface ComplianceInput {
   /** 成品實測 true peak（dBTP）。 */
   outputTp: number | null;
   targetLufs: number;
-  /** 允許的 true peak 上限（dBTP，預設 −1.5）。 */
+  /** 允許的 true peak 上限（dBTP，預設 TRUE_PEAK_DBTP）。 */
   truePeakDbtp?: number;
   /** loudnorm 回報的模式：linear = 只做增益、dynamic = 動態壓縮（音樂通常不希望）。 */
   normalizationType?: string | null;
@@ -26,12 +29,19 @@ export interface ComplianceReport {
   summary: string;
 }
 
+/**
+ * 真實峰值上限（dBTP），輸出與驗收共用。
+ * Apple 要求成品 ≤ −1，而編碼成 mp3 / aac 時峰值會再冒高：上限 −1.5 時實測成品到 −0.7。
+ * 所以編碼前先壓到 −2；Spotify 的 Podcast 廣告規格也是 −2。
+ */
+export const TRUE_PEAK_DBTP = -2;
+
 /** 整合響度容許誤差（LU）：±0.5 內視為達標，±1.5 內只警告。 */
 export const LUFS_OK = 0.5;
 export const LUFS_WARN = 1.5;
 
 export function checkCompliance(i: ComplianceInput): ComplianceReport {
-  const ceiling = i.truePeakDbtp ?? -1.5;
+  const ceiling = i.truePeakDbtp ?? TRUE_PEAK_DBTP;
   const checks: ComplianceCheck[] = [];
 
   if (i.outputLufs == null) {
@@ -99,7 +109,7 @@ const AT_CEILING_DB = 0.3;
  */
 export function explainMiss(i: ComplianceInput): MissExplanation | null {
   if (i.outputLufs == null) return null;
-  const ceiling = i.truePeakDbtp ?? -1.5;
+  const ceiling = i.truePeakDbtp ?? TRUE_PEAK_DBTP;
   const delta = i.outputLufs - i.targetLufs;
   if (Math.abs(delta) <= LUFS_OK) return null;
 
