@@ -1,14 +1,18 @@
-// 最後更新：2026-12-26 00:39（台北時間）
+// 最後更新：2026-12-26 02:31（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：循環播放也是剪完的樣子
+// 修改摘要：方向鍵與聽接點都照剪完的長度走
 // 單一 <audio> 元素的全域參考：讓快捷鍵 / 工具 / 時間軸不必透過 React 樹就能控制播放。
 import { usePlayback } from "../store/playback";
 import { useTimeline } from "../store/timeline";
 import { releaseGainSource, setGainSource } from "./previewGain";
 import { rangeTick, tailGain, TAIL_RAMP_MS } from "./range";
+import { moveEdited, type Range } from "./skip";
 import { subscribeTick, TICK_PRIORITY } from "./ticker";
 
 let el: HTMLAudioElement | null = null;
+let coverEl: HTMLAudioElement | null = null;
+/** 目前跳過的剪除區（useSkipPlayback 放進來；不跳的時候是空的）。 */
+let skipped: Range[] = [];
 let rangeStop: (() => void) | null = null;
 
 /** 最近一次範圍播放怎麼結束的（只給 devBridge 的自動化驗收看，正式版不讀）。 */
@@ -31,6 +35,19 @@ export function getPlayer(): HTMLAudioElement | null {
   return el;
 }
 
+export function setCoverPlayer(e: HTMLAudioElement | null) {
+  coverEl = e;
+}
+
+/** 接點交叉淡化用的副機。 */
+export function getCoverPlayer(): HTMLAudioElement | null {
+  return coverEl;
+}
+
+export function setSkippedCuts(cuts: Range[]) {
+  skipped = cuts;
+}
+
 export function togglePlay() {
   const p = el;
   if (!p || !p.src) return;
@@ -38,11 +55,10 @@ export function togglePlay() {
   else p.pause();
 }
 
+/** 往前 / 往後走一小段。剪掉的地方當作不存在，一格就是聽得到的一格。 */
 export function seekBy(deltaMs: number) {
   const p = el;
-  if (!p) return;
-  const dur = Number.isFinite(p.duration) ? p.duration * 1000 : Number.POSITIVE_INFINITY;
-  p.currentTime = Math.max(0, Math.min(dur, p.currentTime * 1000 + deltaMs)) / 1000;
+  if (p) seekTo(moveEdited(skipped, p.currentTime * 1000, deltaMs));
 }
 
 export function seekTo(ms: number) {
@@ -83,10 +99,10 @@ export function jumpTo(ms: number) {
   if (ranged) togglePlay();
 }
 
-/** 聽播放線前後各 2 秒的接法，播完回到原位（Resolve 的「/」）。 */
+/** 聽播放線前後各 2 秒的接法，播完回到原位（Resolve 的「/」）。各 2 秒是剪完之後聽到的長度。 */
 export function playAround(aroundMs = 2000) {
   const at = usePlayback.getState().currentMs;
-  playRange(Math.max(0, at - aroundMs), at + aroundMs, { skip: true, onEnd: () => seekTo(at) });
+  playRange(moveEdited(skipped, at, -aroundMs), moveEdited(skipped, at, aroundMs), { skip: true, onEnd: () => seekTo(at) });
 }
 
 export interface PlayRangeOptions {

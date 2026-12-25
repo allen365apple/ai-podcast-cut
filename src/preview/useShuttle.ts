@@ -1,3 +1,6 @@
+// 最後更新：2026-12-26 02:31（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：倒退會跨過剪掉的地方
 // 轉盤驅動：把 shuttle.ts 的狀態變成 <audio> 的實際行為。
 //
 // 順向直接用 playbackRate（1 / 2 / 4 / 0.5 都在瀏覽器允許的範圍內）。
@@ -6,19 +9,15 @@
 // 這是刻意的取捨，UI 上用「◀◀ 2x（靜音）」講清楚，不要讓使用者以為是壞了。
 import { useEffect } from "react";
 import { usePlayback } from "../store/playback";
-import { getPlayer } from "./playerRef";
+import { getPlayer, seekBy } from "./playerRef";
 import { SHUTTLE_STOPPED, type ShuttleState } from "./shuttle";
 import { subscribeTick, TICK_PRIORITY } from "./ticker";
 
 /** 倒退到 0 就停 —— 一直卡在開頭空轉沒有意義。 */
 function reverseStep(el: HTMLAudioElement, rate: number, dtMs: number): boolean {
-  const next = el.currentTime - (rate * dtMs) / 1000;
-  if (next <= 0) {
-    el.currentTime = 0;
-    return false;
-  }
-  el.currentTime = next;
-  return true;
+  // 走 seekBy：倒退碰到剪掉的地方要跨過去，不能卡在接點
+  seekBy(-rate * dtMs);
+  return el.currentTime > 0;
 }
 
 export function useShuttle() {

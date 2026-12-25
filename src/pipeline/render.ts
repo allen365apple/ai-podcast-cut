@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 23:11（台北時間）
+// 最後更新：2026-12-26 02:27（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：真實峰值上限改用共用常數 −2 dBTP
+// 修改摘要：剪掉一大塊時接點自動交叉淡化 0.2 秒，總長不變
 // 輸出流程：EDL → 響度單元 / 增益 → RenderPlan → Rust（串流剪接 + loudnorm 兩趟）；進度 / 完成事件回報。
 import { TRUE_PEAK_DBTP } from "../analysis/loudness/compliance";
 import { listen } from "@tauri-apps/api/event";
@@ -24,7 +24,7 @@ import {
 import { outputDurationWithOverlays, resolveOverlays } from "../analysis/overlays";
 import { overlayRole } from "../analysis/roles";
 import { mapSrcToOut } from "../analysis/edl/map";
-import { effectiveXfMs, planOutDurationMs } from "../analysis/edl/joins";
+import { effectiveXfMs, framesToMs, handleFrames, msToFrames, planOutDurationMs } from "../analysis/edl/joins";
 import { DEFAULT_GAIN_OPTIONS, measureUnits, planGains } from "../analysis/loudness/plan";
 import { splitUnits } from "../analysis/loudness/units";
 import { unitSpeakerMap } from "../analysis/speakerLevel";
@@ -204,7 +204,20 @@ export function buildRenderPlan(mediaId: string, opts: RenderOptions): BuiltPlan
     }
     // EDL 的 crossfade 是依「保留段」長度夾過的；送進 Rust 的是「單元」，
     // 所以要用單元長度重夾一次，兩邊的長度帳才會一致。
-    const spec = j?.ms ?? DEFAULT_EDL_OPTIONS.crossfadeMs;
+    if (j?.handleMs) {
+      // 長的交叉淡化：兩段各往剪掉的那邊多拿 h，再重疊 2h。淨變化是 0，成品時間不動。
+      // 用 frame 算再換回毫秒，兩邊才會剛好差整數個 frame。
+      const a = segs[i];
+      const b = segs[i + 1];
+      const h = handleFrames(j.handleMs, units[i + 1].startMs - units[i].endMs, units[i].endMs - units[i].startMs, units[i + 1].endMs - units[i + 1].startMs);
+      if (h > 0) {
+        a.src_end_ms = framesToMs(msToFrames(a.src_end_ms) + h);
+        b.src_start_ms = framesToMs(msToFrames(b.src_start_ms) - h);
+        joins.push({ kind: "crossfade", ms: framesToMs(2 * h) });
+        continue;
+      }
+    }
+    const spec = j?.ms || DEFAULT_EDL_OPTIONS.crossfadeMs;
     const ms = effectiveXfMs(spec, units[i].endMs - units[i].startMs, units[i + 1].endMs - units[i + 1].startMs);
     joins.push({ kind: "crossfade", ms });
   }

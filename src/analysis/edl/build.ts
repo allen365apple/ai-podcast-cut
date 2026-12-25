@@ -1,12 +1,12 @@
-// 最後更新：2026-12-26 00:38（台北時間）
+// 最後更新：2026-12-26 02:27（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：手動剪除照放的位置剪，不再擴成整個字
+// 修改摘要：剪掉一大塊時接點自動交叉淡化 0.2 秒，總長不變
 // EDL（Edit Decision List）：由已接受的候選算出「保留段」清單，含自然度守門。
 // 純函式、無 DOM；probe 提供能量最低點（Rust 波形桶）供邊界貼齊，測試可用 midpoint 假件。
 import type { Candidate, DecisionMap, Sentence, SplitPoint, VadRegion, Word } from "../types";
 import { applySplits } from "./split";
 import { applyPastes, type Paste } from "./arrange";
-import { effectiveXfFrames, effectiveXfMs, framesToMs, msToFrames } from "./joins";
+import { effectiveXfFrames, effectiveXfMs, framesToMs, handleFrames, msToFrames } from "./joins";
 import { DEFAULT_BREATH_OPTIONS, planBreath, type BreathContext, type BreathOptions } from "./breath";
 import { chooseJoin, DEFAULT_FADE_POLICY, type FadePolicy } from "./fade";
 import { isActiveState } from "../types";
@@ -106,6 +106,11 @@ export interface Join {
   kind: "crossfade" | "gap" | "seam";
   /** crossfade：實際重疊長度（已夾過）；gap：room tone 長度；seam：恆為 0。 */
   ms: number;
+  /**
+   * crossfade：兩邊各從剪掉的那一段借多長來淡（見 FadePolicy.longXfMs）。
+   * 有值時 `ms` 恆為 0 —— 保留的內容沒有重疊，輸出時間跟直接對接一樣。
+   */
+  handleMs?: number;
   /** gap 接點的前段淡出 / 後段淡入（crossfade 不用）。 */
   fadeOutMs?: number;
   fadeInMs?: number;
@@ -381,6 +386,15 @@ export function buildEdl(input: EdlInput, candidates: Candidate[], decisions: De
     const ids = between.flatMap((m) => m.removal.candidateIds);
     const gapMs = Math.max(0, ...between.map((m) => m.gapMs));
     const shape = chooseJoin(probe, k.srcEndMs, next.srcStartMs, opts.fade, gapMs);
+    // 中間真的有剪掉一大塊（不是貼上 / 搬移造成的跳躍）才有東西可以借
+    const removedMs = between.length ? next.srcStartMs - k.srcEndMs : 0;
+    if (shape.kind === "crossfade" && removedMs >= opts.fade.longMinRemovedMs) {
+      const h = handleFrames(opts.fade.longXfMs / 2, removedMs, k.srcEndMs - k.srcStartMs, next.srcEndMs - next.srcStartMs);
+      if (framesToMs(h) >= shape.ms) {
+        joins.push({ afterKeepId: k.id, kind: "crossfade", ms: 0, handleMs: framesToMs(h), removedCandidateIds: ids });
+        continue;
+      }
+    }
     if (shape.kind === "gap") {
       joins.push({ afterKeepId: k.id, kind: "gap", ms: shape.ms, removedCandidateIds: ids, fadeOutMs: shape.fadeOutMs, fadeInMs: shape.fadeInMs });
     } else {

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 00:49（台北時間）
+// 最後更新：2026-12-26 02:31（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：剪除區右鍵可以讓 AI 接順；沒有搬移過就不畫成品順序
+// 修改摘要：播放的接點跟輸出看同一份
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, Flag, Music, Pencil, Play, Scissors, Slice, SquareDashed, Tags, Trash, TrendingDown, TrendingUp, Undo2, Volume2, WandSparkles, Wind, ZoomIn } from "lucide-react";
 import type { AudioEffect } from "../analysis/effects";
@@ -28,6 +28,8 @@ import { useEffectPreview } from "../preview/useEffectPreview";
 import { useOverlayMonitor } from "../preview/useOverlayMonitor";
 import { useShuttle } from "../preview/useShuttle";
 import { useSkipPlayback } from "../preview/useSkipPlayback";
+import { liveJoins } from "../preview/liveJoins";
+import { MIN_HALF_MS, type LiveJoin } from "../preview/joinCover";
 import { useDecisions } from "../store/decisions";
 import { usePlayback } from "../store/playback";
 import { selectActiveMedia, useProject } from "../store/project";
@@ -104,9 +106,10 @@ export default function Workspace({ variant }: { variant: UiMode }) {
   // 但輸出出來的又是新的 —— 畫面與成品不一致，而且不會有任何錯誤。
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const edl = useMemo(() => (mediaId ? edlFor(mediaId) : null), [mediaId, candidates, decisions, splits, pastes, aggressiveness, local, transcript]);
-  const cuts = useMemo(
-    () => edl?.removals.map((r) => ({ startMs: r.startMs, endMs: r.endMs })) ?? activeRanges(candidates, decisions),
-    [edl, candidates, decisions],
+  const srcMs = transcript?.durationMs ?? active?.probe?.duration_ms ?? 0;
+  const cuts = useMemo<LiveJoin[]>(
+    () => (edl ? liveJoins(edl, srcMs) : activeRanges(candidates, decisions).map((r) => ({ ...r, halfMs: MIN_HALF_MS }))),
+    [edl, srcMs, candidates, decisions],
   );
   const seams = useMemo(() => seamsOfEdl(edl), [edl]);
   const [seamMenu, setSeamMenu] = useState<{ seam: SeamInfo; x: number; y: number } | null>(null);

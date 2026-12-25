@@ -1,3 +1,6 @@
+// 最後更新：2026-12-26 02:27（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：剪掉一大塊時接點自動交叉淡化 0.2 秒，總長不變
 // 剪點的淡化長度。
 //
 // 使用者說剪除贅字要「剪完整波形 + 漸弱漸強」。R3 已經把接點協定接好（per-join 的
@@ -19,6 +22,13 @@ export interface FadePolicy {
   gapFadeInMs: number;
   /** 任何情況下的上限（再長就會吃掉字頭）。 */
   maxXfMs: number;
+  /**
+   * 拿掉一大塊時的交叉淡化總長，以接點為中心。用的是**剪掉的那一段**兩端各一半的聲音
+   * （剪接軟體的「交叉淡化」都是這樣做），所以保留的字一個都沒少，總長也不變。
+   */
+  longXfMs: number;
+  /** 拿掉超過這麼久才算「一大塊」。只拿掉一兩個字時，兩端就是那個字本身，淡化會讓它又冒出來。 */
+  longMinRemovedMs: number;
 }
 
 export const DEFAULT_FADE_POLICY: FadePolicy = {
@@ -28,6 +38,8 @@ export const DEFAULT_FADE_POLICY: FadePolicy = {
   gapFadeOutMs: 18,
   gapFadeInMs: 25,
   maxXfMs: 40,
+  longXfMs: 200,
+  longMinRemovedMs: 800,
 };
 
 /** 判定「安靜」的門檻（dBFS）。比這更小聲就當作沒有內容。 */

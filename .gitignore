@@ -1,3 +1,6 @@
+# 最後更新：2026-12-26 02:39（台北時間）
+# 誰幫忙的：Claude Code（Claude Opus 5.6）
+# 修改摘要：Python 快取不進版控
 # dependencies
 node_modules/
 # build output
@@ -33,3 +36,5 @@ dist-cli/
 # 內建 ffmpeg（CI 用 scripts/fetch-ffmpeg.mjs 依 manifest 抓，138 MB 不進版控）
 src-tauri/resources/ffmpeg/*
 !src-tauri/resources/ffmpeg/README.txt
+# Python 快取
+__pycache__/

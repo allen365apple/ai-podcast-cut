@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 00:38（台北時間）
+// 最後更新：2026-12-26 02:31（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：Delete 只負責剪掉，新增「放回來」
+// 修改摘要：微調播放線會跨過剪掉的地方
 import { api, errMessage } from "../api";
 import { MEDIA_EXTENSIONS } from "../brand";
 import { nextSpeakerChange, speakerAtMs } from "../analysis/speakers";
@@ -11,7 +11,7 @@ import { runJudge } from "../pipeline/judge";
 import { enrichAnalysis } from "../pipeline/persist";
 import { runRulesFor } from "../pipeline/rules";
 import { runVerify } from "../pipeline/verify";
-import { playRange, seekTo } from "../preview/playerRef";
+import { playRange, seekBy, seekTo } from "../preview/playerRef";
 import { nextShuttle } from "../preview/shuttle";
 import { defaultProjectFileName } from "../project/format";
 import { useDecisions } from "../store/decisions";
@@ -271,7 +271,7 @@ export function shuttle(key: "J" | "K" | "L", opts: { slow: boolean }): void {
 }
 
 export function nudge(ms: number): void {
-  seekTo(Math.max(0, usePlayback.getState().currentMs + ms));
+  seekBy(ms);
 }
 
 export function markIn(): void {

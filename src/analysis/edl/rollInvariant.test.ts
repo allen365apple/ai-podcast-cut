@@ -1,3 +1,6 @@
+// 最後更新：2026-12-26 02:28（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：長淡化不重疊，合併後差兩個交越
 // 捲動修剪唯一的存在理由是「**成品總長不變**」——
 // 接縫左右一起動，只換掉這一刀落在哪，不影響後面的時間。
 //
@@ -85,10 +88,11 @@ describe("捲動修剪：成品總長不變", () => {
     const clamped = planTrim([{ id: cands[1].id, startMs: 5000, endMs: 5500 }], -800, "roll", "left", tight);
     expect(clamped[0].startMs).toBe(cands[0].endMs); // 停在隔壁的邊上
     // 停在邊上時兩段仍然會被 buildEdl 合併（mergeGapMs 120，貼著就併）——
-    // 但那只是「兩個接縫變成一個」，少一個交越；剪掉的**內容**一模一樣。
-    // 剩下的差是一個交越，不是一段內容：324 ms → 24 ms。
+    // 但那只是「兩個接縫變成一個」，剪掉的**內容**一模一樣。
+    // 剩下的差是交越，不是一段內容：原本兩刀各重疊 24 ms，合起來剪掉滿一秒，
+    // 改用從剪掉那段借聲音的長淡化（不重疊），所以差 2 × 24 ms。
     const clampedOut = outMsOf(apply(cands, clamped));
-    expect(Math.abs(clampedOut - before)).toBeLessThanOrEqual(25);
+    expect(Math.abs(clampedOut - before)).toBeLessThanOrEqual(2 * 24);
     // 而沒有夾的那條差了一整段內容
     expect(Math.abs(outMsOf(apply(cands, loose)) - before)).toBeGreaterThan(300);
   });
