@@ -1,6 +1,6 @@
-# 最後更新：2026-12-25 22:07（台北時間）
+# 最後更新：2026-12-25 23:59（台北時間）
 # 誰幫忙的：Claude Code（Claude Opus 5.6）
-# 修改摘要：瀏覽器版需要的 futures-util 與 macOS 選檔面板
+# 修改摘要：拿掉不再需要的 NSWorkspace 與 NSBundle
 [package]
 name = "ai-podcast-cut"
 version = "0.136.1"
@@ -57,8 +57,8 @@ keyring = { version = "3", features = ["windows-native"] }
 keyring = { version = "3", features = ["apple-native"] }
 # 瀏覽器版沒有視窗可以掛選檔面板，自己開 NSOpenPanel / NSSavePanel。
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSOpenPanel", "NSPanel", "NSResponder", "NSSavePanel", "NSWindow", "NSWorkspace"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSBundle", "NSObject", "NSProcessInfo", "NSString", "NSURL"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSOpenPanel", "NSPanel", "NSResponder", "NSSavePanel", "NSWindow"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSObject", "NSProcessInfo", "NSString", "NSURL"] }
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 keyring = { version = "3", features = ["sync-secret-service"] }

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:19（台北時間）
+// 最後更新：2026-12-25 23:59（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：播放與入出點快捷鍵比照 DaVinci Resolve
+// 修改摘要：剪掉播放線前後改用 ⌘[ 與 ⌘]，瀏覽器分頁裡也收得到
 import {
   ArrowLeftToLine,
   ArrowRightToLine,
@@ -247,8 +247,8 @@ export const CORE_COMMANDS: Command[] = [
     run: () => withUndoToast(t("只留下選的這段"), () => void keepOnlySelection()),
   },
   { id: "edit.blade", title: "在播放線切一刀", group: "edit", section: "剪輯", icon: Slice, shortcuts: ["B", "Ctrl+B"], enabled: needsMedia, run: () => A.bladeToggle() },
-  { id: "edit.trimStart", title: "剪掉播放線前面（到上一刀）", group: "edit", section: "剪輯", icon: ArrowLeftToLine, shortcuts: ["Ctrl+Shift+[", "Q"], keywords: ["trim start", "ripple"], enabled: needsMedia, run: () => A.cutToEditPointWithToast("before") },
-  { id: "edit.trimEnd", title: "剪掉播放線後面（到下一刀）", group: "edit", section: "剪輯", icon: ArrowRightToLine, shortcuts: ["Ctrl+Shift+]", "W"], keywords: ["trim end", "ripple"], enabled: needsMedia, run: () => A.cutToEditPointWithToast("after") },
+  { id: "edit.trimStart", title: "剪掉播放線前面（到上一刀）", group: "edit", section: "剪輯", icon: ArrowLeftToLine, shortcuts: ["Ctrl+[", "Q", "Ctrl+Shift+["], keywords: ["trim start", "ripple"], enabled: needsMedia, run: () => A.cutToEditPointWithToast("before") },
+  { id: "edit.trimEnd", title: "剪掉播放線後面（到下一刀）", group: "edit", section: "剪輯", icon: ArrowRightToLine, shortcuts: ["Ctrl+]", "W", "Ctrl+Shift+]"], keywords: ["trim end", "ripple"], enabled: needsMedia, run: () => A.cutToEditPointWithToast("after") },
   { id: "edit.cutClipboard", title: "剪下選取", group: "edit", section: "剪貼簿", icon: Clipboard, shortcuts: ["Ctrl+X"], enabled: needsSelection, run: () => A.cutToClipboard() },
   { id: "edit.copy", title: "複製選取", group: "edit", section: "剪貼簿", icon: Copy, shortcuts: ["Ctrl+C"], enabled: needsSelection, run: () => A.copyToClipboardAction() },
   { id: "edit.paste", title: "貼到播放線", group: "edit", section: "剪貼簿", icon: ClipboardPaste, shortcuts: ["Ctrl+V"], enabled: needsMedia, run: () => A.pasteAtPlayheadAction() },

@@ -1,9 +1,9 @@
-// 最後更新：2026-12-25 22:19（台北時間）
+// 最後更新：2026-12-25 23:59（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：方向鍵改成 Resolve 的一格 / 一秒
+// 修改摘要：⌘[ 與 ⌘] 永遠不讓瀏覽器拿去換頁
 import { seekBy } from "./preview/playerRef";
 import { allCommands, runCommandObject, useCommands } from "./commands/registry";
-import { chordKey, chordOf, effectiveKey, parseShortcut, typingTarget } from "./commands/shortcut";
+import { chordKey, chordOf, effectiveKey, isPageNav, parseShortcut, typingTarget } from "./commands/shortcut";
 import type { Command } from "./commands/types";
 
 /** 專業模式照 Resolve：一格（1/30 秒），按 Shift 一秒。簡易模式沒有「格」的概念，維持 1 / 5 秒。 */
@@ -52,7 +52,10 @@ export function installHotkeys(h: HotkeyHandlers): () => void {
   };
   const onKey = (e: KeyboardEvent) => {
     ensureMap();
-    const cmd = map.get(chordKey(chordOf(e)));
+    const chord = chordOf(e);
+    // 瀏覽器預設是「上一頁 / 下一頁」。就算下面讓路（打字中、對話框開著），也不能離開剪到一半的頁面
+    if (isPageNav(chord)) e.preventDefault();
+    const cmd = map.get(chordKey(chord));
     if (cmd?.global) {
       e.preventDefault();
       void runCommandObject(cmd, "hotkey");

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:20（台北時間）
+// 最後更新：2026-12-25 23:59（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：中文輸入法給注音字元時改看實體鍵；Mac 顯示 ⌘⇧⌥
+// 修改摘要：認出瀏覽器的上一頁 / 下一頁鍵
 /**
  * 快捷鍵的解析 / 比對 / 顯示。純函式，沒有 DOM 相依（KeyboardEvent 只用到幾個欄位）。
  *
@@ -137,6 +137,11 @@ export function chordOf(e: KeyLike): Chord {
 
 export function sameChord(a: Chord, b: Chord): boolean {
   return a.key === b.key && a.ctrl === b.ctrl && a.shift === b.shift && a.alt === b.alt;
+}
+
+/** 瀏覽器的「上一頁 / 下一頁」（⌘[ 與 ⌘]）。 */
+export function isPageNav(c: Chord): boolean {
+  return c.ctrl && !c.shift && !c.alt && (c.key === "[" || c.key === "]");
 }
 
 /** 當 Map 的鍵用。 */

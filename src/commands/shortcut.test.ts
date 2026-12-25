@@ -1,8 +1,8 @@
-// 最後更新：2026-12-25 22:23（台北時間）
+// 最後更新：2026-12-25 23:59（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：測試注音輸入法下的快捷鍵與 Mac 顯示
+// 修改摘要：加上 ⌘[ 與 ⌘] 的測試
 import { describe, expect, it } from "vitest";
-import { chordKey, chordOf, formatShortcut, parseShortcut, sameChord } from "./shortcut";
+import { chordKey, chordOf, formatShortcut, isPageNav, parseShortcut, sameChord } from "./shortcut";
 
 function ev(p: Partial<{ key: string; code: string; isComposing: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }>) {
   return { key: "", code: "", isComposing: false, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...p };
@@ -78,6 +78,14 @@ describe("Mac 鍵盤", () => {
   const ev = (key: string, code: string, m: Partial<Record<"metaKey" | "shiftKey" | "altKey", boolean>>) =>
     ({ key, code, isComposing: false, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...m });
 
+  it("⌘[ 與 ⌘]：瀏覽器的上一頁 / 下一頁，注音輸入法下也認得", () => {
+    for (const [key, code] of [["[", "BracketLeft"], ["]", "BracketRight"], ["「", "BracketLeft"], ["」", "BracketRight"]]) {
+      expect(isPageNav(chordOf(ev(key, code, { metaKey: true })))).toBe(true);
+    }
+    expect(isPageNav(parseShortcut("Ctrl+Shift+["))).toBe(false);
+    expect(isPageNav(parseShortcut("Alt+["))).toBe(false);
+    expect(isPageNav(parseShortcut("["))).toBe(false);
+  });
   it("⌘⇧[ 與 ⌘⇧]：Shift 之後的字元是 { }", () => {
     expect(chordKey(chordOf(ev("{", "BracketLeft", { metaKey: true, shiftKey: true })))).toBe(chordKey(parseShortcut("Ctrl+Shift+[")));
     expect(chordKey(chordOf(ev("}", "BracketRight", { metaKey: true, shiftKey: true })))).toBe(chordKey(parseShortcut("Ctrl+Shift+]")));

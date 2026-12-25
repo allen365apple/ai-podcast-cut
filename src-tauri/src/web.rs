@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:07（台北時間）
+// 最後更新：2026-12-25 23:59（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增瀏覽器版的本機伺服器
+// 修改摘要：改用瀏覽器的一般分頁開啟
 
 //! 瀏覽器版：同一個後端，介面改在使用者自己的瀏覽器裡開（`http://localhost:5480`）。
 //!
@@ -97,28 +97,7 @@ pub fn open_page(port: u16) {
     if std::env::var_os("AICUT_WEB_NO_OPEN").is_some() {
         return;
     }
-    let url = page_url(port);
-    #[cfg(target_os = "macos")]
-    if let Some(id) = default_browser().filter(|id| APP_WINDOW_BROWSERS.contains(&id.as_str())) {
-        let app = format!("--app={url}");
-        if std::process::Command::new("open").args(["-n", "-b", &id, "--args", &app]).status().is_ok_and(|s| s.success()) {
-            return;
-        }
-    }
-    crate::proc::open_url(&url);
-}
-
-/// 這幾個瀏覽器可以把網頁開成獨立視窗。一般分頁裡 ⌘⇧[ 與 ⌘⇧] 是瀏覽器自己的「切換分頁」，
-/// 網頁收不到；獨立視窗沒有分頁，這兩個鍵才會交給剪輯。
-#[cfg(target_os = "macos")]
-const APP_WINDOW_BROWSERS: [&str; 3] = ["com.google.Chrome", "com.microsoft.edgemac", "com.brave.Browser"];
-
-#[cfg(target_os = "macos")]
-fn default_browser() -> Option<String> {
-    use objc2_foundation::{NSBundle, NSString, NSURL};
-    let url = NSURL::URLWithString(&NSString::from_str("http://localhost/"))?;
-    let app = objc2_app_kit::NSWorkspace::sharedWorkspace().URLForApplicationToOpenURL(&url)?;
-    Some(NSBundle::bundleWithURL(&app)?.bundleIdentifier()?.to_string())
+    crate::proc::open_url(&page_url(port));
 }
 
 /// 隱藏視窗只是 IPC 的入口，不能載入真正的介面 —— 那樣它會變成第二個前端。
