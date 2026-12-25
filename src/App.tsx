@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 04:42（台北時間）
+// 最後更新：2026-12-26 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拿掉已經停用的功能
+// 修改摘要：改裝新的播放器，拿掉停用功能
 import { useEffect } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { errMessage } from "./api";
@@ -8,13 +8,14 @@ import { installCommands } from "./commands";
 import * as A from "./commands/appActions";
 import { installHotkeys } from "./hotkeys";
 import { enrichAnalysis } from "./pipeline/persist";
-import AudioPlayer from "./preview/AudioPlayer";
 import DialogHost from "./shell/DialogHost";
 import ProShell from "./shell/ProShell";
-import { defaultAggressiveness, selectActiveMedia, useProject } from "./store/project";
+import { installPlayer } from "./engine/player";
+import { useProject } from "./store/project";
 import { useSettings } from "./store/settings";
 import { useUi } from "./store/ui";
 import { applyAppTheme, useTheme } from "./theme";
+import { installTimelineSync } from "./timeline/sync";
 import { toast, UiHost } from "./ui";
 import { TooltipHost } from "./ui/index";
 import { installWebDrop } from "./web/drop";
@@ -44,26 +45,23 @@ function hideBootSplash(): void {
  * App 根：啟動效果 + 選一個殼。所有「動作」在 commands/（指令註冊表），所有對話框在 DialogHost。
  */
 export default function App() {
-  const active = useProject(selectActiveMedia);
-
   // 指令註冊表 + 反應性訂閱（冪等，StrictMode 跑兩次沒關係）
   useEffect(() => installCommands(), []);
+  // 時間軸要先更新長度，播放引擎再讀
+  useEffect(() => installTimelineSync(), []);
+  useEffect(() => installPlayer(), []);
 
   // 啟動：套主題、載設定並探測工具狀態。
   useEffect(() => {
     applyAppTheme(useTheme.getState().themeId);
     void useSettings.getState().load().then(async () => {
-      // 設定載完才套「預設激進度」：store 的初始值是在模組載入時決定的，那時設定還沒進來。
-      // 只在還沒開任何東西的時候套 —— 已經載入的專案有自己存的值，不能被設定蓋掉。
-      const p = useProject.getState();
-      if (!p.path && p.media.length === 0) p.setAggressiveness(defaultAggressiveness());
       if (!isWeb() || webSessionResumed) return;
       webSessionResumed = true;
       // 分頁重新整理之後回到剛才剪的地方
       const last = await lastSession().catch(() => null);
       if (last && !useProject.getState().media.length) {
         await A.loadProject(last).catch((e) => toast.error(errMessage(e)));
-        void restorePlayhead(last).catch(() => {});
+        restorePlayhead(last);
       }
     });
     // React 已掛載 → 撤掉 index.html 的開場畫面。
@@ -120,7 +118,6 @@ export default function App() {
 
   return (
     <div className="h-full flex flex-col">
-      <AudioPlayer path={active?.path ?? null} />
       <ProShell />
       <DialogHost />
       <UiHost />

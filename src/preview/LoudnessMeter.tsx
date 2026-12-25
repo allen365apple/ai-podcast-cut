@@ -1,14 +1,17 @@
-// 最後更新：2026-12-26 00:54（台北時間）
+// 最後更新：2026-12-26 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：數字沒變就不重繪，暫停時不再空轉
+// 修改摘要：響度表改看成品
 import { useEffect, useState } from "react";
 import { meterAt, meterFraction, rangeLoudness, SILENCE_LUFS, verdict, type MeterReading } from "../analysis/meter";
 import { useT } from "../i18n";
 import { useProject } from "../store/project";
 import { usePlayback } from "../store/playback";
 import { useTimeline } from "../store/timeline";
+import { heardMs } from "../engine/player";
+import { selectedSource } from "../timeline/actions";
+import { useDerived } from "../tracks/current";
+import { toSrc } from "../tracks/derive";
 import { useTranscript } from "../store/transcript";
-import { getPlayer } from "./playerRef";
 import { subscribeTick, TICK_PRIORITY } from "./ticker";
 
 /** 讀數裡會顯示的部分（小數一位）。 */
@@ -31,7 +34,8 @@ export default function LoudnessMeter() {
   const targetLufs = useProject((s) => s.targetLufs);
   const local = useTranscript((s) => (mediaId ? s.local[mediaId] : undefined));
   const [r, setR] = useState<MeterReading | null>(null);
-  const selection = useTimeline((s) => s.selection);
+  const d = useDerived(mediaId);
+  useTimeline((s) => [s.clips, s.range, s.words, s.gap].find((x) => (Array.isArray(x) ? x.length : x)));
   const playing = usePlayback((s) => s.playing);
 
   useEffect(() => {
@@ -39,23 +43,22 @@ export default function LoudnessMeter() {
       setR(null);
       return;
     }
-    // 位置一律從 <audio> 現讀：store 的位置是上一幀寫進去的，表會固定慢一幀
+    // 位置一律現讀：store 的位置是上一幀寫進去的，表會固定慢一幀
     const un = subscribeTick(() => {
-      const el = getPlayer();
-      if (!el) return;
-      const next = meterAt(local, el.currentTime * 1000);
+      const next = meterAt(local, toSrc(d, heardMs()));
       // 畫面上看得到的沒變就不更新。每一幀都給新物件的話，暫停時也一直在重繪，
       // React 會把「載入好的對話框」這種低優先的工作一直往後推，按了輸出卻永遠不出現。
       setR((prev) => (prev && shown(prev) === shown(next) ? prev : next));
     }, TICK_PRIORITY.effects + 2);
     return un;
-  }, [local]);
+  }, [local, d]);
 
   if (!local || !r) return null;
 
   // 選了一段就順便回答「這段跟整集比大聲還小聲」——
   // 剪的時候會問的是差距，不是絕對值
-  const sel = selection ? rangeLoudness(local, selection.startMs, selection.endMs, targetLufs || -16) : null;
+  const picked = selectedSource();
+  const sel = picked.length === 1 ? rangeLoudness(local, picked[0].startMs, picked[0].endMs, targetLufs || -16) : null;
 
   const v = verdict(r, targetLufs || -16);
   const tone =

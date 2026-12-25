@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:44（台北時間）
+// 最後更新：2026-12-26 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：剪輯室灰改用節目的粉紅當強調色；狀態色調低，不再是螢光色
+// 修改摘要：加上配樂片段的顏色
 // 主題變體（承襲 db-kit 的寶石色盤，去掉 CodeMirror token 部分）。
 // 整個 app 的表面 6 階由 mix(bg → top) 生成、強調 / 意圖色各變體自帶；由 theme.ts 寫進 --c-* CSS 變數。
 
@@ -97,6 +97,7 @@ export function buildAppVars(def: ThemeDef): Record<string, string> {
     "--c-playhead": hexToTriple("#E5483D"),
     "--c-clip": hexToTriple("#3B8560"),
     "--c-clip-wave": hexToTriple("#DDF2E5"),
+    "--c-clip-bed": hexToTriple("#4A6B93"),
     "--c-caption": hexToTriple("#BDB298"),
     "--c-shadow": hexToTriple(def.shadow),
     "--shadow-strength": String(def.shadowStrength),

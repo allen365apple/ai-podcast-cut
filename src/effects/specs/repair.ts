@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:44（台北時間）
+// 最後更新：2026-12-26 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
+// 修改摘要：效果改套在片段上
 import { MoveVertical, Radio, AudioLines, Waves, Zap } from "lucide-react";
 import { effectId, type AudioEffect, type RangeEffectKind } from "../../analysis/effects";
 import { suggestDenoise } from "../../analysis/levels";
@@ -9,7 +9,7 @@ import { api } from "../../api";
 import { useProject } from "../../store/project";
 import { previewRangeEffects } from "../../pipeline/fxPreview";
 import { useCleanup } from "../../store/cleanup";
-import type { TimeSelection } from "../../store/timeline";
+import type { CutRange } from "../../analysis/cuts";
 import type { EffectApplication, EffectSpec, ParamValues } from "../spec";
 
 /**
@@ -18,19 +18,19 @@ import type { EffectApplication, EffectSpec, ParamValues } from "../spec";
  * 即時播放聽不到，所以每個對話框的 A/B 走 fxPreview（對來源檔直接切一段，< 1 秒）。
  */
 
-function rangeEffect(kind: RangeEffectKind, range: TimeSelection, params: Record<string, number>, label: string): EffectApplication {
+function rangeEffect(kind: RangeEffectKind, range: CutRange, params: Record<string, number>, label: string): EffectApplication {
   const e: AudioEffect = { id: effectId(kind, range.startMs, range.endMs, undefined, params), kind, startMs: range.startMs, endMs: range.endMs, params };
   return { kind: "effects", effects: [e], label };
 }
 
-function previewOf(build: (v: ParamValues, range: TimeSelection) => EffectApplication): EffectSpec["preview"] {
+function previewOf(build: (v: ParamValues, range: CutRange) => EffectApplication): EffectSpec["preview"] {
   return (v, range, ctx) => {
     const app = build(v, range);
     return previewRangeEffects(ctx.mediaId, app.kind === "effects" ? app.effects : [], range);
   };
 }
 
-const denoiseBuild = (v: ParamValues, range: TimeSelection): EffectApplication => {
+const denoiseBuild = (v: ParamValues, range: CutRange): EffectApplication => {
   const nrDb = Number(v.nrDb);
   const label = `降噪 ${nrDb} dB`;
   // 0 dB = 量起來不用降：不產生效果。registry 看到空的會說「量起來不需要處理」，而不是套一個空的進 undo
@@ -80,7 +80,7 @@ export const denoiseSpec: EffectSpec = {
   preview: previewOf(denoiseBuild),
 };
 
-const declickBuild = (v: ParamValues, range: TimeSelection) => rangeEffect("declick", range, { threshold: Number(v.threshold) }, "去爆音");
+const declickBuild = (v: ParamValues, range: CutRange) => rangeEffect("declick", range, { threshold: Number(v.threshold) }, "去爆音");
 
 export const declickSpec: EffectSpec = {
   id: "repair.declick",
@@ -116,7 +116,7 @@ export const declickSpec: EffectSpec = {
   preview: previewOf(declickBuild),
 };
 
-const declipBuild = (v: ParamValues, range: TimeSelection) => rangeEffect("declip", range, { threshold: Number(v.threshold) }, "去削波");
+const declipBuild = (v: ParamValues, range: CutRange) => rangeEffect("declip", range, { threshold: Number(v.threshold) }, "去削波");
 
 export const declipSpec: EffectSpec = {
   id: "repair.declip",
@@ -149,7 +149,7 @@ export const declipSpec: EffectSpec = {
   preview: previewOf(declipBuild),
 };
 
-const humBuild = (v: ParamValues, range: TimeSelection) => rangeEffect("hum", range, { baseHz: Number(v.baseHz), harmonics: Number(v.harmonics) }, `去嗡聲 ${v.baseHz} Hz`);
+const humBuild = (v: ParamValues, range: CutRange) => rangeEffect("hum", range, { baseHz: Number(v.baseHz), harmonics: Number(v.harmonics) }, `去嗡聲 ${v.baseHz} Hz`);
 
 export const humSpec: EffectSpec = {
   id: "repair.hum",
@@ -194,7 +194,7 @@ export const humSpec: EffectSpec = {
   preview: previewOf(humBuild),
 };
 
-const dcBuild = (_v: ParamValues, range: TimeSelection) => rangeEffect("dc", range, { shift: 0 }, "DC 修正");
+const dcBuild = (_v: ParamValues, range: CutRange) => rangeEffect("dc", range, { shift: 0 }, "DC 修正");
 
 /** 沒有參數：registry 直接產一條指令（不開對話框）。 */
 export const dcSpec: EffectSpec = {

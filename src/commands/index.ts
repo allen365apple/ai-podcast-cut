@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 04:43（台北時間）
+// 最後更新：2026-12-26 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：停用的指令已經搬走，不用再過濾
+// 修改摘要：指令改接多軌時間軸
 import { errMessage } from "../api";
 import { t } from "../i18n";
 import { setLocalAsrNotReadyHandler } from "../pipeline/localAsrReady";
@@ -13,7 +13,6 @@ import { EFFECT_COMMANDS } from "./effectCommands";
 import { CLIP_COMMANDS } from "./clipCommands";
 import { registerEffectSpec } from "../effects/registry";
 import { gainSpec } from "../effects/specs/gain";
-import { fadesSpec, invertSpec } from "../effects/specs/fades";
 import { matchLoudnessSpec, peakNormalizeSpec } from "../effects/specs/normalize";
 import { REPAIR_SPECS } from "../effects/specs/repair";
 import { TONE_SPECS } from "../effects/specs/tone";
@@ -36,8 +35,6 @@ export function installCommands(): () => void {
     ...registerEffectSpec(gainSpec),
     ...registerEffectSpec(peakNormalizeSpec),
     ...registerEffectSpec(matchLoudnessSpec),
-    ...registerEffectSpec(fadesSpec),
-    ...registerEffectSpec(invertSpec),
     // 修復類（範圍濾波：降噪 / 去爆音 / 去削波 / 去嗡聲 / DC）—— 輸出時 Rust punch-in
     ...REPAIR_SPECS.flatMap((s) => registerEffectSpec(s)),
     // 音色 / 動態 / 空間 / 時間（EQ / 壓縮 / 回音 / 殘響 / 反轉 / 變調）

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 04:42（台北時間）
+// 最後更新：2026-12-26 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拿掉已經停用的功能
+// 修改摘要：測試改用多軌時間軸
 import { describe, expect, it } from "vitest";
 import { clipAtMs, durationOf, endOf, gapAtMs, lenOf, newTimeline, type Clip, type Timeline } from "./model";
 import * as O from "./ops";
@@ -153,10 +153,13 @@ describe("搬移", () => {
     const t = O.setTrack(three(), "t1", { locked: true });
     expect(O.moveClips(t, ["a"], "a", { track: "t1", startMs: 0 }).tl).toBe(t);
   });
-  it("貼上：主軌插在播放線那一段後面，其他軌放在播放線", () => {
+  it("貼上：主軌從播放線切開插進去，其他軌放在播放線", () => {
     const t = three();
     const clip = t.tracks[0].clips[2];
-    expect(show(O.paste(t, [{ clip, row: 0 }], 300, "main").tl)).toBe("0-1000@0 4000-5000@1000 2000-3000@2000 4000-5000@3000");
+    expect(show(O.paste(t, [{ clip, row: 0 }], 300, "main").tl)).toBe("0-300@0 4000-5000@300 300-1000@1300 2000-3000@2000 4000-5000@3000");
+    // 離邊緣太近切不開：插在那個邊
+    expect(show(O.paste(t, [{ clip, row: 0 }], 990, "main").tl)).toBe("0-1000@0 4000-5000@1000 2000-3000@2000 4000-5000@3000");
+    expect(show(O.paste(t, [{ clip, row: 0 }], 1000, "main").tl)).toBe("0-1000@0 4000-5000@1000 2000-3000@2000 4000-5000@3000");
     expect(show(O.paste(t, [{ clip, row: 0 }], 300, "t1").tl, 1)).toBe("4000-5000@300");
   });
 });

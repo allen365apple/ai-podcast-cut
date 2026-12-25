@@ -1,3 +1,6 @@
+// 最後更新：2026-12-26 05:45（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：倒著播也有聲音
 // J / K / L 轉盤（shuttle）的狀態機。
 //
 // 現況的 J 是「往回跳 5 秒」，那是 seek 不是轉盤。剪輯軟體的 JKL 是一個階梯：
@@ -5,7 +8,7 @@
 // 順向 4x 的時候按 J 不是立刻倒帶，是先降到 2x。這是找位置時最重要的手感：
 // 衝過頭了就反手點兩下，而不是停下來重新拖。
 //
-// 純狀態機，不碰 DOM —— 驅動在 useShuttle.ts，測試只測轉移表。
+// 純狀態機，不碰 DOM：實際播放在 engine/player.ts。
 export interface ShuttleState {
   /** -1 倒退、0 停、1 前進。 */
   dir: -1 | 0 | 1;
@@ -60,16 +63,4 @@ export function shuttleLabel(s: ShuttleState): string {
   if (!s.dir || !s.rate) return "";
   const arrows = s.dir < 0 ? "◀◀" : "▶▶";
   return `${arrows} ${s.rate}x`;
-}
-
-/**
- * `<audio>` 放不出倒轉，倒退時只移動播放線（靜音）。UI 要據此說明。
- *
- * **落點是準的**：實機量過（1 秒），倒退 1x/2x/4x 的誤差是 2 / 36 / 8 ms（≤ 1.8%）。
- * 順向靠 `playbackRate`，穩態倍率是精確的（實測 1.000 / 2.000 / 4.006），
- * 但每改一次速率媒體元素要重新同步，會吃掉約 57 ms 的來源時間 ——
- * 4x 下每按一次 L 就少聽約 230 ms。那是元素本身的成本，不是這裡算錯。
- */
-export function isSilentDirection(s: ShuttleState): boolean {
-  return s.dir < 0;
 }

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 00:49（台北時間）
+// 最後更新：2026-12-26 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：右側放章節面板
+// 修改摘要：拿掉停用功能的入口
 import { useProject } from "../store/project";
 import { useUi } from "../store/ui";
 import ChaptersPanel from "./ChaptersPanel";
@@ -34,7 +34,7 @@ export default function ProShell() {
           </>
         )}
       </div>
-      <Workspace variant="pro" />
+      <Workspace />
     </>
   );
 }

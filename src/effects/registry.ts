@@ -1,18 +1,20 @@
-// 最後更新：2026-12-26 03:20（台北時間）
+// 最後更新：2026-12-26 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：選取的可以是片段，也可以是一段範圍
+// 修改摘要：效果改套在片段上
 import { isCleanupActive } from "../analysis/cleanup";
-import { needsMedia, needsSelection } from "../commands/guards";
+import { needsMedia, needsSelection, needsVoice } from "../commands/guards";
 import type { Command, Enabled } from "../commands/types";
+import { withUndoToast } from "../commands/undoToast";
 import { t } from "../i18n";
 import { useCleanup } from "../store/cleanup";
 import { openDialog } from "../store/dialogs";
-import { useDecisions } from "../store/decisions";
+import { useEdits } from "../store/edits";
 import { useProject } from "../store/project";
-import { activeRange, type TimeSelection } from "../store/timeline";
+import type { CutRange } from "../analysis/cuts";
 import { useTranscript } from "../store/transcript";
+import { gainSelected, selectedSource } from "../timeline/actions";
 import { toast } from "../ui";
-import { resolveValues, type EffectApplication, type EffectContext, type EffectSpec, type Suggestion } from "./spec";
+import { resolveValues, type EffectApplication, type EffectContext, type EffectSpec, type ParamValues, type Suggestion } from "./spec";
 
 /**
  * 效果 spec 的登記處。`registerEffectSpec(spec)` 回傳它產生的指令：
@@ -40,20 +42,33 @@ export function effectContext(mediaId: string): EffectContext {
     mediaId,
     local: tr.local[mediaId] ?? null,
     transcript: tr.byMedia[mediaId] ?? null,
-    selection: activeRange(),
+    ranges: selectedSource(),
     durationMs: media?.probe?.duration_ms ?? tr.byMedia[mediaId]?.durationMs ?? 0,
   };
 }
 
-/** 依 scope 決定作用範圍；拿不到（要選取卻沒選）回 null。 */
-export function rangeFor(spec: EffectSpec, ctx: EffectContext): TimeSelection | null {
-  if (spec.scope === "selection") return ctx.selection;
-  if (spec.scope === "either" && ctx.selection) return ctx.selection;
-  return ctx.durationMs > 0 ? { startMs: 0, endMs: ctx.durationMs } : null;
+/** 依 scope 決定做在錄音的哪幾段；沒有選到就是空的。 */
+export function rangesFor(spec: EffectSpec, ctx: EffectContext): CutRange[] {
+  if (ctx.ranges.length && spec.scope !== "file") return ctx.ranges;
+  if (spec.scope === "selection") return spec.anyClip ? [{ startMs: 0, endMs: 0 }] : [];
+  return ctx.durationMs > 0 ? [{ startMs: 0, endMs: ctx.durationMs }] : [];
+}
+
+/** 最長的那一段：量測、試聽用它代表。 */
+export const longest = (ranges: readonly CutRange[]): CutRange => ranges.reduce((a, r) => (r.endMs - r.startMs > a.endMs - a.startMs ? r : a));
+
+/** 每一段各做一次，合成一筆。音量是調選到的片段，整檔修聲只有一份，都不用分段。 */
+export function buildFor(spec: EffectSpec, values: ParamValues, ranges: readonly CutRange[], ctx: EffectContext): EffectApplication {
+  const first = spec.build(values, longest(ranges), ctx);
+  if (first.kind !== "effects" || ranges.length < 2) return first;
+  return { ...first, effects: ranges.flatMap((r) => {
+    const app = spec.build(values, r, ctx);
+    return app.kind === "effects" ? app.effects : [];
+  }) };
 }
 
 function enabledFor(spec: EffectSpec): () => Enabled {
-  return spec.scope === "selection" ? needsSelection : needsMedia;
+  return spec.scope !== "selection" ? needsMedia : spec.anyClip ? needsSelection : needsVoice;
 }
 
 /**
@@ -63,22 +78,14 @@ function enabledFor(spec: EffectSpec): () => Enabled {
 export async function applyEffect(app: EffectApplication, mediaId: string, note?: string): Promise<void> {
   const applied = t("已套用：{label}", { label: app.label });
   const text = note ? `${applied} · ${note}` : applied;
-  if (app.kind === "effects") {
-    // 沒有東西要套（例如降噪建議 0 dB）：store 不會進 undo，這裡也不能假裝套了
-    if (!app.effects.length) {
+  if (app.kind !== "cleanup") {
+    // 沒有東西要套（例如降噪建議 0 dB）就直說，不要假裝套了
+    if (app.kind === "gain" ? !app.db : !app.effects.length) {
       toast.info(t("量起來不需要處理"));
       return;
     }
-    const before = useDecisions.getState().past.length;
-    useDecisions.getState().addEffects(mediaId, app.effects, app.label);
-    const after = useDecisions.getState().past.length;
-    // 復原鈕只退自己這一筆：之後又做了別的事就改成提示，不然會退錯
-    toast.undo(text, () => {
-      const d = useDecisions.getState();
-      if (d.past.length === after && after > before) d.undo();
-      else toast.info(t("後面還有別的修改，請用「復原」一步一步退回"));
-    });
-  } else if (app.kind === "cleanup") {
+    await withUndoToast(text, () => (app.kind === "gain" ? void gainSelected(app.db) : useEdits.getState().addEffects(mediaId, app.effects, app.label)));
+  } else {
     const prev = useCleanup.getState().byMedia[mediaId] ?? null;
     useCleanup.getState().set(mediaId, isCleanupActive(app.spec) ? app.spec : null);
     useProject.getState().markDirty();
@@ -86,9 +93,6 @@ export async function applyEffect(app: EffectApplication, mediaId: string, note?
       useCleanup.getState().set(mediaId, prev);
       useProject.getState().markDirty();
     });
-  } else {
-    await app.apply();
-    toast.success(text);
   }
 }
 
@@ -96,14 +100,14 @@ function applyNow(spec: EffectSpec, values: ReturnType<typeof resolveValues>, no
   const id = useProject.getState().activeMediaId;
   if (!id) return;
   const ctx = effectContext(id);
-  const range = rangeFor(spec, ctx);
-  if (!range) return;
+  const ranges = rangesFor(spec, ctx);
+  if (!ranges.length) return;
   const err = spec.validate?.(values, ctx);
   if (err) {
     toast.info(t(err));
     return;
   }
-  void applyEffect(spec.build(values, range, ctx), id, note);
+  void applyEffect(buildFor(spec, values, ranges, ctx), id, note);
 }
 
 /** 建議值的一句話：量到什麼；不是實測就講明白（summary 可能已翻譯，t() 對翻過的字串是 identity）。 */
@@ -118,11 +122,11 @@ function suggestionNote(sug: Suggestion): string {
  * 建議值本身就是「不用處理」（降噪 0 dB）？clamp 會把 0 拉到滑桿下限再套下去，
  * 所以拿**原始**建議值先問一次 build：產不出效果就是 no-op。
  */
-function suggestionIsNoop(spec: EffectSpec, sug: Suggestion, values: ReturnType<typeof resolveValues>, range: TimeSelection, ctx: EffectContext): boolean {
+function suggestionIsNoop(spec: EffectSpec, sug: Suggestion, values: ReturnType<typeof resolveValues>, range: CutRange, ctx: EffectContext): boolean {
   const raw = { ...values };
   for (const [k, v] of Object.entries(sug.values)) if (v != null) raw[k] = v;
   const probe = spec.build(raw, range, ctx);
-  return probe.kind === "effects" && !probe.effects.length;
+  return probe.kind === "effects" ? !probe.effects.length : probe.kind === "gain" && !probe.db;
 }
 
 export function commandsForSpec(spec: EffectSpec): Command[] {
@@ -161,8 +165,9 @@ export function commandsForSpec(spec: EffectSpec): Command[] {
         const id = useProject.getState().activeMediaId;
         if (!id) return;
         const ctx = effectContext(id);
-        const range = rangeFor(spec, ctx);
-        if (!range) return;
+        const ranges = rangesFor(spec, ctx);
+        if (!ranges.length) return;
+        const range = longest(ranges);
         const sug = spec.suggest!(ctx, range);
         const values = resolveValues(spec, spec.presets[0] ?? null, sug?.values ?? null);
         if (sug && suggestionIsNoop(spec, sug, values, range, ctx)) {
@@ -195,8 +200,7 @@ export function commandsForSpec(spec: EffectSpec): Command[] {
     run: () => {
       const id = useProject.getState().activeMediaId;
       if (!id) return;
-      const range = rangeFor(spec, effectContext(id));
-      openDialog("effect", { specId: spec.id, range });
+      openDialog("effect", { specId: spec.id, ranges: rangesFor(spec, effectContext(id)) });
     },
   });
   return cmds;

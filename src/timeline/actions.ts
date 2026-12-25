@@ -1,0 +1,500 @@
+// 最後更新：2026-12-26 05:45（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：新增：時間軸上每一個動作都集中在這裡
+// 在時間軸上做的每一件事：剪、切、修、搬、貼、音量、接點、標記。
+// 直接操作 store，滑鼠、快捷鍵、選單、逐字稿、章節共用。鎖住的軌道動不了時講一聲。
+import { baseOf, coverage, cutWordIds, wordCut, wordRestore, type Cut, type CutRange } from "../analysis/cuts";
+import type { JoinPlan } from "../analysis/join";
+import { heardMs, seek, seekSrc } from "../engine/player";
+import { t } from "../i18n";
+import { useEdits } from "../store/edits";
+import { useProject } from "../store/project";
+import { activeRange, selectedClips, useTimeline } from "../store/timeline";
+import { useTranscript } from "../store/transcript";
+import { derivedOf, editTimeline, sourceMs, timelineOf } from "../tracks/current";
+import { srcRanges, toSrc } from "../tracks/derive";
+import { clipAtMs, clipId, endOf, findClip, lenOf, type Clip, type Timeline, type Track } from "../tracks/model";
+import * as ops from "../tracks/ops";
+import { toast } from "../ui";
+
+const active = () => useProject.getState().activeMediaId;
+const transcriptOf = (id: string) => useTranscript.getState().byMedia[id] ?? null;
+const sel = useTimeline.getState;
+
+const LOCKED = "這一軌鎖住了";
+
+/** 改目前的時間軸（一筆復原）。沒有改到、又碰到鎖住的軌道就講原因。 */
+function change(label: string, fn: (tl: Timeline, id: string) => Timeline, follow = true, touched: readonly Track[] = [], merge?: string): boolean {
+  const id = active();
+  if (!id) return false;
+  const done = editTimeline(id, label, (tl) => fn(tl, id), follow, merge);
+  if (!done && touched.some((x) => x.locked)) toast.info(t(LOCKED));
+  return done;
+}
+
+const tracksWith = (tl: Timeline, ids: readonly string[]) => tl.tracks.filter((x) => x.clips.some((c) => ids.includes(c.id)));
+
+/** 這段來源裡有沒有還聽得到的字。 */
+function hasWordIn(id: string): (r: CutRange) => boolean {
+  const words = transcriptOf(id)?.words ?? [];
+  return (r) => cutWordIds(words, r).length > 0;
+}
+
+const withoutJoin = (tl: Timeline, which: (c: Clip) => boolean): Timeline => ({
+  ...tl,
+  tracks: tl.tracks.map((x) => (x.clips.some((c) => c.join && which(c)) ? { ...x, clips: x.clips.map(({ join, ...c }) => (join && !which(c) ? { ...c, join } : c)) } : x)),
+});
+
+// ---- 剪掉、放回來 ----
+
+/** 剪掉主錄音的幾段（來源時間），後面自動接上。本來就都剪掉了回 false。 */
+export function cutRanges(mediaId: string, ranges: readonly CutRange[], label = "剪掉"): boolean {
+  const done = editTimeline(mediaId, label, (tl) => ops.cutSource(tl, mediaId, ranges, hasWordIn(mediaId)));
+  if (!done && timelineOf(mediaId).tracks[0].locked) toast.info(t(LOCKED));
+  return done;
+}
+
+/** 剪掉幾個字：前後的停頓一起處理乾淨。 */
+export const cutWords = (mediaId: string, range: CutRange): boolean => cutRanges(mediaId, [wordCut(transcriptOf(mediaId), derivedOf(mediaId).cuts, range)]);
+
+/** 把主錄音的一段放回來。那裡沒有剪過回 false。 */
+export function restoreRange(mediaId: string, range: CutRange, words = false): boolean {
+  const { cuts } = derivedOf(mediaId);
+  const r = words ? wordRestore(transcriptOf(mediaId), cuts, range) : range;
+  const hits = (x: CutRange) => x.startMs < r.endMs && x.endMs > r.startMs;
+  const joined = cuts.filter((c) => c.join && hits(c));
+  // 接順的時候多剪的，跟著原本要剪的那段一起回來
+  const extra = joined.filter((c) => hits(baseOf(c))).flatMap((c) => [{ startMs: c.startMs, endMs: Math.min(c.endMs, baseOf(c).startMs) }, { startMs: Math.max(c.startMs, baseOf(c).endMs), endMs: c.endMs }]);
+  const ends = new Set(joined.map((c) => c.endMs));
+  const done = editTimeline(mediaId, "放回來", (tl) => {
+    const next = [r, ...extra.filter((x) => x.endMs > x.startMs)].reduce((x, y) => ops.restoreSource(x, mediaId, y, sourceMs(mediaId)), tl);
+    // 剩下還剪著的已經不是 AI 接的那一刀
+    return next === tl || !ends.size ? next : withoutJoin(next, (c) => c.mediaId === mediaId && ends.has(c.inMs));
+  });
+  if (!done && timelineOf(mediaId).tracks[0].locked) toast.info(t(LOCKED));
+  return done;
+}
+
+/** 逐字稿雙擊一個字：沒剪就剪掉，剪掉的就把那一整段放回來。 */
+export function toggleWord(mediaId: string, word: CutRange): void {
+  const hit = derivedOf(mediaId).cuts.find((c) => coverage([c], word) >= 0.5);
+  if (hit) restoreRange(mediaId, hit);
+  else cutWords(mediaId, word);
+  sel().clearSelection();
+}
+
+/** Delete：剪掉選到的字、範圍或片段；選的是空白就收掉。 */
+export function deleteSelected(): boolean {
+  const id = active();
+  const s = sel();
+  if (!id) return false;
+  const tl = timelineOf(id);
+  let done: boolean;
+  if (s.gap) done = change("收掉空白", (x) => ops.closeGap(x, s.gap!.track, s.gap!), true, tl.tracks.filter((x) => x.id === s.gap!.track));
+  else if (s.words) done = cutWords(id, s.words);
+  else if (s.range) done = change("剪掉", (x) => ops.cutRange(x, s.range!.startMs, s.range!.endMs), true, tl.tracks);
+  else done = s.clips.length > 0 && change("剪掉", (x) => ops.removeClips(x, s.clips), true, tracksWith(tl, s.clips));
+  if (done) sel().clearSelection();
+  return done;
+}
+
+/** 只留下選到的，其他剪掉。 */
+export function keepOnly(): boolean {
+  const s = sel();
+  const r = activeRange(s);
+  if (!r) return false;
+  const done = change("只保留選取", (tl) => {
+    if (!s.clips.length) return ops.cutRange(ops.cutRange(tl, r.endMs, Math.max(r.endMs, ...tl.tracks.flatMap((x) => x.clips.map(endOf)))), 0, r.startMs);
+    const rows = tracksWith(tl, s.clips);
+    return ops.removeClips(tl, rows.flatMap((x) => x.clips.map((c) => c.id)).filter((c) => !s.clips.includes(c)));
+  });
+  if (done) sel().clearSelection();
+  return done;
+}
+
+/**
+ * 選到的地方在主錄音的哪裡。選範圍時，順序沒有被調換過就是連續的一段（中間剪掉的也算在內）；
+ * 選片段時一段算一段，前後連著選的才併在一起。
+ */
+export function selectedSource(): CutRange[] {
+  const id = active();
+  const s = sel();
+  if (!id) return [];
+  if (s.words) return [s.words];
+  if (s.clips.length) {
+    const want = new Set(s.clips);
+    const out: CutRange[] = [];
+    for (const x of timelineOf(id).tracks) {
+      let last: CutRange | null = null;
+      for (const c of x.clips) {
+        if (!want.has(c.id) || c.mediaId !== id) last = null;
+        else if (last && c.inMs >= last.endMs) last.endMs = c.outMs;
+        else out.push((last = { startMs: c.inMs, endMs: c.outMs }));
+      }
+    }
+    return out;
+  }
+  const r = activeRange(s);
+  const list = r ? srcRanges(derivedOf(id), r) : [];
+  if (list.every((x, i) => !i || x.startMs >= list[i - 1].endMs)) return list.length ? [{ startMs: list[0].startMs, endMs: list[list.length - 1].endMs }] : [];
+  return list;
+}
+
+export function selectionHasCut(): boolean {
+  const id = active();
+  return !!id && selectedSource().some((r) => coverage(derivedOf(id).cuts, r) > 0);
+}
+
+/** 把選取裡剪掉的放回來。 */
+export function restoreSelected(): boolean {
+  const id = active();
+  const words = !!sel().words;
+  if (!id) return false;
+  const done = selectedSource().reduce((d, r) => restoreRange(id, r, words) || d, false);
+  if (done) sel().clearSelection();
+  return done;
+}
+
+// ---- 分割、修剪 ----
+
+/** 播放線下面的片段：選到的優先，再來主軌，再來其他軌。 */
+function underPlayhead(tl: Timeline, at: number): Clip[] {
+  const picked = selectedClips().filter((c) => c.startMs < at && endOf(c) > at);
+  if (picked.length) return picked;
+  for (const x of tl.tracks) {
+    const c = clipAtMs(x, at);
+    if (c) return [c];
+  }
+  return [];
+}
+
+/** 在播放線切一刀。切不了（離邊緣太近、沒有片段）回 false。 */
+export function splitAtPlayhead(): boolean {
+  const id = active();
+  if (!id) return false;
+  const at = heardMs();
+  const tl = timelineOf(id);
+  const ids = underPlayhead(tl, at).map((c) => c.id);
+  if (tracksWith(tl, ids).some((x) => x.locked)) {
+    toast.info(t(LOCKED));
+    return true;
+  }
+  const done = change("分割", (x) => ops.splitAt(x, at, ids));
+  // 原本選著的片段現在是兩段：不清掉的話，接著按 Delete 會兩段一起不見
+  if (done) sel().clearSelection();
+  return done;
+}
+
+/** 右鍵的「在這裡切一刀」。 */
+export const splitClip = (id: string, ms: number): boolean => {
+  const media = active();
+  return !!media && change("分割", (x) => ops.splitAt(x, ms, [id]), true, tracksWith(timelineOf(media), [id]));
+};
+
+/** 剪掉播放線到這一段開頭（before）或結尾（after）之間的內容。 */
+export function trimToPlayhead(side: "before" | "after"): boolean {
+  const id = active();
+  if (!id) return false;
+  const at = heardMs();
+  const tl = timelineOf(id);
+  const c = underPlayhead(tl, at)[0];
+  if (!c) return false;
+  const row = findClip(tl, c.id)!.track;
+  const dur = sourceMs(c.mediaId);
+  return change("修剪", (x) => (side === "before" ? ops.trim(x, c.id, "head", at - c.startMs, dur) : ops.trim(x, c.id, "tail", at - endOf(c), dur)), true, [row]) || !!row.locked;
+}
+
+// ---- 複製、貼上、換軌 ----
+
+let clipboard: { clip: Clip; row: number }[] = [];
+
+/** 選到的東西變成一份可以貼的片段；選的是範圍就只拿範圍裡的。 */
+function pick(tl: Timeline): { clip: Clip; row: number }[] {
+  const s = sel();
+  const r = s.clips.length ? null : s.gap ? null : activeRange(s);
+  return tl.tracks.flatMap((x, row) =>
+    x.clips.flatMap((c) => {
+      if (!r) return s.clips.includes(c.id) ? [{ clip: c, row }] : [];
+      const a = Math.max(r.startMs, c.startMs);
+      const b = Math.min(r.endMs, endOf(c));
+      return b - a >= 20 ? [{ clip: { ...c, inMs: c.inMs + a - c.startMs, outMs: c.inMs + b - c.startMs, startMs: a }, row }] : [];
+    }),
+  );
+}
+
+export function copySelected(): boolean {
+  const id = active();
+  const list = id ? pick(timelineOf(id)) : [];
+  if (list.length) clipboard = list;
+  return list.length > 0;
+}
+
+export const canPaste = (): boolean => clipboard.length > 0;
+
+function put(items: readonly { clip: Clip; row: number }[], at: number, label: string): boolean {
+  const id = active();
+  if (!id || !items.length) return false;
+  let tl = timelineOf(id);
+  const top = Math.min(...items.map((x) => x.row));
+  const need = Math.max(...items.map((x) => x.row)) + 1;
+  while (tl.tracks.length < need) tl = ops.addTrack(tl).tl;
+  const r = ops.paste(tl, items, at, tl.tracks[top].id);
+  if (!r.ids.length) {
+    toast.info(t(LOCKED));
+    return false;
+  }
+  change(label, () => r.tl, false);
+  sel().setClips(r.ids);
+  return true;
+}
+
+/** 貼在播放線的位置。 */
+export const pasteAtPlayhead = (): boolean => put(clipboard, heardMs(), "貼上");
+
+/** 緊接在後面再放一份。 */
+export function duplicateSelected(): boolean {
+  const id = active();
+  if (!id) return false;
+  const tl = timelineOf(id);
+  const items = pick(tl);
+  if (!items.length) return false;
+  const end = Math.max(...items.map((x) => endOf(x.clip)));
+  // 主軌自動接合時指在最後一格，才會接在這一段後面而不是切開下一段
+  return put(items, tl.autoJoin && items.some((x) => x.row === 0) ? end - 1 : end, "複製一份");
+}
+
+/** 選到的片段移到上面或下面那一條軌；下面沒有軌道了就多開一條。 */
+export function moveToTrack(dir: 1 | -1): boolean {
+  const id = active();
+  const picked = selectedClips();
+  if (!id || !picked.length) return false;
+  let tl = timelineOf(id);
+  const lead = picked[0];
+  const row = findClip(tl, lead.id)!.trackIndex + dir;
+  if (row < 0) return false;
+  if (row >= tl.tracks.length) tl = ops.addTrack(tl).tl;
+  return dropClips(tl, picked.map((c) => c.id), lead.id, { track: tl.tracks[row].id, startMs: lead.startMs }, false);
+}
+
+/** 把片段放到新的位置（拖曳放開、換軌）。base 是已經加好新軌道的時間軸。 */
+export function dropClips(base: Timeline, ids: readonly string[], lead: string, drop: ops.Drop, copy: boolean): boolean {
+  const r = ops.moveClips(base, ids, lead, drop, copy);
+  if (r.tl === base) return false;
+  const done = change(copy ? "複製片段" : "移動片段", () => r.tl, false);
+  if (done) sel().setClips(r.ids);
+  return done;
+}
+
+/** 拖曳放開：把拖的時候看到的樣子存起來。拖到一半剪輯被別的動作改掉了就不算。 */
+export function applyDraft(label: string, base: Timeline, next: Timeline, follow: boolean): void {
+  change(label, (tl) => (tl === base ? next : tl), follow);
+}
+
+export const sayLocked = (): void => void toast.info(t(LOCKED));
+
+// ---- 選取與跳轉 ----
+
+export function selectAll(): void {
+  const id = active();
+  if (id) sel().setClips(timelineOf(id).tracks.flatMap((x) => (x.locked ? [] : x.clips.map((c) => c.id))));
+}
+
+export function selectAtPlayhead(): void {
+  const id = active();
+  const c = id ? underPlayhead(timelineOf(id), heardMs())[0] : undefined;
+  if (c) sel().setClips([c.id]);
+}
+
+/** 往前、往後跳到最近的剪接點。 */
+export function stepEdit(dir: 1 | -1): void {
+  const id = active();
+  if (!id) return;
+  const at = heardMs();
+  const points = timelineOf(id).tracks.flatMap((x) => x.clips.flatMap((c) => [c.startMs, endOf(c)]));
+  const next = dir > 0 ? Math.min(...points.filter((p) => p > at + 5)) : Math.max(0, ...points.filter((p) => p < at - 5));
+  if (Number.isFinite(next)) seek(next);
+}
+
+// ---- 音量、靜音、淡入淡出 ----
+
+type ClipEdit = (tl: Timeline, clips: Clip[]) => Timeline;
+
+/**
+ * 對選到的片段做一件事。選的是範圍或字，就先在頭尾切開，只動主錄音的聲音。
+ * 切在離邊緣太近的地方切不動，所以認片段時放寬一點。
+ */
+function forSelected(tl: Timeline, id: string, fn: ClipEdit): Timeline {
+  const s = sel();
+  if (s.clips.length) return fn(tl, selectedClips(s.clips));
+  const r = activeRange(s);
+  if (!r) return tl;
+  const mine = (x: Timeline) => x.tracks.flatMap((row) => (row.locked ? [] : row.clips.filter((c) => c.mediaId === id && endOf(c) > r.startMs && c.startMs < r.endMs)));
+  let next = tl;
+  for (const ms of [r.startMs, r.endMs]) next = ops.splitAt(next, ms, mine(next).map((c) => c.id));
+  const list = mine(next).filter((c) => c.startMs >= r.startMs - 40 && endOf(c) <= r.endMs + 40);
+  return list.length ? fn(next, list.sort((a, b) => a.startMs - b.startMs)) : tl;
+}
+
+function onSelected(label: string, fn: ClipEdit): boolean {
+  const id = active();
+  return !!id && change(label, (tl) => forSelected(tl, id, fn), false, timelineOf(id).tracks);
+}
+
+const addGain =
+  (db: number): ClipEdit =>
+  (tl, clips) =>
+    clips.reduce((x, c) => ops.setClip(x, [c.id], { gainDb: Math.round(Math.max(-60, Math.min(24, (c.gainDb ?? 0) + db)) * 10) / 10 }), tl);
+
+export const gainSelected = (db: number): boolean => onSelected("音量", addGain(db));
+
+/** 調完音量會變成什麼樣子，還沒套用（試聽用）。 */
+export const previewGain = (mediaId: string, db: number): Timeline => forSelected(timelineOf(mediaId), mediaId, addGain(db));
+
+/** 靜音；全部都靜音了就恢復。 */
+export const muteSelected = (): boolean => onSelected("靜音", (tl, clips) => ops.setClip(tl, clips.map((c) => c.id), { muted: !clips.every((c) => c.muted) }));
+
+const FADE_MS = 1500;
+
+/** 開頭淡入、結尾淡出：最多 1.5 秒，短的取四分之一。已經有淡化就拿掉。 */
+export const fadeSelected = (side: "in" | "out" | "both"): boolean =>
+  onSelected("淡入淡出", (tl, clips) => {
+    const first = clips[0];
+    const last = clips.reduce((a, c) => (endOf(c) > endOf(a) ? c : a));
+    const size = (c: Clip) => Math.round(Math.min(FADE_MS, lenOf(c) / 4));
+    let next = tl;
+    if (side !== "out") next = ops.setClip(next, [first.id], { fadeInMs: side === "in" && first.fadeInMs ? 0 : size(first) });
+    if (side !== "in") next = ops.setClip(next, [last.id], { fadeOutMs: side === "out" && last.fadeOutMs ? 0 : size(last) });
+    return next;
+  });
+
+// ---- 軌道 ----
+
+/** merge：拉音量時每一格都立刻生效，但整次拖曳只算一筆復原。 */
+export function setTrack(id: string, patch: Parameters<typeof ops.setTrack>[2], label: string, merge?: string): void {
+  change(label, (tl) => ops.setTrack(tl, id, patch), false, [], merge);
+}
+
+export function addTrack(near?: { id: string; where: "above" | "below" }): void {
+  change("新增音軌", (tl) => ops.addTrack(tl, near).tl, false);
+}
+
+export function removeTrack(id: string): void {
+  const media = active();
+  change("刪除音軌", (tl) => ops.removeTrack(tl, id), false, media ? timelineOf(media).tracks.filter((x) => x.id === id) : []);
+}
+
+export function reorderTrack(id: string, to: number): void {
+  change("調整軌道順序", (tl) => ops.reorderTrack(tl, id, to), false);
+}
+
+/** 主軌自動接合。打開時中間的空白會全部收掉。 */
+export function toggleAutoJoin(): void {
+  const id = active();
+  if (!id) return;
+  const tl = timelineOf(id);
+  const gaps = tl.tracks[0].clips.some((c, i, a) => c.startMs > (i ? endOf(a[i - 1]) : 0));
+  change("主軌自動接合", (x) => ops.setAutoJoin(x, !x.autoJoin));
+  if (!tl.autoJoin && gaps) toast.info(t("主軌的空白收掉了"));
+}
+
+/** 放一段別的音檔：找得到空位的同類軌道就放那裡，不然多開一條。 */
+export function placeAudio(mediaId: string, clip: Omit<Clip, "id">, track: { name: string; duck?: boolean }): void {
+  const c: Clip = { ...clip, id: clipId() };
+  const free = (x: Track) => !x.locked && x.clips.every((o) => endOf(o) <= c.startMs || o.startMs >= endOf(c));
+  editTimeline(
+    mediaId,
+    "放進音檔",
+    (tl) => {
+      let next = tl;
+      let row = tl.tracks.find((x, i) => i > 0 && !x.locked && ((x.name === track.name && !!x.duck === !!track.duck && free(x)) || (!x.name && !x.clips.length)));
+      if (!row) {
+        const added = ops.addTrack(tl);
+        next = added.tl;
+        row = next.tracks.find((x) => x.id === added.id)!;
+      }
+      if (!row.name) next = ops.setTrack(next, row.id, { name: track.name, duck: !!track.duck });
+      return ops.tidy({ ...next, tracks: next.tracks.map((x) => (x.id === row.id ? { ...x, clips: [...x.clips, c].sort((a, b) => a.startMs - b.startMs) } : x)) });
+    },
+    false,
+  );
+  if (active() === mediaId) sel().setClips([c.id]);
+}
+
+/** 配樂長、音效短：從媒體清單拖進來的照長度猜。 */
+const MUSIC_MS = 20_000;
+
+/**
+ * 把媒體清單裡的檔案放進時間軸。主軌就插進去；指到的軌道那裡有空就放那裡，不然找一條空的。
+ * 新的軌道如果是配樂，先調小聲並打開「有人說話時自動變小聲」。
+ */
+export function placeMedia(id: string, ms: number, track: string | null): void {
+  const media = active();
+  const item = useProject.getState().media.find((m) => m.id === id);
+  const len = Math.round(item?.probe?.duration_ms ?? 0);
+  if (!media || !item || len < 20) return;
+  const tl = timelineOf(media);
+  const row = tl.tracks.findIndex((x) => x.id === track);
+  const clip = { mediaId: id, inMs: 0, outMs: len, startMs: Math.max(0, Math.round(ms)) };
+  if (row === 0) return void put([{ clip: { ...clip, id: clipId() }, row }], clip.startMs, "放進音檔");
+  const x = tl.tracks[row];
+  const end = clip.startMs + len;
+  if (x && x.clips.length && !x.locked && x.clips.every((o) => endOf(o) <= clip.startMs || o.startMs >= end)) {
+    return void put([{ clip: { ...clip, id: clipId() }, row }], clip.startMs, "放進音檔");
+  }
+  const music = len >= MUSIC_MS;
+  const fade = music ? Math.min(2000, Math.floor(len / 3)) : 0;
+  placeAudio(media, { ...clip, gainDb: music ? -18 : -6, ...(fade ? { fadeInMs: fade, fadeOutMs: fade } : {}) }, { name: t(music ? "配樂" : "音效"), duck: music });
+}
+
+/** 切開而已的兩段接回去。 */
+export const mergeClips = (id: string): boolean => change("接回去", (tl) => ops.mergeWithNext(tl, id));
+
+export const closeGap = (track: string, gap: CutRange): boolean => change("收掉空白", (tl) => ops.closeGap(tl, track, gap));
+
+// ---- 接點 ----
+
+/** 主錄音原本剪掉 old，改成剪掉 next，並記下（或拿掉）AI 接順的紀錄。 */
+function moveHole(mediaId: string, old: CutRange, next: CutRange, join: Clip["join"], label: string): void {
+  const dur = sourceMs(mediaId);
+  editTimeline(mediaId, label, (tl) => {
+    let x = ops.cutSource(tl, mediaId, [next], hasWordIn(mediaId));
+    if (old.startMs < next.startMs) x = ops.restoreSource(x, mediaId, { startMs: old.startMs, endMs: Math.min(old.endMs, next.startMs) }, dur);
+    if (old.endMs > next.endMs) x = ops.restoreSource(x, mediaId, { startMs: Math.max(old.startMs, next.endMs), endMs: old.endMs }, dur);
+    const tracks = x.tracks.map((row, i) =>
+      i
+        ? row
+        : {
+            ...row,
+            clips: row.clips.map((c) => {
+              if (c.mediaId !== mediaId || c.inMs !== Math.round(next.endMs)) return c;
+              const { join: _old, ...rest } = c;
+              return join ? { ...rest, join } : rest;
+            }),
+          },
+    );
+    return { ...x, tracks };
+  });
+}
+
+/** 套用 AI 找到的接點（一筆復原）。 */
+export const applyJoin = (mediaId: string, cut: Cut, plan: JoinPlan): void => moveHole(mediaId, cut, plan.range, { base: baseOf(cut), reason: plan.reason }, "接順");
+
+/** 回到接順之前的範圍。 */
+export const revertJoin = (mediaId: string, cut: Cut): void => moveHole(mediaId, cut, baseOf(cut), undefined, "還原接點");
+
+// ---- 標記（釘在主錄音上，剪別的地方不會跑掉） ----
+
+export function addMarkerAtPlayhead(): string | null {
+  const id = active();
+  return id ? useEdits.getState().addMarker(id, toSrc(derivedOf(id), heardMs())) : null;
+}
+
+export function stepMarker(dir: 1 | -1): void {
+  const id = active();
+  if (!id) return;
+  const at = toSrc(derivedOf(id), heardMs());
+  const list = useEdits.getState().markers[id] ?? [];
+  const before = list.filter((m) => m.ms < at - 5);
+  const next = dir > 0 ? list.find((m) => m.ms > at + 5) : before[before.length - 1];
+  if (next) seekSrc(next.ms);
+}

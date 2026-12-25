@@ -1,24 +1,19 @@
-// 最後更新：2026-12-25 23:59（台北時間）
+// 最後更新：2026-12-26 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：⌘[ 與 ⌘] 永遠不讓瀏覽器拿去換頁
-import { seekBy } from "./preview/playerRef";
+// 修改摘要：快捷鍵改接新的時間軸動作
+import { seekBy } from "./engine/player";
 import { allCommands, runCommandObject, useCommands } from "./commands/registry";
 import { chordKey, chordOf, effectiveKey, isPageNav, parseShortcut, typingTarget } from "./commands/shortcut";
 import type { Command } from "./commands/types";
 
-/** 專業模式照 Resolve：一格（1/30 秒），按 Shift 一秒。簡易模式沒有「格」的概念，維持 1 / 5 秒。 */
-function arrowStep(shift: boolean, simple?: boolean): number {
-  if (simple) return shift ? 5000 : 1000;
-  return shift ? 1000 : 1000 / 30;
-}
+/** 照 Resolve：一格（1/30 秒），按 Shift 一秒。 */
+const arrowStep = (shift: boolean) => (shift ? 1000 : 1000 / 30);
 
 export interface HotkeyHandlers {
   /** J / K / L 轉盤。slow = 按住 K 的時候點的（0.5x）。 */
   shuttle: (key: "J" | "K" | "L", opts: { slow: boolean }) => void;
   /** Alt+← / →：微調播放線（Shift 再細一級）。 */
   nudge: (ms: number) => void;
-  /** 簡易模式下只放行 cmd.simple 的指令；回 null 表示不限制。 */
-  simpleOnly?: () => boolean;
 }
 
 /**
@@ -67,7 +62,6 @@ export function installHotkeys(h: HotkeyHandlers): () => void {
     const k = effectiveKey(e);
     if (k.toLowerCase() === "k" && !ctrl && !e.altKey) kHeld = true;
     if (cmd) {
-      if (h.simpleOnly?.() && !cmd.simple) return;
       e.preventDefault();
       void runCommandObject(cmd, "hotkey");
       return;
@@ -82,19 +76,18 @@ export function installHotkeys(h: HotkeyHandlers): () => void {
       case "l":
       case "L":
         if (e.repeat || e.altKey) return;
-        if (h.simpleOnly?.()) return;
         h.shuttle(k.toUpperCase() as "J" | "K" | "L", { slow: kHeld && k.toLowerCase() !== "k" });
         return;
       case "ArrowLeft":
         e.preventDefault();
         // Alt = 微調（Shift 再細一級）
         if (e.altKey) h.nudge(e.shiftKey ? -1 : -10);
-        else seekBy(-arrowStep(e.shiftKey, h.simpleOnly?.()));
+        else seekBy(-arrowStep(e.shiftKey));
         return;
       case "ArrowRight":
         e.preventDefault();
         if (e.altKey) h.nudge(e.shiftKey ? 1 : 10);
-        else seekBy(arrowStep(e.shiftKey, h.simpleOnly?.()));
+        else seekBy(arrowStep(e.shiftKey));
         return;
       default:
         return;

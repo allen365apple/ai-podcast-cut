@@ -1,9 +1,10 @@
-// 最後更新：2026-12-26 01:52（台北時間）
+// 最後更新：2026-12-26 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增模型清單、推理強度與一鍵安裝登入
+// 修改摘要：改用多軌時間軸的資料
 import { invoke } from "@tauri-apps/api/core";
 import type { RenderFxRegion, RenderRangeFx } from "./analysis/fx/regions";
 import type { RenderFormat } from "./analysis/formats";
+import type { MixClip } from "./engine/mix";
 
 // 單一 Rust 邊界：所有 invoke 集中在此，型別對齊 src-tauri（snake_case 欄位照 Rust struct）。
 
@@ -196,32 +197,9 @@ export interface McpInfo {
   tools: number;
 }
 
-export interface RenderSeg {
-  src_start_ms: number;
-  src_end_ms: number;
-  gain_db: number;
-}
-export interface RenderJoin {
-  kind: "crossfade" | "gap" | "seam";
-  ms: number;
-  /** gap 接點的前段淡出 / 後段淡入（毫秒）；省略時 Rust 用預設值。 */
-  fade_out_ms?: number;
-  fade_in_ms?: number;
-}
-/** 區段效果（來源時間；Rust 逐 frame 乘上包絡）。 */
-export interface RenderEffect {
-  kind: "mute" | "gain" | "fade_in" | "fade_out" | "invert";
-  start_ms: number;
-  end_ms: number;
-  db: number;
-  /** fade 的曲線；省略 = linear。 */
-  shape?: "linear" | "equal_power" | "exponential";
-}
 export interface RenderPlan {
-  segs: RenderSeg[];
-  effects: RenderEffect[];
-  joins: RenderJoin[];
-  crossfade_ms: number;
+  /** 混音清單（engine/mix.ts），播放用的也是這一份。 */
+  clips: MixClip[];
   target_lufs: number;
   true_peak_dbtp: number;
   format: RenderFormat;
@@ -229,30 +207,15 @@ export interface RenderPlan {
   bit_depth?: number;
   out_path: string;
   channels: number;
-  /**
-   * 範圍濾波（降噪 / 去爆音…）：**成品時間**的區域，剪好之後 Rust 另跑一趟 punch-in（fx.rs）。
-   * 由 analysis/fx/regions.ts 從來源時間的效果換算；型別化 enum，數字在 Rust clamp。
-   */
+  /** 範圍濾波（降噪、去爆音…）：剪完之後的時間，由 analysis/fx/regions.ts 換算。 */
   fx_regions?: RenderFxRegion[];
-  /** 預覽模式：跳過 loudnorm 兩趟，只做 limiter + mp3 q5。 */
+  /** 試聽：跳過響度的兩趟，只做限幅與低位元率編碼。 */
   preview?: boolean;
-  /** 章節（ffmetadata 全文；mp3 → ID3 CHAP、m4a → QuickTime 章節）。wav / 預覽會忽略。 */
-  chapters_meta?: string;
-  /** 墊樂 / 音效軌（位置是成品時間）。 */
-  overlays?: RenderOverlay[];
-  /** 分軌輸出：主聲軌靜音，只留 overlays（配樂 stem）。 */
-  mute_main?: boolean;
-  /** 已量好的響度；有值就跳過量測那一趟。分軌一定要沿用主混音的那一組。 */
+  /** 已量好的響度；有值就跳過量測那一趟。 */
   loudnorm_measured?: LoudnormStats | null;
-  /**
-   * 修聲（去隆隆 / 降噪 / 齒音）。濾鏡字串在 Rust 端組（`cleanup.rs`），這裡只送數字。
-   * 這條鏈會同時進響度量測與編碼兩趟 —— 只進編碼那趟的話成品響度會偏。
-   */
+  /** 修聲（去隆隆、降噪、齒音），濾鏡在 Rust 端組（cleanup.rs）。 */
   cleanup?: CleanupPlan | null;
-  /**
-   * 保留動態：寧可小聲也不要被動態壓縮。
-   * 開了就把目標降到「純增益拉得到」的位置，loudnorm 才會留在 linear。
-   */
+  /** 把目標降到「只加減音量」拉得到的地方，不讓 ffmpeg 壓縮動態。 */
   preserve_dynamics?: boolean;
 }
 
@@ -334,18 +297,6 @@ export interface RenderGate {
   release_ms: number;
 }
 
-/** 疊在主聲軌上的一段音訊（Rust 端逐 frame 混音，包絡與淡入淡出同一套）。 */
-export interface RenderOverlay {
-  path: string;
-  src_start_ms: number;
-  src_end_ms: number;
-  out_start_ms: number;
-  gain_db: number;
-  fade_in_ms: number;
-  fade_out_ms: number;
-  points: { ms: number; db: number }[];
-  lane: string;
-}
 export interface RenderProgress {
   job_id: string;
   stage: "cut" | "fx" | "measure" | "encode";
@@ -542,6 +493,10 @@ export const api = {
   /** 去人聲 / 分軌（本機 demucs；用 mediaCancel(jobId) 放棄）。stems："2" 或 "4"。 */
   localSeparateRun: (jobId: string, path: string, stems: string, outDir: string | null) =>
     invoke<SeparateStem[]>("local_separate_run", { jobId, path, stems, outDir }),
+  /** 播放前先準備好聲音：48 kHz 的 WAV 不用等，其他格式要先解開一次。 */
+  pcmPrepare: (path: string) => invoke<void>("pcm_prepare", { path }),
+  /** 從第 start 格讀 frames 格：48 kHz、左右交錯的 f32。檔案以外是 0。 */
+  pcmRead: (path: string, start: number, frames: number) => invoke<ArrayBuffer>("pcm_read", { path, start, frames }),
   renderStart: (jobId: string, src: string, plan: RenderPlan) => invoke<void>("render_start", { jobId, src, plan }),
   /** 範圍濾波的 A/B 試聽：對來源檔切一段，dry / wet 各一份 mp3（快取在媒體目錄的 fx/）。 */
   fxPreview: (path: string, fingerprint: string, startMs: number, endMs: number, chain: RenderRangeFx[], key: string) =>

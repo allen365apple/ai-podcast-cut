@@ -1,5 +1,7 @@
+// 最後更新：2026-12-26 05:45（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：效果改套在片段上
 import { Volume2 } from "lucide-react";
-import { effectId, type AudioEffect } from "../../analysis/effects";
 import type { EffectSpec } from "../spec";
 
 const STEPS = [6, 3, -3, -6, -12];
@@ -31,9 +33,6 @@ export const gainSpec: EffectSpec = {
   presets: STEPS.map((db) => ({ id: `${db > 0 ? "p" : "m"}${Math.abs(db)}`, label: "增益 {db} dB", labelParams: { db: db > 0 ? `+${db}` : String(db) }, values: { db } })),
   scope: "selection",
   keywords: ["gain", "volume", "louder", "quieter"],
-  build: (v, range) => {
-    const db = Number(v.db);
-    const e: AudioEffect = { id: effectId("gain", range.startMs, range.endMs, db), kind: "gain", startMs: range.startMs, endMs: range.endMs, db };
-    return { kind: "effects", effects: [e], label: `${db >= 0 ? "+" : ""}${db} dB` };
-  },
+  anyClip: true,
+  build: (v) => ({ kind: "gain", db: Number(v.db), label: `${Number(v.db) >= 0 ? "+" : ""}${Number(v.db)} dB` }),
 };

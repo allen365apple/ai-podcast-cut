@@ -1,3 +1,6 @@
+// 最後更新：2026-12-26 05:45（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：測試改用多軌時間軸
 import { describe, expect, it } from "vitest";
 import { Volume2 } from "lucide-react";
 import { advancedParams, applyPresetKeepMeasured, mainParams, matchingPreset, resolveValues, type EffectSpec } from "./spec";
@@ -17,7 +20,7 @@ const spec: EffectSpec = {
   ],
   presets: [{ id: "p1", label: "p1", values: { a: 9, b: 1 } }],
   scope: "selection",
-  build: () => ({ kind: "custom", label: "x", apply: () => {} }),
+  build: () => ({ kind: "effects", effects: [], label: "x" }),
 };
 
 describe("resolveValues", () => {
@@ -74,13 +77,9 @@ describe("matchingPreset", () => {
 });
 
 describe("gainSpec", () => {
-  it("build 出一個 gain 效果，id 含範圍與 dB", () => {
+  it("build 出要加減幾 dB", () => {
     const v = resolveValues(gainSpec, gainSpec.presets.find((p) => p.id === "m6"));
-    const app = gainSpec.build(v, { startMs: 1000, endMs: 4000 }, { mediaId: "m", local: null, transcript: null, selection: null, durationMs: 10000 });
-    expect(app.kind).toBe("effects");
-    if (app.kind !== "effects") return;
-    expect(app.effects).toEqual([{ id: "gain:1000-4000:-6", kind: "gain", startMs: 1000, endMs: 4000, db: -6 }]);
-    expect(app.label).toBe("-6 dB");
+    expect(gainSpec.build(v, { startMs: 0, endMs: 1 }, { mediaId: "m", local: null, transcript: null, ranges: [], durationMs: 10000 })).toEqual({ kind: "gain", db: -6, label: "-6 dB" });
   });
   it("五個預設、一根 primary 滑桿", () => {
     expect(gainSpec.presets.map((p) => p.id)).toEqual(["p6", "p3", "m3", "m6", "m12"]);

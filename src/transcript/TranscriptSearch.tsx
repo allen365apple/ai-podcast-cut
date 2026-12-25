@@ -1,13 +1,13 @@
-// 最後更新：2026-12-26 00:39（台北時間）
+// 最後更新：2026-12-26 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拿掉口頭禪與只保留
+// 修改摘要：搜尋改看多軌的剪輯
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Scissors, Search, X } from "lucide-react";
 import { findText, totalMs, type TextHit } from "../analysis/textSearch";
+import { seekSrc } from "../engine/player";
 import { useT } from "../i18n";
-import { usePlayback } from "../store/playback";
 import { useTimeline } from "../store/timeline";
-import { cutRanges } from "../timeline/selectionActions";
+import { cutRanges } from "../timeline/actions";
 import { Button, IconButton } from "../ui/index";
 import type { Transcript } from "../analysis/types";
 import { formatMs } from "../time";
@@ -29,8 +29,7 @@ export default function TranscriptSearch({
   const [query, setQuery] = useState("");
   const [at, setAt] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
-  const seek = usePlayback((s) => s.seek);
-  const setSelection = useTimeline((s) => s.setSelection);
+  const setWords = useTimeline((s) => s.setWords);
 
   const hits = useMemo(() => findText(transcript, query), [transcript, query]);
 
@@ -44,8 +43,8 @@ export default function TranscriptSearch({
     if (!hits.length) return;
     const i = ((next % hits.length) + hits.length) % hits.length;
     setAt(i);
-    seek(hits[i].startMs);
-    setSelection({ startMs: hits[i].startMs, endMs: hits[i].endMs, words: true });
+    seekSrc(hits[i].startMs);
+    setWords({ startMs: hits[i].startMs, endMs: hits[i].endMs });
   };
 
   const cutAll = () => {

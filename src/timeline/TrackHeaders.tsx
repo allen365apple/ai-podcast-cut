@@ -1,29 +1,226 @@
-// 最後更新：2026-12-25 22:42（台北時間）
+// 最後更新：2026-12-26 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：軌道名稱改成圖示，欄位變窄
-import { LANE_LABEL } from "../analysis/overlays";
-import { Captions, Mic, Music, Volume2, type LucideIcon } from "lucide-react";
+// 修改摘要：新增：每條軌的靜音、鎖定、自動變小聲、音量、改名、排序
+import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { ArrowDown, ArrowUp, Captions, Ellipsis, Lock, LockOpen, Pencil, Plus, Trash2, TrendingDown, Volume2, VolumeX, type LucideIcon } from "lucide-react";
 import { useT } from "../i18n";
-import Icon from "../ui/Icon";
-import { LANE_H } from "./OverlayLanes";
+import { useTimeline } from "../store/timeline";
+import type { Timeline, Track } from "../tracks/model";
+import { trackName } from "../tracks/names";
+import { uiConfirm } from "../ui";
+import { Icon, IconButton, Slider } from "../ui/index";
+import * as T from "./actions";
+import { CAPTION_H, MAX_ROW_H, MIN_ROW_H, rowAt, RULER_H, type Row } from "./geometry";
+import WaveContextMenu, { type MenuItem } from "./WaveContextMenu";
 
-/** 時間軸左邊的軌道名稱，高度跟右邊的每一條軌道對齊。 */
-export default function TrackHeaders({ rulerH, captionH, waveH }: { rulerH: number; captionH: number; waveH: number }) {
+const TOP = RULER_H + CAPTION_H;
+/** 這麼高才放得下兩行。 */
+const TWO_LINES = 52;
+const GAIN = { min: -30, max: 12 };
+
+/** 按住之後一路跟到放開。 */
+function follow(e: ReactPointerEvent, move: (ev: PointerEvent) => void, end: (ok: boolean) => void) {
+  const done = (ok: boolean) => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+    window.removeEventListener("pointercancel", cancel);
+    end(ok);
+  };
+  const up = () => done(true);
+  const cancel = () => done(false);
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", up);
+  window.addEventListener("pointercancel", cancel);
+  e.preventDefault();
+}
+
+/** 時間軸左邊：每條軌的名字、靜音、閃避、鎖定與音量。拖名字換順序，拉下緣改高度。 */
+export default function TrackHeaders({ tl, rows, height }: { tl: Timeline; rows: readonly Row[]; height: number }) {
   const t = useT();
-  const rows: [string, string, LucideIcon, number][] = [
-    ["ST1", t("字幕"), Captions, captionH],
-    ["A1", t("人聲"), Mic, waveH],
-    ["A2", t(LANE_LABEL.music), Music, LANE_H],
-    ["A3", t(LANE_LABEL.sfx), Volume2, LANE_H],
-  ];
+  const viewTop = useTimeline((s) => s.viewTop);
+  const box = useRef<HTMLDivElement>(null);
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  /** 正在拖的軌道會放到第幾條。 */
+  const [move, setMove] = useState<{ id: string; to: number } | null>(null);
+
+  const reorder = (e: ReactPointerEvent, id: string) => {
+    if (e.button !== 0 || rows[0]?.id === id) return;
+    let to = -1;
+    follow(
+      e,
+      (ev) => {
+        if (to < 0 && Math.abs(ev.clientY - e.clientY) < 5) return;
+        to = Math.min(rows.length - 1, Math.max(1, rowAt(rows, ev.clientY - box.current!.getBoundingClientRect().top - TOP + viewTop)));
+        setMove({ id, to });
+      },
+      (ok) => {
+        setMove(null);
+        if (ok && to > 0) T.reorderTrack(id, to);
+      },
+    );
+  };
+
+  const resize = (e: ReactPointerEvent, row: Row) => {
+    e.stopPropagation();
+    follow(e, (ev) => useTimeline.getState().setRowH(row.id, Math.min(MAX_ROW_H, Math.max(MIN_ROW_H, row.h + ev.clientY - e.clientY))), () => {});
+  };
+
+  const remove = async (x: Track) => {
+    if (x.locked) return T.sayLocked();
+    if (!x.clips.length || (await uiConfirm(t("「{name}」上面還有 {n} 段聲音，要一起刪掉嗎？", { name: trackName(tl, x.id), n: x.clips.length }), { danger: true }))) T.removeTrack(x.id);
+  };
+
+  const items = (id: string): MenuItem[] => {
+    const i = tl.tracks.findIndex((x) => x.id === id);
+    const x = tl.tracks[i];
+    if (!x) return [];
+    return [
+      { label: t("重新命名"), icon: Pencil, onClick: () => setRenaming(id) },
+      { separator: true },
+      ...(i ? [{ label: t("上面加一條軌"), icon: Plus, onClick: () => T.addTrack({ id, where: "above" }) } as MenuItem] : []),
+      { label: t("下面加一條軌"), icon: Plus, onClick: () => T.addTrack({ id, where: "below" }) },
+      ...(i
+        ? ([
+            { separator: true },
+            { label: t("往上移"), icon: ArrowUp, disabled: i < 2, onClick: () => T.reorderTrack(id, i - 1) },
+            { label: t("往下移"), icon: ArrowDown, disabled: i === tl.tracks.length - 1, onClick: () => T.reorderTrack(id, i + 1) },
+            { separator: true },
+            { label: t("刪除音軌"), icon: Trash2, danger: true, onClick: () => void remove(x) },
+          ] as MenuItem[])
+        : []),
+    ];
+  };
+
+  const line = move && rows[move.to];
   return (
-    <div className="w-16 shrink-0 select-none border-r border-fg/10" style={{ paddingTop: rulerH }}>
-      {rows.map(([id, name, icon, h]) => (
-        <div key={id} title={name} className="flex items-center justify-center gap-1.5 border-t border-fg/10" style={{ height: h }}>
-          <span className="mono w-6 text-[11px] text-fg/50">{id}</span>
-          <Icon icon={icon} size={16} className="text-fg/70" />
+    <div ref={box} className="relative w-[152px] shrink-0 select-none overflow-hidden border-r border-fg/10" style={{ height }} data-testid="track-headers">
+      <div className="absolute inset-x-0" style={{ top: TOP - viewTop }}>
+        {tl.tracks.map((x, i) => (
+          <Head
+            key={x.id}
+            track={x}
+            row={rows[i]}
+            name={trackName(tl, x.id)}
+            main={i === 0}
+            lifted={move?.id === x.id}
+            renaming={renaming === x.id}
+            onRename={(name) => {
+              setRenaming(null);
+              if (name !== null && name !== (x.name ?? "")) T.setTrack(x.id, { name }, "重新命名音軌");
+            }}
+            onEdit={() => setRenaming(x.id)}
+            onMenu={(px, py) => setMenu({ id: x.id, x: px, y: py })}
+            onGrab={(e) => reorder(e, x.id)}
+            onResize={(e) => resize(e, rows[i])}
+          />
+        ))}
+        {line && <div className="pointer-events-none absolute inset-x-0 z-10 h-0.5 bg-accent" style={{ top: (move.to > tl.tracks.findIndex((x) => x.id === move.id) ? line.top + line.h : line.top) - 1 }} />}
+      </div>
+      <div className="absolute inset-x-0 top-0 bg-well" style={{ height: TOP }}>
+        <div title={t("字幕")} className="absolute inset-x-0 bottom-0 flex items-center gap-2 border-y border-fg/10 px-2 text-fg/60" style={{ height: CAPTION_H }}>
+          <Icon icon={Captions} size={15} />
         </div>
-      ))}
+      </div>
+      {menu && <WaveContextMenu x={menu.x} y={menu.y} items={items(menu.id)} onClose={() => setMenu(null)} />}
+    </div>
+  );
+}
+
+function Head({
+  track: x,
+  row,
+  name,
+  main,
+  lifted,
+  renaming,
+  onRename,
+  onEdit,
+  onMenu,
+  onGrab,
+  onResize,
+}: {
+  track: Track;
+  row: Row | undefined;
+  name: string;
+  main: boolean;
+  lifted: boolean;
+  renaming: boolean;
+  onRename: (name: string | null) => void;
+  onEdit: () => void;
+  onMenu: (x: number, y: number) => void;
+  onGrab: (e: ReactPointerEvent) => void;
+  onResize: (e: ReactPointerEvent) => void;
+}) {
+  const t = useT();
+  /** 一次拖曳一個編號，整次只算一筆復原。 */
+  const pull = useRef(0);
+  if (!row) return null;
+  const two = row.h >= TWO_LINES;
+  const db = x.gainDb ?? 0;
+  const toggle = (icon: LucideIcon, label: string, on: boolean, patch: Partial<Track>, what: string, tone = "") => (
+    <IconButton icon={icon} label={label} active={on} iconSize={14} box="h-6 w-6" className={on ? tone : ""} data-track-action={what} onClick={() => T.setTrack(x.id, patch, what)} />
+  );
+  const buttons = (
+    <>
+      {toggle(x.muted ? VolumeX : Volume2, x.muted ? t("取消靜音") : t("靜音"), !!x.muted, { muted: !x.muted }, "靜音音軌", "!text-danger")}
+      {!main && toggle(TrendingDown, t("有人說話時自動變小聲"), !!x.duck, { duck: !x.duck }, "自動變小聲", "!text-accent")}
+      {toggle(x.locked ? Lock : LockOpen, x.locked ? t("解除鎖定") : t("鎖定"), !!x.locked, { locked: !x.locked }, "鎖定音軌", "!text-warning")}
+    </>
+  );
+  return (
+    <div
+      className={`absolute inset-x-0 flex flex-col justify-center border-b border-fg/10 px-1.5 ${lifted ? "bg-accent/12" : ""} ${x.muted ? "opacity-60" : ""}`}
+      style={{ top: row.top, height: row.h }}
+      data-track={x.id}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        onMenu(e.clientX, e.clientY);
+      }}
+    >
+      <div className="flex min-w-0 items-center">
+        {renaming ? (
+          <input
+            autoFocus
+            defaultValue={x.name ?? name}
+            aria-label={t("重新命名")}
+            onFocus={(e) => e.currentTarget.select()}
+            onBlur={(e) => onRename(e.currentTarget.value.trim() === name && !x.name ? null : e.currentTarget.value.trim())}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) e.currentTarget.blur();
+              if (e.key === "Escape") onRename(null);
+            }}
+            className="h-6 min-w-0 flex-1 select-text rounded-sm border border-accent/60 bg-inset px-1.5 text-xs outline-none"
+          />
+        ) : (
+          <span title={name} onPointerDown={onGrab} onDoubleClick={onEdit} className={`min-w-0 flex-1 truncate px-1 py-1 text-xs text-fg/80 ${main ? "" : "cursor-grab active:cursor-grabbing"}`}>
+            {name}
+          </span>
+        )}
+        {!two && buttons}
+        {two && !renaming && (
+          <IconButton
+            icon={Ellipsis}
+            label={t("更多")}
+            iconSize={14}
+            box="h-6 w-6"
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              onMenu(r.left, r.bottom + 2);
+            }}
+          />
+        )}
+      </div>
+      {two && (
+        <div className="flex items-center">
+          {buttons}
+          <span className="ml-auto flex" onPointerDown={() => pull.current++} onDoubleClick={() => T.setTrack(x.id, { gainDb: 0 }, "音軌音量")}>
+            <Slider label={`${t("音量")} ${db > 0 ? "+" : ""}${db} dB\n${t("按兩下歸零")}`} min={GAIN.min} max={GAIN.max} step={0.5} value={db} onChange={(v) => T.setTrack(x.id, { gainDb: v }, "音軌音量", `gain:${x.id}:${pull.current}`)} className="w-14" />
+          </span>
+        </div>
+      )}
+      {!main && <div title={t("拉動改變高度")} onPointerDown={onResize} className="absolute inset-x-0 -bottom-[3px] z-[1] h-1.5 cursor-row-resize hover:bg-accent/50" />}
     </div>
   );
 }

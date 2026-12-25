@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 00:49（台北時間）
+// 最後更新：2026-12-26 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：逐字稿好了就自動分析章節
+// 修改摘要：改用多軌時間軸的資料
 // 分析流程狀態機：probe → [本機波形/響度（waveform.ts，開檔時多半已好）∥ prepare → 本機轉寫] → normalize → 存 store / 專案。
 import { listen } from "@tauri-apps/api/event";
 import { api, errMessage, errKind } from "../api";
@@ -11,10 +11,10 @@ import { t } from "../i18n";
 import { newJobId, useJobs, type JobPhase } from "../store/jobs";
 import { useProject } from "../store/project";
 import { useSettings } from "../store/settings";
-import { useDecisions } from "../store/decisions";
+import { useEdits } from "../store/edits";
 import { useTranscript } from "../store/transcript";
 import { toast } from "../ui";
-import { restoreDecisions, type StoredAnalysis } from "./persist";
+import { restoreEdits, type StoredAnalysis } from "./persist";
 import { ensureLocalAnalysis } from "./waveform";
 import { isAbort } from "./retry";
 import { runOutline } from "./outline";
@@ -164,9 +164,9 @@ export async function restoreAnalysis(mediaId: string): Promise<void> {
   if (!media) return;
   if (rec?.transcript && Array.isArray(rec.transcript.words) && !useTranscript.getState().byMedia[mediaId]) {
     useTranscript.getState().setTranscript(mediaId, rec.transcript);
-    restoreDecisions(mediaId, rec);
-  } else if (rec && !rec.transcript && !useDecisions.getState().candidates[mediaId]) {
+    restoreEdits(mediaId, rec);
+  } else if (rec && !rec.transcript && !(mediaId in useEdits.getState().timelines)) {
     // 還沒匯入逐字稿就手動剪的專案。不還原的話，下一次自動存檔會把檔案裡的剪輯清空
-    restoreDecisions(mediaId, rec);
+    restoreEdits(mediaId, rec);
   }
 }

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 03:20（台北時間）
+// 最後更新：2026-12-26 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：選取的可以是片段，也可以是一段範圍
+// 修改摘要：指令改接多軌時間軸
 import { t } from "../i18n";
 import type { MenuItem } from "../ui/MenuPanel";
 import { command, commandsIn, runCommandObject } from "./registry";
@@ -110,56 +110,24 @@ function byIds(ids: string[], opts: ToMenuOpts = {}): MenuItem[] {
 }
 
 /** 選取選單裡「先選一段」是廢話 —— 選單本身就隱含有選取，這些原因的項目直接不畫。 */
-const SELECTION_WHY = ["先在波形上拖一段", "先選一段", "先選一段剪掉的", "只能用在連在一起的片段"] as const;
-
-export interface SelectionMenuCtx {
-  mode: "pro" | "simple";
-}
-
-/**
- * 簡易模式的右鍵：固定 9 格，每格一串候選指令 id，取第一個已註冊的。
- * 例如「去雜音」在範圍降噪（R4）進來之前退回整檔降噪。
- */
-const SIMPLE_SELECTION: string[][] = [
-  ["playback.playSelection"],
-  ["edit.cut"],
-  ["edit.keepOnly"],
-  ["repair.denoise.quick", "repair.cleanup.quick"],
-  ["effect.gain.preset.p6"],
-  ["effect.gain.preset.m6"],
-  ["effect.fadeBoth"],
-  // 選取區間單獨匯出：小白最常要的「把這一段存成一個檔」
-  ["file.exportRange"],
-  // 選取區間單獨匯入：把一個音檔放進選的這一段
-  ["edit.importIntoSelection"],
-];
+const SELECTION_WHY = ["先選一段", "先選一段剪掉的", "只能用在主要的錄音上"] as const;
 
 /** 波形上有選取時的右鍵選單。 */
-export function selectionMenuItems(ctx: SelectionMenuCtx): MenuItem[] {
-  if (ctx.mode === "simple") {
-    const out: MenuItem[] = [];
-    for (const slot of SIMPLE_SELECTION) {
-      const c = slot.map(command).find((x): x is Command => !!x);
-      if (!c) continue;
-      const it = commandToMenuItem(c, { simpleLabel: true, noShortcut: true, hideWhy: SELECTION_WHY });
-      if (it) out.push(it);
-    }
-    return out;
-  }
+export function selectionMenuItems(): MenuItem[] {
   const opts: ToMenuOpts = { hideWhy: SELECTION_WHY };
   const effect = commandsToMenu(commandsIn("effect", "context"), opts);
   const repair = commandsToMenu(commandsIn("repair", "context"), opts);
   return collapseSeparators([
-    ...byIds(["playback.playSelection", "playback.loop"], opts),
+    ...byIds(["playback.playSelection"], opts),
     { separator: true },
-    ...byIds(["edit.cut", "edit.restore", "edit.lift", "edit.keepOnly"], opts),
+    ...byIds(["edit.cut", "edit.copy", "edit.paste", "edit.duplicate"], opts),
+    { separator: true },
+    ...byIds(["edit.restore", "edit.keepOnly"], opts),
     { separator: true },
     ...(effect.length ? [{ label: t("效果"), children: effect } as MenuItem] : []),
     ...(repair.length ? [{ label: t("修復"), children: repair } as MenuItem] : []),
     { separator: true },
-    ...byIds(["ai.style"], opts),
-    { separator: true },
-    ...byIds(["file.exportRange", "select.highlight"], opts),
+    ...byIds(["file.exportRange"], opts),
     { separator: true },
     ...byIds(["select.zoom", "select.clear"], opts),
   ]);

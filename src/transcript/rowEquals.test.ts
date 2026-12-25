@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 03:20（台北時間）
+// 最後更新：2026-12-26 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：時間改成剪完之後的時間
+// 修改摘要：測試改用多軌時間軸
 import { describe, expect, it } from "vitest";
 import { sameRow, type RowProps } from "./rowEquals";
 import type { Sentence } from "../analysis/types";
@@ -88,12 +88,10 @@ describe("sameRow", () => {
     expect(sameRow(a, { ...a, isActive: true })).toBe(false);
   });
 
-  it("句子 / 字表 / 講者 / handler 換了都要重繪", () => {
+  it("句子 / 字表 / handler 換了都要重繪", () => {
     const a = base();
     expect(sameRow(a, { ...a, sentence: other })).toBe(false);
     expect(sameRow(a, { ...a, words: [] })).toBe(false);
-    expect(sameRow(a, { ...a, speaker: { id: "s1", label: "來賓", colorIndex: 1 } })).toBe(false);
-    expect(sameRow(a, { ...a, showSpeakerName: true })).toBe(false);
     expect(sameRow(a, { ...a, onWordClick: () => {} })).toBe(false);
     expect(sameRow(a, { ...a, onWordToggle: () => {} })).toBe(false);
     expect(sameRow(a, { ...a, onWordMenu: () => {} })).toBe(false);
@@ -105,9 +103,9 @@ describe("sameRow", () => {
     const compared = new Set([
       "sentence", "atMs", "words", "activeWordId", "isActive", "cutWordIds", "selection",
       "onWordClick", "onWordToggle", "onWordMenu", "onSentenceClick",
-      "hitWordIds", "activeHitWordIds", "speaker", "showSpeakerName",
+      "hitWordIds", "activeHitWordIds",
     ]);
-    const actual = Object.keys(base({ hitWordIds: new Set(), activeHitWordIds: new Set(), speaker: null, showSpeakerName: false }));
+    const actual = Object.keys(base({ hitWordIds: new Set(), activeHitWordIds: new Set() }));
     for (const k of actual) expect(compared.has(k), `${k} 沒有進 sameRow`).toBe(true);
     expect(actual.length).toBe(compared.size);
   });

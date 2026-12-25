@@ -1,58 +1,37 @@
-// 最後更新：2026-12-26 00:49（台北時間）
+// 最後更新：2026-12-26 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：多了分析章節與接順兩種工作的名稱
+// 修改摘要：媒體可以拖進時間軸
 import { AudioLines, Check, ListX, Music, Plus, ScanText, Trash, TriangleAlert, X } from "lucide-react";
 import Icon from "../ui/Icon";
 import { IconButton, Spinner } from "../ui/index";
 import { useT } from "../i18n";
 import { cancelLocalAnalysis } from "../pipeline/waveform";
-import { getPlayer, stopRange } from "../preview/playerRef";
+import { pause, seek, togglePlayback } from "../engine/player";
 import { useJobs, type JobKind } from "../store/jobs";
 import { useProject, type MediaItem } from "../store/project";
 import { useTranscript } from "../store/transcript";
 import { formatDuration } from "../time";
 import * as A from "../commands/appActions";
+import { MEDIA_DRAG } from "../timeline/Timeline";
 
-/**
- * 雙擊音檔：切過去並從頭播。換來源時 <audio> 的 src 才剛換掉，要等 canplay 才能 play()，
- * 否則會拿到 AbortError；同一個檔案且已載入就直接播。
- */
+/** 雙擊音檔：切過去從頭播。 */
 function playFromStart(id: string) {
-  const proj = useProject.getState();
-  const same = proj.activeMediaId === id;
-  proj.setActive(id);
-  stopRange();
-  const el = getPlayer();
-  if (!el) return;
-  const start = () => {
-    el.currentTime = 0;
-    void el.play().catch(() => {});
-  };
-  if (same && el.readyState >= 2) {
-    start();
-    return;
-  }
-  const timer = window.setTimeout(() => el.removeEventListener("canplay", once), 8000);
-  const once = () => {
-    window.clearTimeout(timer);
-    start();
-  };
-  el.addEventListener("canplay", once, { once: true });
+  useProject.getState().setActive(id);
+  pause();
+  seek(0);
+  togglePlayback();
 }
 
 const KIND_LABEL: Record<JobKind, string> = {
   prepare: "前處理",
   waveform: "波形",
   analyze: "語音辨識",
-  judge: "AI 判讀",
   render: "輸出",
   separate: "去人聲",
   verify: "驗收",
-  music: "AI 配樂",
   convert: "轉檔",
   merge: "合併",
   align: "對齊",
-  record: "錄音",
   outline: "分析章節",
   join: "接順",
 };
@@ -121,12 +100,17 @@ export default function Sidebar({ width }: { width: number }) {
                 key={m.id}
                 role="button"
                 tabIndex={0}
+                draggable={!active}
+                onDragStart={(e) => {
+                  e.dataTransfer.setData(MEDIA_DRAG, m.id);
+                  e.dataTransfer.effectAllowed = "copy";
+                }}
                 onClick={() => setActive(m.id)}
                 onDoubleClick={() => playFromStart(m.id)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") setActive(m.id);
                 }}
-                title={[m.name, m.probe?.audio && `${m.probe.audio.codec} · ${Math.round(m.probe.audio.sample_rate / 1000)}k · ${m.probe.audio.channels}ch`, t("雙擊從頭播放")].filter(Boolean).join("\n")}
+                title={[m.name, m.probe?.audio && `${m.probe.audio.codec} · ${Math.round(m.probe.audio.sample_rate / 1000)}k · ${m.probe.audio.channels}ch`, t("雙擊從頭播放"), !active && t("可以拖到時間軸")].filter(Boolean).join("\n")}
                 className={`group flex items-center gap-2 px-3 py-2 border-b border-fg/5 cursor-pointer ${active ? "bg-fg/8" : "hover:bg-fg/5"}`}
               >
                 <span className={`shrink-0 ${active ? "text-fg" : "text-fg/50"}`}>

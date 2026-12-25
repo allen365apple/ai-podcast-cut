@@ -1,9 +1,12 @@
+// 最後更新：2026-12-26 05:45（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：效果改套在片段上
 import type { LucideIcon } from "lucide-react";
 import type { CleanupSpec } from "../analysis/cleanup";
 import type { AudioEffect } from "../analysis/effects";
 import type { LocalAnalysis } from "../analysis/peaks";
 import type { Transcript } from "../analysis/types";
-import type { TimeSelection } from "../store/timeline";
+import type { CutRange } from "../analysis/cuts";
 
 /**
  * 效果規格（EffectSpec）：一個效果只寫一支 spec，對話框、右鍵、命令面板、簡易面板都從它長出來。
@@ -52,7 +55,8 @@ export interface EffectContext {
   mediaId: string;
   local: LocalAnalysis | null;
   transcript: Transcript | null;
-  selection: TimeSelection | null;
+  /** 選到主要錄音的哪幾段。 */
+  ranges: CutRange[];
   durationMs: number;
 }
 
@@ -65,8 +69,9 @@ export interface Suggestion {
 
 export type EffectApplication =
   | { kind: "effects"; effects: AudioEffect[]; label: string }
-  | { kind: "cleanup"; spec: CleanupSpec; label: string }
-  | { kind: "custom"; label: string; apply: () => void | Promise<void> };
+  /** 調選到的片段的音量。 */
+  | { kind: "gain"; db: number; label: string }
+  | { kind: "cleanup"; spec: CleanupSpec; label: string };
 
 export interface EffectSpec {
   /** "effect.gain" | "repair.denoise"… 也是指令 id 的前綴。 */
@@ -85,17 +90,19 @@ export interface EffectSpec {
   presets: EffectPreset[];
   /** selection：一定要有選取；file：整檔；either：有選取就選取、沒有就整檔。 */
   scope: "selection" | "file" | "either";
-  suggest?: (ctx: EffectContext, range: TimeSelection) => Suggestion | null;
+  /** 配樂、音效的片段也能用（不用量主要的錄音）。 */
+  anyClip?: boolean;
+  suggest?: (ctx: EffectContext, range: CutRange) => Suggestion | null;
   /**
    * 要真的去量（解碼、算頻譜）才給得出的建議：對話框開啟後跑，結果蓋過 suggest。
    * 沒有 quick 指令會用它（quick 是同步的）；量不到就回 null。
    */
-  analyze?: (ctx: EffectContext, range: TimeSelection) => Promise<Suggestion | null>;
+  analyze?: (ctx: EffectContext, range: CutRange) => Promise<Suggestion | null>;
   /** 回傳錯誤訊息（zh key）；null = 可以套用。 */
   validate?: (v: ParamValues, ctx: EffectContext) => string | null;
-  build: (v: ParamValues, range: TimeSelection, ctx: EffectContext) => EffectApplication;
+  build: (v: ParamValues, range: CutRange, ctx: EffectContext) => EffectApplication;
   /** 覆蓋預設的 A/B 試聽（預設走 runRender preview）。 */
-  preview?: (v: ParamValues, range: TimeSelection, ctx: EffectContext) => Promise<{ dry: string; wet: string }>;
+  preview?: (v: ParamValues, range: CutRange, ctx: EffectContext) => Promise<{ dry: string; wet: string }>;
   keywords?: string[];
   /** 簡易面板格位（有才出現）。 */
   simpleOrder?: number;

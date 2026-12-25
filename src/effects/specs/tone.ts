@@ -1,7 +1,10 @@
+// 最後更新：2026-12-26 05:45（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：效果改套在片段上
 import { ArrowLeftRight, AudioLines, Gauge, Music2, Radio, SlidersHorizontal } from "lucide-react";
 import { effectId, type AudioEffect, type RangeEffectKind } from "../../analysis/effects";
 import { previewRangeEffects } from "../../pipeline/fxPreview";
-import type { TimeSelection } from "../../store/timeline";
+import type { CutRange } from "../../analysis/cuts";
 import type { EffectApplication, EffectSpec, ParamValues } from "../spec";
 
 /**
@@ -10,12 +13,12 @@ import type { EffectApplication, EffectSpec, ParamValues } from "../spec";
  * 回音 / 殘響的尾巴在區域結尾截斷（GoldWave 也是）；反轉 / 變調之後波形跟原本無關，驗收只比位置。
  */
 
-function rangeEffect(kind: RangeEffectKind, range: TimeSelection, params: Record<string, number>, label: string): EffectApplication {
+function rangeEffect(kind: RangeEffectKind, range: CutRange, params: Record<string, number>, label: string): EffectApplication {
   const e: AudioEffect = { id: effectId(kind, range.startMs, range.endMs, undefined, params), kind, startMs: range.startMs, endMs: range.endMs, params };
   return { kind: "effects", effects: [e], label };
 }
 
-function previewOf(build: (v: ParamValues, range: TimeSelection) => EffectApplication): EffectSpec["preview"] {
+function previewOf(build: (v: ParamValues, range: CutRange) => EffectApplication): EffectSpec["preview"] {
   return (v, range, ctx) => {
     const app = build(v, range);
     return previewRangeEffects(ctx.mediaId, app.kind === "effects" ? app.effects : [], range);
@@ -24,7 +27,7 @@ function previewOf(build: (v: ParamValues, range: TimeSelection) => EffectApplic
 
 const sign = (n: number) => (n > 0 ? `+${n}` : String(n));
 
-const eqBuild = (v: ParamValues, range: TimeSelection) =>
+const eqBuild = (v: ParamValues, range: CutRange) =>
   rangeEffect("eq", range, { lowDb: Number(v.lowDb), midDb: Number(v.midDb), highDb: Number(v.highDb) }, `等化 ${sign(Number(v.lowDb))} / ${sign(Number(v.midDb))} / ${sign(Number(v.highDb))}`);
 
 export const eqSpec: EffectSpec = {
@@ -53,7 +56,7 @@ export const eqSpec: EffectSpec = {
   preview: previewOf(eqBuild),
 };
 
-const compBuild = (v: ParamValues, range: TimeSelection) =>
+const compBuild = (v: ParamValues, range: CutRange) =>
   rangeEffect(
     "compressor",
     range,
@@ -87,7 +90,7 @@ export const compressorSpec: EffectSpec = {
   preview: previewOf(compBuild),
 };
 
-const echoBuild = (v: ParamValues, range: TimeSelection) => rangeEffect("echo", range, { delayMs: Number(v.delayMs), decay: Number(v.decay) }, `回音 ${v.delayMs} ms`);
+const echoBuild = (v: ParamValues, range: CutRange) => rangeEffect("echo", range, { delayMs: Number(v.delayMs), decay: Number(v.decay) }, `回音 ${v.delayMs} ms`);
 
 export const echoSpec: EffectSpec = {
   id: "effect.echo",
@@ -111,7 +114,7 @@ export const echoSpec: EffectSpec = {
   preview: previewOf(echoBuild),
 };
 
-const reverbBuild = (v: ParamValues, range: TimeSelection) => rangeEffect("reverb", range, { size: Number(v.size), mix: Number(v.mix) }, "殘響");
+const reverbBuild = (v: ParamValues, range: CutRange) => rangeEffect("reverb", range, { size: Number(v.size), mix: Number(v.mix) }, "殘響");
 
 export const reverbSpec: EffectSpec = {
   id: "effect.reverb",
@@ -137,7 +140,7 @@ export const reverbSpec: EffectSpec = {
   preview: previewOf(reverbBuild),
 };
 
-const reverseBuild = (_v: ParamValues, range: TimeSelection) => rangeEffect("reverse", range, {}, "反轉");
+const reverseBuild = (_v: ParamValues, range: CutRange) => rangeEffect("reverse", range, {}, "反轉");
 
 /** 沒有參數 → registry 直接產一條指令。 */
 export const reverseSpec: EffectSpec = {
@@ -155,7 +158,7 @@ export const reverseSpec: EffectSpec = {
   preview: previewOf(reverseBuild),
 };
 
-const pitchBuild = (v: ParamValues, range: TimeSelection) => rangeEffect("pitch", range, { semitones: Number(v.semitones) }, `變調 ${sign(Number(v.semitones))}`);
+const pitchBuild = (v: ParamValues, range: CutRange) => rangeEffect("pitch", range, { semitones: Number(v.semitones) }, `變調 ${sign(Number(v.semitones))}`);
 
 export const pitchSpec: EffectSpec = {
   id: "effect.pitch",

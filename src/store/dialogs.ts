@@ -1,8 +1,8 @@
-// 最後更新：2026-12-26 04:42（台北時間）
+// 最後更新：2026-12-26 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拿掉已經停用的功能
+// 修改摘要：拿掉停用功能的視窗
 import { create } from "zustand";
-import type { ReelRange } from "../analysis/reel";
+import type { CutRange } from "../analysis/cuts";
 
 /**
  * 對話框開合狀態。不持久化、不進 undo、不進專案檔 —— 關掉 App 就沒了。
@@ -33,8 +33,10 @@ export type DialogId =
 export interface DialogPropMap {
   settings: { focus?: SettingsFocus };
   convert: { paths?: string[] };
-  render: { range?: { startMs: number; endMs: number } | null; reel?: ReelRange[] | null; reelBed?: string | null };
-  effect: { specId: string; initial?: Record<string, number | string | boolean>; range?: { startMs: number; endMs: number } | null };
+  /** 只輸出剪完之後的這一段。 */
+  render: { range?: CutRange | null };
+  /** ranges：做在主要錄音的哪幾段。 */
+  effect: { specId: string; initial?: Record<string, number | string | boolean>; ranges?: CutRange[] };
   palette: { query?: string };
 }
 

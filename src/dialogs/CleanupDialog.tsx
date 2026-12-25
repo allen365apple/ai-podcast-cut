@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:44（台北時間）
+// 最後更新：2026-12-26 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
+// 修改摘要：改用多軌時間軸的資料
 import { useMemo, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { Pause, Play, Gauge, AudioWaveform } from "lucide-react";
@@ -13,7 +13,7 @@ import { runRender } from "../pipeline/render";
 import { useCleanup } from "../store/cleanup";
 import { usePlayback } from "../store/playback";
 import { useProject } from "../store/project";
-import { useTimeline } from "../store/timeline";
+import { activeRange } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { formatMs } from "../time";
 
@@ -32,8 +32,7 @@ export default function CleanupDialog({ mediaId, onClose }: { mediaId: string; o
   const local = useTranscript((s) => s.local[mediaId] ?? null);
   const stored = useCleanup((s) => s.byMedia[mediaId] ?? null);
   const setStored = useCleanup((s) => s.set);
-  const selection = useTimeline((s) => s.selection);
-  const currentMs = usePlayback((s) => s.currentMs);
+  const outMs = usePlayback((s) => s.outMs);
 
   const est = useMemo(() => estimateCleanup(local), [local]);
   const [spec, setSpec] = useState<CleanupSpec>(stored ?? est.suggested);
@@ -43,7 +42,7 @@ export default function CleanupDialog({ mediaId, onClose }: { mediaId: string; o
   const audio = useRef<HTMLAudioElement | null>(null);
 
   // 試聽哪一段：有選取就用選取的開頭，否則從播放線開始
-  const abStart = Math.max(0, selection ? selection.startMs : currentMs);
+  const abStart = activeRange()?.startMs ?? outMs;
   const abRange = { startMs: abStart, endMs: abStart + AB_MS };
   const patch = (p: Partial<CleanupSpec>) => {
     setSpec((s) => ({ ...s, ...p }));

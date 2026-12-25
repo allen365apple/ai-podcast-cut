@@ -1,3 +1,6 @@
+// 最後更新：2026-12-26 04:21（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：scrollToKey 多一種「翻頁」
 // windowFor 的 React 外殼：量視窗、量列高、跟著捲動更新。
 //
 // 列高用 key（不是索引）記，篩選讓清單重排時量過的高度才不會錯位。
@@ -17,9 +20,10 @@ export interface Virtual {
    * 把某一列捲進視野（那一列可能根本不在 DOM 裡，所以不能用 scrollIntoView）。
    *
    * block="nearest"（預設）已經看得到就不動 —— 鍵盤連按時清單才不會一直跳。
-   * block="center" 一律置中，跟著播放線讀逐字稿時要的是這個。
+   * block="center" 一律置中。
+   * block="page" 翻頁：放到上面五分之一的地方，前面留幾句，後面還有大半頁可以讀。
    */
-  scrollToKey: (key: string, opts?: { block?: "nearest" | "center" }) => void;
+  scrollToKey: (key: string, opts?: { block?: "nearest" | "center" | "page" }) => void;
 }
 
 export function useVirtual(keys: string[], estimate: number, overscan = 6): Virtual {
@@ -82,7 +86,7 @@ export function useVirtual(keys: string[], estimate: number, overscan = 6): Virt
   const win = windowFor({ count: keys.length, heights: heightList, estimate: est, scrollTop: view.top, viewportHeight: view.height, overscan });
 
   const scrollToKey = useCallback(
-    (key: string, opts?: { block?: "nearest" | "center" }) => {
+    (key: string, opts?: { block?: "nearest" | "center" | "page" }) => {
       const el = scrollRef.current;
       if (!el) return;
       const idx = keys.indexOf(key);
@@ -91,8 +95,8 @@ export function useVirtual(keys: string[], estimate: number, overscan = 6): Virt
       let top = 0;
       for (let i = 0; i < idx; i++) top += h(i);
       const height = h(idx);
-      if (opts?.block === "center") {
-        el.scrollTop = Math.max(0, top - (el.clientHeight - height) / 2);
+      if (opts?.block === "center" || opts?.block === "page") {
+        el.scrollTop = Math.max(0, top - (el.clientHeight - height) / (opts.block === "page" ? 5 : 2));
         return;
       }
       // 已經看得到就不要動（鍵盤連按時清單一直跳很難用）

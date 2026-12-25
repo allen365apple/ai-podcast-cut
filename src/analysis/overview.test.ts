@@ -1,26 +1,21 @@
-// 最後更新：2026-12-26 03:20（台北時間）
+// 最後更新：2026-12-26 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：時間改成剪完之後的時間
+// 修改摘要：測試改用多軌時間軸
 import { describe, expect, it } from "vitest";
-import { makeAxis, type Axis } from "../timeline/axis";
+import { derive } from "../tracks/derive";
+import { newTimeline } from "../tracks/model";
+import { cutSource } from "../tracks/ops";
 import { editedBars, editedLine, msFromX, scrollTargetMs, viewportOf, xFromMs } from "./overview";
 
 /** 原始 10 秒，剪掉 2–8 秒：剩 0–2 與 8–10。 */
-const CUT: Axis = {
-  keeps: [
-    { id: 0, srcStartMs: 0, srcEndMs: 2000, outStartMs: 0, outEndMs: 2000, gainDb: 0 },
-    { id: 1, srcStartMs: 8000, srcEndMs: 10_000, outStartMs: 2000, outEndMs: 4000, gainDb: 0 },
-  ],
-  durMs: 4000,
-  srcMs: 10_000,
-  rearranged: false,
-};
+const whole = (ms: number) => derive(newTimeline("m", ms), "m", ms);
+const CUT = derive(cutSource(newTimeline("m", 10_000), "m", [{ startMs: 2000, endMs: 8000 }], () => true), "m", 10_000);
 
 describe("editedBars", () => {
   it("每根取區間最大值，不是平均", () => {
     const src = new Uint8Array(100);
     src[50] = 255;
-    const bars = editedBars(src, makeAxis(null, 10_000), 10);
+    const bars = editedBars(src, whole(10_000), 10);
     expect(bars[5]).toBe(255);
     expect(bars.filter((b) => b > 0)).toHaveLength(1);
   });
@@ -33,12 +28,12 @@ describe("editedBars", () => {
   });
 
   it("資料比畫面粗時每根都有值，不會有空洞", () => {
-    expect([...editedBars([10, 20, 30], makeAxis(null, 9000), 9)]).toEqual([10, 10, 10, 20, 20, 20, 30, 30, 30]);
+    expect([...editedBars([10, 20, 30], whole(9000), 9)]).toEqual([10, 10, 10, 20, 20, 20, 30, 30, 30]);
   });
 
   it("沒有資料或沒有長度回全零", () => {
     expect([...editedBars(new Uint8Array(0), CUT, 4)]).toEqual([0, 0, 0, 0]);
-    expect([...editedBars([1, 2], makeAxis(null, 0), 2)]).toEqual([0, 0]);
+    expect([...editedBars([1, 2], whole(0), 2)]).toEqual([0, 0]);
   });
 });
 

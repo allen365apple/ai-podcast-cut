@@ -1,3 +1,6 @@
+// 最後更新：2026-12-26 05:45（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：改用多軌時間軸的資料
 // 範圍濾波的 A/B 試聽：對**來源檔**直接切一段做 dry / wet，不走 Cutter。
 //
 // runRender + rangeMs 會從 0 解到選取結尾（cut_to_wav 是單趟前向串流），第 50 分鐘的一段要等 20 秒；
@@ -9,7 +12,7 @@ import type { AudioEffect, RangeEffectKind } from "../analysis/effects";
 import { abWindow } from "../effects/preview";
 import { t } from "../i18n";
 import { useProject } from "../store/project";
-import type { TimeSelection } from "../store/timeline";
+import type { CutRange } from "../analysis/cuts";
 
 function hash32(s: string): string {
   let h = 0x811c9dc5;
@@ -33,11 +36,11 @@ export function chainOf(effects: readonly AudioEffect[]): RenderRangeFx[] {
 }
 
 /** 這一組（來源、範圍、鏈）的快取鍵：內容一樣就命中同一對檔案。 */
-export function fxPreviewKey(src: string, win: TimeSelection, chain: RenderRangeFx[]): string {
+export function fxPreviewKey(src: string, win: CutRange, chain: RenderRangeFx[]): string {
   return hash32(JSON.stringify([src, Math.round(win.startMs), Math.round(win.endMs), chain]));
 }
 
-export async function previewRangeEffects(mediaId: string, effects: readonly AudioEffect[], range: TimeSelection): Promise<{ dry: string; wet: string }> {
+export async function previewRangeEffects(mediaId: string, effects: readonly AudioEffect[], range: CutRange): Promise<{ dry: string; wet: string }> {
   const media = useProject.getState().media.find((m) => m.id === mediaId);
   if (!media) throw new Error(t("找不到媒體"));
   const chain = chainOf(effects);

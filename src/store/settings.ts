@@ -1,9 +1,8 @@
-// 最後更新：2026-12-26 01:52（台北時間）
+// 最後更新：2026-12-26 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：模型清單、推理強度、一鍵安裝登入
+// 修改摘要：拿掉停用功能的設定
 import { create } from "zustand";
 import { setFillerRules } from "../analysis/lexicon";
-import { setPromptOverrides } from "../analysis/prompts";
 import { api, errMessage, type AiModels, type AppPaths, type AppSettings, type ClaudeStatus, type FfmpegStatus, type LlmStatus } from "../api";
 import { isApiBackendId, LLM_BACKENDS } from "../llm/presets";
 
@@ -91,7 +90,6 @@ export const useSettings = create<SettingsStore>((set, get) => ({
       const s = await api.settingsGet();
       set({ s: { ...DEFAULT_SETTINGS, ...s }, loaded: true });
       // 提示詞與贅字詞表都是單向推進去的（那兩支是純函式，不反向讀設定）
-      setPromptOverrides(s.prompt_overrides);
       setFillerRules(s.filler_rules);
     } catch {
       set({ loaded: true });
@@ -109,7 +107,6 @@ export const useSettings = create<SettingsStore>((set, get) => ({
     try {
       const saved = await api.settingsSet(next);
       set({ s: { ...DEFAULT_SETTINGS, ...saved } });
-      setPromptOverrides(saved.prompt_overrides);
       setFillerRules(saved.filler_rules);
     } catch {
       /* 寫檔失敗保留記憶體中的值；呼叫端可再試 */

@@ -1,17 +1,16 @@
-// 最後更新：2026-12-26 03:20（台北時間）
+// 最後更新：2026-12-26 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：時間改成剪完之後的時間
+// 修改摘要：章節的刪除與放回改用多軌的剪輯
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, Bot, ChevronDown, ChevronRight, ListTree, MessagesSquare, Play, RefreshCw, Trash2, WandSparkles } from "lucide-react";
-import { activeCuts, coverage, joinMeta } from "../analysis/cuts";
+import { coverage, type Cut } from "../analysis/cuts";
 import { joinedSentences, joinSpot } from "../analysis/join";
 import { cutRangeOf, restoreRangeOf, sentenceText, spanOf, transcriptKey, type Outline, type OutlinePart, type OutlinePoint } from "../analysis/outline";
-import type { Candidate, DecisionMap, Transcript } from "../analysis/types";
+import type { Transcript } from "../analysis/types";
+import { playRange, seekSrc } from "../engine/player";
 import { useT } from "../i18n";
 import { runJoin } from "../pipeline/join";
 import { runOutline } from "../pipeline/outline";
-import { jumpTo, playRange } from "../preview/playerRef";
-import { useDecisions } from "../store/decisions";
 import { useJobs } from "../store/jobs";
 import { useOutline } from "../store/outline";
 import { usePlayback } from "../store/playback";
@@ -21,17 +20,16 @@ import { useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { useUi } from "../store/ui";
 import { formatDuration } from "../time";
-import { toOut } from "../timeline/axis";
-import { cutRanges, restoreRange, revertJoin } from "../timeline/selectionActions";
+import { cutRanges, restoreRange, revertJoin } from "../timeline/actions";
+import { derivedOf, useDerived } from "../tracks/current";
+import { toOut, type Derived } from "../tracks/derive";
 import { Button, EmptyState, IconButton, Spinner } from "../ui/index";
 import Icon from "../ui/Icon";
 
-const EMPTY_C: Candidate[] = [];
-const EMPTY_D: DecisionMap = {};
 /** 剪掉九成以上就當作整塊不要了（頭尾可能留了一點呼吸）。 */
 const GONE = 0.9;
 
-const NO_JOINS: ReadonlyMap<string, Candidate> = new Map();
+const NO_JOINS: ReadonlyMap<string, Cut> = new Map();
 
 type Block = Pick<OutlinePoint, "from" | "to">;
 
@@ -42,13 +40,12 @@ export default function ChaptersPanel({ width }: { width: number }) {
   const mediaId = media?.id ?? null;
   const transcript = useTranscript((s) => (mediaId ? (s.byMedia[mediaId] ?? null) : null));
   const stored = useOutline((s) => (mediaId ? (s.byMedia[mediaId] ?? null) : null));
-  const candidates = useDecisions((s) => (mediaId ? (s.candidates[mediaId] ?? EMPTY_C) : EMPTY_C));
-  const decisions = useDecisions((s) => (mediaId ? (s.decisions[mediaId] ?? EMPTY_D) : EMPTY_D));
+  const d = useDerived(mediaId);
+  const cuts = d.cuts;
   const job = useJobs((s) => s.jobs.filter((j) => j.kind === "outline" && j.mediaId === mediaId).pop() ?? null);
   const busy = job?.status === "running";
   const noAi = useSettings((x) => ["missing", "login", "unset"].includes(aiState(agentBackend(), x)));
   const outline = stored && transcript && stored.transcript === transcriptKey(transcript) ? stored : null;
-  const cuts = useMemo(() => activeCuts(candidates, decisions), [candidates, decisions]);
   const joins = useMemo(() => (outline && transcript ? joinsAfter(outline, transcript, cuts) : NO_JOINS), [outline, transcript, cuts]);
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
 
@@ -71,7 +68,7 @@ export default function ChaptersPanel({ width }: { width: number }) {
       {outline ? (
         <div className="min-h-0 flex-1 overflow-y-auto pb-4">
           {outline.parts.map((p) => (
-            <Part key={p.id} part={p} mediaId={mediaId} transcript={transcript} cuts={cuts} joins={joins} open={!closed.has(p.id)} onToggle={() => toggle(p.id)} />
+            <Part key={p.id} part={p} mediaId={mediaId} transcript={transcript} d={d} joins={joins} open={!closed.has(p.id)} onToggle={() => toggle(p.id)} />
           ))}
         </div>
       ) : (
@@ -105,8 +102,8 @@ export default function ChaptersPanel({ width }: { width: number }) {
 /**
  * 刪掉的小重點 → 它下面要不要放接點。連著刪好幾塊只有一個接點，放在最後那一塊下面。
  */
-function joinsAfter(outline: Outline, t: Transcript, cuts: Candidate[]): ReadonlyMap<string, Candidate> {
-  const out = new Map<string, Candidate>();
+function joinsAfter(outline: Outline, t: Transcript, cuts: Cut[]): ReadonlyMap<string, Cut> {
+  const out = new Map<string, Cut>();
   if (!cuts.length) return out;
   const points = outline.parts.flatMap((p) => p.points);
   const gone = points.map((x) => isGone(t, cuts, x));
@@ -122,7 +119,7 @@ function Part({
   part,
   mediaId,
   transcript,
-  cuts,
+  d,
   joins,
   open,
   onToggle,
@@ -130,8 +127,8 @@ function Part({
   part: OutlinePart;
   mediaId: string;
   transcript: Transcript;
-  cuts: Candidate[];
-  joins: ReadonlyMap<string, Candidate>;
+  d: Derived;
+  joins: ReadonlyMap<string, Cut>;
   open: boolean;
   onToggle: () => void;
 }) {
@@ -140,16 +137,16 @@ function Part({
     const cut = joins.get(id);
     return cut && <JoinRow cut={cut} mediaId={mediaId} transcript={transcript} />;
   };
-  const gone = isGone(transcript, cuts, part);
+  const gone = isGone(transcript, d.cuts, part);
   return (
     <section>
-      <Row block={part} title={part.title} tip={part.summary} gone={gone} mediaId={mediaId} transcript={transcript} head>
+      <Row block={part} title={part.title} tip={part.summary} gone={gone} mediaId={mediaId} transcript={transcript} d={d} head>
         <IconButton icon={open ? ChevronDown : ChevronRight} label={open ? t("收合") : t("展開")} iconSize={14} box="h-6 w-6" onClick={onToggle} />
       </Row>
       {open
         ? part.points.map((x) => (
             <Fragment key={x.id}>
-              <Row block={x} title={x.title} chat={x.chat} gone={gone || isGone(transcript, cuts, x)} mediaId={mediaId} transcript={transcript} />
+              <Row block={x} title={x.title} chat={x.chat} gone={gone || isGone(transcript, d.cuts, x)} mediaId={mediaId} transcript={transcript} d={d} />
               {join(x.id)}
             </Fragment>
           ))
@@ -158,7 +155,7 @@ function Part({
   );
 }
 
-const isGone = (t: Transcript, cuts: Candidate[], b: Block) => coverage(cuts, spanOf(t, b.from, b.to), true) >= GONE;
+const isGone = (t: Transcript, cuts: Cut[], b: Block) => coverage(cuts, spanOf(t, b.from, b.to), true) >= GONE;
 
 function Row({
   block,
@@ -169,6 +166,7 @@ function Row({
   head = false,
   mediaId,
   transcript,
+  d,
   children,
 }: {
   block: Block;
@@ -179,6 +177,7 @@ function Row({
   head?: boolean;
   mediaId: string;
   transcript: Transcript;
+  d: Derived;
   children?: React.ReactNode;
 }) {
   const t = useT();
@@ -187,23 +186,22 @@ function Row({
   const until = transcript.sentences[block.to + 1]?.startMs ?? Infinity;
   const here = usePlayback((s) => s.currentMs >= span.startMs - 1 && s.currentMs < until);
   const playing = usePlayback((s) => s.playing);
-  const axis = useTimeline((s) => s.axis);
-  const at = toOut(axis, span.startMs);
+  const at = toOut(d, span.startMs);
   // 剪掉的顯示原本多長，其他的是剪完之後的長度
-  const len = gone ? span.endMs - span.startMs : toOut(axis, span.endMs, "prev") - at;
+  const len = gone ? span.endMs - span.startMs : toOut(d, span.endMs, "prev") - at;
   const now = here && !head;
   useEffect(() => {
     if (now && playing) ref.current?.scrollIntoView({ block: "nearest" });
   }, [now, playing]);
 
   const go = () => {
-    jumpTo(span.startMs);
+    seekSrc(span.startMs);
     // 一起選起來：波形與逐字稿看得到這一塊有多長，也可以直接按 Delete
-    useTimeline.getState().setSelection({ ...cutRangeOf(transcript, block.from, block.to), words: true });
+    useTimeline.getState().setWords(cutRangeOf(transcript, block.from, block.to));
   };
   const cut = () => {
     cutRanges(mediaId, [cutRangeOf(transcript, block.from, block.to)], t("剪掉「{title}」", { title }));
-    useTimeline.getState().setSelection(null);
+    useTimeline.getState().clearSelection();
   };
 
   return (
@@ -240,14 +238,18 @@ function Row({
 const SNIP = 18;
 
 /** 接點：前面停在哪一句、後面從哪一句接。聽聽看，不順就讓 AI 找更好的位置。 */
-function JoinRow({ cut, mediaId, transcript }: { cut: Candidate; mediaId: string; transcript: Transcript }) {
+function JoinRow({ cut, mediaId, transcript }: { cut: Cut; mediaId: string; transcript: Transcript }) {
   const t = useT();
   const joining = useOutline((s) => s.joining.has(cut.id));
   const ends = useMemo(() => joinedSentences(transcript, cut), [transcript, cut]);
-  const meta = joinMeta(cut);
   if (!ends) return null;
   const left = sentenceText(transcript, ends.left);
   const right = sentenceText(transcript, ends.right);
+  const hear = () => {
+    const d = derivedOf(mediaId);
+    const ms = toOut(d, cut.startMs, "prev");
+    playRange(Math.max(0, ms - 3000), Math.min(d.outMs, ms + 4000));
+  };
   return (
     <div data-join={cut.id} className="my-0.5 ml-[52px] mr-1.5 flex items-center gap-0.5 border-l-2 border-accent/50 pl-2">
       <div className="min-w-0 flex-1 py-0.5 text-[12px] leading-snug text-fg/60">
@@ -258,7 +260,7 @@ function JoinRow({ cut, mediaId, transcript }: { cut: Candidate; mediaId: string
           {right}
         </div>
       </div>
-      <IconButton icon={Play} label={t("聽接起來的樣子")} iconSize={14} box="h-6 w-6" onClick={() => playRange(Math.max(0, cut.startMs - 3000), cut.endMs + 4000, { skip: true })} />
+      <IconButton icon={Play} label={t("聽接起來的樣子")} iconSize={14} box="h-6 w-6" onClick={hear} />
       {joining ? (
         <span className="grid h-6 w-6 place-items-center">
           <Spinner size={14} className="text-accent" />
@@ -266,11 +268,11 @@ function JoinRow({ cut, mediaId, transcript }: { cut: Candidate; mediaId: string
       ) : (
         <IconButton
           icon={WandSparkles}
-          label={meta ? [meta.reason, t("按一下還原")].filter(Boolean).join("\n") : t("讓 AI 接順")}
+          label={cut.join ? [cut.join.reason, t("按一下還原")].filter(Boolean).join("\n") : t("讓 AI 接順")}
           iconSize={14}
           box="h-6 w-6"
-          active={!!meta}
-          onClick={() => (meta ? revertJoin(mediaId, cut) : void runJoin(mediaId, cut.id))}
+          active={!!cut.join}
+          onClick={() => (cut.join ? revertJoin(mediaId, cut) : void runJoin(mediaId, cut.id))}
         />
       )}
     </div>

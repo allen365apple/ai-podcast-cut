@@ -1,5 +1,8 @@
+// 最後更新：2026-12-26 05:45（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：改用多軌時間軸的資料
 // 響度平衡單元：每個保留段在 VAD 靜音處再切成 ≤ maxUnitMs 的小段，各自量測 / 套增益。單元不跨保留段。
-import type { KeepSegment } from "../edl/build";
+import type { Keep } from "../../tracks/derive";
 import type { VadRegion } from "../types";
 
 export interface Unit {
@@ -10,7 +13,7 @@ export interface Unit {
 }
 
 /** 保留段內的 VAD 靜音（≥ minSilenceMs）中點，供切割。 */
-function silencePoints(vad: VadRegion[], fromMs: number, toMs: number, minSilenceMs: number): number[] {
+function silencePoints(vad: readonly VadRegion[], fromMs: number, toMs: number, minSilenceMs: number): number[] {
   const pts: number[] = [];
   let prevEnd = fromMs;
   for (const r of vad) {
@@ -28,12 +31,9 @@ function silencePoints(vad: VadRegion[], fromMs: number, toMs: number, minSilenc
 /**
  * 保留段內切成響度單元。
  *
- * `minUnitMs` 是給接點協定用的：輸出計畫送進 Rust 的是「單元」不是「保留段」，
- * 保留段邊界的 crossfade 會被夾在相鄰**單元**長度的一半以內（見 edl/joins.ts）。
- * 單元比 2×crossfade 還短時，實際交叉會被悄悄縮短，EDL 算的長度也就對不上成品。
- * 所以切完之後把過短的單元併回鄰居（同一保留段內；保留段本身太短就整段當一個單元）。
+ * 太短的一小段量不準響度，併回鄰居（同一保留段內；保留段本身太短就整段當一個單元）。
  */
-export function splitUnits(keeps: KeepSegment[], vad: VadRegion[], maxUnitMs = 15_000, minSilenceMs = 150, minUnitMs = 200): Unit[] {
+export function splitUnits(keeps: readonly Keep[], vad: readonly VadRegion[], maxUnitMs = 15_000, minSilenceMs = 150, minUnitMs = 200): Unit[] {
   const out: Unit[] = [];
   for (const k of keeps) {
     const spans: { start: number; end: number }[] = [];

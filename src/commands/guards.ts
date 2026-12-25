@@ -1,12 +1,13 @@
-// 最後更新：2026-12-26 03:20（台北時間）
+// 最後更新：2026-12-26 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：選取的可以是片段，也可以是一段範圍
-import { useDecisions } from "../store/decisions";
+// 修改摘要：指令改接多軌時間軸
+import { useEdits } from "../store/edits";
 import { useJobs } from "../store/jobs";
 import { useProject } from "../store/project";
 import { useSettings } from "../store/settings";
 import { activeRange, useTimeline } from "../store/timeline";
 import { useUi } from "../store/ui";
+import { selectedSource } from "../timeline/actions";
 import { OK, bumpCommandTick } from "./registry";
 import type { Enabled } from "./types";
 
@@ -42,13 +43,21 @@ export function needsNotAnalyzing(): Enabled {
 export function needsSelection(): Enabled {
   const m = needsMedia();
   if (!m.ok) return m;
-  if (activeRange()) return OK;
-  return { ok: false, why: useTimeline.getState().clips.length ? "只能用在連在一起的片段" : "先選一段" };
+  return activeRange() ? OK : { ok: false, why: "先選一段" };
 }
 
-/** 選了片段（跳著選也可以）或一段範圍。 */
+/** 選到的地方要有主要錄音的聲音（降噪這類效果是做在錄音上的）。 */
+export function needsVoice(): Enabled {
+  const s = needsSelection();
+  if (!s.ok) return s;
+  return selectedSource().length ? OK : { ok: false, why: "只能用在主要的錄音上" };
+}
+
+export const needsClips = (): Enabled => (useTimeline.getState().clips.length ? OK : { ok: false, why: "先選一個片段" });
+
+/** 選了片段、空白、一段範圍，或逐字稿的字（剪掉的字也算）。 */
 export function needsClipsOrRange(): Enabled {
-  return needsMedia().ok && useTimeline.getState().clips.length ? OK : needsSelection();
+  return needsMedia().ok && useTimeline.getState().words ? OK : needsSelection();
 }
 
 export function needsTwoMedia(): Enabled {
@@ -59,14 +68,8 @@ export function needsAnyMedia(): Enabled {
   return useProject.getState().media.length > 0 ? OK : { ok: false, why: "媒體清單裡要有檔案" };
 }
 
-export function needsSelectedCandidate(): Enabled {
-  const m = needsMedia();
-  if (!m.ok) return m;
-  return useDecisions.getState().selectedIds.length ? OK : { ok: false, why: "先在決策清單裡選一筆" };
-}
-
 export function needsHistory(dir: "undo" | "redo"): Enabled {
-  const d = useDecisions.getState();
+  const d = useEdits.getState();
   const n = dir === "undo" ? d.past.length : d.future.length;
   return n ? OK : { ok: false, why: dir === "undo" ? "還沒有可以復原的動作" : "沒有可以重做的動作" };
 }
@@ -94,13 +97,11 @@ export function installCommandReactivity(): () => void {
     useProject.subscribe((s, p) => {
       if (s.activeMediaId !== p.activeMediaId || s.media !== p.media || s.dirty !== p.dirty || s.path !== p.path) bumpCommandTick();
     }),
-    useDecisions.subscribe((s, p) => {
-      if (s.candidates !== p.candidates || s.decisions !== p.decisions || s.effects !== p.effects || s.selectedIds !== p.selectedIds || s.past !== p.past || s.future !== p.future || s.reviewing !== p.reviewing)
-        bumpCommandTick();
+    useEdits.subscribe((s, p) => {
+      if (s.timelines !== p.timelines || s.effects !== p.effects || s.past !== p.past || s.future !== p.future) bumpCommandTick();
     }),
     useTimeline.subscribe((s, p) => {
-      if (s.selection !== p.selection || s.clips !== p.clips || s.axis !== p.axis || s.snap !== p.snap || s.skim !== p.skim || s.showBeats !== p.showBeats || s.beatGrid !== p.beatGrid || s.loopSelection !== p.loopSelection || s.showLoudness !== p.showLoudness)
-        bumpCommandTick();
+      if (s.clips !== p.clips || s.gap !== p.gap || s.range !== p.range || s.words !== p.words || s.snap !== p.snap || s.skim !== p.skim || s.showLoudness !== p.showLoudness) bumpCommandTick();
     }),
     useSettings.subscribe((s, p) => {
       if (s.ffmpeg !== p.ffmpeg || s.claude !== p.claude || s.s !== p.s) bumpCommandTick();

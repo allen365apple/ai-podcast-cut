@@ -1,10 +1,7 @@
-// 最後更新：2026-12-26 03:20（台北時間）
+// 最後更新：2026-12-26 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：選取的可以是片段，也可以是一段範圍
+// 修改摘要：指令改接多軌時間軸
 import { SlidersHorizontal, TrendingDown, TrendingUp, VolumeX, AudioWaveform } from "lucide-react";
-import { effectId, type AudioEffect } from "../analysis/effects";
-import { useDecisions } from "../store/decisions";
-import { activeRange } from "../store/timeline";
 import { denoiseDbFor, describeCleanup, estimateCleanup } from "../analysis/cleanup";
 import { makeNoisePrint } from "../analysis/levels";
 import { Fingerprint } from "lucide-react";
@@ -13,10 +10,9 @@ import { useCleanup } from "../store/cleanup";
 import { openDialog } from "../store/dialogs";
 import { useProject } from "../store/project";
 import { useTranscript } from "../store/transcript";
-import { addEffectOnSelection } from "../timeline/selectionActions";
+import { fadeSelected, muteSelected, selectedSource } from "../timeline/actions";
 import { toast } from "../ui";
-import { activeId, needsMedia, needsSelection } from "./guards";
-import { withUndoToast } from "./undoToast";
+import { activeId, needsMedia, needsSelection, needsVoice } from "./guards";
 import { OK } from "./registry";
 import type { Command } from "./types";
 
@@ -25,9 +21,6 @@ import type { Command } from "./types";
  * 有參數的（增益…）寫成 effects/specs 的 EffectSpec，由 registerEffectSpec 產生指令。
  */
 
-/** 淡入淡出的長度：最多 1.5 秒，短的選取取四分之一。 */
-const FADE_MAX_MS = 1500;
-
 export const EFFECT_COMMANDS: Command[] = [
   {
     id: "effect.mute",
@@ -35,9 +28,10 @@ export const EFFECT_COMMANDS: Command[] = [
     group: "effect",
     section: "音量",
     icon: VolumeX,
+    shortcuts: ["Shift+Delete", "Shift+Backspace"],
     surfaces: ["menu", "palette", "context"],
     enabled: needsSelection,
-    run: () => void addEffectOnSelection("mute"),
+    run: () => void muteSelected(),
   },
   {
     id: "effect.fadeIn",
@@ -47,7 +41,7 @@ export const EFFECT_COMMANDS: Command[] = [
     icon: TrendingUp,
     surfaces: ["menu", "palette", "context"],
     enabled: needsSelection,
-    run: () => void addEffectOnSelection("fade_in"),
+    run: () => void fadeSelected("in"),
   },
   {
     id: "effect.fadeOut",
@@ -57,7 +51,7 @@ export const EFFECT_COMMANDS: Command[] = [
     icon: TrendingDown,
     surfaces: ["menu", "palette", "context"],
     enabled: needsSelection,
-    run: () => void addEffectOnSelection("fade_out"),
+    run: () => void fadeSelected("out"),
   },
   {
     id: "effect.fadeBoth",
@@ -70,22 +64,7 @@ export const EFFECT_COMMANDS: Command[] = [
     simpleLabel: "淡入淡出",
     simpleHint: "開頭慢慢變大聲、結尾慢慢變小聲",
     enabled: needsSelection,
-    run: () => {
-      const id = activeId();
-      const sel = activeRange();
-      if (!id || !sel) return;
-      const len = Math.min(FADE_MAX_MS, Math.floor((sel.endMs - sel.startMs) / 4));
-      if (len < 20) {
-        toast.info(t("選取太短（不到 80 ms），淡入淡出做不出來，拉長一點再試"));
-        return;
-      }
-      const list: AudioEffect[] = [
-        { id: effectId("fade_in", sel.startMs, sel.startMs + len), kind: "fade_in", startMs: sel.startMs, endMs: sel.startMs + len },
-        { id: effectId("fade_out", sel.endMs - len, sel.endMs), kind: "fade_out", startMs: sel.endMs - len, endMs: sel.endMs },
-      ];
-      // 一筆 undo：淡入 + 淡出是一個動作
-      void withUndoToast(t("已加淡入淡出"), () => useDecisions.getState().addEffects(id, list, "淡入淡出"));
-    },
+    run: () => void fadeSelected("both"),
   },
   {
     id: "repair.cleanup.quick",
@@ -132,14 +111,14 @@ export const EFFECT_COMMANDS: Command[] = [
     surfaces: ["menu", "palette", "context"],
     keywords: ["noise print", "noise sample", "profile"],
     enabled: () => {
-      const s = needsSelection();
+      const s = needsVoice();
       if (!s.ok) return s;
       const id = activeId();
       return id && useTranscript.getState().local[id] ? OK : { ok: false, why: "還沒有波形分析，量不到底噪" };
     },
     run: () => {
       const id = activeId();
-      const sel = activeRange();
+      const sel = selectedSource()[0];
       if (!id || !sel) return;
       const r = makeNoisePrint(useTranscript.getState().local[id] ?? null, sel.startMs, sel.endMs);
       if ("error" in r) {

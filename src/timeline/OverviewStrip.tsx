@@ -1,20 +1,20 @@
-// 最後更新：2026-12-26 03:20（台北時間）
+// 最後更新：2026-12-26 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：時間改成剪完之後的時間
+// 修改摘要：改看多軌算出來的資料
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { editedBars, editedLine, scrollTargetMs, viewportOf, xFromMs } from "../analysis/overview";
 import { addLines, gainLine, loudnessFraction, loudnessLine, loudnormOffset, quietShare, shiftLine } from "../analysis/loudnessLine";
 import { integratedFromBlocks } from "../analysis/loudness/gating";
-import { DEFAULT_GAIN_OPTIONS, measureUnits, planGains } from "../analysis/loudness/plan";
-import { splitUnits } from "../analysis/loudness/units";
+import { planLevels } from "../analysis/loudness/plan";
 import { useT } from "../i18n";
-import { edlFor } from "../pipeline/rules";
-import { useDecisions } from "../store/decisions";
+import { useEdits } from "../store/edits";
 import { usePlayback } from "../store/playback";
 import { useProject } from "../store/project";
 import { pxPerSecOf, useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
-import { toOut } from "./axis";
+import { colorOf } from "../tracks/colors";
+import { useDerived } from "../tracks/current";
+import { toOut } from "../tracks/derive";
 
 /**
  * 時間軸放大時下面那條縮圖：剪完之後整集的樣子，框起來的是現在看到的範圍。
@@ -39,8 +39,8 @@ export default function OverviewStrip({ mediaId }: { mediaId: string | null }) {
   const [w, setW] = useState(0);
   const [dragging, setDragging] = useState(false);
   const playheadRef = useRef<HTMLSpanElement>(null);
-  const axis = useTimeline((s) => s.axis);
-  const durationMs = axis.durMs;
+  const d = useDerived(mediaId);
+  const durationMs = d.outMs;
   const pxPerSec = useTimeline(pxPerSecOf);
   const viewWidth = useTimeline((s) => s.viewWidth);
   const viewStartMs = useTimeline((s) => s.viewStartMs);
@@ -49,7 +49,7 @@ export default function OverviewStrip({ mediaId }: { mediaId: string | null }) {
   const targetLufs = useProject((s) => s.targetLufs);
   const leveling = useProject((s) => s.leveling);
   const local = useTranscript((s) => (mediaId ? s.local[mediaId] : undefined));
-  const markers = useDecisions((s) => (mediaId ? s.markers[mediaId] : undefined));
+  const markers = useEdits((s) => (mediaId ? s.markers[mediaId] : undefined));
   // callback ref 而不是 useEffect([])：這條在整段適配時整個不渲染，
   // 用 effect 的話第一次跑時 ref 還是 null，之後元素出現也不會再跑一次 ——
   // 寬度就永遠是 0，畫布不會被調整、點擊換算還會除到 0。
@@ -66,23 +66,19 @@ export default function OverviewStrip({ mediaId }: { mediaId: string | null }) {
 
   useEffect(() => () => roRef.current?.disconnect(), []);
 
-  const bars = useMemo(() => (local && w > 0 ? editedBars(local.rmsU8, axis, w) : null), [local, axis, w]);
+  const bars = useMemo(() => (local && w > 0 ? editedBars(local.rmsU8, d, w) : null), [local, d, w]);
   // 整集的響度形狀。資料本來就在 analysis.bin（每 100 ms 一個視窗），這裡只是壓到帶寬。
   const srcLoud = useMemo(() => (showLoudness && local && w > 0 ? loudnessLine(local.win, local.nWin, w) : null), [showLoudness, local, w]);
-  const loud = useMemo(() => srcLoud && editedLine(srcLoud, axis, w), [srcLoud, axis, w]);
+  const loud = useMemo(() => srcLoud && editedLine(srcLoud, d, w), [srcLoud, d, w]);
   const quiet = useMemo(() => (loud ? quietShare(loud, targetLufs) : 0), [loud, targetLufs]);
   // 「93% 偏小聲」講完，下一個問題一定是「那我該怎麼辦」。逐段平衡就是答案，
   // 但它要輸出之後才聽得到 —— 所以把它的結果畫在同一張圖上。
-  // 用的是輸出時真的會套的那一組增益（planGains），不是另外估一次。
+  // 用的是輸出時真的會套的那一組增益，不是另外估一次。
   const after = useMemo(() => {
     if (!srcLoud || !leveling || !local || !mediaId || w <= 0) return null;
-    const edl = edlFor(mediaId);
-    if (!edl?.keeps.length) return null;
-    const tr = useTranscript.getState().byMedia[mediaId];
-    const units = splitUnits(edl.keeps, tr?.vad ?? []);
-    if (!units.length) return null;
-    const gains = planGains(measureUnits(units, local), { ...DEFAULT_GAIN_OPTIONS, targetLufs });
-    const leveled = addLines(srcLoud, gainLine(units, gains.map((g) => g.gainDb), axis.srcMs, w));
+    const levels = planLevels(d.keeps, useTranscript.getState().byMedia[mediaId]?.vad ?? [], local, targetLufs);
+    if (!levels.length) return null;
+    const leveled = addLines(srcLoud, gainLine(levels, levels.map((x) => x.gainDb), d.srcMs, w));
 
     // 還沒完：輸出還會經過 loudnorm 兩趟，把**整段**的 integrated 推到目標。
     // 不算進去的話圖只講半個真相 —— 實測平衡後中位 −17.1，成品卻是 −16.0，
@@ -91,17 +87,16 @@ export default function OverviewStrip({ mediaId }: { mediaId: string | null }) {
     // 這裡照 loudnorm 的定義算：只取**保留段**內、逐段增益套完的 momentary，
     // 走同一支閘門（`integratedFromBlocks`）。
     const blocks: number[] = [];
-    for (const u of units) {
-      const g = gains.find((x) => x.unitId === u.id)?.gainDb ?? 0;
+    for (const u of levels) {
       const from = Math.max(0, Math.floor(u.startMs / local.hopMs));
       const to = Math.min(local.nWin - 1, Math.floor((u.endMs - 1) / local.hopMs));
       for (let i = from; i <= to; i++) {
         const m = local.win[i * 3];
-        if (Number.isFinite(m)) blocks.push(m + g);
+        if (Number.isFinite(m)) blocks.push(m + u.gainDb);
       }
     }
-    return editedLine(shiftLine(leveled, loudnormOffset(integratedFromBlocks(blocks), targetLufs)), axis, w);
-  }, [srcLoud, leveling, local, mediaId, w, axis, targetLufs]);
+    return editedLine(shiftLine(leveled, loudnormOffset(integratedFromBlocks(blocks), targetLufs)), d, w);
+  }, [srcLoud, leveling, local, mediaId, w, d, targetLufs]);
 
   const vp = useMemo(
     () => viewportOf({ viewStartMs, viewWidthPx: viewWidth, pxPerSec, durationMs, stripWidth: w }),
@@ -111,13 +106,13 @@ export default function OverviewStrip({ mediaId }: { mediaId: string | null }) {
   // 播放線自己移，不必每一格重畫整條
   useEffect(() => {
     const move = () => {
-      if (playheadRef.current) playheadRef.current.style.transform = `translateX(${xFromMs(toOut(axis, usePlayback.getState().currentMs), w, axis.durMs)}px)`;
+      if (playheadRef.current) playheadRef.current.style.transform = `translateX(${xFromMs(usePlayback.getState().outMs, w, durationMs)}px)`;
     };
     move();
     return usePlayback.subscribe((s, p) => {
-      if (s.currentMs !== p.currentMs) move();
+      if (s.outMs !== p.outMs) move();
     });
-  }, [axis, w, vp.full]);
+  }, [durationMs, w, vp.full]);
 
   useEffect(() => {
     const cv = canvasRef.current;
@@ -141,9 +136,9 @@ export default function OverviewStrip({ mediaId }: { mediaId: string | null }) {
     }
 
     // 片段之間的接點。密到連成一片就不畫了
-    if (axis.keeps.length * 4 < w) {
+    if (d.keeps.length * 4 < w) {
       g.fillStyle = cssRgb("--c-inset", 1);
-      for (const k of axis.keeps.slice(1)) g.fillRect(Math.round(xFromMs(k.outStartMs, w, durationMs)), 0, 1, HEIGHT);
+      for (const k of d.keeps.slice(1)) g.fillRect(Math.round(xFromMs(k.outStartMs, w, durationMs)), 0, 1, HEIGHT);
     }
 
     // 響度形狀：目標線 + 逐像素的 short-term LUFS。
@@ -177,12 +172,11 @@ export default function OverviewStrip({ mediaId }: { mediaId: string | null }) {
       }
     }
 
-    // 標記（章節畫高一點，其他矮一格）
     for (const m of markers ?? []) {
-      g.fillStyle = m.kind === "chapter" ? cssRgb("--c-accent", 0.9) : cssRgb("--c-warning", 0.8);
-      g.fillRect(xFromMs(toOut(axis, m.ms), w, durationMs), m.kind === "chapter" ? 0 : HEIGHT - 6, 1.5, m.kind === "chapter" ? HEIGHT : 6);
+      g.fillStyle = colorOf(m.color);
+      g.fillRect(xFromMs(toOut(d, m.ms), w, durationMs) - 1, 0, 2, 6);
     }
-  }, [bars, axis, markers, w, durationMs, loud, after, targetLufs, vp.full]);
+  }, [bars, d, markers, w, durationMs, loud, after, targetLufs, vp.full]);
 
   // 整段適配時這條跟上面的波形是同一張圖，留著只是佔高度
   if (!mediaId || !durationMs || vp.full) return null;

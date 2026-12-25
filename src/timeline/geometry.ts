@@ -1,0 +1,146 @@
+// 最後更新：2026-12-26 05:45（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：新增：滑鼠指著什麼、磁吸貼到哪的計算
+// 時間軸的版面：每條軌在哪裡、滑鼠指著什麼、磁吸貼到哪。純函式。
+import type { CutRange } from "../analysis/cuts";
+import { clipAtMs, endOf, gapAtMs, lastStartingBy, lenOf, type Clip, type Timeline, type Track } from "../tracks/model";
+
+export const RULER_H = 20;
+export const CAPTION_H = 26;
+const AUDIO_H = 58;
+export const MIN_ROW_H = 34;
+export const MAX_ROW_H = 260;
+const MAIN_MIN_H = 72;
+/** 最下面留一點空：從這裡拉出框選，片段拖過去就多一條軌。 */
+const FOOT_H = 18;
+
+export interface Row {
+  id: string;
+  top: number;
+  h: number;
+}
+
+/** 其他軌照設定的高度，主軌吃剩下的。放不下就往下長，用捲的。 */
+export function layoutRows(tracks: readonly Track[], boxH: number, heights: Readonly<Record<string, number>>): { rows: Row[]; height: number } {
+  const hs = tracks.map((t) => Math.min(MAX_ROW_H, Math.max(MIN_ROW_H, heights[t.id] ?? AUDIO_H)));
+  hs[0] = Math.max(MAIN_MIN_H, boxH - FOOT_H - hs.slice(1).reduce((s, h) => s + h, 0));
+  let top = 0;
+  const rows = tracks.map((t, i) => {
+    const row = { id: t.id, top, h: hs[i] };
+    top += hs[i];
+    return row;
+  });
+  return { rows, height: top + FOOT_H };
+}
+
+/** y 在第幾條軌。上面是 -1，下面是軌數。 */
+export function rowAt(rows: readonly Row[], y: number): number {
+  if (y < 0) return -1;
+  const i = rows.findIndex((r) => y < r.top + r.h);
+  return i < 0 ? rows.length : i;
+}
+
+/** 滑鼠抓著片段的哪裡。roll 是跟下一段的接縫。 */
+export type Grip = "head" | "tail" | "roll" | "fadeIn" | "fadeOut";
+
+export interface Hit {
+  row: number;
+  track: Track | null;
+  clip: Clip | null;
+  grip: Grip | null;
+  gap: CutRange | null;
+}
+
+const ROLL_PX = 3;
+const TRIM_PX = 10;
+/** 邊緣外面這麼近也算抓到。 */
+const OUTSIDE_PX = 4;
+const DOT_PX = 8;
+/** 淡化圓點離片段底部多高；太窄的片段不放。 */
+export const DOT_Y = 9;
+const DOT_MIN_W = 40;
+
+/** 淡化圓點的位置（px，從片段左邊算）。放不下就沒有。 */
+export function fadeDots(c: Clip, pxPerMs: number): { in: number; out: number } | null {
+  const w = lenOf(c) * pxPerMs;
+  if (w < DOT_MIN_W) return null;
+  const side = DOT_PX + 2;
+  return { in: Math.min(w - side, Math.max(side, (c.fadeInMs ?? 0) * pxPerMs)), out: Math.max(side, Math.min(w - side, w - (c.fadeOutMs ?? 0) * pxPerMs)) };
+}
+
+/** 滑鼠在 (ms, y) 指著什麼。solo 是單獨選著的那一段，只有它有淡化圓點。 */
+export function hitAt(tl: Timeline, rows: readonly Row[], ms: number, y: number, pxPerMs: number, solo: string | null): Hit {
+  const row = rowAt(rows, y);
+  const track = tl.tracks[row] ?? null;
+  const none: Hit = { row, track, clip: null, grip: null, gap: null };
+  if (!track) return none;
+  const { clips } = track;
+  const clip = clipAtMs(track, ms);
+  if (track.locked) return { ...none, clip, gap: clip ? null : gapAtMs(track, ms) };
+
+  const picked = solo ? clips.find((c) => c.id === solo) : undefined;
+  const dots = picked && fadeDots(picked, pxPerMs);
+  if (picked && dots && rows[row].top + rows[row].h - y <= DOT_Y + DOT_PX) {
+    const x = (ms - picked.startMs) * pxPerMs;
+    const [a, b] = [Math.abs(x - dots.in), Math.abs(x - dots.out)];
+    if (Math.min(a, b) <= DOT_PX) return { ...none, clip: picked, grip: a <= b ? "fadeIn" : "fadeOut" };
+  }
+
+  // 附近所有的邊緣，最近的那一個算數
+  const i = lastStartingBy(clips, ms);
+  let best: { clip: Clip; grip: Grip; d: number } | null = null;
+  const near = (c: Clip | undefined, grip: "head" | "tail") => {
+    if (!c) return;
+    const inside = (grip === "head" ? ms - c.startMs : endOf(c) - ms) * pxPerMs;
+    const d = Math.abs(inside);
+    if (inside > Math.min(TRIM_PX, (lenOf(c) * pxPerMs) / 3) || inside < -OUTSIDE_PX || (best && best.d <= d)) return;
+    best = { clip: c, grip, d };
+  };
+  for (const k of [i - 1, i]) near(clips[k], "tail");
+  for (const k of [i, i + 1]) near(clips[k], "head");
+  const hit = best as { clip: Clip; grip: Grip; d: number } | null;
+  if (!hit) return { ...none, clip, gap: clip ? null : gapAtMs(track, ms) };
+  const at = clips.indexOf(hit.clip);
+  const left = hit.grip === "head" ? clips[at - 1] : hit.clip;
+  const right = left && clips[clips.indexOf(left) + 1];
+  if (left && right && Math.abs(endOf(left) - right.startMs) < 1) {
+    const d = (ms - right.startMs) * pxPerMs;
+    if (Math.abs(d) <= ROLL_PX) return { ...none, clip: left, grip: "roll" };
+    // 兩段相連的地方，滑鼠在哪一邊就是拉哪一邊
+    return { ...none, clip: d < 0 ? left : right, grip: d < 0 ? "tail" : "head" };
+  }
+  return { ...none, clip: hit.clip, grip: hit.grip };
+}
+
+/** 兩個時間、兩個高度圍起來的框碰到的片段。 */
+export function clipsIn(tl: Timeline, rows: readonly Row[], ms: [number, number], y: [number, number]): string[] {
+  const [a, b] = [Math.min(...ms), Math.max(...ms)];
+  const [top, bottom] = [Math.min(...y), Math.max(...y)];
+  return tl.tracks.flatMap((t, i) => (t.locked || rows[i].top >= bottom || rows[i].top + rows[i].h <= top ? [] : t.clips.filter((c) => c.startMs < b && endOf(c) > a).map((c) => c.id)));
+}
+
+/** 磁吸可以貼的位置：片段的頭尾、開頭、其他指定的點。skip 是正在動的片段。 */
+export function snapPoints(tl: Timeline, skip: (c: Clip, t: Track) => boolean, extra: readonly number[]): number[] {
+  const out = [0, ...extra];
+  for (const t of tl.tracks) for (const c of t.clips) if (!skip(c, t)) out.push(c.startMs, endOf(c));
+  return out.sort((a, b) => a - b);
+}
+
+/** 這幾個邊緣裡最接近某個吸附點的，要移多少、貼到哪。太遠回 null。 */
+export function snapBy(points: readonly number[], edges: readonly number[], tolMs: number): { by: number; at: number } | null {
+  let best: { by: number; at: number } | null = null;
+  for (const e of edges) {
+    let lo = 0;
+    let hi = points.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (points[mid] < e) lo = mid + 1;
+      else hi = mid;
+    }
+    for (const at of [points[lo - 1], points[lo]]) {
+      if (at === undefined || Math.abs(at - e) > tolMs) continue;
+      if (!best || Math.abs(at - e) < Math.abs(best.by)) best = { by: at - e, at };
+    }
+  }
+  return best;
+}

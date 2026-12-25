@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:44（台北時間）
+// 最後更新：2026-12-26 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
+// 修改摘要：改用多軌時間軸的資料
 import { useMemo, useState } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
 import { Captions, ClipboardCopy, Save } from "lucide-react";
@@ -10,13 +10,11 @@ import {
   renderCaptions,
   type CaptionFormat,
 } from "../analysis/captions";
-import { assignWords } from "../analysis/speakers";
 import { api, errMessage } from "../api";
 import { useT } from "../i18n";
-import { edlFor } from "../pipeline/rules";
-import { useDecisions } from "../store/decisions";
 import { useProject } from "../store/project";
 import { useTranscript } from "../store/transcript";
+import { useDerived } from "../tracks/current";
 import { Button, EmptyState, Modal, Segmented, Hint } from "../ui/index";
 import { toast } from "../ui";
 
@@ -32,8 +30,7 @@ const FORMATS: { id: CaptionFormat; label: string; hint: string }[] = [
  *
  * **這裡真正難的不是格式，是時間。** 逐字稿在來源時間軸上，字幕要的是成品時間 ——
  * 剪掉 20 個贅字之後，來源 12:30 那句話在成品裡是 12:11，剪愈多錯愈遠而且錯得很
- * 安靜（字幕會整份慢慢飄掉，愈後面愈離譜）。所以這裡一定要有 EDL 才做得出來，
- * 而且被剪掉的字**整個不出現**（不是往前挪，是根本沒說過）。
+ * 安靜（字幕會整份慢慢飄掉，愈後面愈離譜）。被剪掉的字**整個不出現**（不是往前挪，是根本沒說過）。
  *
  * 邏輯全在 `analysis/captions.ts`，這裡只負責選格式、預覽、存檔。
  */
@@ -41,28 +38,11 @@ export default function CaptionsDialog({ mediaId, onClose }: { mediaId: string |
   const t = useT();
   const media = useProject((s) => s.media.find((m) => m.id === mediaId) ?? null);
   const transcript = useTranscript((s) => (mediaId ? s.byMedia[mediaId] : undefined));
-  const speakers = useDecisions((s) => (mediaId ? s.speakers[mediaId] : undefined));
+  const { keeps } = useDerived(mediaId);
   const [format, setFormat] = useState<CaptionFormat>("srt");
-  const [withSpeaker, setWithSpeaker] = useState(true);
 
-  const labelOf = useMemo(() => {
-    const by = new Map((speakers?.list ?? []).map((x) => [x.id, x.label]));
-    return (id: string) => by.get(id) ?? id;
-  }, [speakers]);
-
-  const cues = useMemo(() => {
-    if (!mediaId || !transcript) return [];
-    const edl = edlFor(mediaId);
-    if (!edl) return [];
-    const speakerOf = speakers?.turns.length ? assignWords(transcript.words, speakers.turns) : undefined;
-    return buildCues({ words: transcript.words, sentences: transcript.sentences, keeps: edl.keeps, speakerOf });
-  }, [mediaId, transcript, speakers]);
-
-  const hasSpeakers = (speakers?.list.length ?? 0) > 0;
-  const text = useMemo(
-    () => renderCaptions(cues, format, { speakerPrefix: withSpeaker && hasSpeakers, labelOf }),
-    [cues, format, withSpeaker, hasSpeakers, labelOf],
-  );
+  const cues = useMemo(() => (transcript ? buildCues({ words: transcript.words, sentences: transcript.sentences, keeps }) : []), [transcript, keeps]);
+  const text = useMemo(() => renderCaptions(cues, format), [cues, format]);
 
   const outMs = cues.length ? cues[cues.length - 1].endMs : 0;
 
@@ -121,15 +101,8 @@ export default function CaptionsDialog({ mediaId, onClose }: { mediaId: string |
             />
             <span className="text-[11px] text-fg/40">{t(FORMATS.find((f) => f.id === format)?.hint ?? "")}</span>
           </div>
-          {hasSpeakers && (
-            <label className="flex items-center gap-2 text-[12px] text-fg/60">
-              <input type="checkbox" checked={withSpeaker} onChange={(e) => setWithSpeaker(e.target.checked)} />
-              {t("把講者名字寫進去")}
-            </label>
-          )}
           <div className="mono text-[11px] tabular-nums text-fg/40">
             {t("{n} 則 · 到 {t} 為止", { n: cues.length, t: `${Math.floor(outMs / 60000)}:${String(Math.floor((outMs % 60000) / 1000)).padStart(2, "0")}` })}
-            {!hasSpeakers && ` · ${t("沒有講者標籤")}`}
           </div>
           <pre className="mono max-h-[45vh] overflow-auto whitespace-pre-wrap break-all rounded-md bg-inset p-3 text-[11px] leading-5 text-fg/70">
             {text.slice(0, 8000)}

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 04:20（台北時間）
+// 最後更新：2026-12-26 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：復原、分割、吸附、縮放搬到時間軸上方的工具列；S 也能分割
+// 修改摘要：加上多軌時間軸的翻譯
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2060,6 +2060,47 @@ const en: Catalog = {
   "{n} 段": "{n} clips",
   "符合畫面": "Fit to view",
   "時間軸縮放": "Timeline zoom",
+  "還沒有複製東西": "Nothing copied yet",
+  "再放一份": "Duplicate",
+  "移到上一條軌": "Move to track above",
+  "移到下一條軌": "Move to track below",
+  "軌道": "Tracks",
+  "新增音軌": "Add audio track",
+  "主軌自動接合": "Auto-join main track",
+  "只能用在主要的錄音上": "Only works on the main recording",
+  "先選一個片段": "Select a clip first",
+  "人聲開口前先壓下去、講完再回來": "Dips before someone speaks and comes back after",
+  "只有一條軌有聲音，沒有東西可以分軌": "Only one track has audio, so there is nothing to split",
+  "聲音放不出來：{e}": "Can’t play audio: {e}",
+  "讀不到聲音：{e}": "Can’t read audio: {e}",
+  "沒有可以輸出的聲音": "There is no audio to export",
+  "倒退（J）—— 再按加速": "Rewind (J), press again to go faster",
+  "倒退": "Rewind",
+  "正在準備聲音": "Preparing audio",
+  "可以拖到時間軸": "Drag to the timeline",
+  "放進音檔": "Place audio",
+  "選擇檔案…": "Choose file…",
+  "收掉空白": "Close gap",
+  "備註": "Note",
+  "只保留這段（其他剪掉）": "Keep only this (cut the rest)",
+  "取消靜音": "Unmute",
+  "「{name}」上面還有 {n} 段聲音，要一起刪掉嗎？": "“{name}” still has {n} clips. Delete them too?",
+  "重新命名": "Rename",
+  "上面加一條軌": "Add track above",
+  "下面加一條軌": "Add track below",
+  "往上移": "Move up",
+  "往下移": "Move down",
+  "刪除音軌": "Delete track",
+  "有人說話時自動變小聲": "Lower when someone speaks",
+  "解除鎖定": "Unlock",
+  "鎖定": "Lock",
+  "按兩下歸零": "Double-click to reset",
+  "拉動改變高度": "Drag to resize",
+  "主軌的空白收掉了": "Gaps on the main track were closed",
+  "音軌 {n}": "Audio {n}",
+  "主軌": "Main",
+  "回到正在播的地方": "Back to what’s playing",
+  "這一軌鎖住了": "This track is locked",
 };
 
 

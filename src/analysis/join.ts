@@ -1,13 +1,13 @@
-// 最後更新：2026-12-26 00:49（台北時間）
+// 最後更新：2026-12-26 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：剪掉一段之後的接點規則
+// 修改摘要：改用多軌時間軸的資料
 // 接順：剪掉一塊之後，前面停在哪一句、後面從哪一句接起來最自然。純函式。
 //
 // 一樣用句子編號。AI 只能在接點附近挑：可以多剪幾句（懸在半空的話、指著被剪掉內容的
 // 「剛剛那個」），也可以把剪掉的還一兩句回來（帶出下一題的那句提問）。
-import { baseOf, coverage, type CutRange, type JoinMeta } from "./cuts";
+import { baseOf, coverage, type Cut, type CutRange } from "./cuts";
 import { cutRangeOf, numberedLines, spanOf } from "./outline";
-import type { Candidate, Transcript } from "./types";
+import type { Transcript } from "./types";
 
 /** 前後各給 AI 看幾句。 */
 const AROUND = 30;
@@ -32,7 +32,7 @@ export interface JoinSpot {
  *
  * 一句都沒有整句剪掉的（只刪了幾個字）、剪在最前面或最後面的，沒有「怎麼接」的問題，回 null。
  */
-export function joinSpot(t: Transcript, cuts: readonly Candidate[], cut: Candidate): JoinSpot | null {
+export function joinSpot(t: Transcript, cuts: readonly Cut[], cut: Cut): JoinSpot | null {
   const n = t.sentences.length;
   const base: CutRange = baseOf(cut);
   const goneBase = (i: number) => coverage([cut], spanOf(t, i, i), true) >= 0.5;
@@ -139,6 +139,3 @@ export function normalizeJoin(raw: unknown, t: Transcript, s: JoinSpot): JoinPla
   if (b === a + 1) return null;
   return { range: cutRangeOf(t, a + 1, b - 1), reason, same: a === s.before && b === s.after };
 }
-
-/** 接順之後那段剪除的樣子；`base` 留著原本的範圍，按一下就回得去。 */
-export const joinedCut = (cut: Candidate, plan: JoinPlan): CutRange & { join: JoinMeta } => ({ ...plan.range, join: { base: baseOf(cut), reason: plan.reason } });

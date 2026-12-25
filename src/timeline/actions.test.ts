@@ -1,0 +1,182 @@
+// 最後更新：2026-12-26 05:45（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：新增測試
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const info = vi.fn();
+let at = 0;
+vi.mock("../api", () => ({ api: {}, errMessage: String }));
+vi.mock("../ui", () => ({ toast: { error: vi.fn(), info: (m: string) => info(m), success: vi.fn(), undo: vi.fn() } }));
+vi.mock("../engine/player", () => ({ heardMs: () => at, seek: (ms: number) => void (at = ms), seekSrc: vi.fn() }));
+
+import type { Transcript } from "../analysis/types";
+import { useEdits } from "../store/edits";
+import { useProject } from "../store/project";
+import { useTimeline } from "../store/timeline";
+import { useTranscript } from "../store/transcript";
+import { derivedOf, timelineOf } from "../tracks/current";
+import * as T from "./actions";
+
+const M = "m";
+const words = Array.from({ length: 60 }, (_, i) => ({ id: i, startMs: i * 1000, endMs: i * 1000 + 800, text: "字", prob: 1 }));
+const TR = { words, sentences: [], vad: [], durationMs: 60_000 } as unknown as Transcript;
+const media = (id: string, duration_ms: number) => ({ id, name: id, path: `/${id}`, probe: { duration_ms } });
+const rows = () => timelineOf(M).tracks.map((t) => t.clips.map((c) => `${c.mediaId === M ? "" : `${c.mediaId}:`}${c.inMs}-${c.outMs}@${c.startMs}`).join(" "));
+const ids = (row = 0) => timelineOf(M).tracks[row].clips.map((c) => c.id);
+const sel = useTimeline.getState;
+const undos = () => useEdits.getState().past.length;
+
+beforeEach(() => {
+  at = 0;
+  info.mockClear();
+  useEdits.setState({ timelines: {}, effects: {}, markers: {}, past: [], future: [] });
+  useProject.setState({ activeMediaId: M, media: [media(M, 60_000), media("bgm", 30_000), media("ding", 2000)] as never });
+  useTranscript.setState({ byMedia: { [M]: TR } });
+  sel().clearSelection();
+});
+
+describe("分割、刪除、修剪", () => {
+  const split = (...ms: number[]) => ms.forEach((x) => ((at = x), T.splitAtPlayhead()));
+
+  it("切兩刀、點中間那段、Delete：後面自動接上，一次復原就回來", () => {
+    split(10_000, 20_000);
+    sel().setClips([ids()[1]]);
+    expect(T.deleteSelected()).toBe(true);
+    expect(rows()[0]).toBe("0-10000@0 20000-60000@10000");
+    expect(sel().clips).toEqual([]);
+    useEdits.getState().undo();
+    expect(ids()).toHaveLength(3);
+  });
+
+  it("切在已經切過的地方：什麼都不做", () => {
+    split(10_000, 10_000);
+    expect(undos()).toBe(1);
+  });
+
+  it("剪到播放線：頭、尾", () => {
+    split(10_000, 20_000);
+    at = 13_000;
+    T.trimToPlayhead("before");
+    expect(rows()[0]).toBe("0-10000@0 13000-20000@10000 20000-60000@17000");
+    at = 12_000;
+    T.trimToPlayhead("after");
+    expect(rows()[0]).toBe("0-10000@0 13000-15000@10000 20000-60000@12000");
+  });
+
+  it("只保留選到的範圍；選字就剪字，前後的停頓一起處理", () => {
+    sel().setRange({ startMs: 10_000, endMs: 20_000 });
+    T.keepOnly();
+    expect(rows()[0]).toBe("10000-20000@0");
+    useEdits.getState().undo();
+    sel().setWords({ startMs: 5000, endMs: 5800 });
+    T.deleteSelected();
+    expect(rows()[0]).toBe("0-4960@0 5860-60000@4960");
+  });
+
+  it("鎖住的軌道：講一聲，什麼都不動", () => {
+    T.setTrack("main", { locked: true }, "鎖定");
+    const n = undos();
+    split(10_000);
+    T.cutWords(M, { startMs: 5000, endMs: 5800 });
+    sel().setClips(ids());
+    T.deleteSelected();
+    expect(undos()).toBe(n);
+    expect(info).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("放回來", () => {
+  it("雙擊一個字剪掉、再雙擊放回來：跟沒剪過一樣", () => {
+    T.toggleWord(M, words[7]);
+    expect(derivedOf(M).cuts).toHaveLength(1);
+    T.toggleWord(M, words[7]);
+    expect(rows()[0]).toBe("0-60000@0");
+  });
+
+  it("接順過的只放回一部分：剩下的不再算 AI 接的那一刀", () => {
+    T.cutRanges(M, [{ startMs: 10_000, endMs: 20_000 }]);
+    T.applyJoin(M, derivedOf(M).cuts[0], { range: { startMs: 9000, endMs: 22_000 }, reason: "順", same: false });
+    expect(derivedOf(M).cuts[0]).toMatchObject({ startMs: 9000, endMs: 22_000, join: { base: { startMs: 10_000, endMs: 20_000 } } });
+    T.restoreRange(M, { startMs: 14_000, endMs: 15_000 });
+    expect(derivedOf(M).cuts.map((c) => [c.startMs, c.endMs, c.join])).toEqual([[10_000, 14_000, undefined], [15_000, 20_000, undefined]]);
+  });
+});
+
+describe("複製、貼上、換軌", () => {
+  it("複製一份接在後面；貼在播放線", () => {
+    sel().setRange({ startMs: 1000, endMs: 3000 });
+    expect(T.copySelected()).toBe(true);
+    at = 10_000;
+    T.pasteAtPlayhead();
+    expect(rows()[0]).toBe("0-10000@0 1000-3000@10000 10000-60000@12000");
+    expect(sel().clips).toHaveLength(1);
+    T.duplicateSelected();
+    expect(rows()[0]).toBe("0-10000@0 1000-3000@10000 1000-3000@12000 10000-60000@14000");
+  });
+
+  it("移到下一條軌：主軌補上；沒有軌道了就多開一條，一次復原全部回來", () => {
+    at = 10_000;
+    T.splitAtPlayhead();
+    sel().setClips([ids()[0]]);
+    T.moveToTrack(1);
+    expect(rows()).toEqual(["10000-60000@0", "0-10000@0"]);
+    T.moveToTrack(1);
+    expect(rows()).toEqual(["10000-60000@0", "", "0-10000@0"]);
+    useEdits.getState().undo();
+    expect(rows()).toHaveLength(2);
+    expect(T.moveToTrack(-1)).toBe(true);
+  });
+});
+
+describe("音量、淡化、靜音", () => {
+  it("選範圍就先切開，只動那一段", () => {
+    sel().setRange({ startMs: 10_000, endMs: 20_000 });
+    T.gainSelected(-6);
+    expect(timelineOf(M).tracks[0].clips.map((c) => c.gainDb)).toEqual([undefined, -6, undefined]);
+    expect(undos()).toBe(1);
+  });
+  it("淡入再按一次就拿掉；靜音也是", () => {
+    sel().setClips(ids());
+    T.fadeSelected("in");
+    expect(timelineOf(M).tracks[0].clips[0].fadeInMs).toBe(1500);
+    T.fadeSelected("in");
+    expect(timelineOf(M).tracks[0].clips[0].fadeInMs).toBeFalsy();
+    T.muteSelected();
+    expect(timelineOf(M).tracks[0].clips[0].muted).toBe(true);
+    T.muteSelected();
+    expect(timelineOf(M).tracks[0].clips[0].muted).toBeFalsy();
+  });
+});
+
+describe("放進音檔", () => {
+  it("長的當配樂：小聲、有淡化、說話時變小聲；短的當音效", () => {
+    T.placeMedia("bgm", 1000, null);
+    T.placeMedia("ding", 5000, null);
+    const [, a, b] = timelineOf(M).tracks;
+    expect(a).toMatchObject({ name: "配樂", duck: true });
+    expect(a.clips[0]).toMatchObject({ startMs: 1000, gainDb: -18, fadeInMs: 2000, fadeOutMs: 2000 });
+    expect(b).toMatchObject({ name: "音效" });
+    expect(b.clips[0]).toMatchObject({ startMs: 5000, gainDb: -6 });
+  });
+  it("放在主軌：插進去，後面往後推", () => {
+    T.placeMedia("ding", 10_000, "main");
+    expect(rows()[0]).toBe("0-10000@0 ding:0-2000@10000 10000-60000@12000");
+  });
+  it("指到的地方已經有東西：不疊上去，另外找一條", () => {
+    T.placeMedia("ding", 5000, "t1");
+    T.placeMedia("ding", 6000, "t1");
+    expect(rows().slice(1)).toEqual(["ding:0-2000@5000", "ding:0-2000@6000"]);
+  });
+});
+
+it("主軌自動接合打開時收掉空白，並講一聲", () => {
+  at = 10_000;
+  T.splitAtPlayhead();
+  T.toggleAutoJoin();
+  sel().setClips([ids()[0]]);
+  T.deleteSelected();
+  expect(rows()[0]).toBe("10000-60000@10000");
+  T.toggleAutoJoin();
+  expect(rows()[0]).toBe("10000-60000@0");
+  expect(info).toHaveBeenCalledWith("主軌的空白收掉了");
+});

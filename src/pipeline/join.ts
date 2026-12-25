@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 01:52（台北時間）
+// 最後更新：2026-12-26 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：推理強度高時等久一點
+// 修改摘要：接順改成移動剪接點
 // 接順：問 AI 這個接點前面停在哪、後面從哪接，直接套用（一筆 undo，按 ⌘Z 或再按一次就回去）。
 import { api, errMessage } from "../api";
 import { JOIN_SCHEMA, JOIN_SYSTEM, joinPrompt, joinSpot, normalizeJoin } from "../analysis/join";
@@ -10,7 +10,8 @@ import { newJobId, useJobs } from "../store/jobs";
 import { useOutline } from "../store/outline";
 import { agentBackend, primaryModel } from "../store/settings";
 import { useTranscript } from "../store/transcript";
-import { applyJoin, cutsOf } from "../timeline/selectionActions";
+import { applyJoin } from "../timeline/actions";
+import { derivedOf } from "../tracks/current";
 import { toast } from "../ui";
 
 const TIMEOUT_MS = 600_000;
@@ -18,9 +19,10 @@ const TIMEOUT_MS = 600_000;
 export async function runJoin(mediaId: string, cutId: string): Promise<void> {
   const { joining, setJoining } = useOutline.getState();
   const tr = useTranscript.getState().byMedia[mediaId];
-  const find = () => cutsOf(mediaId).find((c) => c.id === cutId);
+  const cuts = () => derivedOf(mediaId).cuts;
+  const find = () => cuts().find((c) => c.id === cutId);
   const cut = find();
-  const spot = tr && cut ? joinSpot(tr, cutsOf(mediaId), cut) : null;
+  const spot = tr && cut ? joinSpot(tr, cuts(), cut) : null;
   if (!tr || !spot || joining.has(cutId)) return;
   setJoining(cutId, true);
   const id = newJobId();

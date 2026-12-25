@@ -1,13 +1,14 @@
+// 最後更新：2026-12-26 05:45（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：效果改套在片段上
 import { Gauge, Maximize2 } from "lucide-react";
-import { effectId, type AudioEffect } from "../../analysis/effects";
 import { matchLoudnessGainDb, peakNormalizeGainDb } from "../../analysis/levels";
-import type { EffectSpec } from "../spec";
+import type { EffectApplication, EffectSpec } from "../spec";
 
-function gainEffect(startMs: number, endMs: number, db: number, origin: AudioEffect["origin"]): AudioEffect {
-  return { id: effectId("gain", startMs, endMs, db), kind: "gain", startMs, endMs, db, origin };
+function gain(name: string, exact: number | undefined): EffectApplication {
+  const db = Math.round((exact ?? 0) * 10) / 10;
+  return { kind: "gain", db, label: `${name} ${db >= 0 ? "+" : ""}${db} dB` };
 }
-
-const round1 = (x: number) => Math.round(x * 10) / 10;
 
 /** 峰值正規化（GoldWave 的 Maximize）：零 Rust —— 從 analysis.bin 的 i8 峰值算出一個 gain 效果。 */
 export const peakNormalizeSpec: EffectSpec = {
@@ -30,8 +31,7 @@ export const peakNormalizeSpec: EffectSpec = {
   validate: (_v, ctx) => (ctx.local ? null : "還沒有波形分析，量不到峰值"),
   build: (v, range, ctx) => {
     const s = peakNormalizeGainDb(ctx.local, range.startMs, range.endMs, Number(v.target));
-    const db = s ? round1(s.db) : 0;
-    return { kind: "effects", effects: [gainEffect(range.startMs, range.endMs, db, "peak_normalize")], label: `峰值正規化 ${db >= 0 ? "+" : ""}${db} dB` };
+    return gain("峰值正規化", s?.db);
   },
 };
 
@@ -70,7 +70,6 @@ export const matchLoudnessSpec: EffectSpec = {
   build: (v, range, ctx) => {
     const ref = v.ref === "episode" ? "episode" : Number(v.ref);
     const s = matchLoudnessGainDb(ctx.local, range.startMs, range.endMs, ref);
-    const db = s ? round1(s.db) : 0;
-    return { kind: "effects", effects: [gainEffect(range.startMs, range.endMs, db, "match_loudness")], label: `響度對齊 ${db >= 0 ? "+" : ""}${db} dB` };
+    return gain("響度對齊", s?.db);
   },
 };

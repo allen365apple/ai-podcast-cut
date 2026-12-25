@@ -1,95 +1,117 @@
-// 最後更新：2026-12-26 02:27（台北時間）
+// 最後更新：2026-12-26 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：剪掉一大塊時接點自動交叉淡化 0.2 秒，總長不變
+// 修改摘要：測試改用多軌時間軸
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../api", () => ({ api: {}, errMessage: String }));
 vi.mock("../ui", () => ({ toast: { error: vi.fn(), info: vi.fn(), success: vi.fn(), undo: vi.fn() } }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
+vi.mock("../engine/player", () => ({ heardMs: () => 0, seek: vi.fn(), seekSrc: vi.fn() }));
 
-import { buildEdl, DEFAULT_EDL_OPTIONS, MIDPOINT_PROBE } from "../analysis/edl/build";
-import { msToFrames, planOutFrames } from "../analysis/edl/joins";
 import type { Transcript } from "../analysis/types";
-import { useDecisions } from "../store/decisions";
+import { useCleanup } from "../store/cleanup";
+import { useEdits } from "../store/edits";
 import { useProject } from "../store/project";
 import { useTranscript } from "../store/transcript";
-import { cutRanges } from "../timeline/selectionActions";
+import { cutRanges, placeMedia } from "../timeline/actions";
+import { timelineOf } from "../tracks/current";
+import { durationOf } from "../tracks/model";
+import * as ops from "../tracks/ops";
 import { buildRenderPlan, type RenderOptions } from "./render";
-import { edlFor } from "./rules";
 
 const M = "m1";
-const words = Array.from({ length: 60 }, (_, i) => ({ id: i, startMs: i * 1000, endMs: i * 1000 + 800, text: `第${i}句`, prob: 1 }));
-const T = { words, sentences: words.map((w) => ({ id: w.id, wordIds: [w.id], startMs: w.startMs, endMs: w.endMs })), vad: [], durationMs: 60_000 } as unknown as Transcript;
+const T = { words: [], sentences: [], vad: [{ startMs: 5000, endMs: 8000 }], durationMs: 60_000 } as unknown as Transcript;
 const OPTS: RenderOptions = { format: "wav", outPath: "/o.wav", leveling: false, targetLufs: -14 };
-
 const planOf = (over: Partial<RenderOptions> = {}) => buildRenderPlan(M, { ...OPTS, ...over })!;
-const spans = (b: ReturnType<typeof planOf>) => b.plan.segs.map((s) => ({ startMs: s.src_start_ms, endMs: s.src_end_ms }));
+const ms = (c: { src: number; out: number; len: number }) => [c.src / 48, c.out / 48, c.len / 48];
+const media = (id: string, duration_ms: number) => ({ id, name: `${id}.wav`, path: `/${id}.wav`, probe: { duration_ms, audio: { channels: 2 } }, analysis: "ready" });
 
-describe("交叉淡化 0.2 秒（剪掉一大塊）", () => {
-  beforeEach(() => {
-    useDecisions.getState().clear(M);
-    useDecisions.setState({ past: [], future: [], selectedIds: [] });
-    useProject.setState({ activeMediaId: M, media: [{ id: M, name: "a.wav", path: "/a.wav", probe: { duration_ms: 60_000, audio: { channels: 2 } }, analysis: "ready" }] as never });
-    useTranscript.setState({ byMedia: { [M]: T }, local: {} });
-  });
+beforeEach(() => {
+  useEdits.setState({ timelines: {}, effects: {}, markers: {}, past: [], future: [] });
+  useCleanup.setState({ byMedia: {} });
+  useProject.setState({ activeMediaId: M, media: [media(M, 60_000), media("bgm", 30_000)] as never });
+  useTranscript.setState({ byMedia: { [M]: T }, local: {} });
+});
 
-  it("兩邊各往剪掉的那一段多拿 0.1 秒，再重疊 0.2 秒", () => {
-    cutRanges(M, [{ startMs: 10_100, endMs: 15_101 }]);
+describe("輸出的混音清單", () => {
+  it("沒剪過：整份錄音一段", () => {
     const b = planOf();
-    // 其他接點是同一段裡的響度單元邊界（seam），不淡
-    const at = b.plan.joins.findIndex((j) => j.kind !== "seam");
-    expect(b.plan.joins.filter((j) => j.kind !== "seam")).toEqual([{ kind: "crossfade", ms: 200 }]);
-    expect(b.plan.segs[at].src_end_ms).toBeCloseTo(10_200, 1);
-    expect(b.plan.segs[at + 1].src_start_ms).toBeCloseTo(15_001, 1);
+    expect(b.plan.clips.map(ms)).toEqual([[0, 0, 60_000]]);
+    expect(b.plan).toMatchObject({ channels: 2, target_lufs: -14, format: "wav", out_path: "/o.wav" });
+    expect(b.plan).not.toHaveProperty("cleanup");
+    expect(b.plan).not.toHaveProperty("fx_regions");
   });
 
-  it("成品長度跟直接對接一樣，字幕與章節的時間不會漂（逐 frame）", () => {
+  it("剪掉一大塊：兩邊各往外多拿 0.1 秒、重疊 0.2 秒，總長不變", () => {
+    cutRanges(M, [{ startMs: 10_000, endMs: 15_000 }]);
+    const b = planOf();
+    expect(b.plan.clips.map(ms)).toEqual([[0, 0, 10_100], [14_900, 9_900, 45_100]]);
+    expect(b.plan.clips[0].fade_out).toBe(9600);
+    expect(b.plan.clips[1].fade_in).toBe(9600);
+    expect(b.outMs).toBe(55_000);
+  });
+
+  it("只拿掉一兩個字：用很短的，不讓那個字又冒出來", () => {
+    cutRanges(M, [{ startMs: 10_000, endMs: 10_500 }]);
+    expect(planOf().plan.clips[0].fade_out).toBe(20 * 48);
+  });
+
+  it("只輸出一段：從 0 開始、長度對", () => {
+    cutRanges(M, [{ startMs: 10_000, endMs: 15_000 }]);
+    const b = planOf({ rangeMs: { startMs: 5000, endMs: 20_000 } });
+    expect(b.outMs).toBe(15_000);
+    expect(b.plan.clips.map(ms)).toEqual([[5000, 0, 5100], [14_900, 4900, 10_100]]);
+    expect(planOf({ rangeMs: { startMs: 5000, endMs: 5000 } } as never)).toBeNull();
+  });
+
+  it("配樂：壓在說話底下、不算主錄音；只輸出配樂那幾條就不修聲", () => {
+    placeMedia("bgm", 0, null);
+    useCleanup.getState().set(M, { rumbleHz: 80, denoiseDb: 0, noiseFloorDb: -50, deessAmount: 0 } as never);
+    const { clips, cleanup } = planOf().plan;
+    const bed = clips.find((c) => c.bed)!;
+    expect(bed).toMatchObject({ path: "/bgm.wav", gain_db: -18 });
+    expect(bed.points).toContainEqual({ ms: 5000, db: -9 });
+    expect(cleanup).toMatchObject({ rumble_hz: 80 });
+    const only = planOf({ only: (t) => t.kind !== "main" });
+    expect(only.plan.clips).toHaveLength(1);
+    expect(only.plan).not.toHaveProperty("cleanup");
+  });
+
+  it("範圍效果跟著剪完的位置走；太短的列出來", () => {
+    cutRanges(M, [{ startMs: 10_000, endMs: 15_000 }]);
+    useEdits.getState().addEffects(M, [{ id: "a", kind: "denoise", startMs: 20_000, endMs: 22_000 }, { id: "b", kind: "dc", startMs: 30_000, endMs: 30_010 }], "x");
+    const b = planOf();
+    expect(b.plan.fx_regions).toEqual([{ out_start_ms: 15_000, out_end_ms: 17_000, chain: [{ kind: "denoise", nr_db: 12, nf_db: -50 }] }]);
+    expect(b.droppedFx.map((e) => e.id)).toEqual(["b"]);
+  });
+
+  it("試聽可以換一份還沒套用的時間軸；全部靜音就沒有東西可以輸出", () => {
+    const tl = timelineOf(M);
+    expect(planOf({ timeline: ops.setClip(tl, ["c0"], { gainDb: -6 }) }).plan.clips[0].gain_db).toBe(-6);
+    expect(planOf({ timeline: ops.setTrack(tl, "main", { muted: true }) }).plan.clips).toEqual([]);
+  });
+
+  it("隨機剪很多刀：片段依序、不超出來源、混完的長度等於時間軸", () => {
     let s = 7;
     const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
     for (let round = 0; round < 40; round++) {
-      useDecisions.getState().clear(M);
+      useEdits.setState({ timelines: {} });
       const cuts: { startMs: number; endMs: number }[] = [];
       for (let at = 500 + r() * 3000; at < 55_000; ) {
         const len = r() < 0.3 ? 150 + r() * 400 : 800 + r() * 4000;
         cuts.push({ startMs: at, endMs: Math.min(59_000, at + len) });
-        at += len + 220 + r() * 5000;
+        at += len + 100 + r() * 5000;
       }
       cutRanges(M, cuts);
       const b = planOf();
-      expect(b.plan.joins.some((j) => j.ms === 200)).toBe(true);
-      expect(planOutFrames(spans(b), b.plan.joins)).toBe(msToFrames(b.edl.stats.outMs));
-      // 只有短的那幾刀會重疊；長的一刀都不吃掉保留的內容
-      const kept = b.edl.keeps.reduce((n, k) => n + msToFrames(k.srcEndMs) - msToFrames(k.srcStartMs), 0);
-      const short = b.edl.joins.filter((j) => !j.handleMs).reduce((n, j) => n + msToFrames(j.ms), 0);
-      expect(msToFrames(b.edl.stats.outMs)).toBe(kept - short);
-      // 段落仍然遞增、不重疊：輸出端走單趟串流
-      for (let i = 1; i < b.plan.segs.length; i++) expect(msToFrames(b.plan.segs[i].src_start_ms)).toBeGreaterThanOrEqual(msToFrames(b.plan.segs[i - 1].src_end_ms));
+      expect(Math.max(...b.plan.clips.map((c) => c.out + c.len)) / 48).toBe(durationOf(timelineOf(M)));
+      b.plan.clips.forEach((c, i) => {
+        expect(c.src).toBeGreaterThanOrEqual(0);
+        expect((c.src + c.len) / 48).toBeLessThanOrEqual(60_000);
+        expect(c.fade_in + c.fade_out).toBeLessThanOrEqual(c.len);
+        const p = b.plan.clips[i - 1];
+        if (p) expect(p.out + p.len - c.out).toBe(Math.max(p.fade_out, 0));
+      });
     }
-  });
-
-  it("只拿掉一兩個字：照舊用短的，不讓那個字又冒出來", () => {
-    cutRanges(M, [{ startMs: 10_000, endMs: 10_500 }]);
-    expect(edlFor(M)!.joins[0].handleMs).toBeUndefined();
-    expect(planOf().plan.joins[0].ms).toBeLessThanOrEqual(DEFAULT_EDL_OPTIONS.fade.maxXfMs);
-  });
-
-  it("留下來的那一段很短：淡化跟著縮，不會吃過頭", () => {
-    cutRanges(M, [{ startMs: 10_000, endMs: 12_000 }, { startMs: 12_210, endMs: 14_000 }]);
-    const b = planOf();
-    for (const j of b.plan.joins) expect(j.ms).toBeLessThanOrEqual((210 / 3) * 2 + 0.1);
-    expect(planOutFrames(spans(b), b.plan.joins)).toBe(msToFrames(b.edl.stats.outMs));
-  });
-
-  it("只輸出一段：範圍外的接點不影響長度", () => {
-    cutRanges(M, [{ startMs: 10_100, endMs: 15_100 }, { startMs: 30_100, endMs: 35_100 }]);
-    const b = planOf({ rangeMs: { startMs: 5_000, endMs: 20_000 } });
-    expect(b.plan.joins.map((j) => j.ms)).toEqual([200]);
-    expect(planOutFrames(spans(b), b.plan.joins)).toBe(msToFrames(10_000));
-  });
-
-  it("貼上造成的跳躍不是剪掉一塊，沒有東西可以借", () => {
-    const edl = buildEdl({ words: [], sentences: [], vad: [], durationMs: 60_000, pastes: [{ id: "p", srcStartMs: 40_000, srcEndMs: 42_000, atMs: 10_000 }] }, [], {}, DEFAULT_EDL_OPTIONS, MIDPOINT_PROBE);
-    expect(edl.joins.length).toBeGreaterThan(0);
-    expect(edl.joins.every((j) => !j.handleMs)).toBe(true);
   });
 });

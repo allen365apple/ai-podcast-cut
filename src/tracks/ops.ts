@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 04:40（台北時間）
+// 最後更新：2026-12-26 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：片段的分割、搬移、修剪、重疊、自動接合
+// 修改摘要：貼上改成從播放線切開插進去
 // 時間軸能做的事，一律是「舊的進、新的出」：不碰 store、不改原本的物件，沒有變化就回同一個物件。
 // 鎖住的軌道在這一層就動不了，介面只負責講原因。
 import type { CutRange } from "../analysis/cuts";
@@ -537,7 +537,7 @@ function dropOnMain(before: readonly Clip[], rest: readonly Clip[], put: readonl
   });
 }
 
-/** 貼上：第一段放在 atMs（主軌自動接合時插在播放線所在那一段的後面）。 */
+/** 貼上：第一段放在 atMs。主軌自動接合時從那裡切開插進去，後面往後推；離片段邊緣太近就插在那個邊。 */
 export function paste(tl: Timeline, items: readonly { clip: Clip; row: number }[], atMs: number, track: string): { tl: Timeline; ids: string[] } {
   const rowOf = tl.tracks.findIndex((t) => t.id === track);
   if (!items.length || rowOf < 0) return { tl, ids: [] };
@@ -553,17 +553,18 @@ export function paste(tl: Timeline, items: readonly { clip: Clip; row: number }[
     const put = placed.filter((p) => p.row === i).map((p) => p.clip);
     if (!put.length) return t;
     if (t.id !== main.id || !tl.autoJoin) return { ...t, clips: settle(t.clips, put) };
-    // 插在播放線所在那一段的後面
     const under = clipAtMs(t, atMs);
-    const at = under ? t.clips.indexOf(under) + 1 : lastStartingBy(t.clips, atMs) + 1;
+    const parts = under && splitClip(under, Math.round(atMs));
+    const clips = parts ? t.clips.flatMap((c) => (c === under ? parts : [c])) : t.clips;
+    const at = under && !parts ? t.clips.indexOf(under) + (atMs - under.startMs > lenOf(under) / 2 ? 1 : 0) : lastStartingBy(clips, atMs - (parts ? 1 : 0)) + 1;
     const len = put.reduce((s, c) => s + lenOf(c), 0);
-    let start = at > 0 ? endOf(t.clips[at - 1]) : 0;
+    let start = at > 0 ? endOf(clips[at - 1]) : 0;
     const row = put.map((c) => {
       const x = { ...c, startMs: start };
       start += lenOf(c);
       return x;
     });
-    return { ...t, clips: [...t.clips.slice(0, at), ...row, ...t.clips.slice(at).map((c) => ({ ...c, startMs: c.startMs + len }))] };
+    return { ...t, clips: [...clips.slice(0, at), ...row, ...clips.slice(at).map((c) => ({ ...c, startMs: c.startMs + len }))] };
   });
   const next = tidy({ ...tl, tracks });
   return { tl: rippled(tl, next), ids: placed.map((p) => p.clip.id) };

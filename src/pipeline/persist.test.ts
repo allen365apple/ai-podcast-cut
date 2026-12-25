@@ -1,143 +1,131 @@
-// 最後更新：2026-12-26 00:49（台北時間）
+// 最後更新：2026-12-26 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：章節存檔與讀回
-import { beforeEach, describe, expect, it } from "vitest";
-import { useDecisions } from "../store/decisions";
+// 修改摘要：測試改用多軌時間軸
+// 專案檔的往返最怕安靜地掉東西：存檔看起來成功、下次開起來少了配樂或標記，而且沒有任何錯誤。
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { normalizeOutline } from "../analysis/outline";
 import type { Transcript } from "../analysis/types";
+import { useEdits } from "../store/edits";
 import { useOutline } from "../store/outline";
 import { useProject } from "../store/project";
 import { useTranscript } from "../store/transcript";
-import { enrichAnalysis, restoreDecisions, type StoredAnalysis } from "./persist";
+import { timelineOf } from "../tracks/current";
+import type { Timeline } from "../tracks/model";
+import { enrichAnalysis, restoreEdits, type StoredAnalysis } from "./persist";
 
-// 專案檔的往返最怕「安靜地掉東西」：存檔看起來成功、下次開起來少了配樂或章節，
-// 而且沒有任何錯誤。每加一種會存進專案檔的資料，都要在這裡補一條。
-const MEDIA = "m1";
+const M = "m1";
+const words = Array.from({ length: 4 }, (_, i) => ({ id: i, startMs: i * 1000, endMs: i * 1000 + 800, text: "字", prob: 1 }));
+const T = { words, sentences: words.map((w) => ({ id: w.id, wordIds: [w.id], startMs: w.startMs, endMs: w.endMs })), durationMs: 4000 } as unknown as Transcript;
 
-describe("專案檔往返（存 → 讀）", () => {
-  beforeEach(() => {
-    useDecisions.setState({ candidates: {}, decisions: {}, effects: {}, splits: {}, markers: {}, overlays: {}, past: [], future: [] });
-    useProject.setState({ media: [], activeMediaId: null, analysis: {} });
+const TL: Timeline = {
+  autoJoin: false,
+  tracks: [
+    { id: "main", kind: "main", clips: [{ id: "a", mediaId: M, inMs: 0, outMs: 1000, startMs: 0 }, { id: "b", mediaId: M, inMs: 2000, outMs: 4000, startMs: 1500, gainDb: -3, join: { base: { startMs: 1200, endMs: 2000 }, reason: "順" } }] },
+    { id: "t1", kind: "audio", name: "配樂", duck: true, gainDb: -6, clips: [{ id: "c", mediaId: "bgm", inMs: 0, outMs: 3000, startMs: 0, fadeInMs: 500, fadeOutMs: 800 }] },
+  ],
+};
+const save = () => JSON.parse(JSON.stringify(enrichAnalysis({})[M])) as StoredAnalysis;
+
+beforeEach(() => {
+  useEdits.setState({ timelines: {}, effects: {}, markers: {}, past: [], future: [] });
+  useProject.setState({ media: [{ id: M, name: "a.wav", path: "/a.wav", probe: { duration_ms: 10_000 } }] as never, activeMediaId: null, analysis: {} });
+  useTranscript.setState({ byMedia: {} });
+  useOutline.setState({ byMedia: {} });
+});
+
+describe("存檔與讀回", () => {
+  it("軌道、片段、效果、標記原樣回來", () => {
+    const effects = [{ id: "fx1", kind: "denoise" as const, startMs: 1000, endMs: 2000, params: { nrDb: 12 } }];
+    useEdits.getState().commit(M, "x", { timeline: TL, effects });
+    const id = useEdits.getState().addMarker(M, 1234);
+    useEdits.getState().updateMarker(M, id, { title: "笑場", note: "補音效", color: 2 });
+    const { markers } = useEdits.getState();
+    const rec = save();
+    useEdits.getState().clear(M);
+    restoreEdits(M, rec);
+    const s = useEdits.getState();
+    expect(s.timelines[M]).toEqual(TL);
+    expect(s.effects[M]).toEqual(effects);
+    expect(s.markers[M]).toEqual(markers[M]);
+    expect(s.past).toEqual([]);
   });
 
-  function seed() {
-    const d = useDecisions.getState();
-    d.addManualCut(MEDIA, 4000, 5000, [], "手動剪除");
-    d.toggleSplit(MEDIA, 12000);
-    const split = useDecisions.getState().splits[MEDIA][0];
-    d.setSplitGap(MEDIA, split.id, 500);
-    d.addMarker(MEDIA, 0, "chapter", "開場");
-    d.addMarker(MEDIA, 20000, "todo", "補音效");
-    d.addOverlay(MEDIA, {
-      lane: "music",
-      mediaId: "m2",
-      srcInMs: 0,
-      srcOutMs: 20000,
-      outStartMs: 0,
-      gainDb: -18,
-      fadeInMs: 1000,
-      fadeOutMs: 2000,
-      points: [
-        { ms: 0, db: 0 },
-        { ms: 5000, db: -9 },
-      ],
-    });
-    d.addEffect(MEDIA, { id: "fx1", kind: "mute", startMs: 1000, endMs: 2000 });
-  }
-
-  it("只還原自己動手剪的：以前規則與 AI 挑的贅字不管接受沒有都不算", () => {
-    const c = (id: string, source: string) => ({ id, kind: "filler", startMs: 0, endMs: 100, wordIds: [], reason: "", score: 1, source, sentenceId: -1 });
-    const at = "2026-01-01T00:00:00.000Z";
-    const rec = {
-      candidates: [c("r", "rule"), c("l", "llm"), c("u", "user"), c("off", "user")],
-      decisions: { r: { state: "accepted", origin: "user", at }, l: { state: "auto", origin: "llm", at }, u: { state: "accepted", origin: "user", at }, off: { state: "rejected", origin: "user", at } },
-    } as unknown as StoredAnalysis;
-    expect(restoreDecisions(MEDIA, rec)).toBe(true);
-    expect(useDecisions.getState().candidates[MEDIA].map((x) => x.id)).toEqual(["u"]);
-    expect(Object.keys(useDecisions.getState().decisions[MEDIA])).toEqual(["u"]);
+  it("沒有逐字稿、只放了標記也存得下來；空的欄位不寫", () => {
+    restoreEdits(M, undefined);
+    useEdits.getState().addMarker(M, 1000);
+    const rec = save();
+    expect(rec.markers).toHaveLength(1);
+    expect(Object.keys(rec)).toEqual(["markers"]);
   });
 
-  it("章節存得進去也讀得回來；換過逐字稿的不寫、不讀", () => {
-    const words = Array.from({ length: 4 }, (_, i) => ({ id: i, startMs: i * 1000, endMs: i * 1000 + 800, text: "字", prob: 1 }));
-    const tr = { words, sentences: words.map((w) => ({ id: w.id, wordIds: [w.id], startMs: w.startMs, endMs: w.endMs })), durationMs: 4000 } as unknown as Transcript;
-    const outline = normalizeOutline({ parts: [{ title: "前", summary: "", from: 0, points: [{ title: "試音", chat: true, from: 0 }] }, { title: "後", summary: "", from: 2, points: [] }] }, tr, "2026-01-01T00:00:00.000Z")!;
-    useTranscript.setState({ byMedia: { [MEDIA]: tr } });
-    useOutline.setState({ byMedia: { [MEDIA]: outline } });
-    const stored = JSON.parse(JSON.stringify(enrichAnalysis({})[MEDIA])) as StoredAnalysis;
-
-    useOutline.setState({ byMedia: {} });
-    restoreDecisions(MEDIA, stored);
-    expect(useOutline.getState().byMedia[MEDIA]).toEqual(outline);
-
-    const other = { ...tr, sentences: tr.sentences.slice(0, 3) };
-    restoreDecisions(MEDIA, { ...stored, transcript: other });
-    expect(useOutline.getState().byMedia[MEDIA]).toBeUndefined();
-    useTranscript.setState({ byMedia: { [MEDIA]: other } });
-    useOutline.setState({ byMedia: { [MEDIA]: outline } });
-    expect((enrichAnalysis({})[MEDIA] as StoredAnalysis).outline).toBeUndefined();
-    useTranscript.setState({ byMedia: {} });
-    useOutline.setState({ byMedia: {} });
+  it("復原到還沒剪過：存檔裡的時間軸也要拿掉", () => {
+    restoreEdits(M, { timeline: TL });
+    useEdits.setState({ timelines: {} });
+    expect(enrichAnalysis({ [M]: { timeline: TL } as StoredAnalysis })).toEqual({});
+    expect(enrichAnalysis({ [M]: { timeline: TL, transcript: T } as StoredAnalysis })).toEqual({ [M]: { transcript: T } });
   });
 
-  it("切點 / 標記 / 配樂 / 效果 / 候選都寫得進去也讀得回來", () => {
-    seed();
-    const before = useDecisions.getState();
-    const snapshot = {
-      splits: before.splits[MEDIA],
-      markers: before.markers[MEDIA],
-      overlays: before.overlays[MEDIA],
-      effects: before.effects[MEDIA],
-      candidates: before.candidates[MEDIA],
-      decisions: before.decisions[MEDIA],
-    };
-
-    const stored = enrichAnalysis({})[MEDIA] as StoredAnalysis;
-    expect(stored.splits).toHaveLength(1);
-    expect(stored.markers).toHaveLength(2);
-    expect(stored.overlays).toHaveLength(1);
-    expect(stored.effects).toHaveLength(1);
-
-    useDecisions.getState().clear(MEDIA);
-    expect(useDecisions.getState().splits[MEDIA]).toBeUndefined();
-
-    restoreDecisions(MEDIA, stored);
-    const after = useDecisions.getState();
-    expect(after.splits[MEDIA]).toEqual(snapshot.splits);
-    expect(after.markers[MEDIA]).toEqual(snapshot.markers);
-    expect(after.overlays[MEDIA]).toEqual(snapshot.overlays);
-    expect(after.effects[MEDIA]).toEqual(snapshot.effects);
-    expect(after.candidates[MEDIA]).toEqual(snapshot.candidates);
-    expect(after.decisions[MEDIA]).toEqual(snapshot.decisions);
+  it("還沒開過的檔案：原有的內容一個字都不動", () => {
+    const rec = { timeline: TL, markers: [{ id: "k", ms: 1, title: "" }] } as StoredAnalysis;
+    expect(enrichAnalysis({ other: rec }).other).toEqual(rec);
   });
 
-  it("留白與閃避控制點這種細節不會在往返中掉掉", () => {
-    seed();
-    const stored = enrichAnalysis({})[MEDIA] as StoredAnalysis;
-    useDecisions.getState().clear(MEDIA);
-    restoreDecisions(MEDIA, stored);
-    const s = useDecisions.getState();
-    expect(s.splits[MEDIA][0].gapMs).toBe(500);
-    expect(s.overlays[MEDIA][0].points).toHaveLength(2);
-    expect(s.overlays[MEDIA][0].points?.[1]).toEqual({ ms: 5000, db: -9 });
-    expect(s.markers[MEDIA].find((m) => m.kind === "todo")?.title).toBe("補音效");
+  it("壞掉的條目略過並留下紀錄，其他照用", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    restoreEdits(M, { timeline: { ...TL, tracks: [{ ...TL.tracks[0], clips: [...TL.tracks[0].clips, { id: "x", mediaId: M, inMs: 5, outMs: 1, startMs: 0 }] }, TL.tracks[1]] } });
+    expect(useEdits.getState().timelines[M]).toEqual(TL);
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
+});
+
+describe("舊的專案檔", () => {
+  const at = "2026-01-01T00:00:00.000Z";
+  const c = (id: string, source: string, startMs: number, endMs: number) => ({ id, kind: "manual", startMs, endMs, wordIds: [], reason: "", score: 1, source, sentenceId: -1 });
+  const old = {
+    transcript: T,
+    candidates: [c("u", "user", 2000, 3000), c("r", "rule", 5000, 6000), c("off", "user", 7000, 8000)],
+    decisions: { u: { state: "accepted", origin: "user", at }, r: { state: "accepted", origin: "user", at }, off: { state: "rejected", origin: "user", at } },
+    splits: [{ id: "s", ms: 9000 }],
+    effects: [{ id: "g", kind: "mute", startMs: 9000, endMs: 10_000 }, { id: "d", kind: "denoise", startMs: 0, endMs: 1000 }],
+    markers: [{ id: "k", ms: 500, kind: "chapter", title: "開場" }],
+  } as unknown as StoredAnalysis;
+  const spans = () => timelineOf(M).tracks[0].clips.map((x) => [x.inMs, x.outMs, x.startMs, !!x.muted]);
+
+  it("打開時轉成片段：自己剪的、切的、靜音的都在，規則挑的贅字不算", () => {
+    restoreEdits(M, old);
+    expect(spans()).toEqual([[0, 2000, 0, false], [3000, 9000, 2000, false], [9000, 10_000, 8000, true]]);
+    expect(useEdits.getState().effects[M].map((e) => e.id)).toEqual(["d"]);
+    expect(useEdits.getState().markers[M]).toEqual([{ id: "k", ms: 500, title: "開場" }]);
   });
 
-  it("只有配樂 / 標記、沒有逐字稿也要存得下來（開檔就能剪）", () => {
-    const d = useDecisions.getState();
-    d.addMarker(MEDIA, 1000, "standard", "笑場");
-    const stored = enrichAnalysis({})[MEDIA] as StoredAnalysis;
-    expect(stored).toBeTruthy();
-    expect(stored.markers).toHaveLength(1);
-    useDecisions.getState().clear(MEDIA);
-    restoreDecisions(MEDIA, stored);
-    expect(useDecisions.getState().markers[MEDIA]).toHaveLength(1);
+  it("存檔後舊的那份留在 v1；時間軸不見了還能從它轉回來", () => {
+    restoreEdits(M, old);
+    const rec = JSON.parse(JSON.stringify(enrichAnalysis({ [M]: old })[M])) as StoredAnalysis;
+    expect(rec.v1?.candidates).toEqual(old.candidates);
+    expect(rec).not.toHaveProperty("candidates");
+    expect(rec).not.toHaveProperty("splits");
+    const before = spans();
+    restoreEdits(M, { ...rec, timeline: undefined });
+    expect(spans()).toEqual(before);
+    // 再存一次，v1 還是最早那一份
+    expect((enrichAnalysis({ [M]: rec })[M] as StoredAnalysis).v1).toEqual(rec.v1);
   });
+});
 
-  it("空的欄位不會寫進檔案（專案檔不要有一堆空陣列）", () => {
-    useDecisions.getState().addMarker(MEDIA, 1000, "standard", "只有標記");
-    const stored = enrichAnalysis({})[MEDIA] as StoredAnalysis;
-    expect(stored.splits).toBeUndefined();
-    expect(stored.overlays).toBeUndefined();
-    expect(stored.effects).toBeUndefined();
-  });
+it("章節存得進去也讀得回來；換過逐字稿的不寫、不讀", () => {
+  const outline = normalizeOutline({ parts: [{ title: "前", summary: "", from: 0, points: [{ title: "試音", chat: true, from: 0 }] }, { title: "後", summary: "", from: 2, points: [] }] }, T, "2026-01-01T00:00:00.000Z")!;
+  useTranscript.setState({ byMedia: { [M]: T } });
+  useOutline.setState({ byMedia: { [M]: outline } });
+  const stored = save();
+  useOutline.setState({ byMedia: {} });
+  restoreEdits(M, stored);
+  expect(useOutline.getState().byMedia[M]).toEqual(outline);
+
+  const other = { ...T, sentences: T.sentences.slice(0, 3) };
+  restoreEdits(M, { ...stored, transcript: other });
+  expect(useOutline.getState().byMedia[M]).toBeUndefined();
+  useTranscript.setState({ byMedia: { [M]: other } });
+  useOutline.setState({ byMedia: { [M]: outline } });
+  expect(save().outline).toBeUndefined();
 });

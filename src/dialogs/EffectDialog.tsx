@@ -1,14 +1,14 @@
-// 最後更新：2026-12-25 22:44（台北時間）
+// 最後更新：2026-12-26 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
+// 修改摘要：改用多軌時間軸的資料
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pause, Play, Gauge } from "lucide-react";
+import type { CutRange } from "../analysis/cuts";
 import { renderAbPair, abWindow } from "../effects/preview";
-import { applyEffect, effectContext, effectSpec, rangeFor } from "../effects/registry";
+import { applyEffect, buildFor, effectContext, effectSpec, longest, rangesFor } from "../effects/registry";
 import { advancedParams, applyPresetKeepMeasured, mainParams, matchingPreset, resolveValues, type ParamSpec, type ParamValue, type ParamValues, type Suggestion } from "../effects/spec";
 import { useT } from "../i18n";
 import { useAbPreview } from "../preview/useAbPreview";
-import { useUi } from "../store/ui";
 import { formatMs } from "../time";
 import { Button, Field, Modal, Select, Spinner, Hint } from "../ui/index";
 import { toast } from "../ui";
@@ -20,28 +20,28 @@ function suggestedKeys(v: Partial<ParamValues> | null | undefined): string[] {
 
 /**
  * 通用效果對話框：blurb → 主參數（≤3）→ 預設 chips → A/B 試聽 → 進階（可收合）→ 取消 / 套用。
- * 簡易模式只畫 primary 那一根滑桿，進階整段藏起來。長什麼樣由 EffectSpec 決定，這裡只是畫。
+ * 長什麼樣由 EffectSpec 決定，這裡只是畫。
  */
 export default function EffectDialog({
   mediaId: mediaIdProp,
   specId,
   initial,
-  range: rangeProp,
+  ranges: rangesProp,
   onClose,
 }: {
   mediaId: string;
   specId: string;
   initial?: Partial<ParamValues>;
-  range?: { startMs: number; endMs: number } | null;
+  ranges?: CutRange[];
   onClose: () => void;
 }) {
   const t = useT();
-  const simple = useUi((s) => s.mode === "simple");
   const spec = effectSpec(specId);
   // 開對話框當下的媒體與範圍就定下來 —— 使用者中途切檔 / 改選取不該讓「套用」跑到別的地方
   const [mediaId] = useState(mediaIdProp);
   const [ctx] = useState(() => effectContext(mediaId));
-  const [range] = useState(() => rangeProp ?? (spec ? rangeFor(spec, ctx) : null));
+  const [ranges] = useState(() => rangesProp ?? (spec ? rangesFor(spec, ctx) : []));
+  const [range] = useState(() => (ranges.length ? longest(ranges) : null));
   const syncSuggestion = useMemo(() => (spec && range ? (spec.suggest?.(ctx, range) ?? null) : null), [spec, ctx, range]);
   // 要真的量過才知道的建議（嗡聲偵測…）：開了對話框才跑，回來後蓋過同步的那份
   const [asyncSuggestion, setAsyncSuggestion] = useState<Suggestion | null>(null);
@@ -112,8 +112,8 @@ export default function EffectDialog({
     ab.invalidate();
   };
   const active = matchingPreset(spec, values);
-  const main = mainParams(spec, simple);
-  const adv = simple ? [] : advancedParams(spec);
+  const main = mainParams(spec, false);
+  const adv = advancedParams(spec);
   const win = abWindow(range);
 
   const apply = async () => {
@@ -122,7 +122,7 @@ export default function EffectDialog({
       toast.info(t(err));
       return;
     }
-    await applyEffect(spec.build(values, range, ctx), mediaId);
+    await applyEffect(buildFor(spec, values, ranges, ctx), mediaId);
     onClose();
   };
 

@@ -1,24 +1,22 @@
-// 最後更新：2026-12-26 04:42（台北時間）
+// 最後更新：2026-12-26 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拿掉已經停用的功能
+// 修改摘要：指令改接多軌時間軸
 import { api, errMessage } from "../api";
 import { MEDIA_EXTENSIONS } from "../brand";
 import { t } from "../i18n";
 import { runAnalyze } from "../pipeline/analyze";
 import { enrichAnalysis } from "../pipeline/persist";
-import { seekBy, seekTo } from "../preview/playerRef";
+import { heardMs, seek, seekBy, setShuttle } from "../engine/player";
 import { nextShuttle } from "../preview/shuttle";
 import { defaultProjectFileName } from "../project/format";
-import { useDecisions } from "../store/decisions";
+import { useEdits } from "../store/edits";
 import { openDialog, type SettingsFocus } from "../store/dialogs";
 import { usePlayback } from "../store/playback";
 import { selectActiveMedia, useProject } from "../store/project";
 import { useSettings } from "../store/settings";
-import { useTimeline } from "../store/timeline";
+import { activeRange, useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
-import { clearSelection, cutSelection, restoreSelection } from "../timeline/selectionActions";
-import { cutClips, cutToEditPoint, selectAllClips, selectClipAt } from "../timeline/clipActions";
-import { bladeAt, liftSelection } from "../timeline/trimActions";
+import { restoreSelected, splitAtPlayhead, trimToPlayhead } from "../timeline/actions";
 import { pickOpenFile, pickSaveFile, toast, uiConfirm } from "../ui";
 import { isWeb } from "../web/env";
 import { earlierProject, isDraftPath } from "../web/session";
@@ -81,7 +79,7 @@ export async function loadProject(path: string): Promise<void> {
   await cur.loadFrom(path, (f) => {
     for (const m of f.media) {
       useTranscript.getState().setTranscript(m.id, null);
-      useDecisions.getState().clear(m.id);
+      useEdits.getState().clear(m.id);
     }
   });
 }
@@ -151,93 +149,46 @@ export async function importTranscript(): Promise<void> {
   analyzeWithPreflight(media.id, p);
 }
 
+/** range：只輸出剪完之後的這一段。 */
 export function openRender(range?: { startMs: number; endMs: number } | null): void {
-  openDialog("render", { range: range ?? null, reel: null, reelBed: null });
-}
-
-/** Delete：剪掉選取的片段或範圍，後面自動接上。 */
-export function deleteKey(): void {
-  if (useTimeline.getState().clips.length) cutClips();
-  else cutSelection();
+  openDialog("render", { range: range ?? null });
 }
 
 export function restoreWithToast(): void {
-  if (!restoreSelection()) toast.info(t("這裡沒有剪掉的東西"));
+  if (!restoreSelected()) toast.info(t("這裡沒有剪掉的東西"));
 }
 
-// ---- 播放線 / 標記 ----
+// ---- 播放線 ----
 
 export function shuttle(key: "J" | "K" | "L", opts: { slow: boolean }): void {
-  const pb = usePlayback.getState();
-  const next = nextShuttle(pb.shuttle, key, { slow: opts.slow });
-  pb.setShuttle(next);
+  const { shuttle: now, playing, rate } = usePlayback.getState();
+  // 一般播放中按 L 是再快一格，不是從頭開始算
+  setShuttle(nextShuttle(playing && !now.dir ? { dir: 1, rate } : now, key, opts));
 }
 
-export function nudge(ms: number): void {
-  seekBy(ms);
-}
+export const nudge = (ms: number): void => seekBy(ms);
 
-export function markIn(): void {
-  const ms = usePlayback.getState().currentMs;
-  useTimeline.getState().markIn(ms);
-}
-
-export function markOut(): void {
-  const ms = usePlayback.getState().currentMs;
-  useTimeline.getState().markOut(ms);
-}
+export const markIn = (): void => void useTimeline.getState().markIn(heardMs());
+export const markOut = (): void => void useTimeline.getState().markOut(heardMs());
 
 export function gotoIn(): void {
-  const sel = useTimeline.getState().selection;
-  if (sel) seekTo(sel.startMs);
+  const r = activeRange();
+  if (r) seek(r.startMs);
 }
 
 export function gotoOut(): void {
-  const sel = useTimeline.getState().selection;
-  if (sel) seekTo(sel.endMs);
-}
-
-export function addMarkerAtPlayhead(kind: "standard" | "chapter" | "todo"): void {
-  const id = useProject.getState().activeMediaId;
-  if (!id) return;
-  const ms = usePlayback.getState().currentMs;
-  useDecisions.getState().addMarker(id, ms, kind);
-}
-
-export function stepMarker(dir: 1 | -1): void {
-  const id = useProject.getState().activeMediaId;
-  if (!id) return;
-  const list = (useDecisions.getState().markers[id] ?? []).slice().sort((a, b) => a.ms - b.ms);
-  if (!list.length) return;
-  const cur = usePlayback.getState().currentMs;
-  const next = dir > 0 ? list.find((m) => m.ms > cur + 5) : [...list].reverse().find((m) => m.ms < cur - 5);
-  if (next) seekTo(next.ms);
+  const r = activeRange();
+  if (r) seek(r.endMs);
 }
 
 /** 切在播放線正下方，不吸附：線畫在哪裡就切在哪裡。 */
 export function bladeWithToast(): void {
-  if (!bladeAt(usePlayback.getState().currentMs)) toast.info(t("這裡切不了"));
+  if (!splitAtPlayhead()) toast.info(t("這裡切不了"));
 }
 
 export function cutToEditPointWithToast(side: "before" | "after"): void {
-  if (!cutToEditPoint(side)) toast.info(t("這一側沒有東西可以剪"));
+  if (!trimToPlayhead(side)) toast.info(t("這一側沒有東西可以剪"));
 }
-
-export function selectClipAtPlayhead(): void {
-  selectClipAt(usePlayback.getState().currentMs);
-}
-
-export function toggleSnapWithToast(): void {
-  useTimeline.getState().toggleSnap();
-}
-
-export function liftWithToast(): void {
-  if (!liftSelection()) toast.info(t("先選一段再提起"));
-}
-
-export const selectAll = selectAllClips;
-
-export { clearSelection };
 
 export function openPath(path: string): void {
   void api.openPath(path).catch((e) => toast.error(errMessage(e)));

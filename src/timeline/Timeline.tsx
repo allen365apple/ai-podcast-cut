@@ -1,107 +1,124 @@
-// 最後更新：2026-12-26 03:20（台北時間）
+// 最後更新：2026-12-26 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：時間軸改成片段：切開就是兩塊，可以點選、多選、拉邊緣
-import { useEffect, useLayoutEffect, useMemo, useRef, type PointerEvent as ReactPointerEvent, type MouseEvent as ReactMouseEvent } from "react";
+// 修改摘要：時間軸改成多軌：拖曳、換軌、重疊淡化、鎖定都在這裡
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { CutRange } from "../analysis/cuts";
 import type { AudioEffect } from "../analysis/effects";
-import type { Edl } from "../analysis/edl/build";
-import type { Overlay } from "../analysis/overlays";
-import type { LocalAnalysis } from "../analysis/peaks";
-import { SNAP_KIND_LABEL } from "../analysis/snap";
 import type { Marker, Transcript } from "../analysis/types";
+import { scrub, seek } from "../engine/player";
 import { useT } from "../i18n";
-import { jumpTo } from "../preview/playerRef";
-import { setSkimSource, skimTo, stopSkim } from "../preview/skimPlayer";
 import { usePlayback } from "../store/playback";
 import { useProject } from "../store/project";
 import { pxPerSecOf, useTimeline } from "../store/timeline";
+import { useTranscript } from "../store/transcript";
 import { useTheme } from "../theme";
-import { clampEdge, clipAt, clipRanges, clipsBetween, edgeAt, gapBeside, pickClips, snapToClip, toOut, toSrc, withEdgeAt, type Axis, type Edge } from "./axis";
-import { selectClipAt, trimEdge } from "./clipActions";
-import { drawTimeline, sentenceAt, type Scene } from "./draw";
+import { formatMs } from "../time";
+import { sourceMs } from "../tracks/current";
+import { toOut, toSrc, type Derived } from "../tracks/derive";
+import { endOf, findClip, lenOf, type Clip, type Timeline as Tracks } from "../tracks/model";
+import * as ops from "../tracks/ops";
+import { applyDraft, dropClips, placeMedia, sayLocked } from "./actions";
+import { drawTimeline, lengthText, sentenceAt, type Scene } from "./draw";
+import { CAPTION_H, clipsIn, hitAt, layoutRows, rowAt, RULER_H, snapBy, snapPoints, type Grip, type Hit } from "./geometry";
 import MarkerOverlay from "./MarkerOverlay";
-import OverlayLanes, { LANE_H } from "./OverlayLanes";
 import PlayheadOverlay from "./PlayheadOverlay";
 import TimelinePlaceholder from "./TimelinePlaceholder";
 import TrackHeaders from "./TrackHeaders";
 import { waveOf } from "./wave";
 
-const RULER_H = 20;
-const CAPTION_H = 26;
+const TOP = RULER_H + CAPTION_H;
+/** 從媒體清單拖過來的東西。 */
+export const MEDIA_DRAG = "application/x-aicut-media";
 /** 按住移動超過這麼多才算拖曳，不然是點一下。 */
 const DRAG_PX = 4;
-/** 找位置時離片段邊緣這麼近就貼上去。 */
-const SNAP_PX = 6;
+/** 磁吸的距離。 */
+const SNAP_PX = 7;
+/** 拖到離左右邊這麼近就自動捲過去。 */
+const EDGE_PX = 28;
 
 /** 右鍵選單需要的位置資訊（選單內容由 Workspace 決定）。 */
 export interface WaveMenuInfo {
   x: number;
   y: number;
-  /** 游標所在的來源時間。 */
+  /** 游標在剪完之後的第幾毫秒。 */
   ms: number;
-  /** 第幾個片段；空的地方是 -1。 */
-  clip: number;
-  /** 貼著片段的哪一邊（接點的選單）。 */
-  edge: Edge | null;
+  clip: Clip | null;
+  /** 點在跟下一段的接縫上。 */
+  seam: Clip | null;
+  gap: (CutRange & { track: string }) | null;
   effectId: string | null;
 }
 
 export interface TimelineProps {
-  mediaId: string | null;
-  analysis: LocalAnalysis | null;
+  mediaId: string;
+  d: Derived;
   height: number;
-  /** 專業模式：畫出字幕軌、配樂 / 音效軌與左邊的軌道名稱。 */
-  tracks: boolean;
   transcript: Transcript | null;
-  edl: Edl | null;
-  axis: Axis;
   effects: AudioEffect[];
+  markers: Marker[];
   onContextMenu: (info: WaveMenuInfo) => void;
   onRetry: () => void;
   onOpenSettings: (focus?: "asr" | "ffmpeg") => void;
-  markers: Marker[];
-  onMarkerMove: (id: string, ms: number) => void;
-  onMarkerMenu: (marker: Marker, x: number, y: number) => void;
-  overlays: Overlay[];
-  mediaNameOf: (mediaId: string) => string;
-  onOverlayChange: (id: string, patch: Partial<Overlay>, label: string) => void;
-  onOverlayMenu: (o: Overlay, x: number, y: number) => void;
 }
 
+interface Point {
+  clientX: number;
+  clientY: number;
+  altKey: boolean;
+}
+
+/** 滑鼠正在做的事。每一格都在變，不經過 React。 */
+interface Live {
+  dragging: boolean;
+  /** 拖的時候看到的樣子，放開才算數。 */
+  draft: Tracks | null;
+  picked: string[] | null;
+  grip: Scene["grip"];
+  ghosts: Scene["ghosts"];
+  snapMs: number | null;
+  marquee: Scene["marquee"];
+  tip: Scene["tip"];
+}
+
+const IDLE: Live = { dragging: false, draft: null, picked: null, grip: null, ghosts: [], snapMs: null, marquee: null, tip: null };
+const CURSOR: Record<Grip, string> = { head: "ew-resize", tail: "ew-resize", roll: "col-resize", fadeIn: "ew-resize", fadeOut: "ew-resize" };
 const seconds = (ms: number) => `${ms > 0 ? "+" : "−"}${(Math.abs(ms) / 1000).toFixed(2)}s`;
 
 /**
- * 時間軸：每個保留段是一塊片段，剪掉的地方直接接起來。
+ * 時間軸：每條軌上面放片段。
  *
- * 點片段 = 選起來並把播放線移過去；⌘ 加選、⇧ 連選、按住拖曳框選；片段邊緣左右拉 = 修剪；
+ * 點片段 = 選起來並把播放線移過去；按住拖曳 = 換位置、換軌（⌥ 複製一份），疊到隔壁就交叉淡化；
+ * 片段邊緣 = 修剪；兩段的接縫 = 一起移；選著的片段下緣的圓點 = 淡入淡出；空的地方拖曳 = 框選。
  * 時間尺按住拖曳 = 找位置。滾輪左右捲，⌘ 或 ⌥ 加滾輪、觸控板兩指開合以游標為中心縮放。
  */
 export default function Timeline(props: TimelineProps) {
-  const { analysis, height } = props;
+  const { mediaId, d, height } = props;
+  const { tl } = d;
   const t = useT();
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const themeId = useTheme((s) => s.themeId);
-  const skim = useTimeline((s) => s.skim);
-  const playing = usePlayback((s) => s.playing);
-  const captionH = props.tracks ? CAPTION_H : 0;
-  const lanesH = props.tracks ? LANE_H * 2 : 0;
-  const waveH = Math.max(40, height - 16 - RULER_H - captionH - lanesH);
-  const stageH = RULER_H + captionH + waveH + lanesH;
+  const local = useTranscript((s) => s.local);
+  const media = useProject((s) => s.media);
+  const heights = useTimeline((s) => s.rowH);
+  const ready = !!local[mediaId];
+  const stageH = height - 16;
 
-  const fades = useMemo(() => {
-    const half = new Map((props.edl?.joins ?? []).map((j) => [j.afterKeepId, j.handleMs ?? 0]));
-    return (props.edl?.keeps ?? []).map((k) => half.get(k.id) ?? 0);
-  }, [props.edl]);
+  /** 拖出一條新軌道時，畫面要先長出那一列。 */
+  const [extra, setExtra] = useState<Tracks | null>(null);
+  const shown = extra ?? tl;
+  const { rows, height: rowsH } = useMemo(() => layoutRows(shown.tracks, stageH - TOP, heights), [shown.tracks, stageH, heights]);
+  const maxTop = Math.max(0, rowsH - (stageH - TOP));
+  useEffect(() => {
+    const s = useTimeline.getState();
+    if (s.viewTop > maxTop) s.setViewTop(maxTop);
+  }, [maxTop]);
 
-  /** 滑鼠正在做的事。每一格都在變，不經過 React。 */
-  const live = useRef<{ edge: Edge | null; draft: Axis | null; tip: string; marquee: Scene["marquee"]; dragging: boolean }>({ edge: null, draft: null, tip: "", marquee: null, dragging: false });
-  /** ⇧ 連選從哪一段開始算（來源時間）。 */
-  const anchor = useRef<number | null>(null);
-
-  const latest = useRef({ props, captionH, waveH, stageH, fades, t });
-  latest.current = { props, captionH, waveH, stageH, fades, t };
-  const axisNow = useRef(() => live.current.draft ?? latest.current.props.axis).current;
+  const live = useRef<Live>({ ...IDLE });
+  /** ⇧ 連選從哪一段開始算。 */
+  const anchor = useRef<string | null>(null);
+  const latest = useRef({ props, rows, stageH, maxTop, local, media, t });
+  latest.current = { props, rows, stageH, maxTop, local, media, t };
 
   const raf = useRef(0);
   const redraw = useRef(() => {
@@ -109,39 +126,46 @@ export default function Timeline(props: TimelineProps) {
       raf.current = 0;
       const cv = canvasRef.current;
       const g = cv?.getContext("2d");
-      const { props: p, ...size } = latest.current;
-      if (!cv || !g || !p.analysis) return;
+      const v = latest.current;
+      const p = v.props;
+      if (!cv || !g) return;
       const s = useTimeline.getState();
+      const m = live.current;
       const dpr = window.devicePixelRatio || 1;
-      const [cw, ch] = [Math.round(s.viewWidth * dpr), Math.round(size.stageH * dpr)];
+      const [cw, ch] = [Math.round(s.viewWidth * dpr), Math.round(v.stageH * dpr)];
       if (cv.width !== cw || cv.height !== ch) {
         cv.width = cw;
         cv.height = ch;
       }
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      g.clearRect(0, 0, s.viewWidth, size.stageH);
-      const axis = axisNow();
+      g.clearRect(0, 0, s.viewWidth, v.stageH);
       const pxPerMs = pxPerSecOf(s) / 1000;
       drawTimeline(g, {
         w: s.viewWidth,
-        rulerH: RULER_H,
-        captionH: size.captionH,
-        waveH: size.waveH,
-        axis,
+        h: v.stageH,
+        tl: m.draft ?? p.d.tl,
+        rows: v.rows,
+        viewTop: s.viewTop,
+        mediaId: p.mediaId,
         pxPerMs,
         scroll: Math.round(s.viewStartMs * pxPerMs),
-        wave: waveOf(p.analysis),
+        waveOf: (id) => (v.local[id] ? waveOf(v.local[id]) : null),
+        nameOf: (id) => v.media.find((x) => x.id === id)?.name ?? "",
+        lengthOf: sourceMs,
         transcript: p.transcript,
         effects: p.effects,
-        fades: size.fades,
-        picked: new Set(pickClips(axis, s.clips)),
-        edge: live.current.edge,
-        selection: s.selection,
-        inMs: s.selection?.startMs ?? s.pendingIn,
-        outMs: s.selection?.endMs ?? s.pendingOut,
+        picked: new Set(m.picked ?? s.clips),
+        grip: m.grip,
+        gap: s.gap,
+        // 選的字畫在它現在的位置；那幾個字剪掉了就沒有寬度
+        range: s.range ?? (s.words ? { startMs: toOut(p.d, s.words.startMs), endMs: toOut(p.d, s.words.endMs, "prev") } : null),
+        inMs: s.range?.startMs ?? s.pendingIn,
+        outMs: s.range?.endMs ?? s.pendingOut,
         preview: usePlayback.getState().preview,
-        marquee: live.current.marquee,
-        tip: live.current.tip,
+        ghosts: m.ghosts,
+        snapMs: m.snapMs,
+        marquee: m.marquee,
+        tip: m.tip,
       });
     });
   }).current;
@@ -155,9 +179,9 @@ export default function Timeline(props: TimelineProps) {
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [analysis]);
+  }, [ready]);
 
-  useEffect(redraw, [redraw, analysis, props.transcript, props.axis, props.effects, fades, captionH, waveH, themeId]);
+  useEffect(redraw, [redraw, d, local, media, rows, stageH, props.transcript, props.effects, themeId]);
   useEffect(() => {
     const offs = [
       useTimeline.subscribe(redraw),
@@ -175,26 +199,22 @@ export default function Timeline(props: TimelineProps) {
 
   // 滾輪要能擋掉瀏覽器自己的縮放與上一頁，所以不能用 React 的（passive）
   useEffect(() => {
-    const el = stageRef.current;
+    const el = stageRef.current?.parentElement;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const s = useTimeline.getState();
+      const down = Math.abs(e.deltaY) > Math.abs(e.deltaX);
       if (e.ctrlKey || e.metaKey || e.altKey) {
         // 觸控板兩指開合也是 ctrlKey，一次只動一點點
         const step = Math.exp(-e.deltaY * (e.ctrlKey ? 0.012 : 0.003));
-        s.zoomBy(Math.min(1.6, Math.max(0.625, step)), e.clientX - el.getBoundingClientRect().left);
-      } else s.setViewStart(s.viewStartMs + ((Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) / pxPerSecOf(s)) * 1000);
+        s.zoomBy(Math.min(1.6, Math.max(0.625, step)), e.clientX - stageRef.current!.getBoundingClientRect().left);
+      } else if (down && latest.current.maxTop) s.setViewTop(Math.min(latest.current.maxTop, Math.max(0, s.viewTop + e.deltaY)));
+      else s.setViewStart(s.viewStartMs + ((down ? e.deltaY : e.deltaX) / pxPerSecOf(s)) * 1000);
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [analysis]);
-
-  useEffect(() => {
-    const m = useProject.getState().media.find((x) => x.id === props.mediaId);
-    setSkimSource(skim && !playing && m ? m.path : null);
-    return stopSkim;
-  }, [skim, playing, props.mediaId]);
+  }, [ready]);
 
   /** 滑鼠位置 → 畫布座標與剪完之後的時間。 */
   const at = (e: { clientX: number; clientY: number }) => {
@@ -202,23 +222,49 @@ export default function Timeline(props: TimelineProps) {
     const s = useTimeline.getState();
     const pxPerMs = pxPerSecOf(s) / 1000;
     const x = e.clientX - box.left;
-    return { x, y: e.clientY - box.top, pxPerMs, out: s.viewStartMs + x / pxPerMs };
+    const y = e.clientY - box.top;
+    return { x, y, rowY: y - TOP + s.viewTop, pxPerMs, out: s.viewStartMs + x / pxPerMs };
   };
-  const inWave = (y: number) => y >= RULER_H + captionH && y < RULER_H + captionH + waveH;
+  const inRows = (y: number) => y >= TOP;
+  const hit = (p: ReturnType<typeof at>): Hit => {
+    const { clips } = useTimeline.getState();
+    return hitAt(tl, rows, p.out, p.rowY, p.pxPerMs, clips.length === 1 ? clips[0] : null);
+  };
 
-  /** 按住之後一路跟到放開；Esc 或系統中斷就當作沒拖過。 */
-  const track = (e: ReactPointerEvent, onMove: (e: PointerEvent) => void, onEnd: (ok: boolean) => void) => {
+  /** 按住之後一路跟到放開；拖到邊邊會自動捲。Esc 或系統中斷就當作沒拖過。 */
+  const track = (e: ReactPointerEvent, onMove: (p: Point) => void, onEnd: (ok: boolean) => void) => {
     const id = e.pointerId;
-    live.current.dragging = true;
+    let last: Point = e.nativeEvent;
+    let moved = false;
+    let pan = 0;
+    live.current = { ...IDLE, dragging: true, grip: live.current.grip };
+    const step = () => {
+      pan = requestAnimationFrame(step);
+      const box = stageRef.current?.getBoundingClientRect();
+      if (!moved || !box) return;
+      const over = (v: number, a: number, b: number) => (v < a + EDGE_PX ? Math.max(-EDGE_PX, v - a - EDGE_PX) : v > b - EDGE_PX ? Math.min(EDGE_PX, v - b + EDGE_PX) : 0) / 2;
+      const s = useTimeline.getState();
+      const [dx, dy] = [over(last.clientX, box.left, box.right), over(last.clientY, box.top + TOP - EDGE_PX, box.bottom)];
+      s.setViewStart(s.viewStartMs + (dx / pxPerSecOf(s)) * 1000);
+      if (latest.current.maxTop) s.setViewTop(Math.min(latest.current.maxTop, Math.max(0, s.viewTop + dy)));
+      const now = useTimeline.getState();
+      if (now.viewStartMs !== s.viewStartMs || now.viewTop !== s.viewTop) onMove(last);
+    };
     const move = (ev: PointerEvent) => {
-      if (ev.pointerId === id) onMove(ev);
+      if (ev.pointerId !== id) return;
+      last = ev;
+      moved ||= Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) >= DRAG_PX;
+      onMove(ev);
     };
     const finish = (ok: boolean) => {
+      cancelAnimationFrame(pan);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", cancel);
-      window.removeEventListener("keydown", esc, true);
-      live.current.dragging = false;
+      window.removeEventListener("keydown", key, true);
+      window.removeEventListener("keyup", key, true);
+      live.current = { ...IDLE };
+      setExtra(null);
       onEnd(ok);
       redraw();
     };
@@ -226,171 +272,275 @@ export default function Timeline(props: TimelineProps) {
       if (ev.pointerId === id) finish(true);
     };
     const cancel = () => finish(false);
-    const esc = (ev: KeyboardEvent) => {
-      if (ev.key !== "Escape") return;
-      ev.preventDefault();
-      ev.stopPropagation();
-      finish(false);
+    const key = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape" && ev.type === "keydown") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        finish(false);
+      } else if (ev.key === "Alt" && moved) {
+        // 拖到一半才按 ⌥ 也算複製
+        ev.preventDefault();
+        last = { clientX: last.clientX, clientY: last.clientY, altKey: ev.altKey };
+        onMove(last);
+      }
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", cancel);
-    window.addEventListener("keydown", esc, true);
+    window.addEventListener("keydown", key, true);
+    window.addEventListener("keyup", key, true);
+    pan = requestAnimationFrame(step);
   };
 
-  const scrub = (e: ReactPointerEvent) => {
+  /** 磁吸的位置：別的片段的頭尾、播放線、標記。關著的時候是空的。 */
+  const points = (skip: (c: Clip, track: string) => boolean): number[] =>
+    useTimeline.getState().snap ? snapPoints(tl, (c, x) => skip(c, x.id), [usePlayback.getState().outMs, ...props.markers.map((m) => toOut(d, m.ms))]) : [];
+
+  const seekDrag = (e: ReactPointerEvent) => {
+    const snaps = useTimeline.getState().snap ? snapPoints(tl, () => false, []) : [];
     const go = (ev: { clientX: number; clientY: number }) => {
       const p = at(ev);
-      const s = useTimeline.getState();
-      const out = Math.min(s.axis.durMs, Math.max(0, p.out));
-      jumpTo(toSrc(s.axis, s.snap.enabled ? snapToClip(s.axis, out, SNAP_PX / p.pxPerMs) : out));
+      const out = Math.min(d.outMs, Math.max(0, p.out));
+      seek(out + (snapBy(snaps, [out], SNAP_PX / p.pxPerMs)?.by ?? 0));
     };
     go(e);
     track(e, go, () => {});
   };
 
-  const trim = (e: ReactPointerEvent, edge: Edge) => {
-    const axis = props.axis;
-    const from = axis.keeps[edge.clip][edge.side === "head" ? "srcStartMs" : "srcEndMs"];
-    const picked = pickClips(axis, useTimeline.getState().clips).includes(edge.clip);
-    const { x: x0, pxPerMs } = at(e);
-    let to = from;
-    live.current.edge = edge;
-    track(
-      e,
-      (ev) => {
-        const dx = at(ev).x - x0;
-        // 還沒真的拖動之前不動，點一下邊緣不會剪到東西
-        if (to === from && Math.abs(dx) < 2) return;
-        const tl = useTimeline.getState();
-        to = clampEdge(axis, edge, tl.snapMs(from + dx / pxPerMs));
-        const hit = useTimeline.getState().lastSnapHit;
-        const draft = withEdgeAt(axis, edge, to);
-        const k = draft.keeps[edge.clip];
-        live.current.draft = draft;
-        live.current.tip = `${seconds(draft.durMs - axis.durMs)}　${((k.outEndMs - k.outStartMs) / 1000).toFixed(2)}s${hit && Math.abs(hit.ms - to) < 1 ? `　${latest.current.t(SNAP_KIND_LABEL[hit.kind])}` : ""}`;
-        redraw();
-      },
-      (ok) => {
-        live.current.draft = null;
-        live.current.tip = "";
-        live.current.edge = null;
-        useTimeline.getState().clearSnapHit();
-        if (!ok || !trimEdge(axis, edge, to) || !picked) return;
-        // 選著的片段被拉長：選取也跟著變成新的範圍
-        const k = axis.keeps[edge.clip];
-        const s = useTimeline.getState();
-        s.setClips([...s.clips, edge.side === "head" ? { startMs: Math.min(to, k.srcStartMs), endMs: k.srcEndMs } : { startMs: k.srcStartMs, endMs: Math.max(to, k.srcEndMs) }]);
-      },
-    );
-  };
-
-  /** 點片段 = 選取，按住拖曳 = 框選。 */
-  const pick = (e: ReactPointerEvent) => {
-    const s = useTimeline.getState();
-    const axis = s.axis;
+  /** 拉邊緣、接縫、淡化：放開之前都只是預覽。 */
+  const gripDrag = (e: ReactPointerEvent, c: Clip, grip: Grip) => {
     const p0 = at(e);
-    const add = e.metaKey || e.ctrlKey;
-    const before = pickClips(axis, s.clips);
-    const hit = inWave(p0.y) ? clipAt(axis, p0.out) : -1;
-    const select = (idx: number[]) => s.setClips(clipRanges(axis, idx));
-
-    if (e.shiftKey && hit >= 0) {
-      const from = anchor.current === null ? -1 : clipAt(axis, toOut(axis, anchor.current));
-      const [a, b] = from < 0 ? [hit, hit] : [Math.min(from, hit), Math.max(from, hit)];
-      select(Array.from({ length: b - a + 1 }, (_, i) => a + i));
-    } else if (hit >= 0) {
-      const next = add ? (before.includes(hit) ? before.filter((i) => i !== hit) : [...before, hit]) : [hit];
-      select(next);
-      anchor.current = axis.keeps[hit].srcStartMs + 1;
-    } else if (!add && !e.shiftKey) {
-      s.setClips([]);
-      if (s.selection) s.setSelection(null);
-    }
-
-    let boxed: CutRange[] | null = null;
+    const row = findClip(tl, c.id)!.track;
+    const dur = sourceMs(c.mediaId);
+    const from = grip === "head" || grip === "fadeIn" ? c.startMs : endOf(c);
+    const fade = grip === "fadeIn" ? (c.fadeInMs ?? 0) : grip === "fadeOut" ? (c.fadeOutMs ?? 0) : 0;
+    const start = grip === "fadeIn" ? from + fade : from - fade;
+    // 同一條軌的其他片段會跟著動，拿來當參考點會越拉越遠
+    const snaps = fade || grip === "fadeIn" || grip === "fadeOut" ? points((x) => x.id === c.id) : points((_, id) => id === row.id).filter((ms) => Math.abs(ms - from) > 1);
+    let next = tl;
+    live.current.grip = { clip: c.id, grip };
     track(
       e,
       (ev) => {
         const p = at(ev);
-        if (!live.current.marquee && Math.hypot(p.x - p0.x, p.y - p0.y) < DRAG_PX) return;
-        const top = RULER_H + captionH;
-        const clampY = (y: number) => Math.min(top + waveH + lanesH - 1, Math.max(top, y));
-        live.current.marquee = { x0: p0.x, y0: clampY(p0.y), x1: p.x, y1: clampY(p.y) };
-        const touches = Math.min(p0.y, p.y) < top + waveH;
-        const [a, b] = touches ? clipsBetween(axis, Math.min(p0.out, p.out), Math.max(p0.out, p.out)) : [0, 0];
-        const inside = Array.from({ length: b - a }, (_, i) => a + i);
-        boxed = clipRanges(axis, add ? [...before, ...inside] : inside);
-        useTimeline.getState().setClips(boxed);
+        let by = p.out - p0.out;
+        // 還沒真的拖動之前不動，點一下邊緣不會剪到東西
+        if (next === tl && Math.abs(p.x - p0.x) < 2) return;
+        const near = snapBy(snaps, [start + by], SNAP_PX / p.pxPerMs);
+        if (near) by += near.by;
+        if (grip === "fadeIn" || grip === "fadeOut") {
+          const room = lenOf(c) - ((grip === "fadeIn" ? c.fadeOutMs : c.fadeInMs) ?? 0);
+          const ms = Math.min(room, Math.max(0, fade + (grip === "fadeIn" ? by : -by)));
+          next = ops.setClip(tl, [c.id], { [grip === "fadeIn" ? "fadeInMs" : "fadeOutMs"]: ms < 30 ? 0 : Math.round(ms) });
+          live.current.tip = { text: `${(ms / 1000).toFixed(2)}s`, x: p.x, y: p.y };
+        } else {
+          next = grip === "roll" ? ops.roll(tl, c.id, by, dur) : ops.trim(tl, c.id, grip, by, dur);
+          const now = findClip(next, c.id)?.clip ?? c;
+          const delta = grip === "head" ? c.inMs - now.inMs : now.outMs - c.outMs;
+          live.current.tip = { text: `${seconds(delta)}　${lengthText(now)}`, x: p.x, y: p.y };
+        }
+        live.current.draft = next;
+        live.current.snapMs = near?.at ?? null;
         redraw();
       },
-      () => {
-        live.current.marquee = null;
-        // 點一下：播放線也過去。加選、連選時不動，不然選到一半畫面會跑掉
-        if (!boxed && !add && !e.shiftKey) jumpTo(toSrc(axis, Math.min(axis.durMs, p0.out)));
+      (ok) => {
+        if (ok) applyDraft(grip === "roll" ? "移動接點" : grip === "head" || grip === "tail" ? "修剪" : "淡入淡出", tl, next, grip === "head" || grip === "tail" || grip === "roll");
+      },
+    );
+  };
+
+  /** 點片段 = 選取，按住拖曳 = 換位置、換軌。 */
+  const clipDrag = (e: ReactPointerEvent, h: Hit & { clip: Clip }) => {
+    const s = useTimeline.getState();
+    const p0 = at(e);
+    const add = e.metaKey || e.ctrlKey;
+    const c = h.clip;
+    const had = s.clips.includes(c.id);
+    if (e.shiftKey) {
+      const from = tl.tracks[h.row].clips.findIndex((x) => x.id === anchor.current);
+      const to = tl.tracks[h.row].clips.indexOf(c);
+      s.setClips(from < 0 ? [c.id] : tl.tracks[h.row].clips.slice(Math.min(from, to), Math.max(from, to) + 1).map((x) => x.id));
+      if (from < 0) anchor.current = c.id;
+      return;
+    }
+    anchor.current = c.id;
+    if (add) return s.setClips(had ? s.clips.filter((x) => x !== c.id) : [...s.clips, c.id]);
+    if (!had) s.setClips([c.id]);
+
+    const ids = useTimeline.getState().clips;
+    const group = ops.movable(tl, ids);
+    const snaps = points((x) => ids.includes(x.id));
+    let added: { tl: Tracks; id: string } | null = null;
+    let drop: { base: Tracks; to: ops.Drop; copy: boolean } | null = null;
+    let warned = false;
+    track(
+      e,
+      (ev) => {
+        const p = at(ev);
+        if (!drop && Math.hypot(p.x - p0.x, p.y - p0.y) < DRAG_PX) return;
+        if (!group.some((x) => x.id === c.id)) {
+          if (!warned) sayLocked();
+          warned = true;
+          return;
+        }
+        // 拖到最下面那條軌的下面：多開一條。已經長出來之後，還在那一列裡就不縮回去
+        const list = latest.current.rows;
+        const r = Math.max(0, rowAt(list, p.rowY));
+        const fresh = r >= tl.tracks.length;
+        if (fresh) added ??= ops.addTrack(tl);
+        const base = fresh ? added!.tl : tl;
+        const row = fresh ? tl.tracks.length : r;
+        let by = p.out - p0.out;
+        const near = snapBy(snaps, [...new Set([c.startMs, endOf(c), group[0].startMs, Math.max(...group.map(endOf))])].map((ms) => ms + by), SNAP_PX / p.pxPerMs);
+        if (near) by += near.by;
+        by = Math.max(by, -group[0].startMs);
+        drop = { base, to: { track: base.tracks[row].id, startMs: c.startMs + by }, copy: ev.altKey };
+        const res = ops.moveClips(base, ids, c.id, drop.to, drop.copy);
+        const lift = row - h.row;
+        const m = live.current;
+        m.draft = res.tl;
+        m.picked = res.ids;
+        m.ghosts = group.map((x) => ({ row: Math.min(base.tracks.length - 1, Math.max(0, findClip(tl, x.id)!.trackIndex + lift)), startMs: x.startMs + by, lenMs: lenOf(x) }));
+        m.snapMs = near?.at ?? null;
+        m.tip = { text: `${drop.copy ? "＋ " : ""}${formatMs(findClip(res.tl, res.ids[ids.indexOf(c.id)] ?? c.id)?.clip.startMs ?? c.startMs)}`, x: p.x, y: p.y };
+        canvasRef.current!.style.cursor = drop.copy ? "copy" : "grabbing";
+        setExtra(fresh ? base : null);
+        redraw();
+      },
+      (ok) => {
+        canvasRef.current!.style.cursor = "";
+        if (drop) return void (ok && dropClips(drop.base, ids, c.id, drop.to, drop.copy));
+        if (!ok || warned) return;
+        // 點一下：只留這一段，播放線也過去
+        if (ids.length > 1) useTimeline.getState().setClips([c.id]);
+        seek(Math.min(d.outMs, p0.out));
+      },
+    );
+  };
+
+  /** 空的地方：點一下清掉選取（或選到那段空白），按住拖曳是框選。 */
+  const emptyDrag = (e: ReactPointerEvent, h: Hit) => {
+    const s = useTimeline.getState();
+    const p0 = at(e);
+    const top0 = s.viewTop;
+    const start0 = s.viewStartMs;
+    const add = e.metaKey || e.ctrlKey || e.shiftKey;
+    const before = add ? s.clips : [];
+    if (!add) {
+      if (h.gap && h.track && !h.track.locked) s.setGap({ ...h.gap, track: h.track.id });
+      else s.clearSelection();
+    }
+    let boxed = false;
+    track(
+      e,
+      (ev) => {
+        const p = at(ev);
+        if (!boxed && Math.hypot(p.x - p0.x, p.y - p0.y) < DRAG_PX) return;
+        boxed = true;
+        const now = useTimeline.getState();
+        const clampY = (y: number) => Math.min(stageH - 1, Math.max(TOP, y));
+        // 起點跟著捲動走，框才不會跑掉
+        live.current.marquee = { x0: p0.x - (now.viewStartMs - start0) * p.pxPerMs, y0: clampY(p0.y - (now.viewTop - top0)), x1: p.x, y1: clampY(p.y) };
+        now.setClips([...new Set([...before, ...clipsIn(tl, rows, [p0.out, p.out], [p0.rowY, Math.max(0, p.rowY)])])]);
+        redraw();
+      },
+      (ok) => {
+        if (ok && !boxed && !add) seek(Math.min(d.outMs, Math.max(0, p0.out)));
       },
     );
   };
 
   const onPointerDown = (e: ReactPointerEvent) => {
-    if (e.button !== 0 || !props.axis.keeps.length) return;
+    if (e.button !== 0) return;
     // 不搶走焦點，但輸入框要放掉（不然快捷鍵會打進框裡）
     e.preventDefault();
     (document.activeElement as HTMLElement | null)?.blur?.();
     const p = at(e);
-    if (p.y < RULER_H + captionH) return scrub(e);
-    const edge = inWave(p.y) && !e.shiftKey && !e.metaKey && !e.ctrlKey ? edgeAt(props.axis, p.out, p.pxPerMs) : null;
-    if (edge) trim(e, edge);
-    else pick(e);
+    if (!inRows(p.y)) return seekDrag(e);
+    const h = hit(p);
+    if (h.clip && h.grip && !e.shiftKey && !e.metaKey && !e.ctrlKey) gripDrag(e, h.clip, h.grip);
+    else if (h.clip) clipDrag(e, { ...h, clip: h.clip });
+    else emptyDrag(e, h);
   };
 
   const onPointerMove = (e: ReactPointerEvent) => {
     if (live.current.dragging) return;
     const p = at(e);
-    const edge = inWave(p.y) ? edgeAt(props.axis, p.out, p.pxPerMs) : null;
-    if (edge?.clip !== live.current.edge?.clip || edge?.side !== live.current.edge?.side) {
-      live.current.edge = edge;
-      canvasRef.current!.style.cursor = edge ? "ew-resize" : "";
+    const h = inRows(p.y) ? hit(p) : null;
+    const grip = h?.clip && h.grip ? { clip: h.clip.id, grip: h.grip } : null;
+    const was = live.current.grip;
+    if (grip?.clip !== was?.clip || grip?.grip !== was?.grip) {
+      live.current.grip = grip;
+      canvasRef.current!.style.cursor = grip ? CURSOR[grip.grip] : "";
       redraw();
     }
     // 滑過就聽得到。正在播的時候不做 —— 那會變成兩個聲音疊在一起
-    if (skim && e.buttons === 0 && p.out <= props.axis.durMs) skimTo(toSrc(props.axis, p.out), props.axis.srcMs);
+    if (useTimeline.getState().skim && e.buttons === 0 && p.out >= 0 && p.out <= d.outMs) scrub(p.out);
   };
 
   const onPointerLeave = () => {
-    stopSkim();
-    if (live.current.dragging || !live.current.edge) return;
-    live.current.edge = null;
+    if (live.current.dragging || !live.current.grip) return;
+    live.current.grip = null;
     redraw();
   };
 
   const onContextMenu = (e: ReactMouseEvent) => {
     e.preventDefault();
-    const { axis } = props;
     const p = at(e);
-    const clip = p.y >= RULER_H + captionH + waveH ? -1 : clipAt(axis, p.out);
-    const ms = toSrc(axis, Math.min(axis.durMs, p.out));
-    const near = inWave(p.y) ? edgeAt(axis, p.out, p.pxPerMs) : null;
-    // 整條時間軸的頭尾沒剪過東西就不算接點，當作按在片段上
-    const beyond = near && gapBeside(axis, near);
-    const edge = near && beyond && (beyond.endMs > beyond.startMs || (near.side === "head" ? near.clip > 0 : near.clip < axis.keeps.length - 1)) ? near : null;
+    const h = inRows(p.y) ? hit(p) : null;
+    const ms = Math.min(d.outMs, Math.max(0, p.out));
     const s = useTimeline.getState();
-    if (clip >= 0 && !edge && !s.selection && !pickClips(axis, s.clips).includes(clip)) selectClipAt(ms);
-    props.onContextMenu({ x: e.clientX, y: e.clientY, ms, clip, edge, effectId: clip < 0 ? null : (props.effects.find((f) => f.startMs <= ms && ms <= f.endMs)?.id ?? null) });
+    const seam = h?.grip === "roll" ? h.clip : null;
+    const gap = h?.gap && h.track && !h.track.locked ? { ...h.gap, track: h.track.id } : null;
+    if (gap) s.setGap(gap);
+    else if (h?.clip && !seam && !s.clips.includes(h.clip.id) && !s.range && !s.words) s.setClips([h.clip.id]);
+    const src = h?.clip?.mediaId === mediaId ? h.clip.inMs + ms - h.clip.startMs : null;
+    props.onContextMenu({
+      x: e.clientX,
+      y: e.clientY,
+      ms,
+      clip: h?.clip ?? null,
+      seam,
+      gap,
+      effectId: src === null ? null : (props.effects.find((f) => f.startMs <= src && src <= f.endMs)?.id ?? null),
+    });
   };
 
   const onDoubleClick = (e: ReactMouseEvent) => {
     const p = at(e);
-    if (p.y < RULER_H || p.y >= RULER_H + captionH || !props.transcript) return;
-    const q = sentenceAt(props.transcript.sentences, toSrc(props.axis, p.out));
-    if (q) useTimeline.getState().setSelection({ startMs: q.startMs, endMs: q.endMs, words: true });
+    if (p.y < RULER_H || p.y >= TOP || !props.transcript) return;
+    const q = sentenceAt(props.transcript.sentences, toSrc(d, p.out));
+    if (q) useTimeline.getState().setWords({ startMs: q.startMs, endMs: q.endMs });
   };
 
-  if (!analysis) return <TimelinePlaceholder mediaId={props.mediaId} height={height} onRetry={props.onRetry} onOpenSettings={props.onOpenSettings} />;
+  /** 媒體清單拖過來：先畫出會放在哪裡。 */
+  const onDragOver = (e: ReactDragEvent) => {
+    if (!e.dataTransfer.types.includes(MEDIA_DRAG)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    const p = at(e);
+    live.current.snapMs = Math.max(0, p.out);
+    redraw();
+  };
+  const onDragLeave = () => {
+    live.current.snapMs = null;
+    redraw();
+  };
+  const onDrop = (e: ReactDragEvent) => {
+    const id = e.dataTransfer.getData(MEDIA_DRAG);
+    if (!id) return;
+    e.preventDefault();
+    onDragLeave();
+    const p = at(e);
+    const r = inRows(p.y) ? rowAt(rows, p.rowY) : -1;
+    placeMedia(id, p.out, tl.tracks[r]?.id ?? null);
+  };
+
+  if (!ready) return <TimelinePlaceholder mediaId={mediaId} height={height} onRetry={props.onRetry} onOpenSettings={props.onOpenSettings} />;
   return (
     <div className="relative h-full overflow-hidden px-2 py-2" style={{ height }}>
       <div className="flex h-full w-full">
-        {props.tracks && <TrackHeaders rulerH={RULER_H} captionH={captionH} waveH={waveH} />}
+        <TrackHeaders tl={shown} rows={rows} height={stageH} />
         <div ref={stageRef} className="relative h-full min-w-0 flex-1 touch-none select-none overflow-hidden">
           <canvas
             ref={canvasRef}
@@ -402,12 +552,12 @@ export default function Timeline(props: TimelineProps) {
             onPointerLeave={onPointerLeave}
             onContextMenu={onContextMenu}
             onDoubleClick={onDoubleClick}
+            onDragOver={onDragOver}
+            onDragLeave={onDragLeave}
+            onDrop={onDrop}
           />
-          <MarkerOverlay markers={props.markers} onMove={props.onMarkerMove} onMenu={props.onMarkerMenu} />
-          {props.tracks && (
-            <OverlayLanes edl={props.edl} overlays={props.overlays} nameOf={props.mediaNameOf} onChange={props.onOverlayChange} onMenu={props.onOverlayMenu} hideLabels />
-          )}
-          <PlayheadOverlay axisNow={axisNow} height={stageH} dragging={() => live.current.dragging} />
+          <MarkerOverlay mediaId={mediaId} markers={props.markers} d={d} />
+          <PlayheadOverlay height={stageH} dragging={() => live.current.dragging} />
         </div>
       </div>
     </div>

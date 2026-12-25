@@ -1,0 +1,143 @@
+// 最後更新：2026-12-26 05:45（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：新增：剪輯只剩軌道、效果、標記三份資料，共用一條復原歷史
+// 每個錄音的剪輯：軌道與片段、範圍效果（降噪…）、標記。每次修改是一筆可復原的動作。
+import { create } from "zustand";
+import type { AudioEffect } from "../analysis/effects";
+import { markerId, type Marker } from "../analysis/types";
+import type { Timeline } from "../tracks/model";
+import { useProject } from "./project";
+
+interface Snapshot {
+  /** null = 還沒剪過，整份錄音原樣放在主軌。 */
+  timeline: Timeline | null;
+  /** 位置是來源時間。 */
+  effects: AudioEffect[];
+  markers: Marker[];
+}
+
+interface Patch {
+  label: string;
+  mediaId: string;
+  before: Snapshot;
+  after: Snapshot;
+  /** 播放線要不要跟著內容走：剪掉、放回會，搬動片段不會。 */
+  follow: boolean;
+  /** 同一次拖曳裡的修改共用一個名字，合成一筆復原。 */
+  merge?: string;
+}
+
+const MAX_HISTORY = 200;
+
+interface EditsStore {
+  timelines: Record<string, Timeline>;
+  effects: Record<string, AudioEffect[]>;
+  markers: Record<string, Marker[]>;
+  past: Patch[];
+  future: Patch[];
+  /** 最近一次修改的 follow，播放引擎看這個決定播放線放哪。 */
+  follow: boolean;
+  /** 換掉其中幾份（一筆復原）。內容都沒變就不記，回 false。 */
+  commit: (mediaId: string, label: string, next: Partial<Snapshot>, follow?: boolean, merge?: string) => boolean;
+  addMarker: (mediaId: string, ms: number) => string;
+  updateMarker: (mediaId: string, id: string, patch: Partial<Omit<Marker, "id">>) => void;
+  removeMarker: (mediaId: string, id: string) => void;
+  addEffects: (mediaId: string, list: AudioEffect[], label: string) => void;
+  updateEffect: (mediaId: string, id: string, patch: Partial<Omit<AudioEffect, "id">>) => void;
+  removeEffect: (mediaId: string, id: string) => void;
+  undo: () => void;
+  redo: () => void;
+  /** 專案載入：直接放入，不記復原。 */
+  load: (mediaId: string, next: Partial<Snapshot>) => void;
+  clear: (mediaId: string) => void;
+}
+
+const NONE: never[] = [];
+const byMs = (a: Marker, b: Marker) => a.ms - b.ms;
+const byStart = (a: AudioEffect, b: AudioEffect) => a.startMs - b.startMs;
+
+export const useEdits = create<EditsStore>((set, get) => {
+  const snapshot = (id: string): Snapshot => ({ timeline: get().timelines[id] ?? null, effects: get().effects[id] ?? NONE, markers: get().markers[id] ?? NONE });
+  const put = (s: EditsStore, id: string, x: Snapshot) => {
+    const timelines = { ...s.timelines };
+    if (x.timeline) timelines[id] = x.timeline;
+    else delete timelines[id];
+    // 沒換的那一份保留原本的物件，只看其中一份的畫面才不會跟著重畫
+    return {
+      timelines: s.timelines[id] === (x.timeline ?? undefined) ? s.timelines : timelines,
+      effects: s.effects[id] === x.effects ? s.effects : { ...s.effects, [id]: x.effects },
+      markers: s.markers[id] === x.markers ? s.markers : { ...s.markers, [id]: x.markers },
+    };
+  };
+  const commit: EditsStore["commit"] = (mediaId, label, next, follow = true, merge) => {
+    const before = snapshot(mediaId);
+    const after = { ...before, ...next };
+    if (after.timeline === before.timeline && after.effects === before.effects && after.markers === before.markers) return false;
+    const { past } = get();
+    const last = past[past.length - 1];
+    const same = !!merge && last?.merge === merge && last.mediaId === mediaId;
+    const patch: Patch = { label, mediaId, before: same ? last.before : before, after, follow, ...(merge ? { merge } : {}) };
+    set((s) => ({ ...put(s, mediaId, after), follow, past: [...(same ? past.slice(0, -1) : past.slice(-(MAX_HISTORY - 1))), patch], future: [] }));
+    useProject.getState().markDirty();
+    return true;
+  };
+  const step = (from: "past" | "future") => {
+    const list = get()[from];
+    const p = list[list.length - 1];
+    if (!p) return;
+    const to = from === "past" ? "future" : "past";
+    set((s) => ({ ...put(s, p.mediaId, from === "past" ? p.before : p.after), follow: p.follow, [from]: s[from].slice(0, -1), [to]: [...s[to], p] }));
+    useProject.getState().markDirty();
+  };
+
+  return {
+    timelines: {},
+    effects: {},
+    markers: {},
+    past: [],
+    future: [],
+    follow: true,
+    commit,
+
+    addMarker: (id, ms) => {
+      const m: Marker = { id: markerId(ms), ms: Math.max(0, Math.round(ms)), title: "" };
+      commit(id, "新增標記", { markers: [...snapshot(id).markers, m].sort(byMs) });
+      return m.id;
+    },
+    updateMarker: (id, marker, patch) => {
+      const list = snapshot(id).markers;
+      if (list.some((m) => m.id === marker)) commit(id, "調整標記", { markers: list.map((m) => (m.id === marker ? { ...m, ...patch } : m)).sort(byMs) });
+    },
+    removeMarker: (id, marker) => {
+      const list = snapshot(id).markers;
+      if (list.some((m) => m.id === marker)) commit(id, "移除標記", { markers: list.filter((m) => m.id !== marker) });
+    },
+
+    addEffects: (id, list, label) => {
+      if (!list.length) return;
+      const ids = new Set(list.map((e) => e.id));
+      commit(id, label, { effects: [...snapshot(id).effects.filter((e) => !ids.has(e.id)), ...list].sort(byStart) });
+    },
+    updateEffect: (id, effect, patch) => {
+      const list = snapshot(id).effects;
+      if (list.some((e) => e.id === effect)) commit(id, "調整效果", { effects: list.map((e) => (e.id === effect ? { ...e, ...patch } : e)).sort(byStart) });
+    },
+    removeEffect: (id, effect) => {
+      const list = snapshot(id).effects;
+      if (list.some((e) => e.id === effect)) commit(id, "移除效果", { effects: list.filter((e) => e.id !== effect) });
+    },
+
+    undo: () => step("past"),
+    redo: () => step("future"),
+    load: (id, next) => set((s) => put(s, id, { timeline: null, effects: NONE, markers: NONE, ...next })),
+    clear: (id) =>
+      set((s) => {
+        const drop = <T,>(r: Record<string, T>) => {
+          const next = { ...r };
+          delete next[id];
+          return next;
+        };
+        return { timelines: drop(s.timelines), effects: drop(s.effects), markers: drop(s.markers), past: s.past.filter((p) => p.mediaId !== id), future: s.future.filter((p) => p.mediaId !== id) };
+      }),
+  };
+});

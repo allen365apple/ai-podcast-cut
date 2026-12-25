@@ -1,5 +1,8 @@
+// 最後更新：2026-12-26 05:45（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：測試改用多軌時間軸
 import { describe, expect, it } from "vitest";
-import { isSilentDirection, nextShuttle, shuttleLabel, SHUTTLE_STOPPED, type ShuttleState } from "./shuttle";
+import { nextShuttle, shuttleLabel, SHUTTLE_STOPPED, type ShuttleState } from "./shuttle";
 
 const press = (start: ShuttleState, keys: ("J" | "K" | "L")[], opts?: { slow?: boolean }) => keys.reduce((s, k) => nextShuttle(s, k, opts), start);
 
@@ -44,7 +47,7 @@ describe("nextShuttle", () => {
   });
 });
 
-describe("shuttleLabel / isSilentDirection", () => {
+describe("shuttleLabel", () => {
   it("停的時候不顯示", () => {
     expect(shuttleLabel(SHUTTLE_STOPPED)).toBe("");
   });
@@ -54,8 +57,4 @@ describe("shuttleLabel / isSilentDirection", () => {
     expect(shuttleLabel({ dir: -1, rate: 4 })).toBe("◀◀ 4x");
   });
 
-  it("倒退沒有聲音（<audio> 放不出倒轉）", () => {
-    expect(isSilentDirection({ dir: -1, rate: 1 })).toBe(true);
-    expect(isSilentDirection({ dir: 1, rate: 1 })).toBe(false);
-  });
 });

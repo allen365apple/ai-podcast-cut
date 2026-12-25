@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 04:40（台北時間）
+// 最後更新：2026-12-26 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：輸出可以改用時間軸的片段清單
+// 修改摘要：輸出清單缺欄位時用預設值
 //! 輸出：Rust 串流剪接（依保留段切、逐段增益、等功率 crossfade、room tone gap）→ concat.wav
 //! → ffmpeg loudnorm 兩趟（量測 → 線性套用）+ alimiter → 編碼 mp3 / m4a / wav。
 //!
@@ -73,11 +73,14 @@ pub struct RenderPlan {
     /// 時間軸的片段（timeline.rs）。有這個就照它混音，`segs`、`joins`、`effects`、`overlays` 都不看。
     #[serde(default)]
     pub clips: Vec<crate::timeline::MixClip>,
+    #[serde(default)]
     pub segs: Vec<RenderSeg>,
     #[serde(default)]
     pub effects: Vec<RenderEffect>,
     /// len = segs.len() − 1
+    #[serde(default)]
     pub joins: Vec<RenderJoin>,
+    #[serde(default)]
     pub crossfade_ms: f64,
     pub target_lufs: f64,
     pub true_peak_dbtp: f64,

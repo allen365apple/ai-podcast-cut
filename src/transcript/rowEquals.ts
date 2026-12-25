@@ -1,8 +1,7 @@
-// 最後更新：2026-12-26 03:20（台北時間）
+// 最後更新：2026-12-26 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：時間改成剪完之後的時間
+// 修改摘要：拿掉講者
 import type { Sentence, Word } from "../analysis/types";
-import type { Speaker } from "../analysis/speakers";
 
 export interface RowProps {
   /** 量高度用（虛擬清單）。每次繪製都是新的函式，所以**不比較**它。 */
@@ -22,8 +21,6 @@ export interface RowProps {
   onSentenceClick: (s: Sentence) => void;
   hitWordIds?: Set<number>;
   activeHitWordIds?: Set<number>;
-  speaker?: Speaker | null;
-  showSpeakerName?: boolean;
 }
 
 /**
@@ -40,8 +37,6 @@ export function sameRow(a: RowProps, b: RowProps): boolean {
     Math.floor(a.atMs / 1000) !== Math.floor(b.atMs / 1000) ||
     a.isActive !== b.isActive ||
     a.activeWordId !== b.activeWordId ||
-    a.speaker !== b.speaker ||
-    a.showSpeakerName !== b.showSpeakerName ||
     a.onWordClick !== b.onWordClick ||
     a.onWordToggle !== b.onWordToggle ||
     a.onWordMenu !== b.onWordMenu ||
