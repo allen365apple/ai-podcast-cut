@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:42（台北時間）
+// 最後更新：2026-12-26 00:39（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拿掉標題與說明，狀態改成圖示；沒有工作時不顯示那一區
+// 修改摘要：「分析」改叫語音辨識
 import { AudioLines, Check, ListX, Music, Plus, ScanText, Trash, TriangleAlert, X } from "lucide-react";
 import Icon from "../ui/Icon";
 import { IconButton, Spinner } from "../ui/index";
@@ -43,7 +43,7 @@ function playFromStart(id: string) {
 const KIND_LABEL: Record<JobKind, string> = {
   prepare: "前處理",
   waveform: "波形",
-  analyze: "分析",
+  analyze: "語音辨識",
   judge: "AI 判讀",
   render: "輸出",
   separate: "去人聲",
@@ -69,20 +69,20 @@ export default function Sidebar({ width }: { width: number }) {
   const removeJob = useJobs((s) => s.remove);
   const clearFinished = useJobs((s) => s.clearFinished);
 
-  /** 每列右側一顆圖示：分析到哪了；還沒分析就是「分析」按鈕。 */
+  /** 每列右側一顆圖示：有沒有逐字稿；還沒有就是「語音辨識」按鈕。 */
   const rowStatus = (m: MediaItem, active: boolean) => {
     const wave = jobs.some((j) => j.kind === "waveform" && j.mediaId === m.id && j.status === "running");
     if (m.analysis === "analyzing" || wave) return <Spinner size={14} className="text-fg/60" />;
     if (m.analysis === "ready") {
       return (
-        <span title={t("已分析")} className="text-success">
+        <span title={t("有逐字稿")} className="text-success">
           <Icon icon={Check} size={16} />
         </span>
       );
     }
     if (m.analysis === "error" && !active) {
       return (
-        <span title={`${t("分析失敗")}\n${m.error ?? ""}`} className="text-danger">
+        <span title={`${t("辨識失敗")}\n${m.error ?? ""}`} className="text-danger">
           <Icon icon={TriangleAlert} size={16} />
         </span>
       );
@@ -91,7 +91,7 @@ export default function Sidebar({ width }: { width: number }) {
       return (
         <IconButton
           icon={ScanText}
-          label={m.analysis === "error" ? `${t("重試")}\n${m.error ?? ""}` : t("分析")}
+          label={m.analysis === "error" ? `${t("重試")}\n${m.error ?? ""}` : t("語音辨識")}
           box="w-6 h-6"
           className={m.analysis === "error" ? "text-danger" : ""}
           onClick={(e) => {

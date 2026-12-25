@@ -1,3 +1,6 @@
+// 最後更新：2026-12-26 00:38（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：開專案時只還原自己動手剪的
 // 專案檔 ↔ 執行期 store 的橋：存檔時把候選 / 決策併進 analysis[mediaId]；載入時還原。
 import type { Paste } from "../analysis/edl/arrange";
 import type { CleanupSpec } from "../analysis/cleanup";
@@ -5,6 +8,7 @@ import type { NoisePrint } from "../analysis/levels";
 import { sanitizeNoisePrint } from "../project/sanitize";
 import type { ReelRange } from "../analysis/reel";
 import type { ShowNotes } from "../analysis/shownotes";
+import { activeCuts } from "../analysis/cuts";
 import type { AudioEffect } from "../analysis/effects";
 import type { Overlay } from "../analysis/overlays";
 import type { SpeakerState } from "../analysis/speakers";
@@ -91,7 +95,7 @@ export function enrichAnalysis(analysis: Record<string, MediaAnalysisV1>): Recor
 }
 
 /**
- * 載入後：analysis 記錄 → store（不記 undo）。回 true 表示有候選可用。
+ * 載入後：analysis 記錄 → store（不記 undo）。回 true 表示有手動剪除。
  *
  * **進 store 之前每一類都要驗過。** 專案檔會在機器之間複製、會被手改、會被不同版本的
  * App 寫過；壞掉的欄位進了 store 之後，症狀出現的地方離原因很遠（`splits: [{ms:"abc"}]`
@@ -100,9 +104,12 @@ export function enrichAnalysis(analysis: Record<string, MediaAnalysisV1>): Recor
  */
 export function restoreDecisions(mediaId: string, rec: StoredAnalysis | undefined): boolean {
   const r = emptyReport();
-  const cands = sanitizeCandidates(rec?.candidates, r);
-  const known = new Set(cands.map((c) => c.id));
-  const decisions = sanitizeDecisions(rec?.decisions, known, r);
+  // 只有自己動手剪的才算數。以前的版本會把規則與 AI 挑的贅字也存進專案（一集上千個），
+  // 那個功能已經拿掉，介面上沒有地方可以處理它們，留著只會讓人不知道聲音為什麼少了一塊。
+  const all = sanitizeCandidates(rec?.candidates, r);
+  const allDecisions = sanitizeDecisions(rec?.decisions, new Set(all.map((c) => c.id)), r);
+  const cands = activeCuts(all, allDecisions);
+  const decisions = Object.fromEntries(cands.map((c) => [c.id, allDecisions[c.id]]));
   const effects = sanitizeEffects(rec?.effects, r);
   const splits = sanitizeSplits(rec?.splits, r);
   const pastes = sanitizePastes(rec?.pastes, r);

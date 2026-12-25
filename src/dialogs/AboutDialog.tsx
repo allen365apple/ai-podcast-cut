@@ -1,3 +1,6 @@
+// 最後更新：2026-12-26 00:38（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：介紹文字改成文字剪輯與章節
 import { useEffect, useState } from "react";
 import { BookOpen, Bug, Copy, ExternalLink, FileText, Heart, Info, RefreshCw } from "lucide-react";
 import { api } from "../api";
@@ -75,7 +78,7 @@ export default function AboutDialog({ onClose }: { onClose: () => void }) {
           </button>
         </div>
         <p className="text-sm text-fg/60 mt-1 leading-relaxed">
-          {t("AI Podcast 智慧剪輯：剪贅字與口吃（以自然順暢為原則）、修聲、音量平衡、章節與節目筆記；含糊段落只給建議由你決定。")}
+          {t("用逐字稿剪 Podcast：刪掉文字就剪掉聲音，AI 幫你分好章節與重點。")}
         </p>
 
         <div className="mt-3 flex flex-col items-center gap-2 min-h-[52px]">

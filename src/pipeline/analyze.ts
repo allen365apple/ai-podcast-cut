@@ -1,8 +1,7 @@
-// 最後更新：2026-12-25 22:07（台北時間）
+// 最後更新：2026-12-26 00:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：沒有逐字稿的專案也要還原手動剪輯
+// 修改摘要：辨識完不再找贅字
 // 分析流程狀態機：probe → [本機波形/響度（waveform.ts，開檔時多半已好）∥ prepare → 本機轉寫] → normalize → 存 store / 專案。
-// 規則層 / LLM 判讀 / EDL 在 M3+ 接在 `afterTranscript` 之後。
 import { listen } from "@tauri-apps/api/event";
 import { api, errMessage, errKind } from "../api";
 import { ensureLocalAsrReady, localAsrNotReadyJob, LocalAsrNotReady, notifyLocalAsrNotReady } from "./localAsrReady";
@@ -17,7 +16,6 @@ import { useTranscript } from "../store/transcript";
 import { toast } from "../ui";
 import { restoreDecisions, type StoredAnalysis } from "./persist";
 import { ensureLocalAnalysis } from "./waveform";
-import { runRulesFor } from "./rules";
 import { isAbort } from "./retry";
 
 export interface AnalyzeOptions {
@@ -25,7 +23,7 @@ export interface AnalyzeOptions {
   forceTranscribe?: boolean;
   /** 匯入現成的逐字稿（SRT / VTT）：文字照用、不重新辨識，並取代快取。 */
   subtitlePath?: string;
-  /** 轉寫完成後（規則層等）。 */
+  /** 轉寫完成後。 */
   afterTranscript?: (mediaId: string, transcript: Transcript) => Promise<void> | void;
 }
 
@@ -128,12 +126,10 @@ export async function runAnalyze(mediaId: string, opts: AnalyzeOptions = {}): Pr
     useTranscript.getState().setTranscript(mediaId, transcript);
     const record: MediaAnalysisRecord = { transcript, transcribedAt: new Date().toISOString() };
     useProject.getState().setAnalysis(mediaId, record);
-    step(t("規則分析"), null, "", "rules");
-    const nCands = runRulesFor(mediaId, { label: t("規則分析") });
     await opts.afterTranscript?.(mediaId, transcript);
 
     useProject.getState().updateMedia(mediaId, { analysis: "ready", error: undefined });
-    jobs.upsert({ id: jobId, status: "done", step: t("完成"), pct: 100, message: t("{n} 字 · {c} 個候選 · {m}", { n: transcript.words.length, c: nCands, m: transcript.model || "faster-whisper" }), endedAt: Date.now() });
+    jobs.upsert({ id: jobId, status: "done", step: t("完成"), pct: 100, message: t("{n} 字", { n: transcript.words.length }), endedAt: Date.now() });
   } catch (e) {
     if (e instanceof Canceled || isAbort(e) || errKind(e) === "canceled") {
       useProject.getState().updateMedia(mediaId, { analysis: "none" });
@@ -165,7 +161,7 @@ export async function restoreAnalysis(mediaId: string): Promise<void> {
   if (!media) return;
   if (rec?.transcript && Array.isArray(rec.transcript.words) && !useTranscript.getState().byMedia[mediaId]) {
     useTranscript.getState().setTranscript(mediaId, rec.transcript);
-    if (!restoreDecisions(mediaId, rec)) runRulesFor(mediaId, { record: false });
+    restoreDecisions(mediaId, rec);
   } else if (rec && !rec.transcript && !useDecisions.getState().candidates[mediaId]) {
     // 還沒匯入逐字稿就手動剪的專案。不還原的話，下一次自動存檔會把檔案裡的剪輯清空
     restoreDecisions(mediaId, rec);

@@ -1,3 +1,6 @@
+// 最後更新：2026-12-26 00:39（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：新增一次換掉幾段剪除的動作
 import { create } from "zustand";
 import { effectLabel, type AudioEffect } from "../analysis/effects";
 import { stepsTo } from "../analysis/history";
@@ -91,6 +94,8 @@ interface DecisionsStore {
    * 要按 23 次 Ctrl+Z 才回得來。這裡合成**一次 commit**。回傳實際新增幾筆。
    */
   addManualCuts: (mediaId: string, cuts: { startMs: number; endMs: number; wordIds: number[]; sentenceId?: number }[], reason?: string, label?: string) => number;
+  /** 換掉幾段手動剪除（剪掉、放回、接順共用）；整個動作是一筆 undo。 */
+  editCuts: (mediaId: string, removeIds: string[], add: { startMs: number; endMs: number; wordIds: number[]; reason: string; sentenceId?: number; meta?: Record<string, unknown> }[], label: string) => void;
   /** 人工拉邊界：改候選的時間範圍（id 不變）；標記 meta.userRange 讓規則重跑時保留人工調整。 */
   updateCandidateRange: (mediaId: string, id: string, startMs: number, endMs: number, wordIds?: number[]) => void;
   removeCandidate: (mediaId: string, id: string) => void;
@@ -358,6 +363,19 @@ export const useDecisions = create<DecisionsStore>((set, get) => {
       const dec: DecisionMap = { ...(get().decisions[mediaId] ?? {}), [id]: { state: "accepted", origin: "user", at: now() } };
       commit(mediaId, "手動剪除", { candidates: [...cands, c].sort((a, b) => a.startMs - b.startMs), decisions: dec });
       return id;
+    },
+
+    editCuts: (mediaId, removeIds, add, label) => {
+      const gone = new Set(removeIds);
+      const byId = new Map((get().candidates[mediaId] ?? []).filter((c) => !gone.has(c.id)).map((c) => [c.id, c] as const));
+      const dec: DecisionMap = { ...(get().decisions[mediaId] ?? {}) };
+      for (const id of removeIds) delete dec[id];
+      for (const x of add) {
+        const id = candidateId("manual", x.startMs, x.endMs, "user");
+        byId.set(id, { id, kind: "manual", startMs: x.startMs, endMs: x.endMs, wordIds: x.wordIds, reason: x.reason, score: 1, source: "user", sentenceId: x.sentenceId ?? -1, ...(x.meta ? { meta: x.meta } : {}) });
+        dec[id] = { state: "accepted", origin: "user", at: now() };
+      }
+      commit(mediaId, label, { candidates: [...byId.values()].sort((a, b) => a.startMs - b.startMs), decisions: dec });
     },
 
     updateCandidateRange: (mediaId, id, startMs, endMs, wordIds) => {

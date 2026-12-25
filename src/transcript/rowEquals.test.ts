@@ -1,10 +1,15 @@
+// 最後更新：2026-12-26 00:39（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：配合逐字稿欄位精簡
 import { describe, expect, it } from "vitest";
-import { sameRow, type RowProps, type WordMark } from "./rowEquals";
+import { sameRow, type RowProps } from "./rowEquals";
 import type { Sentence } from "../analysis/types";
 
 const sentence: Sentence = { id: 7, wordIds: [10, 11, 12], startMs: 1000, endMs: 2000, endsWithQuestion: false };
 // 另一句，完全不含上面那三個字 —— 用來確認「別人的變動不會波及這一列」
 const other: Sentence = { id: 8, wordIds: [20, 21], startMs: 3000, endMs: 4000, endsWithQuestion: false };
+
+const noop = () => {};
 
 function base(over: Partial<RowProps> = {}): RowProps {
   return {
@@ -12,68 +17,32 @@ function base(over: Partial<RowProps> = {}): RowProps {
     words: [],
     activeWordId: -1,
     isActive: false,
-    marks: { mark: new Map<number, WordMark>(), cov: new Map(), reason: new Map() },
-    selectedWordIds: new Set(),
+    cutWordIds: new Set(),
     selection: null,
-    onSeek: () => {},
-    onWordClick: () => {},
-    onWordToggle: () => {},
+    onWordClick: noop,
+    onWordToggle: noop,
+    onWordMenu: noop,
+    onSentenceClick: noop,
     ...over,
   };
 }
 
-/** 換一組**內容相同但識別不同**的 marks —— 就是每次決策都會發生的事。 */
-function reboxed(p: RowProps, edit?: (m: RowProps["marks"]) => void): RowProps {
-  const marks = {
-    mark: new Map(p.marks.mark),
-    cov: new Map([...p.marks.cov].map(([k, v]): [number, string[]] => [k, [...v]])),
-    reason: new Map(p.marks.reason),
-  };
-  edit?.(marks);
-  return { ...p, marks, selectedWordIds: new Set(p.selectedWordIds) };
-}
-
 describe("sameRow", () => {
-  it("整份 marks 換了新物件、但這一句的字沒變 → 不重繪", () => {
-    const a = base();
-    expect(sameRow(a, reboxed(a))).toBe(true);
+  it("換了一份新的集合、但這一句的字沒變 → 不重繪", () => {
+    const a = base({ cutWordIds: new Set([11]) });
+    expect(sameRow(a, { ...a, cutWordIds: new Set([11]) })).toBe(true);
   });
 
-  it("別句的字被標成 cut → 這一列不重繪", () => {
+  it("別句的字剪掉了 → 這一列不重繪", () => {
     const a = base();
-    const b = reboxed(a, (m) => m.mark.set(20, "cut"));
-    expect(sameRow(a, b)).toBe(true);
+    expect(sameRow(a, { ...a, cutWordIds: new Set([20]) })).toBe(true);
   });
 
-  it("自己的字被標成 cut → 要重繪", () => {
+  it("自己的字剪掉或放回來 → 要重繪", () => {
     const a = base();
-    const b = reboxed(a, (m) => m.mark.set(11, "cut"));
+    const b = { ...a, cutWordIds: new Set([11]) };
     expect(sameRow(a, b)).toBe(false);
-  });
-
-  it("cut → pending 也算變（顏色不同）", () => {
-    const a = base({ marks: { mark: new Map<number, WordMark>([[11, "cut"]]), cov: new Map(), reason: new Map() } });
-    const b = reboxed(a, (m) => m.mark.set(11, "pending"));
-    expect(sameRow(a, b)).toBe(false);
-  });
-
-  it("理由變了要重繪（title 會顯示）", () => {
-    const a = base();
-    const b = reboxed(a, (m) => m.reason.set(12, "填充詞"));
-    expect(sameRow(a, b)).toBe(false);
-  });
-
-  it("覆蓋的候選 id 變了要重繪（會傳進 onWordClick）", () => {
-    const a = base({ marks: { mark: new Map<number, WordMark>(), cov: new Map([[10, ["c1"]]]), reason: new Map() } });
-    expect(sameRow(a, reboxed(a, (m) => m.cov.set(10, ["c2"])))).toBe(false);
-    expect(sameRow(a, reboxed(a, (m) => m.cov.set(10, ["c1", "c2"])))).toBe(false);
-    expect(sameRow(a, reboxed(a, (m) => m.cov.set(10, ["c1"])))).toBe(true);
-  });
-
-  it("選取的字：自己的變了要重繪，別人的不用", () => {
-    const a = base();
-    expect(sameRow(a, { ...a, selectedWordIds: new Set([11]) })).toBe(false);
-    expect(sameRow(a, { ...a, selectedWordIds: new Set([21]) })).toBe(true);
+    expect(sameRow(b, a)).toBe(false);
   });
 
   it("搜尋命中：自己的變了要重繪，別人的不用", () => {
@@ -120,19 +89,18 @@ describe("sameRow", () => {
     expect(sameRow(a, { ...a, showSpeakerName: true })).toBe(false);
     expect(sameRow(a, { ...a, onWordClick: () => {} })).toBe(false);
     expect(sameRow(a, { ...a, onWordToggle: () => {} })).toBe(false);
-    expect(sameRow(a, { ...a, onSeek: () => {} })).toBe(false);
     expect(sameRow(a, { ...a, onWordMenu: () => {} })).toBe(false);
-    expect(sameRow(a, { ...a, onSentenceSelect: () => {} })).toBe(false);
+    expect(sameRow(a, { ...a, onSentenceClick: () => {} })).toBe(false);
   });
 
   it("每一個會影響畫面的欄位都被比到（漏一個就是靜默的 UI bug）", () => {
     // 這個測試釘住「欄位清單」：新增 prop 卻忘了進比較器時，這裡會紅。
     const compared = new Set([
-      "sentence", "words", "activeWordId", "isActive", "marks", "selectedWordIds", "selection",
-      "onSeek", "onWordClick", "onWordToggle", "onWordMenu", "onSentenceSelect",
+      "sentence", "words", "activeWordId", "isActive", "cutWordIds", "selection",
+      "onWordClick", "onWordToggle", "onWordMenu", "onSentenceClick",
       "hitWordIds", "activeHitWordIds", "speaker", "showSpeakerName",
     ]);
-    const actual = Object.keys(base({ hitWordIds: new Set(), activeHitWordIds: new Set(), speaker: null, showSpeakerName: false, onWordMenu: () => {}, onSentenceSelect: () => {} }));
+    const actual = Object.keys(base({ hitWordIds: new Set(), activeHitWordIds: new Set(), speaker: null, showSpeakerName: false }));
     for (const k of actual) expect(compared.has(k), `${k} 沒有進 sameRow`).toBe(true);
     expect(actual.length).toBe(compared.size);
   });

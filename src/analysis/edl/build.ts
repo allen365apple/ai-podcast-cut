@@ -1,3 +1,6 @@
+// 最後更新：2026-12-26 00:38（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：手動剪除照放的位置剪，不再擴成整個字
 // EDL（Edit Decision List）：由已接受的候選算出「保留段」清單，含自然度守門。
 // 純函式、無 DOM；probe 提供能量最低點（Rust 波形桶）供邊界貼齊，測試可用 midpoint 假件。
 import type { Candidate, DecisionMap, Sentence, SplitPoint, VadRegion, Word } from "../types";
@@ -214,6 +217,12 @@ export function buildEdl(input: EdlInput, candidates: Candidate[], decisions: De
       if (n < words.length) end = Math.min(end, words[n].startMs - 20);
       start = Math.min(start, first.startMs);
       end = Math.max(end, last.endMs);
+      // 手動剪除：邊界對齊字才加保護 pad。人放在別的地方（播放線、拖曳、修剪）就照那個位置剪，
+      // 不然從字的中間切一刀，會變成把整個字都剪掉
+      if (c.kind === "manual") {
+        if (Math.abs(c.startMs - first.startMs) > 1) start = c.startMs;
+        if (Math.abs(c.endMs - last.endMs) > 1) end = c.endMs;
+      }
     }
     start = Math.max(0, start);
     end = Math.min(durationMs, end);

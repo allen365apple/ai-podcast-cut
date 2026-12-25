@@ -1,8 +1,8 @@
-// 最後更新：2026-12-25 23:33（台北時間）
+// 最後更新：2026-12-26 00:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：響度選項改用平台名稱；檔名跟著平台分開；講話節目不再誤報「勉強可用」
+// 修改摘要：拿掉驗收按鈕
 import { useEffect, useMemo, useState } from "react";
-import { ArrowRight, BadgeCheck, FileMusic, FolderOpen, Play, Scissors } from "lucide-react";
+import { ArrowRight, FileMusic, FolderOpen, Play, Scissors } from "lucide-react";
 import { api, errMessage, type RenderDone, type RenderProgress } from "../api";
 import { KIND_LABEL, type CandidateKind } from "../analysis/types";
 import { Button, Field, FormGrid, Input, Modal, Select } from "../ui/index";
@@ -11,7 +11,6 @@ import { useUi } from "../store/ui";
 import { useT } from "../i18n";
 import { clipPath } from "../analysis/clip";
 import { normalizeRanges, reelSourceMs, type ReelRange } from "../analysis/reel";
-import { startVerify } from "../commands/appActions";
 import { buildRenderPlan, defaultOutPath, runRender, type RenderFormat } from "../pipeline/render";
 import { FORMATS, RENDER_FORMATS } from "../analysis/formats";
 import { renderStems, type StemProgress } from "../pipeline/stems";
@@ -240,16 +239,6 @@ export default function RenderDialog({
             <>
               <Button icon={FolderOpen} onClick={() => void api.openPath(done.out_path!)}>
                 {t("開啟資料夾")}
-              </Button>
-              <Button
-                icon={BadgeCheck}
-                onClick={() => {
-                  startVerify(done.out_path!, built?.edl.stats.keptMs ?? null);
-                  onClose();
-                }}
-                title={t("把成品用本機辨識重新轉寫一次，檢查有沒有剪掉不該剪的字")}
-              >
-                {t("驗收")}
               </Button>
             </>
           )}

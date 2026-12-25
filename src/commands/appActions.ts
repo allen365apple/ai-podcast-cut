@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 00:04（台北時間）
+// 最後更新：2026-12-26 00:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增切換獨立視窗 / 瀏覽器分頁
+// 修改摘要：Delete 只負責剪掉，新增「放回來」
 import { api, errMessage } from "../api";
 import { MEDIA_EXTENSIONS } from "../brand";
 import { nextSpeakerChange, speakerAtMs } from "../analysis/speakers";
@@ -21,10 +21,9 @@ import { selectActiveMedia, useProject } from "../store/project";
 import { useSettings } from "../store/settings";
 import { useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
-import { useUi } from "../store/ui";
 import { useVerify } from "../store/verify";
 import { clipboard, copySelection, cutSelectionToClipboard, moveSelectionToPlayhead, pasteAtPlayhead } from "../timeline/clipboard";
-import { clearSelection, cutSelection } from "../timeline/selectionActions";
+import { clearSelection, cutSelection, restoreSelection } from "../timeline/selectionActions";
 import { bladeAtPlayhead, currentEdl, cutToEditPoint, liftSelection, seamsOfEdl, selectSegmentAt } from "../timeline/trimActions";
 import { pickOpenFile, pickSaveFile, toast, uiConfirm } from "../ui";
 import { isWeb } from "../web/env";
@@ -154,7 +153,7 @@ export async function importTranscript(): Promise<void> {
   if (!media) return;
   const p = await pickOpenFile([{ name: t("字幕檔（SRT / VTT）"), extensions: ["srt", "vtt"] }]);
   if (!p) return;
-  if (media.analysis === "ready" && !(await uiConfirm(t("這一集已經有逐字稿，要換成匯入的這一份嗎？剪輯候選會重新計算。")))) return;
+  if (media.analysis === "ready" && !(await uiConfirm(t("這一集已經有逐字稿，要換成匯入的這一份嗎？")))) return;
   analyzeWithPreflight(media.id, p);
 }
 
@@ -254,13 +253,13 @@ export function previewSelected(): void {
   playRange(c.startMs - 1000, c.endMs + 1000, { skip: isActiveState(d.decisions[id]?.[c.id]?.state) });
 }
 
-/** Delete：有時間選取 → 剪掉選取；否則拒絕選取的候選。 */
+/** Delete：剪掉選取的那一段。已經剪掉的再按一次不會變回來，要放回來是另一個動作。 */
 export function deleteKey(): void {
-  if (useTimeline.getState().selection) {
-    cutSelection();
-    return;
-  }
-  decideSelected("rejected");
+  cutSelection();
+}
+
+export function restoreWithToast(): void {
+  if (!restoreSelection()) toast.info(t("這裡沒有剪掉的東西"));
 }
 
 // ---- 播放線 / 標記 ----
@@ -300,8 +299,6 @@ export function addMarkerAtPlayhead(kind: "standard" | "chapter" | "todo"): void
   if (!id) return;
   const ms = usePlayback.getState().currentMs;
   useDecisions.getState().addMarker(id, ms, kind);
-  // 章節與待辦都要取名字才有用，直接把索引分頁叫出來
-  if (kind !== "standard") useUi.getState().setTab("index");
 }
 
 export function stepMarker(dir: 1 | -1): void {

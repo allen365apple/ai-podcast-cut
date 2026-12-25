@@ -1,27 +1,34 @@
+// 最後更新：2026-12-26 00:39（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：點字、拖選、雙擊剪掉；拿掉待決標記
 import { memo, useEffect, useMemo, useRef } from "react";
-import { isActiveState, type Candidate, type DecisionMap, type Sentence, type Transcript } from "../analysis/types";
+import { activeCuts } from "../analysis/cuts";
+import type { Candidate, DecisionMap, Sentence, Transcript } from "../analysis/types";
 import { speakerColor, type Speaker } from "../analysis/speakers";
+import { t, useLang } from "../i18n";
 import { usePlayback } from "../store/playback";
 import { wordIndexAt } from "../store/transcript";
 import { formatMs } from "../time";
-import { sameRow, type RowProps, type WordMark } from "./rowEquals";
+import { sameRow, type RowProps } from "./rowEquals";
+import { useWordDrag } from "./useWordDrag";
 import { useVirtual } from "../ui/useVirtual";
 
 export interface TranscriptEditorProps {
   transcript: Transcript | null;
   candidates: Candidate[];
   decisions: DecisionMap;
-  selectedIds: string[];
-  /** 單擊字：seek + 選取覆蓋它的候選；shift = 從上次點的字選到這個字（時間選取）。 */
-  onWordClick: (wordId: number, candidateIds: string[], shift: boolean) => void;
-  /** 雙擊字：切換剪 / 不剪（沒候選則新增手動剪除）。 */
+  /** 點一個字：播放線過去並選起來；shift = 從上次點的字選到這裡。 */
+  onWordClick: (wordId: number, shift: boolean) => void;
+  /** 按住拖過去：選 from 到 to。 */
+  onWordDrag: (from: number, to: number) => void;
+  onWordDragEnd: () => void;
+  /** 雙擊：剪掉 / 放回來。 */
   onWordToggle: (wordId: number) => void;
-  /** 右鍵一個字（修正辨識錯誤）。 */
-  onWordMenu?: (wordId: number, x: number, y: number) => void;
-  /** 目前的時間選取（高亮落在範圍內的字）。 */
-  selection?: { startMs: number; endMs: number } | null;
-  /** 右鍵句子時間戳：把整句變成時間選取。 */
-  onSentenceSelect?: (s: Sentence) => void;
+  onWordMenu: (wordId: number, x: number, y: number) => void;
+  /** 點句子前面的時間：選整句。 */
+  onSentenceClick: (s: Sentence) => void;
+  /** 目前的時間選取（標出落在範圍內的字）。 */
+  selection: { startMs: number; endMs: number } | null;
   /** 搜尋命中的字（畫底色）；目前跳到的那一筆另外標起來。 */
   hitWordIds?: Set<number>;
   activeHitWordIds?: Set<number>;
@@ -32,19 +39,18 @@ export interface TranscriptEditorProps {
   onlySpeaker?: string | null;
 }
 
-/**
- * 逐字稿：句子列 + 字 chip。劃線＝會被剪；虛框＝待決建議；點字 seek；雙擊直接剪 / 還原。
- */
+/** 逐字稿：一句一列。劃線＝剪掉了；點字選取，拖過去選一段，Delete 剪掉。 */
 export default function TranscriptEditor({
   transcript,
   candidates,
   decisions,
-  selectedIds,
-  selection = null,
+  selection,
   onWordClick,
+  onWordDrag,
+  onWordDragEnd,
   onWordToggle,
   onWordMenu,
-  onSentenceSelect,
+  onSentenceClick,
   hitWordIds,
   activeHitWordIds,
   sentenceSpeaker,
@@ -53,7 +59,7 @@ export default function TranscriptEditor({
 }: TranscriptEditorProps) {
   const currentMs = usePlayback((s) => s.currentMs);
   const follow = usePlayback((s) => s.followMode !== "off");
-  const seek = usePlayback((s) => s.seek);
+  const lang = useLang((s) => s.lang);
 
   const words = useMemo(() => transcript?.words ?? [], [transcript]);
   const activeIdx = useMemo(() => {
@@ -62,30 +68,11 @@ export default function TranscriptEditor({
   }, [words, currentMs]);
   const activeWordId = activeIdx >= 0 ? words[activeIdx].id : -1;
 
-  // 字 → 標記 / 覆蓋候選 / 理由
-  const marks = useMemo(() => {
-    const mark = new Map<number, WordMark>();
-    const cov = new Map<number, string[]>();
-    const reason = new Map<number, string>();
-    for (const c of candidates) {
-      const st = decisions[c.id]?.state ?? "pending";
-      const m: WordMark = isActiveState(st) ? "cut" : st === "pending" ? "pending" : "";
-      for (const id of c.wordIds) {
-        const arr = cov.get(id) ?? [];
-        arr.push(c.id);
-        cov.set(id, arr);
-        const prev = mark.get(id) ?? "";
-        if (m === "cut" || (m === "pending" && prev !== "cut")) mark.set(id, m);
-        if (m) reason.set(id, c.reason);
-      }
-    }
-    return { mark, cov, reason };
+  const cutWordIds = useMemo(() => {
+    const out = new Set<number>();
+    for (const c of activeCuts(candidates, decisions)) for (const id of c.wordIds) out.add(id);
+    return out;
   }, [candidates, decisions]);
-  const selectedWordIds = useMemo(() => {
-    const s = new Set<number>();
-    for (const c of candidates) if (selectedIds.includes(c.id)) for (const id of c.wordIds) s.add(id);
-    return s;
-  }, [candidates, selectedIds]);
 
   const sentenceOf = useMemo(() => {
     const map = new Map<number, number>();
@@ -109,14 +96,18 @@ export default function TranscriptEditor({
   const rowKeys = useMemo(() => rows.map((s) => String(s.id)), [rows]);
   const v = useVirtual(rowKeys, 40);
   const win = rows.slice(v.start, v.end);
+  const drag = useWordDrag(v.scrollRef, { extend: onWordDrag, done: onWordDragEnd });
 
   const lastScrolled = useRef(-1);
   useEffect(() => {
     if (!follow || activeSentence < 0 || activeSentence === lastScrolled.current) return;
     lastScrolled.current = activeSentence;
-    // 那一句可能不在 DOM 裡（虛擬清單），所以不能用 scrollIntoView。
-    v.scrollToKey(String(activeSentence), { block: "center" });
-  }, [follow, activeSentence, v]);
+    if (drag.dragging()) return;
+    // 播放中：讀到哪置中到哪。停著的時候已經看得到就不要動 —— 點一個字整頁就跳走的話，
+    // 雙擊的第二下會落在別的字上。
+    const playing = usePlayback.getState().playing;
+    v.scrollToKey(String(activeSentence), { block: playing || !win.some((s) => s.id === activeSentence) ? "center" : "nearest" });
+  }, [follow, activeSentence, v, win, drag]);
 
   // 講者只在**換人的那一句**寫出名字。每一列都掛一次「Mark：」是雜訊，
   // 真正要一眼看出來的是「這裡換人了」。沒換人的列只留左邊的色條。
@@ -136,10 +127,8 @@ export default function TranscriptEditor({
   if (!transcript) return null;
 
   return (
-    <div ref={v.scrollRef} className="flex-1 min-h-0 overflow-auto px-4 py-3 text-[15px] leading-7 select-none">
-      {onlySpeaker && rows.length === 0 && (
-        <div className="px-2 py-6 text-center text-[12px] text-fg/40">{"—"}</div>
-      )}
+    <div key={lang} ref={v.scrollRef} onPointerDown={drag.onPointerDown} data-testid="transcript" className="flex-1 min-h-0 overflow-auto px-4 py-3 text-[15px] leading-7 select-none">
+      {onlySpeaker && rows.length === 0 && <div className="px-2 py-6 text-center text-[12px] text-fg/40">{"—"}</div>}
       <div style={{ height: v.padTop }} />
       {win.map((s) => (
         <SentenceRow
@@ -152,14 +141,12 @@ export default function TranscriptEditor({
           // 實測 57 分鐘的節目每格要 274 毫秒（3.7 fps），而真正需要重畫的只有兩列。
           activeWordId={activeSentence === s.id ? activeWordId : -1}
           isActive={s.id === activeSentence}
-          marks={marks}
-          selectedWordIds={selectedWordIds}
+          cutWordIds={cutWordIds}
           selection={selection}
-          onSeek={seek}
           onWordClick={onWordClick}
           onWordToggle={onWordToggle}
           onWordMenu={onWordMenu}
-          onSentenceSelect={onSentenceSelect}
+          onSentenceClick={onSentenceClick}
           hitWordIds={hitWordIds}
           activeHitWordIds={activeHitWordIds}
           speaker={sentenceSpeaker ? (speakerById.get(sentenceSpeaker.get(s.id) ?? "") ?? null) : null}
@@ -177,14 +164,12 @@ const SentenceRow = memo(function SentenceRow({
   words,
   activeWordId,
   isActive,
-  marks,
-  selectedWordIds,
+  cutWordIds,
   selection,
-  onSeek,
   onWordClick,
   onWordToggle,
   onWordMenu,
-  onSentenceSelect,
+  onSentenceClick,
   hitWordIds,
   activeHitWordIds,
   speaker,
@@ -198,16 +183,7 @@ const SentenceRow = memo(function SentenceRow({
       className={`flex gap-3 rounded-md px-2 py-1 ${isActive ? "bg-accent/8" : ""}`}
       style={speaker ? { borderLeft: `2px solid ${speakerColor(speaker.colorIndex)}`, paddingLeft: 6 } : undefined}
     >
-      <button
-        type="button"
-        onClick={() => onSeek(sentence.startMs)}
-        onContextMenu={(e) => {
-          e.preventDefault();
-          onSentenceSelect?.(sentence);
-        }}
-        className="mono text-[11px] text-fg/35 hover:text-accent shrink-0 pt-1.5 tabular-nums"
-        title="點：跳到這句 · 右鍵：選取整句"
-      >
+      <button type="button" onClick={() => onSentenceClick(sentence)} className="mono text-[11px] text-fg/35 hover:text-accent shrink-0 self-start pt-1.5 tabular-nums" title={t("選這一句")}>
         {formatMs(sentence.startMs, { millis: false })}
       </button>
       {speaker && showSpeakerName && (
@@ -223,34 +199,29 @@ const SentenceRow = memo(function SentenceRow({
         {sentence.wordIds.map((id) => {
           const w = words[id];
           if (!w) return null;
-          const m = marks.mark.get(id) ?? "";
           const cls = [
             "word-chip",
             id === activeWordId ? "word-chip--active" : "",
-            m === "cut" ? "word-chip--cut" : m === "pending" ? "word-chip--pending" : "",
-            selectedWordIds.has(id) ? "ring-1 ring-accent" : "",
+            cutWordIds.has(id) ? "word-chip--cut" : "",
             selection && w.startMs < selection.endMs && w.endMs > selection.startMs ? "word-chip--sel" : "",
             activeHitWordIds?.has(id) ? "word-chip--hit word-chip--hit-active" : hitWordIds?.has(id) ? "word-chip--hit" : "",
-            w.prob < 0.4 ? "word-chip--lowconf" : "",
           ]
             .filter(Boolean)
             .join(" ");
-          const reason = marks.reason.get(id);
           return (
             <span
               key={id}
+              data-wid={id}
               className={cls}
-              onClick={(e) => onWordClick(id, marks.cov.get(id) ?? [], e.shiftKey)}
+              onClick={(e) => onWordClick(id, e.shiftKey)}
               onDoubleClick={(e) => {
                 e.preventDefault();
                 onWordToggle(id);
               }}
               onContextMenu={(e) => {
-                if (!onWordMenu) return;
                 e.preventDefault();
                 onWordMenu(id, e.clientX, e.clientY);
               }}
-              title={`${formatMs(w.startMs)} · p=${w.prob.toFixed(2)}${reason ? `\n${reason}` : ""}\n雙擊：剪 / 還原　右鍵：修正辨識`}
             >
               {w.text}
             </span>

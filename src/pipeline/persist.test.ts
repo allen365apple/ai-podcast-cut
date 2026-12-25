@@ -1,3 +1,6 @@
+// 最後更新：2026-12-26 00:38（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：新增：舊專案的贅字候選不會被還原
 import { beforeEach, describe, expect, it } from "vitest";
 import { useDecisions } from "../store/decisions";
 import { useProject } from "../store/project";
@@ -37,6 +40,18 @@ describe("專案檔往返（存 → 讀）", () => {
     });
     d.addEffect(MEDIA, { id: "fx1", kind: "mute", startMs: 1000, endMs: 2000 });
   }
+
+  it("只還原自己動手剪的：以前規則與 AI 挑的贅字不管接受沒有都不算", () => {
+    const c = (id: string, source: string) => ({ id, kind: "filler", startMs: 0, endMs: 100, wordIds: [], reason: "", score: 1, source, sentenceId: -1 });
+    const at = "2026-01-01T00:00:00.000Z";
+    const rec = {
+      candidates: [c("r", "rule"), c("l", "llm"), c("u", "user"), c("off", "user")],
+      decisions: { r: { state: "accepted", origin: "user", at }, l: { state: "auto", origin: "llm", at }, u: { state: "accepted", origin: "user", at }, off: { state: "rejected", origin: "user", at } },
+    } as unknown as StoredAnalysis;
+    expect(restoreDecisions(MEDIA, rec)).toBe(true);
+    expect(useDecisions.getState().candidates[MEDIA].map((x) => x.id)).toEqual(["u"]);
+    expect(Object.keys(useDecisions.getState().decisions[MEDIA])).toEqual(["u"]);
+  });
 
   it("切點 / 標記 / 配樂 / 效果 / 候選都寫得進去也讀得回來", () => {
     seed();

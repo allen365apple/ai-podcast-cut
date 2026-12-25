@@ -1,10 +1,9 @@
-// 最後更新：2026-12-25 23:11（台北時間）
+// 最後更新：2026-12-26 00:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：響度選項改用平台名稱，與輸出視窗共用
+// 修改摘要：拿掉 AI 判讀、提示詞與激進度
 import { LOUDNESS_TARGETS } from "../analysis/exportPresets";
 import { useEffect, useRef, useState } from "react";
-import { useDialogs } from "../store/dialogs";
-import { BookMarked, Cog, ScrollText } from "lucide-react";
+import { BookMarked, Cog } from "lucide-react";
 import { api, errMessage, type AppSettings, type AsrModelSpec } from "../api";
 import { Button, Field, FormGrid, Input, Modal, Select } from "../ui/index";
 import { pickDirectory, pickOpenFile, toast } from "../ui";
@@ -38,10 +37,6 @@ export default function SettingsDialog({
 }) {
   // 由 DialogHost 掛載：掛著就是開著
   const open = true;
-  const onOpenPrompts = () => {
-    useDialogs.getState().close("settings");
-    useDialogs.getState().open("prompts");
-  };
   const t = useT();
   // v0.110 拿掉金鑰欄之後這裡改指本機辨識那一段（第一次用的人被導過來的地方）
   const asrSectionRef = useRef<HTMLDivElement>(null);
@@ -152,7 +147,7 @@ export default function SettingsDialog({
               </Select>
             </Field>
           </FormGrid>
-          <Field label={t("領域詞")} hint={t("人名 / 產品名 / 術語 —— 讓辨識器聽得對。跟「贅字管理」相反：那個決定哪些字要剪掉。")}>
+          <Field label={t("領域詞")} hint={t("人名、產品名、術語：讓辨識器聽得對")}>
             <div className="flex items-center gap-2">
               <span className="flex-1 truncate text-[12px] text-fg/55" title={draft.hotwords}>
                 {hotwordCount ? t("{n} 個詞：{list}", { n: hotwordCount, list: hotwordPreview }) : t("還沒有領域詞")}
@@ -170,7 +165,6 @@ export default function SettingsDialog({
             <div className="rounded-md border border-fg/10 px-3 py-2 text-[11px] text-fg/60 space-y-1">
               <div>{t("codex 走 `codex exec --output-schema`。模型請在 codex 自己的設定裡指定（$CODEX_HOME/config.toml 的 model）。")}</div>
               <div className="text-warning">{t("沒裝的話：npm i -g @openai/codex，然後執行 codex login。")}</div>
-              <div>{t("選 codex 時 AI 助手仍走 claude —— 它要連上 App 內建的 MCP server，那得改你自己的 config.toml。")}</div>
             </div>
           )}
           <Field label={t("Claude 模型（claude CLI --model）")} hint={t("只有 claude 後端吃這個；API 後端的模型在上面的 API 後端設定裡填。")}>
@@ -180,57 +174,6 @@ export default function SettingsDialog({
               <option value="haiku">haiku</option>
             </Select>
           </Field>
-          <Field
-            label={t("AI 判讀角色")}
-            hint={t("剪輯提議剪什麼，審核站在相反立場覆核（只覆核判剪的）。兩邊意見相反的會留給你裁決，不會自動剪。")}
-          >
-            <Select value={draft.judge_roles || "editor+reviewer"} onChange={(e) => void commit({ judge_roles: e.target.value })}>
-              <option value="editor+reviewer">{t("剪輯 + 審核（兩個 agent）")}</option>
-              <option value="editor">{t("只有剪輯（比較快、比較省）")}</option>
-            </Select>
-          </Field>
-          <Field label={t("審核模型")} hint={t("第二輪覆核用；審核的工作比較單純，haiku 就夠")}>
-            <Select
-              value={draft.claude_review_model || "haiku"}
-              disabled={!(draft.judge_roles || "editor+reviewer").includes("reviewer")}
-              onChange={(e) => void commit({ claude_review_model: e.target.value })}
-            >
-              <option value="haiku">haiku</option>
-              <option value="sonnet">sonnet</option>
-              <option value="opus">opus</option>
-            </Select>
-          </Field>
-          <FormGrid>
-            <Field label={t("AI 判讀")}>
-              <label className="flex items-center gap-2 h-7 text-sm">
-                <input type="checkbox" checked={draft.judge_enabled} onChange={(e) => void commit({ judge_enabled: e.target.checked })} />
-                {t("允許 AI 判讀（關掉就完全不呼叫 claude，工具列 / 一鍵智慧剪輯 / 批次都不會）")}
-              </label>
-            </Field>
-          </FormGrid>
-          <Field label={t("提示詞")} hint={t("剪輯 / 審核 / 節目筆記 / 助手四個角色的系統提示詞，可以直接改。")}>
-            <div className="flex">
-              <Button variant="ghost" icon={ScrollText} onClick={onOpenPrompts}>
-                {t("維護提示詞")}
-              </Button>
-            </div>
-          </Field>
-        </Section>
-
-        <Section title={t("分析")}>
-          <FormGrid>
-            <Field label={t("預設激進度（{n}）", { n: draft.default_aggressiveness })}>
-              <input
-                type="range"
-                min={0}
-                max={100}
-                value={draft.default_aggressiveness}
-                onChange={(e) => patch({ default_aggressiveness: Number(e.target.value) })}
-                onMouseUp={() => void commit({ default_aggressiveness: draft.default_aggressiveness })}
-                className="w-full accent-[rgb(var(--c-accent))]"
-              />
-            </Field>
-          </FormGrid>
         </Section>
 
         <Section title={t("音訊工具")}>

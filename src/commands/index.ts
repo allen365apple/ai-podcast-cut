@@ -1,3 +1,6 @@
+// 最後更新：2026-12-26 00:38（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：不登記精簡版拿掉的指令
 import { errMessage } from "../api";
 import { t } from "../i18n";
 import { setLocalAsrNotReadyHandler } from "../pipeline/localAsrReady";
@@ -5,6 +8,7 @@ import { openSettings } from "./appActions";
 import { toast } from "../ui";
 import { installCommandReactivity } from "./guards";
 import { registerCommands, setCommandHost } from "./registry";
+import { HIDDEN_COMMANDS } from "./lean";
 import { CORE_COMMANDS } from "./core";
 import { EFFECT_COMMANDS } from "./effectCommands";
 import { CLIP_COMMANDS } from "./clipCommands";
@@ -20,13 +24,12 @@ import { TONE_SPECS } from "../effects/specs/tone";
  */
 export function installCommands(): () => void {
   setCommandHost({ info: toast.info, error: toast.error, errMessage });
-  // 「自動剪掉贅字」是簡易模式的第一顆按鈕。沒裝本機辨識時直接把安裝面板開起來，
-  // 不要只丟一句錯誤讓人自己去設定裡找。
+  // 沒裝本機辨識時直接把安裝面板開起來，不要只丟一句錯誤讓人自己去設定裡找。
   setLocalAsrNotReadyHandler((s) => {
     toast.info(s.python ? t("還沒裝語音辨識 —— 幫你打開安裝的地方了") : t("需要 Python 3.9 以上；App 不會替你裝 Python"));
     openSettings("asr");
   });
-  registerCommands([
+  const all = [
     ...CORE_COMMANDS,
     ...EFFECT_COMMANDS,
     // 選取區間單獨匯入（把音檔放進選的這一段）
@@ -40,7 +43,8 @@ export function installCommands(): () => void {
     ...REPAIR_SPECS.flatMap((s) => registerEffectSpec(s)),
     // 音色 / 動態 / 空間 / 時間（EQ / 壓縮 / 回音 / 殘響 / 反轉 / 變調）
     ...TONE_SPECS.flatMap((s) => registerEffectSpec(s)),
-  ]);
+  ];
+  registerCommands(all.filter((c) => !HIDDEN_COMMANDS.has(c.id)));
   return installCommandReactivity();
 }
 

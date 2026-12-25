@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:42（台北時間）
+// 最後更新：2026-12-26 00:39（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：按鈕與標題縮短，說明放提示框
+// 修改摘要：拿掉規則分析那一步
 import { useEffect, useState } from "react";
 import { FileText } from "lucide-react";
 import { api } from "../api";
@@ -17,7 +17,7 @@ export interface TranscriptPlaceholderProps {
   onOpenSettings: (focus?: "asr" | "ffmpeg") => void;
 }
 
-const PHASES: JobPhase[] = ["prepare", "transcribe", "normalize", "rules"];
+const PHASES: JobPhase[] = ["prepare", "transcribe", "normalize"];
 
 /** 轉寫預估：約時長 / 6，取整到 30 秒，至少 30 秒。 */
 export function estimateTranscribeMs(durationMs: number): number {
@@ -25,7 +25,7 @@ export function estimateTranscribeMs(durationMs: number): number {
 }
 
 /**
- * 逐字稿區在「還沒有逐字稿」時的內容：分析中顯示 4 步小清單與進度；未分析時給出唯一的下一步。
+ * 逐字稿區在「還沒有逐字稿」時的內容：辨識中顯示三步小清單與進度；還沒辨識時給出唯一的下一步。
  */
 export default function TranscriptPlaceholder({ mediaId, onAnalyze, onImport, onOpenSettings }: TranscriptPlaceholderProps) {
   const t = useT();
@@ -62,7 +62,7 @@ export default function TranscriptPlaceholder({ mediaId, onAnalyze, onImport, on
         <div className="w-[320px] max-w-full rounded-md border border-fg/10 bg-panel p-4 space-y-3 text-xs">
           <div className="flex items-center gap-2 text-fg/80">
             <Spinner size={14} className="text-accent" />
-            <span className="truncate flex-1">{job?.step ?? t("分析中…")}</span>
+            <span className="truncate flex-1">{job?.step ?? t("辨識中…")}</span>
             {job?.pct != null && <span className="mono text-fg/50">{job.pct}%</span>}
           </div>
           <div className="h-1 rounded-full bg-fg/10 overflow-hidden">
@@ -99,7 +99,7 @@ export default function TranscriptPlaceholder({ mediaId, onAnalyze, onImport, on
       <EmptyState
         compact
         icon={FileText}
-        title={t("分析失敗")}
+        title={t("辨識失敗")}
         hint={media.error}
         className="flex-1"
         action={

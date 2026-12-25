@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 00:04（台北時間）
+// 最後更新：2026-12-26 00:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上視窗切換的翻譯
+// 修改摘要：加上文字剪輯的翻譯
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -1946,6 +1946,25 @@ const en: Catalog = {
   "Spotify 官方：播放時把歌曲調到 −14。逐段平衡關掉，音樂的動態要留著。": "Spotify plays songs back at −14. Levelling is off so the music keeps its dynamics.",
   "−19　單聲道 Podcast": "−19　Mono podcast",
   "−23　廣播 EBU R128": "−23　Broadcast EBU R128",
+  "這一集已經有逐字稿，要換成匯入的這一份嗎？": "This episode already has a transcript. Replace it with the imported one?",
+  "這裡沒有剪掉的東西": "Nothing is cut here",
+  "放回來": "Put back",
+  "先選一段剪掉的": "Select a cut first",
+  "在逐字稿裡找字": "Find in transcript",
+  "正在辨識": "Transcribing",
+  "先選一段": "Select something first",
+  "用逐字稿剪 Podcast：刪掉文字就剪掉聲音，AI 幫你分好章節與重點。": "Edit your podcast by its transcript: delete the words and the audio goes too. AI splits it into chapters and points.",
+  "人名、產品名、術語：讓辨識器聽得對": "Names, products and terms, so speech recognition gets them right",
+  "有逐字稿": "Has a transcript",
+  "辨識失敗": "Transcription failed",
+  "聽接起來的樣子": "Hear the join",
+  "改名…": "Rename…",
+  "標記名稱": "Marker name",
+  "播放選取（Alt+/）": "Play selection (Alt+/)",
+  "放回來（R）": "Put back (R)",
+  "選這一句": "Select this sentence",
+  "辨識中…": "Transcribing…",
+  "人名、產品名、公司名、術語：辨識器聽不出來的那些。下一次辨識才會用到。": "Names, products, companies and terms that speech recognition misses. Used the next time you transcribe.",
 };
 
 

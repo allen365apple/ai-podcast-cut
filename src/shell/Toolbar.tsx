@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 00:04（台北時間）
+// 最後更新：2026-12-26 00:39（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：右上角加上獨立視窗 / 瀏覽器分頁切換鈕
+// 修改摘要：拿掉分析、判讀、自動剪
 import { commandLabel } from "../commands/menuModel";
 import { command, runCommand, useCommandTick } from "../commands/registry";
 import { formatShortcut } from "../commands/shortcut";
@@ -18,7 +18,6 @@ import { useProbeLoop } from "./StatusBar";
 const GROUPS = [
   ["file.open", "file.save"],
   ["edit.undo", "edit.redo"],
-  ["ai.analyze", "ai.judge", "ai.autoCut"],
 ];
 
 const BOX = "relative grid h-9 w-9 shrink-0 place-items-center rounded transition-colors focus-visible:outline-2 focus-visible:outline-accent/60";

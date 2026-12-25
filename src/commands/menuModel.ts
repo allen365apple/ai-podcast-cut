@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:41（台北時間）
+// 最後更新：2026-12-26 00:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：選單只顯示名稱，括號裡的說明改到提示框
+// 修改摘要：選取選單加上「放回來」
 import { t } from "../i18n";
 import type { MenuItem } from "../ui/MenuPanel";
 import { command, commandsIn, runCommandObject } from "./registry";
@@ -32,7 +32,7 @@ export interface ToMenuOpts {
   /** 不顯示快捷鍵提示。 */
   noShortcut?: boolean;
   /** 這個原因的停用項目直接不畫（例如選取選單裡「先選一段」是廢話）。 */
-  hideWhy?: string;
+  hideWhy?: readonly string[];
   /** 覆蓋標籤。 */
   label?: string;
 }
@@ -44,7 +44,7 @@ export function commandLabel(c: Command, simple = false): string {
 
 export function commandToMenuItem(c: Command, opts: ToMenuOpts = {}): MenuItem | null {
   const en = c.enabled();
-  if (!en.ok && opts.hideWhy && en.why === opts.hideWhy) return null;
+  if (!en.ok && en.why && opts.hideWhy?.includes(en.why)) return null;
   const full = opts.label ?? commandLabel(c, opts.simpleLabel);
   const label = shortLabel(full);
   const kids = c.children?.();
@@ -109,8 +109,8 @@ function byIds(ids: string[], opts: ToMenuOpts = {}): MenuItem[] {
   return out;
 }
 
-/** 選取選單裡「先選一段」是廢話 —— 選單本身就隱含有選取，這個原因的項目直接不畫。 */
-const SELECTION_WHY = "先在波形上拖一段";
+/** 選取選單裡「先選一段」是廢話 —— 選單本身就隱含有選取，這些原因的項目直接不畫。 */
+const SELECTION_WHY = ["先在波形上拖一段", "先選一段", "先選一段剪掉的"] as const;
 
 export interface SelectionMenuCtx {
   mode: "pro" | "simple";
@@ -152,7 +152,7 @@ export function selectionMenuItems(ctx: SelectionMenuCtx): MenuItem[] {
   return collapseSeparators([
     ...byIds(["playback.playSelection", "playback.loop"], opts),
     { separator: true },
-    ...byIds(["edit.cut", "edit.lift", "edit.keepOnly"], opts),
+    ...byIds(["edit.cut", "edit.restore", "edit.lift", "edit.keepOnly"], opts),
     { separator: true },
     ...(effect.length ? [{ label: t("效果"), children: effect } as MenuItem] : []),
     ...(repair.length ? [{ label: t("修復"), children: repair } as MenuItem] : []),

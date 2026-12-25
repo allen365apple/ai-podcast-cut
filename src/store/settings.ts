@@ -1,3 +1,6 @@
+// 最後更新：2026-12-26 00:39（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：codex 不再收到 claude 的模型名稱
 import { create } from "zustand";
 import { setFillerRules } from "../analysis/lexicon";
 import { setPromptOverrides } from "../analysis/prompts";
@@ -131,18 +134,19 @@ export function isApiBackend(backend = agentBackend()): boolean {
  * 判讀 / 助手 / 節目筆記用的模型。
  *
  * API 供應商回 `null`：模型名存在後端設定裡（`llm_*_model`），把 claude 的別名
- * （sonnet / haiku）餵給 OpenAI 端點只會換得一個 404。
+ * （sonnet / haiku）餵給 OpenAI 端點只會換得一個 404。codex 也一樣：模型寫在它自己的
+ * config.toml，硬塞 "sonnet" 進去它會說沒有這個模型，每一次呼叫都失敗。
  */
 export function primaryModel(): string | null {
   const s = useSettings.getState().s;
-  if (isApiBackend(s.agent_backend || "claude")) return null;
+  if ((s.agent_backend || "claude") !== "claude") return null;
   return s.claude_model || "sonnet";
 }
 
 /** 審核 agent 的模型；同 primaryModel，API 供應商回 null。 */
 export function reviewModel(): string | null {
   const s = useSettings.getState().s;
-  if (isApiBackend(s.agent_backend || "claude")) return null;
+  if ((s.agent_backend || "claude") !== "claude") return null;
   return s.claude_review_model || "haiku";
 }
 

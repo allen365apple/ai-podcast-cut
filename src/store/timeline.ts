@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:19（台北時間）
+// 最後更新：2026-12-26 00:39（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增清除單邊入出點
+// 修改摘要：選字不吸附，循環播放固定關閉
 import { create } from "zustand";
 import { applyOverride, NO_OVERRIDE, tapTempo, type BeatGrid, type GridOverride } from "../analysis/beats";
 import { collectTargets, snapValue, toleranceMs, type SnapEnabled, type SnapKind, type SnapSources, type SnapTarget } from "../analysis/snap";
@@ -19,6 +19,8 @@ export type TimelineViewMode = "wave" | "spectrum" | "both";
 export interface TimeSelection {
   startMs: number;
   endMs: number;
+  /** 從逐字稿選的（以字為單位），不是在波形上拖的。 */
+  words?: boolean;
 }
 
 interface TimelineStore {
@@ -189,7 +191,8 @@ export const useTimeline = create<TimelineStore>((set, get) => ({
   viewMode: readViewMode(),
   tool: readTool(),
   selection: null,
-  loopSelection: readBool("aicut:loopSelection", false),
+  // 循環播放已經從介面拿掉：以前開著的人不能被留在關不掉的狀態
+  loopSelection: false,
   scrollReq: null,
   viewStartMs: 0,
   beatGrid: null,
@@ -344,7 +347,12 @@ export const useTimeline = create<TimelineStore>((set, get) => ({
       return;
     }
     const st = get();
-    // 吸附的唯一入口：波形拖曳、逐字稿 Shift+點、右鍵、AI 工具都會經過這裡，
+    // 選的是字：邊界就是字的頭尾。縮到看整集時吸附範圍有好幾個字寬，吸過去會選到別的字
+    if (sel.words) {
+      set({ selection: { startMs: Math.round(sel.startMs), endMs: Math.round(sel.endMs), words: true } });
+      return;
+    }
+    // 吸附的唯一入口：波形拖曳、右鍵都會經過這裡，
     // 所以同一個位置在哪個介面上操作都會停在同一個地方。
     const ctx = snapContextOf(st);
     const startMs = Math.max(0, snapValue(Math.min(sel.startMs, sel.endMs), ctx).ms);

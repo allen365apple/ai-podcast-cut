@@ -1,8 +1,8 @@
-// 最後更新：2026-12-25 22:27（台北時間）
+// 最後更新：2026-12-26 00:39（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：專業模式放在視窗底部，並畫出字幕軌與軌道名稱
+// 修改摘要：拿掉精準修剪與審核選單，雙擊剪除區放回來
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BookMarked, Check, Flag, ListTree, MoveHorizontal, Music, Play, Scissors, Slice, SquareDashed, Tags, Trash, TrendingDown, TrendingUp, Volume2, Wind, X, ZoomIn } from "lucide-react";
+import { ArchiveRestore, Flag, Music, Pencil, Play, Scissors, Slice, SquareDashed, Tags, Trash, TrendingDown, TrendingUp, Volume2, Wind, ZoomIn } from "lucide-react";
 import type { AudioEffect } from "../analysis/effects";
 import { detectBeats, MIN_BEAT_CONFIDENCE } from "../analysis/beats";
 import { activeRanges } from "../analysis/edl/build";
@@ -10,7 +10,7 @@ import { mapSrcToOut } from "../analysis/edl/map";
 import { DEFAULT_DUCK, DEFAULT_MUSIC, DEFAULT_SFX, LANE_LABEL, planDuck, voiceRegionsInOutput, type Overlay } from "../analysis/overlays";
 import { BUILTIN_ROLES, overlayRole, roleLabel } from "../analysis/roles";
 import type { SpeakerState } from "../analysis/speakers";
-import { MARKER_KIND_LABEL, isActiveState, type Candidate, type DecisionMap, type Marker, type MarkerKind, type SplitPoint } from "../analysis/types";
+import type { Candidate, DecisionMap, Marker, SplitPoint } from "../analysis/types";
 import type { Paste } from "../analysis/edl/arrange";
 import { openSettings } from "../commands/appActions";
 import { selectionMenuItems } from "../commands/menuModel";
@@ -19,7 +19,6 @@ import { restoreAnalysis } from "../pipeline/analyze";
 import { edlFor } from "../pipeline/rules";
 import { ensureLocalAnalysis } from "../pipeline/waveform";
 import { playRange } from "../preview/playerRef";
-import PrecisionTrim from "../preview/PrecisionTrim";
 import SimpleTransport from "../preview/SimpleTransport";
 import TransportBar from "../preview/TransportBar";
 import { useEffectPreview } from "../preview/useEffectPreview";
@@ -59,10 +58,6 @@ const PAUSE_STEPS: number[] = [0, 200, 500, 1000];
 
 /**
  * 波形工作區：傳輸列 + 時間軸 + 概覽條 + 四個右鍵選單 + 所有跟播放 / 剪輯有關的 hook。
- *
- * 簡易與專業兩個殼掛的是**同一個** Workspace，只是 `variant` 不同：
- * 簡易換成精簡傳輸列、沒有精準修剪器、選取列少幾顆、工具固定在「選取」。
- * 從 MainArea 抽出來就是為了讓兩個殼共用這一塊而不是複製一份。
  */
 export default function Workspace({ variant }: { variant: UiMode }) {
   const t = useT();
@@ -80,15 +75,13 @@ export default function Workspace({ variant }: { variant: UiMode }) {
   const selectedIds = useDecisions((s) => s.selectedIds);
   const aggressiveness = useProject((s) => s.aggressiveness);
   const select = useDecisions((s) => s.select);
-  const removeCandidate = useDecisions((s) => s.removeCandidate);
+  const editCuts = useDecisions((s) => s.editCuts);
   const [menu, setMenu] = useState<WaveMenuInfo | null>(null);
   const fitZoom = useTimeline((s) => s.fit);
   const uiMode = useUi((s) => s.mode);
-  const decide = useDecisions((s) => s.decide);
   const seek = usePlayback((s) => s.seek);
   const selection = useTimeline((s) => s.selection);
   const setSelection = useTimeline((s) => s.setSelection);
-  const setFocusSeam = useTimeline((s) => s.setFocusSeam);
   const timeline = useResizable({ storageKey: simple ? "aicut:timelineH" : "aicut:timelineProH", initial: simple ? 220 : 310, min: simple ? 140 : 210, max: () => window.innerHeight * 0.6, axis: "y", invert: !simple });
 
   // 簡易模式：工具固定在「選取」（定位 / 修剪是專業的東西，小白不該誤切過去）
@@ -193,16 +186,10 @@ export default function Workspace({ variant }: { variant: UiMode }) {
     const dur = active?.probe?.duration_ms ?? 0;
     const c = info.candidateId ? candidates.find((x) => x.id === info.candidateId) : undefined;
     if (c && mediaId) {
-      const st = decisions[c.id]?.state;
       return [
-        { label: `${c.reason}`, disabled: true },
-        { separator: true },
-        { label: t("預聽（前後各 1 秒）"), icon: Play, shortcut: "P", onClick: () => playRange(c.startMs - 1000, c.endMs + 1000, { skip: isActiveState(st) }) },
-        { label: t("剪掉"), icon: Check, shortcut: "A", checked: isActiveState(st), onClick: () => decide(mediaId, [c.id], "accepted") },
-        { label: t("不剪（保留）"), icon: X, shortcut: "R", checked: st === "rejected", onClick: () => decide(mediaId, [c.id], "rejected") },
+        { label: t("聽接起來的樣子"), icon: Play, onClick: () => playRange(c.startMs - 2000, c.endMs + 2000, { skip: true }) },
+        { label: t("放回來"), icon: ArchiveRestore, shortcut: "R", onClick: () => putBack(c.id) },
         { label: t("選取這段範圍"), icon: SquareDashed, onClick: () => setSelection({ startMs: c.startMs, endMs: c.endMs }) },
-        { separator: true },
-        { label: t("移除這個候選"), icon: Trash, danger: true, disabled: c.source !== "user", onClick: () => removeCandidate(mediaId, c.id) },
       ];
     }
     const fx = info.effectId ? effects.find((x) => x.id === info.effectId) : undefined;
@@ -227,8 +214,6 @@ export default function Workspace({ variant }: { variant: UiMode }) {
       { label: t("從這裡播放"), icon: Play, onClick: () => { seek(info.ms); playRange(info.ms, dur, { skip: true }); } },
       { label: t("在這裡切一刀"), icon: Slice, shortcut: "B", onClick: () => void bladeAt(info.ms) },
       { label: t("在這裡下標記"), icon: Flag, shortcut: "M", onClick: () => mediaId && addMarker(mediaId, info.ms, "standard") },
-      { label: t("在這裡下章節"), icon: BookMarked, shortcut: "Shift+M", onClick: () => mediaId && addMarker(mediaId, info.ms, "chapter") },
-      { label: t("在這裡下待辦"), icon: Check, shortcut: "Alt+M", onClick: () => mediaId && addMarker(mediaId, info.ms, "todo") },
       ...(otherMedia.length
         ? [
             { separator: true } as MenuItem,
@@ -254,17 +239,19 @@ export default function Workspace({ variant }: { variant: UiMode }) {
   };
 
   const markerMenuItems = (m: Marker): MenuItem[] => [
-    { label: `${MARKER_KIND_LABEL[m.kind]}　${formatMs(m.ms, { millis: true })}${m.title ? "　" + m.title : ""}`, disabled: true },
+    { label: `${formatMs(m.ms, { millis: false })}${m.title ? "　" + m.title : ""}`, disabled: true },
     { separator: true },
     { label: t("跳到這裡"), icon: Play, onClick: () => seek(m.ms) },
-    { label: t("在索引改標題…"), icon: ListTree, onClick: () => useUi.getState().setTab("index") },
-    { separator: true },
-    ...(["standard", "chapter", "todo"] as MarkerKind[]).map<MenuItem>((k) => ({
-      label: t("改成{kind}", { kind: MARKER_KIND_LABEL[k] }),
-      checked: m.kind === k,
-      onClick: () => mediaId && updateMarker(mediaId, m.id, { kind: k }),
-    })),
-    { separator: true },
+    {
+      label: t("改名…"),
+      icon: Pencil,
+      onClick: () => {
+        if (!mediaId) return;
+        void uiPrompt(t("標記名稱"), { defaultValue: m.title }).then((title) => {
+          if (title != null) updateMarker(mediaId, m.id, { title: title.trim() });
+        });
+      },
+    },
     { label: t("移除標記"), icon: Trash, danger: true, onClick: () => mediaId && removeMarker(mediaId, m.id) },
   ];
 
@@ -357,7 +344,6 @@ export default function Workspace({ variant }: { variant: UiMode }) {
       { separator: true },
       { label: t("巡這個接縫（前後各 1.2 秒）"), icon: Play, onClick: around },
       { label: t("選取這個接縫附近"), icon: SquareDashed, onClick: () => setSelection({ startMs: Math.max(0, s.srcBeforeMs - 600), endMs: s.srcAfterMs + 600 }) },
-      ...(simple ? [] : [{ label: t("在這裡精準修剪…"), icon: MoveHorizontal, onClick: () => setFocusSeam(s.srcBeforeMs) } as MenuItem]),
     ];
     if (s.splitId) {
       items.push(
@@ -375,10 +361,8 @@ export default function Workspace({ variant }: { variant: UiMode }) {
     return items;
   };
 
-  const toggleCandidate = (id: string) => {
-    if (!mediaId) return;
-    const st = decisions[id]?.state;
-    decide(mediaId, [id], isActiveState(st) ? "rejected" : "accepted", { label: isActiveState(st) ? "還原" : "剪除" });
+  const putBack = (id: string) => {
+    if (mediaId) editCuts(mediaId, [id], [], "放回來");
   };
 
   if (!active) return null;
@@ -388,7 +372,6 @@ export default function Workspace({ variant }: { variant: UiMode }) {
     <>
       {!simple && <Splitter axis="y" onPointerDown={timeline.onPointerDown} />}
       {simple ? <SimpleTransport durationMs={durationMs} cuts={cuts} /> : <TransportBar durationMs={durationMs} cuts={cuts} />}
-      {!simple && <PrecisionTrim seams={seams} analysis={local} transcript={transcript ?? null} />}
       <div className="relative shrink-0 bg-well border-b border-fg/10" style={{ height: timeline.size }} data-testid="timeline-box">
         <Timeline
           mediaId={mediaId}
@@ -399,7 +382,7 @@ export default function Workspace({ variant }: { variant: UiMode }) {
           decisions={decisions}
           selectedIds={selectedIds}
           onSelect={(id) => select([id])}
-          onToggle={toggleCandidate}
+          onToggle={putBack}
           onRangeChange={applyCandidateRange}
           effects={effects}
           onEffectChange={updateEffectRange}

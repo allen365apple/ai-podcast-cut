@@ -1,3 +1,6 @@
+// 最後更新：2026-12-26 00:38（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：配合隱藏原因改成清單
 import { beforeEach, describe, expect, it } from "vitest";
 import { collapseSeparators, commandsToMenu, selectionMenuItems } from "./menuModel";
 import { OK, commandsIn, registerCommands, resetCommands } from "./registry";
@@ -39,7 +42,7 @@ describe("commandsToMenu", () => {
   });
   it("hideWhy：那個原因的項目直接不畫", () => {
     registerCommands([cmd({ id: "a", enabled: () => ({ ok: false, why: "先在波形上拖一段" }) }), cmd({ id: "b" })]);
-    expect(commandsToMenu(commandsIn("effect"), { hideWhy: "先在波形上拖一段" }).map((i) => i.dataId)).toEqual(["b"]);
+    expect(commandsToMenu(commandsIn("effect"), { hideWhy: ["先在波形上拖一段"] }).map((i) => i.dataId)).toEqual(["b"]);
   });
   it("動態子指令變成子選單", () => {
     registerCommands([cmd({ id: "p", children: () => [cmd({ id: "p.1", title: "one" }), cmd({ id: "p.2", title: "two" })] })]);

@@ -1,7 +1,8 @@
-// 最後更新：2026-12-26 00:04（台北時間）
+// 最後更新：2026-12-26 00:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：瀏覽器版新增切換獨立視窗的指令
+// 修改摘要：新增「放回來」，語音辨識與片頭片尾換到合適的選單
 import {
+  ArchiveRestore,
   ArrowLeftToLine,
   ArrowRightToLine,
   AppWindow,
@@ -81,7 +82,7 @@ import { useUi, type Density, type RailTab } from "../store/ui";
 import { useTheme } from "../theme";
 import { THEMES } from "../themes";
 import { useHighlights } from "../store/highlights";
-import { keepOnlySelection } from "../timeline/selectionActions";
+import { keepOnlySelection, selectionHasCut } from "../timeline/selectionActions";
 import { stepEditPoint } from "../timeline/trimActions";
 import { toast } from "../ui";
 import { canSwitchWindow, isAppWindow } from "../web/window";
@@ -230,9 +231,24 @@ export const CORE_COMMANDS: Command[] = [
     simpleHint: "把拖選的那一段拿掉，後面的接上來",
     simpleOrder: 4,
     keywords: ["cut", "delete"],
-    // 有選取剪選取；沒有選取但選了候選 → 拒絕候選（Delete 的舊語意）
-    enabled: () => (useTimeline.getState().selection || useDecisions.getState().selectedIds.length ? needsMedia() : { ok: false, why: "先在波形上拖一段" }),
+    enabled: needsSelection,
     run: () => A.deleteKey(),
+  },
+  {
+    id: "edit.restore",
+    title: "放回來",
+    group: "edit",
+    section: "剪輯",
+    icon: ArchiveRestore,
+    shortcuts: ["R"],
+    surfaces: ["menu", "palette", "context"],
+    keywords: ["restore", "put back", "undelete"],
+    enabled: () => {
+      const m = needsMedia();
+      if (!m.ok) return m;
+      return selectionHasCut() || useDecisions.getState().selectedIds.length ? OK : { ok: false, why: "先選一段剪掉的" };
+    },
+    run: () => A.restoreWithToast(),
   },
   { id: "edit.lift", title: "提起（留白靜音，不關洞）", group: "edit", section: "剪輯", icon: VolumeX, shortcuts: ["Shift+Delete", "Shift+Backspace"], surfaces: ["menu", "palette", "context"], enabled: needsSelection, run: () => A.liftWithToast() },
   {
@@ -282,7 +298,7 @@ export const CORE_COMMANDS: Command[] = [
   { id: "select.nextMarker", title: "下一個標記", group: "select", section: "導覽", icon: Flag, shortcuts: ["Alt+]", "Shift+Down"], enabled: needsMedia, run: () => A.stepMarker(1) },
   { id: "select.prevSpeaker", title: "上一個換人處", group: "select", section: "導覽", icon: Users, shortcuts: ["Alt+Shift+["], enabled: needsMedia, run: () => A.stepSpeaker(-1) },
   { id: "select.nextSpeaker", title: "下一個換人處", group: "select", section: "導覽", icon: Users, shortcuts: ["Alt+Shift+]"], enabled: needsMedia, run: () => A.stepSpeaker(1) },
-  { id: "select.find", title: "在逐字稿裡找字（找到可整集一次剪掉）", group: "select", section: "導覽", icon: Search, shortcuts: ["Ctrl+F"], keywords: ["find", "search"], enabled: needsAnalysis, run: () => useUi.getState().setTranscriptSearch(true) },
+  { id: "select.find", title: "在逐字稿裡找字", group: "select", section: "導覽", icon: Search, shortcuts: ["Ctrl+F"], keywords: ["find", "search"], enabled: needsAnalysis, run: () => useUi.getState().setTranscriptSearch(true) },
   {
     id: "select.highlight",
     title: "加進精華片段（之後可以串成一支預告）",
@@ -315,7 +331,7 @@ export const CORE_COMMANDS: Command[] = [
     enabled: needsSelection,
     run: () => {
       const sel = useTimeline.getState().selection;
-      if (sel) playRange(sel.startMs, sel.endMs, { skip: false, loop: useTimeline.getState().loopSelection });
+      if (sel) playRange(sel.startMs, sel.endMs, { skip: true, loop: useTimeline.getState().loopSelection });
     },
   },
   { id: "playback.loop", title: "循環播放", group: "playback", section: "播放", icon: Repeat, shortcuts: ["Ctrl+/"], surfaces: ["menu", "palette", "context"], checked: () => useTimeline.getState().loopSelection, enabled: needsMedia, run: () => useTimeline.getState().toggleLoop() },
@@ -449,11 +465,11 @@ export const CORE_COMMANDS: Command[] = [
   { id: "ai.autoCut", title: "自動剪", group: "ai", section: "這一集", icon: ScissorsLineDashed, surfaces: ["menu", "palette", "toolbar"], enabled: needsMedia, run: () => openDialog("autoCut") },
   {
     id: "ai.analyze",
-    title: "分析",
-    group: "ai",
-    section: "這一集",
+    title: "語音辨識",
+    group: "file",
+    section: "檔案",
     icon: ScanText,
-    surfaces: ["menu", "palette", "toolbar", "simple"],
+    surfaces: ["menu", "palette", "simple"],
     simple: true,
     simpleLabel: "自動剪掉贅字",
     simpleHint: "找出嗯、呃、重講並剪掉；逐字稿劃線＝已剪，雙擊可還原",
@@ -492,7 +508,7 @@ export const CORE_COMMANDS: Command[] = [
   {
     id: "ai.music.introOutro",
     title: "加片頭 / 片尾音樂",
-    group: "ai",
+    group: "edit",
     section: "聲音",
     icon: Music,
     surfaces: ["menu", "palette", "simple"],

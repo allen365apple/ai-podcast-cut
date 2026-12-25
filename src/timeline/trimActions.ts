@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:20（台北時間）
+// 最後更新：2026-12-26 00:39（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增播放線前後的編輯點導覽
+// 修改摘要：剪到一半以上的字才算剪掉
 // 刀片與修剪的動作層：把 analysis/edl/trim.ts 的算術接到 store。
 // 與 selectionActions 一樣不經 React 樹，讓快捷鍵、右鍵選單、修剪把手、MCP 工具共用同一套語意。
 import { effectId } from "../analysis/effects";
@@ -17,7 +17,7 @@ import { useProject } from "../store/project";
 import { useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { formatMs } from "../time";
-import { wordIdsInRange } from "./selectionActions";
+import { cutWordIds } from "../analysis/cuts";
 
 function mediaCtx() {
   const mediaId = useProject.getState().activeMediaId;
@@ -156,7 +156,7 @@ export function cutToEditPoint(side: "before" | "after"): string | null {
   const r = editPointRange(at, side, points, c.durationMs);
   if (!r) return null;
   const range = `${formatMs(r.startMs, { millis: false })}–${formatMs(r.endMs, { millis: false })}`;
-  const words = wordIdsInRange(c.transcript, r.startMs, r.endMs);
+  const words = cutWordIds(c.transcript, r);
   return useDecisions.getState().addManualCut(c.mediaId, r.startMs, r.endMs, words, `手動剪除 ${range}`);
 }
 
@@ -214,7 +214,7 @@ export function trimSeam(afterKeepId: number, deltaMs: number, mode: TrimMode, s
     }
     const r = planSplitRipple(seam.srcBeforeMs, deltaMs, side, bounds);
     if (!r) return false;
-    d.addManualCut(c.mediaId, r.startMs, r.endMs, wordIdsInRange(c.transcript, r.startMs, r.endMs), `修剪接縫 ${formatMs(seam.srcBeforeMs, { millis: false })}`);
+    d.addManualCut(c.mediaId, r.startMs, r.endMs, cutWordIds(c.transcript, r), `修剪接縫 ${formatMs(seam.srcBeforeMs, { millis: false })}`);
     return true;
   }
 
@@ -224,7 +224,7 @@ export function trimSeam(afterKeepId: number, deltaMs: number, mode: TrimMode, s
   const cands: TrimCandidate[] = (d.candidates[c.mediaId] ?? []).filter((x) => ids.has(x.id)).map((x) => ({ id: x.id, startMs: x.startMs, endMs: x.endMs }));
   const next = planTrim(cands, deltaMs, mode, side, bounds);
   if (!next.length) return false;
-  for (const n of next) d.updateCandidateRange(c.mediaId, n.id, n.startMs, n.endMs, wordIdsInRange(c.transcript, n.startMs, n.endMs));
+  for (const n of next) d.updateCandidateRange(c.mediaId, n.id, n.startMs, n.endMs, cutWordIds(c.transcript, n));
   return true;
 }
 

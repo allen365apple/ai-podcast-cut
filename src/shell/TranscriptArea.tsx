@@ -1,8 +1,9 @@
-// 最後更新：2026-12-25 22:44（台北時間）
+// 最後更新：2026-12-26 00:39（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
+// 修改摘要：點字或拖過去選取，右鍵剪掉 / 放回來
 import { useCallback, useMemo, useRef, useState } from "react";
-import { Pencil } from "lucide-react";
+import { ArchiveRestore, Pencil, Scissors } from "lucide-react";
+import { coverage } from "../analysis/cuts";
 import { correctAll, correctWord, occurrences } from "../analysis/correct";
 import { addHotword, parseHotwords, serializeHotwords } from "../analysis/hotwords";
 import { assignWords, sentenceSpeakers, speakerColor, type SpeakerState } from "../analysis/speakers";
@@ -10,6 +11,7 @@ import type { TextHit } from "../analysis/textSearch";
 import type { Candidate, DecisionMap, Sentence } from "../analysis/types";
 import { analyzeWithPreflight, importTranscript, openSettings } from "../commands/appActions";
 import { useT } from "../i18n";
+import { jumpTo } from "../preview/playerRef";
 import { useDecisions } from "../store/decisions";
 import { usePlayback } from "../store/playback";
 import { selectActiveMedia, useProject } from "../store/project";
@@ -18,6 +20,7 @@ import { useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { useUi, type UiMode } from "../store/ui";
 import WaveContextMenu, { type MenuItem } from "../timeline/WaveContextMenu";
+import { cutSelection, cutsOf, restoreSelection, toggleWord } from "../timeline/selectionActions";
 import TranscriptEditor from "../transcript/TranscriptEditor";
 import TranscriptPlaceholder from "../transcript/TranscriptPlaceholder";
 import TranscriptSearch from "../transcript/TranscriptSearch";
@@ -28,10 +31,9 @@ const EMPTY_D: DecisionMap = {};
 const EMPTY_SPK: SpeakerState = { list: [], turns: [] };
 
 /**
- * 逐字稿區：搜尋列（專業）、講者篩選（專業）、逐字稿本體或分析前的佔位、字的右鍵。
- * 簡易與專業共用；簡易模式沒有搜尋列與講者篩選（那是找東西的工具，小白先不用）。
+ * 逐字稿區：搜尋列、講者篩選、逐字稿本體（或還沒有逐字稿時的佔位）、字的右鍵。
  */
-export default function TranscriptArea({ variant }: { variant: UiMode }) {
+export default function TranscriptArea({ variant = "pro" }: { variant?: UiMode }) {
   const t = useT();
   const simple = variant === "simple";
   const active = useProject(selectActiveMedia);
@@ -40,10 +42,6 @@ export default function TranscriptArea({ variant }: { variant: UiMode }) {
   const candidates = useDecisions((s) => (mediaId ? s.candidates[mediaId] ?? EMPTY_C : EMPTY_C));
   const decisions = useDecisions((s) => (mediaId ? s.decisions[mediaId] ?? EMPTY_D : EMPTY_D));
   const speakers = useDecisions((s) => (mediaId ? s.speakers[mediaId] ?? EMPTY_SPK : EMPTY_SPK));
-  const selectedIds = useDecisions((s) => s.selectedIds);
-  const select = useDecisions((s) => s.select);
-  const toggleWordCut = useDecisions((s) => s.toggleWordCut);
-  const seek = usePlayback((s) => s.seek);
   const selection = useTimeline((s) => s.selection);
   const setSelection = useTimeline((s) => s.setSelection);
   const searchOpen = useUi((s) => s.transcriptSearch);
@@ -60,41 +58,68 @@ export default function TranscriptArea({ variant }: { variant: UiMode }) {
   const hitWordIds = useMemo(() => new Set(searchHits.hits.flatMap((h) => h.wordIds)), [searchHits]);
   const activeHitWordIds = useMemo(() => new Set(searchHits.hits[searchHits.at]?.wordIds ?? []), [searchHits]);
 
-  // 這四個 handler **一定要穩住識別**。
-  //
-  // 它們原本是寫在 JSX 裡的箭頭函式，父元件每次重繪都會產生新的一份 ——
-  // 而父元件在播放線每動一次就會重繪。逐字稿的每一列都是 memo 的，但收到四個
-  // 新函式之後 memo 一律失效：實測 57 分鐘的節目（1140 句），拖十次播放線產生
-  // **22800 次列重繪**，等於每一格都把整份逐字稿重畫一遍。
+  // 這幾個 handler **一定要穩住識別**：逐字稿的每一列都是 memo 的，收到新函式就全部失效 ——
+  // 父元件在播放線每動一次就會重繪，實測 57 分鐘的節目拖十次播放線就是 22800 次列重繪。
+  const selectWords = useCallback(
+    (from: number, to: number) => {
+      const w = transcriptRef.current?.words;
+      const a = w?.[Math.min(from, to)];
+      const b = w?.[Math.max(from, to)];
+      if (a && b) setSelection({ startMs: a.startMs, endMs: Math.max(a.endMs, b.endMs), words: true });
+    },
+    [setSelection],
+  );
   const onWordClick = useCallback(
-    (wordId: number, cids: string[], shift: boolean) => {
-      const tr = transcriptRef.current;
-      const w = tr?.words[wordId];
-      if (!tr || !w) return;
-      if (shift && anchorWord.current != null && tr.words[anchorWord.current]) {
-        const a = tr.words[anchorWord.current];
-        setSelection({ startMs: Math.min(a.startMs, w.startMs), endMs: Math.max(a.endMs, w.endMs) });
+    (wordId: number, shift: boolean) => {
+      const w = transcriptRef.current?.words[wordId];
+      if (!w) return;
+      if (shift && anchorWord.current != null) {
+        selectWords(anchorWord.current, wordId);
         return;
       }
       anchorWord.current = wordId;
-      seek(w.startMs);
-      select(cids.slice(0, 1));
+      jumpTo(w.startMs);
+      // 已經按了 I 在等 O：點字只是移動播放線，不能把標好的那一端洗掉
+      const tl = useTimeline.getState();
+      if (tl.pendingIn == null && tl.pendingOut == null) selectWords(wordId, wordId);
     },
-    [seek, select, setSelection],
+    [selectWords],
   );
-  const onWordToggle = useCallback(
-    (wordId: number) => {
-      const tr = transcriptRef.current;
-      const w = tr?.words[wordId];
-      const id = mediaIdRef.current;
-      if (!tr || !w || !id) return;
-      const sid = tr.sentences.find((x) => x.wordIds.includes(wordId))?.id ?? -1;
-      toggleWordCut(id, wordId, w, sid);
+  const onWordDrag = useCallback(
+    (from: number, to: number) => {
+      anchorWord.current = from;
+      selectWords(from, to);
     },
-    [toggleWordCut],
+    [selectWords],
   );
-  const onWordMenu = useCallback((id: number, x: number, y: number) => setWordMenu({ id, x, y }), []);
-  const onSentenceSelect = useCallback((s: Sentence) => setSelection({ startMs: s.startMs, endMs: s.endMs }), [setSelection]);
+  // 跟在波形上拖一段一樣：停著的時候播放線跟到開頭，按空白鍵就從這一段開始聽
+  const onWordDragEnd = useCallback(() => {
+    const sel = useTimeline.getState().selection;
+    if (sel && !usePlayback.getState().playing) jumpTo(sel.startMs);
+  }, []);
+  const onWordToggle = useCallback((wordId: number) => {
+    const w = transcriptRef.current?.words[wordId];
+    if (w && mediaIdRef.current) toggleWord(mediaIdRef.current, w);
+  }, []);
+  const onWordMenu = useCallback(
+    (id: number, x: number, y: number) => {
+      const w = transcriptRef.current?.words[id];
+      const sel = useTimeline.getState().selection;
+      // 右鍵點在選取外面：先換成選那個字，選單才知道要對誰動手
+      if (w && !(sel && w.startMs < sel.endMs && w.endMs > sel.startMs)) selectWords(id, id);
+      setWordMenu({ id, x, y });
+    },
+    [selectWords],
+  );
+  const onSentenceClick = useCallback(
+    (s: Sentence) => {
+      if (!s.wordIds.length) return;
+      anchorWord.current = s.wordIds[0];
+      jumpTo(s.startMs);
+      selectWords(s.wordIds[0], s.wordIds[s.wordIds.length - 1]);
+    },
+    [selectWords],
+  );
   const onSearchHits = useCallback((hits: TextHit[], at: number) => setSearchHits({ hits, at }), []);
 
   // 講者標籤：段落 → 字 → 句。一句一個講者（換人的接縫上少數幾個字被串音判錯是常態，
@@ -129,10 +154,11 @@ export default function TranscriptArea({ variant }: { variant: UiMode }) {
   };
 
   const wordMenuItems = (wordId: number): MenuItem[] => {
-    const w = transcript?.words.find((x) => x.id === wordId);
     const n = transcript ? occurrences(transcript, wordId) : 0;
+    const cut = mediaId && selection ? coverage(cutsOf(mediaId), selection) : 0;
     return [
-      { label: w ? `「${w.text.trim()}」　p=${w.prob.toFixed(2)}` : String(wordId), disabled: true },
+      ...(cut < 0.999 ? [{ label: t("剪掉"), icon: Scissors, shortcut: "Delete", onClick: () => void cutSelection() } as MenuItem] : []),
+      ...(cut > 0 ? [{ label: t("放回來"), icon: ArchiveRestore, shortcut: "R", onClick: () => void restoreSelection() } as MenuItem] : []),
       { separator: true },
       { label: t("修正這個字…"), icon: Pencil, onClick: () => void applyCorrection(wordId, false) },
       ...(n > 1 ? [{ label: t("整份都改掉（{n} 處）…", { n }), icon: Pencil, onClick: () => void applyCorrection(wordId, true) } as MenuItem] : []),
@@ -173,15 +199,16 @@ export default function TranscriptArea({ variant }: { variant: UiMode }) {
       )}
       {transcript ? (
         <TranscriptEditor
-          onWordMenu={onWordMenu}
           transcript={transcript}
           candidates={candidates}
           decisions={decisions}
-          selectedIds={selectedIds}
           selection={selection}
           onWordClick={onWordClick}
+          onWordDrag={onWordDrag}
+          onWordDragEnd={onWordDragEnd}
           onWordToggle={onWordToggle}
-          onSentenceSelect={onSentenceSelect}
+          onWordMenu={onWordMenu}
+          onSentenceClick={onSentenceClick}
           hitWordIds={hitWordIds}
           activeHitWordIds={activeHitWordIds}
           sentenceSpeaker={sentenceSpeaker}

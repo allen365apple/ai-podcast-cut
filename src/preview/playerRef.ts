@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:19（台北時間）
+// 最後更新：2026-12-26 00:39（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：空白鍵從播放線開始播；新增點哪裡就到哪裡的 jumpTo 與前後試聽
+// 修改摘要：循環播放也是剪完的樣子
 // 單一 <audio> 元素的全域參考：讓快捷鍵 / 工具 / 時間軸不必透過 React 樹就能控制播放。
 import { usePlayback } from "../store/playback";
 import { useTimeline } from "../store/timeline";
@@ -71,7 +71,7 @@ export function stopRange() {
 export function togglePlayback() {
   const tl = useTimeline.getState();
   if (isRangePlaying()) stopRange();
-  else if (el?.paused && tl.loopSelection && tl.selection) playRange(tl.selection.startMs, tl.selection.endMs, { skip: false, loop: true });
+  else if (el?.paused && tl.loopSelection && tl.selection) playRange(tl.selection.startMs, tl.selection.endMs, { skip: true, loop: true });
   else togglePlay();
 }
 

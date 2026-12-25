@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:44（台北時間）
+// 最後更新：2026-12-26 00:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
+// 修改摘要：說明不再提贅字管理
 import { useMemo, useState } from "react";
 import { BookMarked, Copy, Plus, CircleHelp, X } from "lucide-react";
 import {
@@ -83,7 +83,7 @@ export default function HotwordsDialog({ onClose }: { onClose: () => void }) {
       }
     >
       <div className="space-y-3 text-sm">
-        <Hint inTitle text={t("人名、產品名、公司名、技術術語 —— 辨識器聽不出來的那些。這是餵給辨識器的提示，影響逐字稿的內容；跟「贅字管理」（決定哪些字要剪掉）是相反的兩件事。")} />
+        <Hint inTitle text={t("人名、產品名、公司名、術語：辨識器聽不出來的那些。下一次辨識才會用到。")} />
 
         {bulk != null ? (
           <>

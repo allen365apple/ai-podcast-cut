@@ -1,7 +1,7 @@
-// 最後更新：2026-12-25 22:42（台北時間）
+// 最後更新：2026-12-26 00:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：工具只留圖示，拿掉縮放讀數與多餘的說明
-import { Crosshair, Ear, FastForward, Hand, Maximize2, MousePointer2, MoveHorizontal, Music2, Pause, Play, Rewind, Scissors, SquareDashed, Target, Unlink, VolumeX, ZoomIn, ZoomOut } from "lucide-react";
+// 修改摘要：拿掉跳播開關、拍線與滑過就播
+import { Crosshair, FastForward, Maximize2, MousePointer2, MoveHorizontal, Pause, Play, Rewind, Scissors, SquareDashed, Target, Unlink, VolumeX, ZoomIn, ZoomOut } from "lucide-react";
 import { IconButton, Segmented } from "../ui/index";
 import { useT } from "../i18n";
 import { usePlayback } from "../store/playback";
@@ -24,8 +24,6 @@ export default function TransportBar({ durationMs, cuts }: { durationMs: number;
   const setRate = usePlayback((s) => s.setRate);
   const shuttle = usePlayback((s) => s.shuttle);
   const setShuttle = usePlayback((s) => s.setShuttle);
-  const skipEnabled = usePlayback((s) => s.skipEnabled);
-  const toggleSkip = usePlayback((s) => s.toggleSkip);
   const followMode = usePlayback((s) => s.followMode);
   const cycleFollow = usePlayback((s) => s.cycleFollow);
   const pxPerSec = useTimeline((s) => s.pxPerSec);
@@ -33,14 +31,7 @@ export default function TransportBar({ durationMs, cuts }: { durationMs: number;
   const fit = useTimeline((s) => s.fit);
   const tool = useTimeline((s) => s.tool);
   const beatGrid = useTimeline((s) => s.beatGrid);
-  const showBeats = useTimeline((s) => s.showBeats);
-  const toggleBeats = useTimeline((s) => s.toggleBeats);
-  const scaleGrid = useTimeline((s) => s.scaleGrid);
-  const setDownbeatAt = useTimeline((s) => s.setDownbeatAt);
-  const tap = useTimeline((s) => s.tap);
   const setTool = useTimeline((s) => s.setTool);
-  const skim = useTimeline((s) => s.skim);
-  const toggleSkim = useTimeline((s) => s.toggleSkim);
   const removedMs = cuts.reduce((s, c) => s + (c.endMs - c.startMs), 0);
   const editedNow = editedTimeAt(cuts, currentMs);
   return (
@@ -98,46 +89,12 @@ export default function TransportBar({ durationMs, cuts }: { durationMs: number;
       <SnapMenu hasGrid={!!beatGrid} />
       <RoleMixMenu />
       <LoudnessMeter />
-      <IconButton
-        icon={Ear}
-        label={t("滑過就播（Shift+S）")}
-        active={skim}
-        onClick={toggleSkim}
-      />
-      {beatGrid && (
-        <span className="flex items-center gap-0.5">
-          <button
-            type="button"
-            onClick={toggleBeats}
-            title={`${t("拍線")}\n${beatGrid.bpm} BPM · ${Math.round(beatGrid.confidence * 100)}%`}
-            className={`h-7 px-2 rounded-sm text-[11px] mono tabular-nums inline-flex items-center gap-1 whitespace-nowrap ${showBeats ? "bg-fg/12 text-fg" : "text-fg/55 hover:bg-fg/5"}`}
-          >
-            <Music2 size={13} />
-            {beatGrid.bpm}
-          </button>
-          <button type="button" onClick={() => scaleGrid(0.5)} title={t("拍速減半")} className="h-7 px-1.5 rounded-sm text-[11px] mono text-fg/55 hover:bg-fg/5">
-            ÷2
-          </button>
-          <button type="button" onClick={() => scaleGrid(2)} title={t("拍速加倍")} className="h-7 px-1.5 rounded-sm text-[11px] mono text-fg/55 hover:bg-fg/5">
-            ×2
-          </button>
-          <IconButton icon={Target} label={t("把播放位置設為小節首拍")} onClick={() => setDownbeatAt(currentMs)} />
-          <IconButton icon={Hand} label={t("跟著音樂敲三下抓速度")} onClick={() => tap(performance.now())} />
-        </span>
-      )}
       <span className="flex items-center gap-0.5">
         <IconButton icon={ZoomOut} label={t("縮小（Ctrl+-）")} onClick={() => zoomBy(0.8)} disabled={pxPerSec === null} />
         <IconButton icon={ZoomIn} label={t("放大（Ctrl+=）")} onClick={() => zoomBy(1.25)} />
         <IconButton icon={Maximize2} label={t("看全長（Shift+Z）")} active={pxPerSec === null} onClick={fit} />
       </span>
       <span className="flex items-center gap-0.5">
-        <IconButton
-          icon={Scissors}
-          label={t("跳過剪掉的段落")}
-          active={skipEnabled && cuts.length > 0}
-          disabled={!cuts.length}
-          onClick={toggleSkip}
-        />
         <IconButton
           icon={followMode === "off" ? Unlink : followMode === "center" ? Crosshair : Target}
           label={

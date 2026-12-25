@@ -1,16 +1,9 @@
-// 最後更新：2026-12-25 22:40（台北時間）
+// 最後更新：2026-12-26 00:39（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：按鈕只留圖示與狀態點，名稱放提示框；可以往下開
-// 狀態列上的「AI 後端 / 模型」切換。
-//
-// 為什麼放在狀態列而不是只留在設定對話框裡：模型是**每次要跑判讀之前都可能想換**的東西
-// —— 這一集很難判就先用 opus 跑一次，剩下的用 haiku 掃。埋在設定第二段裡等於每次三下點擊，
-// 而狀態列那顆 `claude 2.1.201` 本來就是常駐的「AI 現在什麼狀態」，把模型接在它後面是同一件事。
+// 修改摘要：拿掉審核模型
+// 工具列上的「AI 後端 / 模型」切換。
 //
 // 四個後端：claude / codex（本機 CLI，吃訂閱登入）、anthropic-api / openai-api（HTTP 相容端點）。
-// 選 codex 時 AI 助手仍走 claude —— 它要透過 App 內建的 MCP server 操作剪輯，而 codex 要連上
-// 那個 server 得改使用者自己的 config.toml，App 寫不進去。API 供應商沒有這個限制：
-// 助手的工具迴圈在 Rust 端自己跑，直接呼叫同一個 MCP bridge。
 import { useEffect, useRef, useState } from "react";
 import { Bot } from "lucide-react";
 import { useT } from "../i18n";
@@ -64,8 +57,6 @@ export default function ModelMenu({ onOpenSettings, side = "top" }: { onOpenSett
   const isApi = isApiBackendId(backend);
   const apiStatus = isApi ? llm[backend] : undefined;
   const model = s.claude_model || "sonnet";
-  const reviewModel = s.claude_review_model || "haiku";
-  const withReviewer = (s.judge_roles || "editor+reviewer").includes("reviewer");
 
   // codex 沒被選到就不去探它（每次探都是開一個 process）；打開選單時補一次，
   // 這樣「切過去之前先看得到裝了沒」。
@@ -168,21 +159,9 @@ export default function ModelMenu({ onOpenSettings, side = "top" }: { onOpenSett
           ) : (
             <div className="mt-1.5 space-y-1">
               <label className="flex items-center gap-2 px-0.5">
-                <span className="w-16 shrink-0 text-fg/55">{t("判讀")}</span>
+                <span className="w-16 shrink-0 text-fg/55">{t("模型")}</span>
                 <span className="flex-1 min-w-0">
                   <Select value={model} onChange={(e) => void save({ claude_model: e.target.value })}>
-                    {MODELS.map((m) => (
-                      <option key={m} value={m}>
-                        {m}
-                      </option>
-                    ))}
-                  </Select>
-                </span>
-              </label>
-              <label className="flex items-center gap-2 px-0.5" title={withReviewer ? undefined : t("目前只跑剪輯一個 agent，審核模型用不到。")}>
-                <span className="w-16 shrink-0 text-fg/55">{t("審核")}</span>
-                <span className="flex-1 min-w-0">
-                  <Select value={reviewModel} disabled={!withReviewer} onChange={(e) => void save({ claude_review_model: e.target.value })}>
                     {MODELS.map((m) => (
                       <option key={m} value={m}>
                         {m}
@@ -200,13 +179,6 @@ export default function ModelMenu({ onOpenSettings, side = "top" }: { onOpenSett
               setOpen(false);
               onOpenSettings();
             }}
-            title={
-              isCodex
-                ? t("AI 助手不受這裡影響 —— 它要透過 App 的 MCP server 操作剪輯，一律走 claude。")
-                : isApi
-                  ? t("判讀、審核、節目筆記與 AI 助手都走這個 API；助手的工具直接接 App 內建的 MCP。")
-                  : t("判讀、審核、節目筆記與 AI 助手都吃這裡的設定。")
-            }
             className="mt-1 w-full h-7 rounded-sm text-fg/60 hover:bg-fg/5 hover:text-fg/85"
           >
             {t("更多 AI 設定…")}

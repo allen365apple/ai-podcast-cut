@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 00:06（台北時間）
+// 最後更新：2026-12-26 00:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增「沒有工作在跑」的條件，工作開始與結束時更新按鈕
+// 修改摘要：提示文字改成沒有逐字稿 / 先選一段
 import { useDecisions } from "../store/decisions";
 import { useJobs } from "../store/jobs";
 import { useProject } from "../store/project";
@@ -28,7 +28,7 @@ export function needsAnalysis(): Enabled {
   if (!m.ok) return m;
   const st = useProject.getState();
   const media = st.media.find((x) => x.id === st.activeMediaId);
-  return media?.analysis === "ready" ? OK : { ok: false, why: "先完成分析" };
+  return media?.analysis === "ready" ? OK : { ok: false, why: "還沒有逐字稿" };
 }
 
 export function needsNotAnalyzing(): Enabled {
@@ -36,13 +36,13 @@ export function needsNotAnalyzing(): Enabled {
   if (!m.ok) return m;
   const st = useProject.getState();
   const media = st.media.find((x) => x.id === st.activeMediaId);
-  return media?.analysis === "analyzing" ? { ok: false, why: "分析進行中" } : OK;
+  return media?.analysis === "analyzing" ? { ok: false, why: "正在辨識" } : OK;
 }
 
 export function needsSelection(): Enabled {
   const m = needsMedia();
   if (!m.ok) return m;
-  return useTimeline.getState().selection ? OK : { ok: false, why: "先在波形上選一段" };
+  return useTimeline.getState().selection ? OK : { ok: false, why: "先選一段" };
 }
 
 export function needsTwoMedia(): Enabled {

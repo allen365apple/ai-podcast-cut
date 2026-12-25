@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 00:04（台北時間）
+// 最後更新：2026-12-26 00:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：切換視窗之後回到剛才的播放線
+// 修改摘要：只剩一種介面，拿掉簡易模式與審核入口
 import { useEffect } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { api, errMessage } from "./api";
@@ -14,10 +14,8 @@ import { enrichAnalysis } from "./pipeline/persist";
 import AudioPlayer from "./preview/AudioPlayer";
 import DialogHost from "./shell/DialogHost";
 import ProShell from "./shell/ProShell";
-import SimpleShell from "./shell/SimpleShell";
 import { useAssistant } from "./store/assistant";
 import { useAssistantChat } from "./store/assistantChat";
-import { useDecisions } from "./store/decisions";
 import { defaultAggressiveness, selectActiveMedia, useProject } from "./store/project";
 import { useSettings } from "./store/settings";
 import { useUi } from "./store/ui";
@@ -50,11 +48,9 @@ function hideBootSplash(): void {
 
 /**
  * App 根：啟動效果 + 選一個殼。所有「動作」在 commands/（指令註冊表），所有對話框在 DialogHost。
- * 簡易 / 專業是同一套指令、同一個 Workspace 的兩種組合（SimpleShell / ProShell）。
  */
 export default function App() {
   const active = useProject(selectActiveMedia);
-  const mode = useUi((s) => s.mode);
 
   // 指令註冊表 + 反應性訂閱（冪等，StrictMode 跑兩次沒關係）
   useEffect(() => installCommands(), []);
@@ -80,7 +76,7 @@ export default function App() {
     // 直接 remove() 的話，開場動畫在快的機器上只會閃一下就不見（等於白做），
     // 所以從網頁開始算至少讓它待滿 SPLASH_MIN_MS 再淡出；減少動態偏好時不等。
     hideBootSplash();
-    // dev 煙霧測試：AICUT_DEV_OPEN=<音檔> [AICUT_DEV_ANALYZE=1 AICUT_DEV_REVIEW=1 …] npm run tauri dev
+    // dev 煙霧測試：AICUT_DEV_OPEN=<音檔> [AICUT_DEV_ANALYZE=1 …] npm run tauri dev
     void (async () => {
       if (devAutoOpened) return; // React StrictMode 會跑兩次 effect
       devAutoOpened = true;
@@ -100,7 +96,6 @@ export default function App() {
             await runRender(id, { format: "mp3", outPath: defaultOutPath(m, "mp3", null), leveling: true, targetLufs: -16 }).catch(log("render"));
           }
         }
-        if (await api.devEnv("AICUT_DEV_REVIEW").catch(() => null)) useDecisions.getState().setReviewing(true);
         const ask = await api.devEnv("AICUT_DEV_ASK").catch(() => null);
         if (ask) {
           useAssistant.getState().setOpen(true);
@@ -178,13 +173,13 @@ export default function App() {
     return () => un?.();
   }, []);
 
-  // 快捷鍵：絕大多數由指令註冊表派發；只有 JKL 與方向鍵手寫。簡易模式只放行 simple 指令。
-  useEffect(() => installHotkeys({ shuttle: A.shuttle, nudge: A.nudge, simpleOnly: () => useUi.getState().mode === "simple" }), []);
+  // 快捷鍵：絕大多數由指令註冊表派發；只有 JKL 與方向鍵手寫。
+  useEffect(() => installHotkeys({ shuttle: A.shuttle, nudge: A.nudge }), []);
 
   return (
     <div className="h-full flex flex-col">
       <AudioPlayer path={active?.path ?? null} />
-      {mode === "simple" ? <SimpleShell /> : <ProShell />}
+      <ProShell />
       <DialogHost />
       <UiHost />
       <TooltipHost />
