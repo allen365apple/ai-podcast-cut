@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:07（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：瀏覽器版的暫存檔顯示「已自動暫存」
 import { useEffect } from "react";
 import { APP_NAME } from "../brand";
 import { useT } from "../i18n";
@@ -9,6 +12,7 @@ import { useSettings } from "../store/settings";
 import { formatMs } from "../time";
 import { openSettings } from "../commands/appActions";
 import type { UiMode } from "../store/ui";
+import { isDraftPath } from "../web/session";
 
 function Dot({ ok, warn }: { ok: boolean; warn?: boolean }) {
   return <span className={`inline-block w-1.5 h-1.5 rounded-full ${ok ? (warn ? "bg-warning" : "bg-success") : "bg-danger"}`} aria-hidden />;
@@ -52,8 +56,8 @@ ${ffmpegSourceLabel(ffmpeg.source)}：${ffmpeg.ffmpeg_path}` : t("找不到 ffmp
       <span className="mono shrink-0 text-fg/60">{formatMs(currentMs)}</span>
       <span className="ml-auto flex items-center gap-1.5 min-w-0">
         <Dot ok={!dirty} warn={false} />
-        <span className="shrink-0">{dirty ? t("未儲存") : t("已儲存")}</span>
-        {path && (
+        <span className="shrink-0">{dirty ? t("未儲存") : isDraftPath(path) ? t("已自動暫存（按 Ctrl+S 存成專案檔）") : t("已儲存")}</span>
+        {path && !isDraftPath(path) && (
           <span className="truncate text-fg/30" title={path}>
             {path}
           </span>

@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:12（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：存檔途中做的修改不再被當成已存；loadFrom 可以先清掉記憶體裡的舊內容
 import { create } from "zustand";
 import { useSettings } from "./settings";
 import { api, type MediaProbe } from "../api";
@@ -40,7 +43,8 @@ interface ProjectStore {
   setLeveling: (v: boolean) => void;
   markDirty: () => void;
   newProject: () => void;
-  loadFrom: (path: string) => Promise<ProjectFileV1>;
+  /** `onParsed` 在新內容套用之前呼叫：呼叫端要先清掉同一個媒體還留在記憶體裡的舊剪輯。 */
+  loadFrom: (path: string, onParsed?: (f: ProjectFileV1) => void) => Promise<ProjectFileV1>;
   saveTo: (path?: string, enrich?: (analysis: Record<string, MediaAnalysisV1>) => Record<string, MediaAnalysisV1>) => Promise<string>;
 }
 
@@ -58,6 +62,10 @@ export function defaultAggressiveness(): number {
   const v = useSettings.getState().s.default_aggressiveness;
   return Number.isFinite(v) ? Math.max(0, Math.min(100, Math.round(v))) : 50;
 }
+
+let saving = 0;
+/** 正在寫專案檔（這時離開頁面可能會寫到一半）。 */
+export const isSaving = (): boolean => saving > 0;
 
 export const useProject = create<ProjectStore>((set, get) => ({
   path: null,
@@ -121,9 +129,10 @@ export const useProject = create<ProjectStore>((set, get) => ({
     // **完全沒有作用** —— 使用者拉了它，每一個新專案還是 50。
     set({ path: null, dirty: false, createdAt: null, media: [], activeMediaId: null, analysis: {}, aggressiveness: defaultAggressiveness(), targetLufs: -16, leveling: true }),
 
-  loadFrom: async (path) => {
+  loadFrom: async (path, onParsed) => {
     const doc = await api.projectLoad(path);
     const f = parseProjectFile(doc);
+    onParsed?.(f);
     set({
       path,
       dirty: false,
@@ -148,8 +157,19 @@ export const useProject = create<ProjectStore>((set, get) => ({
       { name: APP_NAME, version: __APP_VERSION__ },
       s.createdAt ? { createdAt: s.createdAt } : null,
     );
-    await api.projectSave(target, doc);
-    set({ path: target, dirty: false, createdAt: doc.createdAt, analysis });
+    // dirty 要在寫檔**之前**清掉：寫檔期間又改了東西的話它會再變成 true、再存一次。
+    // 等寫完才清，那段時間的修改就會被當成已經存好。
+    set({ dirty: false, analysis });
+    saving++;
+    try {
+      await api.projectSave(target, doc);
+    } catch (e) {
+      set({ dirty: true });
+      throw e;
+    } finally {
+      saving--;
+    }
+    set({ path: target, createdAt: doc.createdAt });
     return target;
   },
 }));

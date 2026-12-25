@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:27（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：播放線改成紅色並貫穿所有軌道；畫出入點與出點
 import { useEffect, useRef } from "react";
 import type WaveSurfer from "wavesurfer.js";
 import { getPlayer } from "../preview/playerRef";
@@ -17,7 +20,7 @@ function cssRgb(varName: string, alpha = 1): string {
  * ② 它的位置來自 `media.duration`，而我們用 ffprobe 的時長餵 wavesurfer，兩者不一致時會出現兩條線；
  * ③ 沒有辦法畫選取播放的起訖旗標。
  *
- * 這層是 z-[3] 的 canvas，畫在 region 之上，只畫可視範圍，並負責 followMode="page" 的翻頁跟隨。
+ * 這層是 z-[6] 的 canvas，畫在 region 之上，只畫可視範圍，並負責 followMode="page" 的翻頁跟隨。
  * 播放中走共用 ticker 的最後一個 priority（跳播已經把位置修好才輪到畫）；暫停時只在
  * 捲動 / 縮放 / seek 時重畫。
  */
@@ -33,6 +36,8 @@ export default function PlayheadOverlay({ ws, height }: { ws: WaveSurfer | null;
   const followMode = usePlayback((s) => s.followMode);
   const pxPerSec = useTimeline((s) => s.pxPerSec);
   const fit = useTimeline((s) => s.fitPxPerSec);
+  const inMs = useTimeline((s) => s.selection?.startMs ?? s.pendingIn);
+  const outMs = useTimeline((s) => s.selection?.endMs ?? s.pendingOut);
 
   // 拖曳（拉選取 / 拖捲軸）期間不自動翻頁，否則手一按畫面就跑掉。
   useEffect(() => {
@@ -126,24 +131,48 @@ export default function PlayheadOverlay({ ws, height }: { ws: WaveSurfer | null;
         }
       }
 
+      // 入點 / 出點：只標了一端也要看得到，否則按了 I 畫面上什麼都沒有
+      for (const [mark, dir] of [
+        [inMs, 1],
+        [outMs, -1],
+      ] as const) {
+        if (mark == null) continue;
+        const mx = playheadX(mark, px, scroll);
+        if (!isVisibleX(mx, w, 12)) continue;
+        const x = Math.round(mx) + 0.5;
+        ctx.strokeStyle = cssRgb("--c-fg", 0.9);
+        ctx.fillStyle = cssRgb("--c-fg", 0.9);
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, h);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(x, 2);
+        ctx.lineTo(x + dir * 9, 8);
+        ctx.lineTo(x, 14);
+        ctx.closePath();
+        ctx.fill();
+      }
+
       const hx = playheadX(ms, px, scroll);
       if (!isVisibleX(hx, w)) return;
       const x = Math.round(hx) + 0.5;
-      // 拍線也是 accent 色，所以播放線要靠「深色暈圈 + 2px 亮線 + 上下把手」三件事才分得出來。
+      // 播放線：深色暈圈 + 2px 紅線 + 上下把手，跟拍線與滑鼠 hover 線分得開。
       ctx.strokeStyle = cssRgb("--c-app", 0.92);
-      ctx.lineWidth = 6;
+      ctx.lineWidth = 4;
       ctx.beginPath();
       ctx.moveTo(x, 0);
       ctx.lineTo(x, h);
       ctx.stroke();
-      ctx.strokeStyle = cssRgb("--c-accent", 1);
+      ctx.strokeStyle = cssRgb("--c-playhead", 1);
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(x, 0);
       ctx.lineTo(x, h);
       ctx.stroke();
       // 上下三角把手（一眼分辨播放線 / 拍線 / 滑鼠 hover 線）
-      ctx.fillStyle = cssRgb("--c-accent", 1);
+      ctx.fillStyle = cssRgb("--c-playhead", 1);
       for (const [tipY, baseY] of [
         [9, 0],
         [h - 9, h],
@@ -174,7 +203,7 @@ export default function PlayheadOverlay({ ws, height }: { ws: WaveSurfer | null;
       unTick?.();
       scheduleRef.current = null;
     };
-  }, [ws, height, pxPerSec, fit, playing, followMode, preview]);
+  }, [ws, height, pxPerSec, fit, playing, followMode, preview, inMs, outMs]);
 
   // 暫停時（seek / scrub）也要跟著動。
   useEffect(() => {
@@ -182,5 +211,5 @@ export default function PlayheadOverlay({ ws, height }: { ws: WaveSurfer | null;
   }, [currentMs, playing]);
 
   if (!ws) return null;
-  return <canvas ref={ref} className="absolute inset-0 pointer-events-none z-[3]" aria-hidden />;
+  return <canvas ref={ref} className="absolute inset-0 pointer-events-none z-[6]" aria-hidden />;
 }

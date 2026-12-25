@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:20（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：快捷鍵改用新的顯示函式
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import { rank, type Searchable } from "../commands/fuzzy";
@@ -68,7 +71,7 @@ export default function CommandPalette({ onClose, query: initial = "" }: { onClo
         (e.parent ? `${commandLabel(e.parent)} › ` : "") + commandLabel(e.cmd),
         e.cmd.title,
         ...(e.cmd.keywords ?? []),
-        ...(e.cmd.shortcuts ?? []).map(formatShortcut),
+        ...(e.cmd.shortcuts ?? []).map((x) => formatShortcut(x)),
       ],
     }));
     const ranked = rank(q, items);

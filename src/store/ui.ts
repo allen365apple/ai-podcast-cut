@@ -1,6 +1,10 @@
+// 最後更新：2026-12-25 22:30（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：瀏覽器版第一次打開就是專業模式
 // 介面外觀狀態（右側欄分頁 / 寬度 / 密度）。存 localStorage —— 這些是「習慣」，
 // 不是專案內容，不該進專案檔、也不該跟著檔案走。
 import { create } from "zustand";
+import { isWeb } from "../web/env";
 
 export type RailTab = "decisions" | "index" | "history" | "assistant" | "verify";
 export type Density = "compact" | "normal" | "comfortable";
@@ -56,9 +60,18 @@ export function parsePersisted(raw: string | null): Persisted {
   }
 }
 
+const WEB_PRO_KEY = "aicut:web:pro";
+
 function load(): Persisted {
   try {
-    return parsePersisted(localStorage.getItem(KEY));
+    const p = parsePersisted(localStorage.getItem(KEY));
+    // 瀏覽器版是拿來取代剪輯軟體的：第一次一律進專業模式，之後照使用者自己的選擇
+    if (isWeb() && !localStorage.getItem(WEB_PRO_KEY)) {
+      localStorage.setItem(WEB_PRO_KEY, "1");
+      p.mode = "pro";
+      save(p);
+    }
+    return p;
   } catch {
     return DEFAULTS;
   }

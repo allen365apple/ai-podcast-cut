@@ -1,5 +1,9 @@
+// 最後更新：2026-12-25 22:23（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：測試空白鍵從播放線播、點哪裡就到哪裡
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isRangePlaying, lastRangeStop, playRange, setPlayer, stopRange } from "./playerRef";
+import { isRangePlaying, jumpTo, lastRangeStop, playRange, setPlayer, stopRange, togglePlayback } from "./playerRef";
+import { useTimeline } from "../store/timeline";
 import { bindGainTarget, currentGain, __resetGains } from "./previewGain";
 import { __setScheduler } from "./ticker";
 
@@ -178,5 +182,53 @@ describe("playRange", () => {
     setPlayer(null);
     expect(() => playRange(0, 1000, { skip: false })()).not.toThrow();
     expect(isRangePlaying()).toBe(false);
+  });
+});
+
+describe("跟 DaVinci Resolve 一樣的播放", () => {
+  let el: ReturnType<typeof fakeAudio>;
+  beforeEach(() => {
+    fakeTicker();
+    el = fakeAudio();
+    setPlayer(el as unknown as HTMLAudioElement);
+    useTimeline.setState({ selection: { startMs: 10_000, endMs: 20_000 }, loopSelection: false });
+  });
+  afterEach(() => {
+    stopRange();
+    setPlayer(null);
+    useTimeline.setState({ selection: null, loopSelection: false });
+    __resetGains();
+  });
+
+  it("標了入出點，空白鍵還是從播放線開始", () => {
+    el.currentTime = 3;
+    togglePlayback();
+    expect(el.paused).toBe(false);
+    expect(el.currentTime).toBe(3);
+    expect(isRangePlaying()).toBe(false);
+    togglePlayback();
+    expect(el.paused).toBe(true);
+  });
+
+  it("開著循環才會繞著選取播", () => {
+    useTimeline.setState({ loopSelection: true });
+    el.currentTime = 3;
+    togglePlayback();
+    expect(el.currentTime).toBe(10);
+    expect(isRangePlaying()).toBe(true);
+  });
+
+  it("只在播某一段的時候點別的地方：從那裡接著播，不會停掉", () => {
+    playRange(10_000, 20_000, { skip: false });
+    jumpTo(40_000);
+    expect(isRangePlaying()).toBe(false);
+    expect(el.currentTime).toBe(40);
+    expect(el.paused).toBe(false);
+  });
+
+  it("暫停時點一下只移動，不會自己播", () => {
+    jumpTo(40_000);
+    expect(el.currentTime).toBe(40);
+    expect(el.paused).toBe(true);
   });
 });

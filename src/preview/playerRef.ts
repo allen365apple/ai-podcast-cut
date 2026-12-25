@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:19（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：空白鍵從播放線開始播；新增點哪裡就到哪裡的 jumpTo 與前後試聽
 // 單一 <audio> 元素的全域參考：讓快捷鍵 / 工具 / 時間軸不必透過 React 樹就能控制播放。
 import { usePlayback } from "../store/playback";
 import { useTimeline } from "../store/timeline";
@@ -60,24 +63,30 @@ export function stopRange() {
 }
 
 /**
- * 「播放」這個動作的唯一定義：有時間選取就播那一段，而且**一律從選取起點開始**；
- * 沒有選取才是一般的播放 / 暫停。已經在播同一段就停（再按一次＝停）。
+ * 「播放」這個動作的唯一定義（Space 與播放鈕共用）：**從播放線開始播**，再按一次停。
  *
- * 為什麼要抽出來：本來只有 Space 有這個行為（App.tsx 的 spaceKey），工具列的播放鈕卻直接
- * 呼叫 togglePlay()，所以拖好一段、播放線落在段落中間時按鈕會從中間開始播，跟 Space 不一樣。
- * 中文輸入法下字母鍵不會產生 keydown，很多人只能點按鈕 —— 兩條路徑必須是同一個行為。
+ * 跟 DaVinci Resolve 一樣，標了入 / 出點也不會改變起播的位置 —— 點到哪裡就從哪裡播。
+ * 要只聽入點到出點用「播放選取」（Alt+/）；開著循環時才會繞著選取播。
  */
-export function togglePlaySelectionAware() {
+export function togglePlayback() {
   const tl = useTimeline.getState();
-  if (tl.selection && el) {
-    const pv = usePlayback.getState().preview;
-    const onThisSelection =
-      isRangePlaying() && !!pv && pv.startMs === tl.selection.startMs && pv.endMs === tl.selection.endMs;
-    if (onThisSelection) stopRange();
-    else playRange(tl.selection.startMs, tl.selection.endMs, { skip: false, loop: tl.loopSelection });
-    return;
-  }
-  togglePlay();
+  if (isRangePlaying()) stopRange();
+  else if (el?.paused && tl.loopSelection && tl.selection) playRange(tl.selection.startMs, tl.selection.endMs, { skip: false, loop: true });
+  else togglePlay();
+}
+
+/** 點時間軸：播放線就到那裡。正在播就從那裡接著播，包含原本只在播某一段的時候。 */
+export function jumpTo(ms: number) {
+  const ranged = isRangePlaying();
+  if (ranged) stopRange();
+  seekTo(ms);
+  if (ranged) togglePlay();
+}
+
+/** 聽播放線前後各 2 秒的接法，播完回到原位（Resolve 的「/」）。 */
+export function playAround(aroundMs = 2000) {
+  const at = usePlayback.getState().currentMs;
+  playRange(Math.max(0, at - aroundMs), at + aroundMs, { skip: true, onEnd: () => seekTo(at) });
 }
 
 export interface PlayRangeOptions {

@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:23（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：測試注音輸入法下的快捷鍵與 Mac 顯示
 import { describe, expect, it } from "vitest";
 import { chordKey, chordOf, formatShortcut, parseShortcut, sameChord } from "./shortcut";
 
@@ -68,5 +71,31 @@ describe("formatShortcut", () => {
     expect(formatShortcut("Alt+ArrowLeft")).toBe("Alt+←");
     expect(formatShortcut("Ctrl+=")).toBe("Ctrl+=");
     expect(formatShortcut("F1")).toBe("F1");
+  });
+});
+
+describe("Mac 鍵盤", () => {
+  const ev = (key: string, code: string, m: Partial<Record<"metaKey" | "shiftKey" | "altKey", boolean>>) =>
+    ({ key, code, isComposing: false, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...m });
+
+  it("⌘⇧[ 與 ⌘⇧]：Shift 之後的字元是 { }", () => {
+    expect(chordKey(chordOf(ev("{", "BracketLeft", { metaKey: true, shiftKey: true })))).toBe(chordKey(parseShortcut("Ctrl+Shift+[")));
+    expect(chordKey(chordOf(ev("}", "BracketRight", { metaKey: true, shiftKey: true })))).toBe(chordKey(parseShortcut("Ctrl+Shift+]")));
+  });
+
+  it("Option 會把字母變成符號，改看實體鍵", () => {
+    expect(chordKey(chordOf(ev("µ", "KeyM", { altKey: true })))).toBe(chordKey(parseShortcut("Alt+M")));
+    expect(chordKey(chordOf(ev("“", "BracketLeft", { altKey: true })))).toBe(chordKey(parseShortcut("Alt+[")));
+  });
+
+  it("注音輸入法給的是注音字元，也要認得", () => {
+    expect(chordKey(chordOf(ev("ㄛ", "KeyI", {})))).toBe(chordKey(parseShortcut("I")));
+    expect(chordKey(chordOf(ev("Dead", "KeyI", { altKey: true })))).toBe(chordKey(parseShortcut("Alt+I")));
+    expect(chordKey(chordOf(ev("÷", "Slash", { altKey: true })))).toBe(chordKey(parseShortcut("Alt+/")));
+  });
+
+  it("顯示成 Mac 的符號", () => {
+    expect(formatShortcut("Ctrl+Shift+[", true)).toBe("⇧⌘[");
+    expect(formatShortcut("Alt+/", true)).toBe("⌥/");
   });
 });

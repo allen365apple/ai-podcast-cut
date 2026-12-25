@@ -1,12 +1,17 @@
+// 最後更新：2026-12-25 22:20（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：新增播放線前後的編輯點導覽
 // 刀片與修剪的動作層：把 analysis/edl/trim.ts 的算術接到 store。
 // 與 selectionActions 一樣不經 React 樹，讓快捷鍵、右鍵選單、修剪把手、MCP 工具共用同一套語意。
 import { effectId } from "../analysis/effects";
 import type { Edl } from "../analysis/edl/build";
 import { isArrangementSeam } from "../analysis/edl/map";
 import { canSplitAt } from "../analysis/edl/split";
-import { planSplitRipple, planTrim, type TrimCandidate, type TrimMode, type TrimSide } from "../analysis/edl/trim";
+import { MIN_REMOVAL_MS, planSplitRipple, planTrim, type TrimCandidate, type TrimMode, type TrimSide } from "../analysis/edl/trim";
 import { edlFor } from "../pipeline/rules";
+import { isActiveState } from "../analysis/types";
 import { useDecisions } from "../store/decisions";
+import { jumpTo } from "../preview/playerRef";
 import { usePlayback } from "../store/playback";
 import { useProject } from "../store/project";
 import { useTimeline } from "../store/timeline";
@@ -96,6 +101,63 @@ export function bladeAt(ms: number, opts: BladeOptions = {}): boolean | null {
 
 export function bladeAtPlayhead(opts: BladeOptions = {}): boolean | null {
   return bladeAt(usePlayback.getState().currentMs, opts);
+}
+
+/**
+ * 播放線這一側要剪掉的範圍：到最近的一個編輯點為止（刀片切點、手動剪除的邊緣、檔案頭尾）。
+ *
+ * 規則自動剪掉的贅字不算編輯點 —— 一集有上千個，算進去的話每次只會剪到前一個「呃」。
+ */
+export function editPointRange(atMs: number, side: "before" | "after", points: number[], durationMs: number): { startMs: number; endMs: number } | null {
+  const all = [0, durationMs, ...points].filter((p) => p >= 0 && p <= durationMs);
+  const edge = side === "before" ? Math.max(...all.filter((p) => p <= atMs)) : Math.min(...all.filter((p) => p >= atMs));
+  if (!Number.isFinite(edge) || Math.abs(edge - atMs) < MIN_REMOVAL_MS) return null;
+  return side === "before" ? { startMs: edge, endMs: atMs } : { startMs: atMs, endMs: edge };
+}
+
+/** 這個媒體的編輯點：刀片切點與手動剪除的邊緣。 */
+function editPoints(mediaId: string) {
+  const d = useDecisions.getState();
+  const cuts = (d.candidates[mediaId] ?? []).filter((x) => x.kind === "manual" && isActiveState(d.decisions[mediaId]?.[x.id]?.state));
+  return { cuts, points: [...(d.splits[mediaId] ?? []).map((s) => s.ms), ...cuts.flatMap((x) => [x.startMs, x.endMs])] };
+}
+
+/** 往前 / 往後跳到最近的編輯點；沒有就到檔案頭 / 尾。 */
+export function stepEditPoint(dir: 1 | -1): void {
+  const c = mediaCtx();
+  if (!c?.durationMs) return;
+  const cur = usePlayback.getState().currentMs;
+  const { points } = editPoints(c.mediaId);
+  jumpTo(dir > 0 ? Math.min(c.durationMs, ...points.filter((p) => p > cur + 5)) : Math.max(0, ...points.filter((p) => p < cur - 5)));
+}
+
+/** 選取 ms 所在的那一段（兩個編輯點之間），接著按 Delete 就剪掉。整個檔案都還沒切過就不選。 */
+export function selectSegmentAt(ms: number): boolean {
+  const c = mediaCtx();
+  if (!c?.durationMs) return false;
+  const { points } = editPoints(c.mediaId);
+  if (!points.length) return false;
+  const all = [0, c.durationMs, ...points];
+  const startMs = Math.max(...all.filter((p) => p <= ms));
+  const endMs = Math.min(...all.filter((p) => p > ms));
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return false;
+  useTimeline.getState().setSelection({ startMs, endMs });
+  return true;
+}
+
+/** 剪掉播放線到上一刀（before）或下一刀（after）之間的內容，後面自動接上。沒有東西可剪回 null。 */
+export function cutToEditPoint(side: "before" | "after"): string | null {
+  const c = mediaCtx();
+  if (!c?.durationMs) return null;
+  const { cuts, points } = editPoints(c.mediaId);
+  const at = useTimeline.getState().snapMs(usePlayback.getState().currentMs);
+  // 已經在剪掉的範圍裡面：再剪一次不會有任何改變
+  if (cuts.some((x) => x.startMs < at && at < x.endMs)) return null;
+  const r = editPointRange(at, side, points, c.durationMs);
+  if (!r) return null;
+  const range = `${formatMs(r.startMs, { millis: false })}–${formatMs(r.endMs, { millis: false })}`;
+  const words = wordIdsInRange(c.transcript, r.startMs, r.endMs);
+  return useDecisions.getState().addManualCut(c.mediaId, r.startMs, r.endMs, words, `手動剪除 ${range}`);
 }
 
 /**

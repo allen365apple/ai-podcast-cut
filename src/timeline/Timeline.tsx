@@ -1,17 +1,20 @@
+// 最後更新：2026-12-25 22:30（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：比照 DaVinci Resolve：時間尺、字幕軌、綠色波形、軌道名稱；點哪裡播放線就到哪裡
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import WaveSurfer from "wavesurfer.js";
 import RegionsPlugin, { type Region } from "wavesurfer.js/dist/plugins/regions.esm.js";
-import TimelinePlugin from "wavesurfer.js/dist/plugins/timeline.esm.js";
 import HoverPlugin from "wavesurfer.js/dist/plugins/hover.esm.js";
 import { effectLabel, isGainEffect, type AudioEffect } from "../analysis/effects";
 import type { Edl } from "../analysis/edl/build";
 import type { Overlay } from "../analysis/overlays";
 import { wavesurferPeaks, type LocalAnalysis } from "../analysis/peaks";
-import { isActiveState, type Candidate, type CandidateKind, type DecisionMap, type Marker } from "../analysis/types";
-import { getPlayer } from "../preview/playerRef";
+import { isActiveState, type Candidate, type CandidateKind, type DecisionMap, type Marker, type Transcript } from "../analysis/types";
+import { getPlayer, jumpTo } from "../preview/playerRef";
 import { setSkimSource, skimTo, stopSkim } from "../preview/skimPlayer";
 import { usePlayback } from "../store/playback";
 import { useProject } from "../store/project";
+import { selectSegmentAt } from "./trimActions";
 import { useTimeline } from "../store/timeline";
 import { useT } from "../i18n";
 import { useTheme } from "../theme";
@@ -22,15 +25,19 @@ import PlayheadOverlay from "./PlayheadOverlay";
 import MarkerOverlay from "./MarkerOverlay";
 import SpeakerRibbon from "./SpeakerRibbon";
 import SnapIndicator from "./SnapIndicator";
-import OverlayLanes from "./OverlayLanes";
+import OverlayLanes, { LANE_H } from "./OverlayLanes";
 import SpectrogramLayer from "./SpectrogramLayer";
+import TimelineHead from "./TimelineHead";
+import TrackHeaders from "./TrackHeaders";
 import TrimHandles from "./TrimHandles";
 import type { SeamInfo } from "./trimActions";
 import TimelinePlaceholder from "./TimelinePlaceholder";
 
-/** 時間尺高度（TimelinePlugin，插在波形上方）。 */
-export const RULER_H = 18;
+/** 時間尺與字幕軌的高度（TimelineHead，在波形上方）。 */
+const RULER_H = 20;
+const CAPTION_H = 26;
 const SEL_ID = "__sel";
+const DENSE_PX_PER_SEC = 12;
 
 function cssTriple(varName: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(varName).trim() || "248 248 242";
@@ -54,12 +61,14 @@ const KIND_VAR: Record<CandidateKind, string> = {
 
 function regionColor(c: Candidate, decisions: DecisionMap, selected: boolean): string {
   const st = decisions[c.id]?.state ?? "pending";
+  // 已經剪掉的：綠色片段上看起來就是一個缺口
+  if (isActiveState(st) && !selected) return cssRgb("--c-well", 0.82);
   const alpha = selected ? 0.34 : isActiveState(st) ? 0.36 : st === "pending" ? 0.14 : 0.04;
   return cssRgb(KIND_VAR[c.kind], alpha);
 }
 
 /** 狀態樣式直接寫在 region 元素上（regions 在 shadow DOM，CSS 進不去）：active 邊線、pending 虛框、rejected 淡出、選取內陰影。 */
-function styleRegion(r: Region, c: Candidate, decisions: DecisionMap, selected: boolean, interactive: boolean) {
+function styleRegion(r: Region, c: Candidate, decisions: DecisionMap, selected: boolean, interactive: boolean, dense: boolean) {
   const el = r.element;
   if (!el) return;
   const st = decisions[c.id]?.state ?? "pending";
@@ -70,7 +79,9 @@ function styleRegion(r: Region, c: Candidate, decisions: DecisionMap, selected: 
   el.style.outlineOffset = "";
   el.style.opacity = "";
   el.style.boxShadow = "";
-  if (isActiveState(st)) {
+  // 縮到看整集時一個贅字不到 1px，框線卻至少 1px —— 上千個框會把波形整片蓋掉
+  if (dense) el.style.opacity = st === "rejected" ? "0" : "";
+  else if (isActiveState(st)) {
     el.style.borderLeft = `1px solid ${kind}`;
     el.style.borderRight = `1px solid ${kind}`;
   } else if (st === "pending") {
@@ -171,6 +182,9 @@ export interface TimelineProps {
   markers: Marker[];
   /** 講者段落與名單（沒有講者標籤時給空的）。 */
   speakerTurns: SpeakerTurn[];
+  /** 專業模式：畫出字幕軌、配樂 / 音效軌與左邊的軌道名稱。 */
+  tracks: boolean;
+  transcript: Transcript | null;
   speakers: Speaker[];
   onMarkerMove: (id: string, ms: number) => void;
   onMarkerMenu: (marker: Marker, x: number, y: number) => void;
@@ -189,6 +203,16 @@ export interface TimelineProps {
 export default function Timeline(props: TimelineProps) {
   const { analysis, durationMs, height, candidates, decisions, selectedIds } = props;
   const boxRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const addingRef = useRef(false);
+  const addRegion = (regions: RegionsPlugin, o: Parameters<RegionsPlugin["addRegion"]>[0]): Region => {
+    addingRef.current = true;
+    try {
+      return regions.addRegion(o);
+    } finally {
+      addingRef.current = false;
+    }
+  };
   const wsRef = useRef<WaveSurfer | null>(null);
   const regionsRef = useRef<RegionsPlugin | null>(null);
   const regionMap = useRef(new Map<string, Region>());
@@ -204,30 +228,30 @@ export default function Timeline(props: TimelineProps) {
   const followMode = usePlayback((s) => s.followMode);
   const tool = useTimeline((s) => s.tool);
   const skim = useTimeline((s) => s.skim);
+  const dense = useTimeline((s) => (s.pxPerSec ?? s.fitPxPerSec) < DENSE_PX_PER_SEC);
   const playing = usePlayback((s) => s.playing);
   const selection = useTimeline((s) => s.selection);
   const viewMode = useTimeline((s) => s.viewMode);
-  const waveH = Math.max(40, height - 16 - RULER_H);
+  const captionH = props.tracks ? CAPTION_H : 0;
+  const lanesH = props.tracks ? LANE_H * 2 : 0;
+  const headH = RULER_H + captionH;
+  const waveH = Math.max(40, height - 16 - headH - lanesH);
+  const waveHRef = useRef(waveH);
+  waveHRef.current = waveH;
 
   // 建立 wavesurfer（analysis / 時長 / 主題變更時重建；重建時沿用縮放與播放位置）
   // useLayoutEffect：卸載時要在 React 移除 DOM 之前 destroy，否則 wavesurfer 的 removeChild 會丟例外
   useLayoutEffect(() => {
     const box = boxRef.current;
     const media = getPlayer();
-    if (!box || !analysis || !media) return;
+    const stage = stageRef.current;
+    if (!box || !stage || !analysis || !media) return;
     const durSec = Math.max(0.001, durationMs / 1000);
     const fitOf = () => Math.max(0.05, box.clientWidth / durSec);
     const tl = useTimeline.getState();
     tl.setFit(fitOf(), box.clientWidth);
 
     const regions = RegionsPlugin.create();
-    const ruler = TimelinePlugin.create({
-      height: RULER_H,
-      insertPosition: "beforebegin",
-      formatTimeCallback: (s) => formatMs(s * 1000, { millis: false }),
-      secondaryLabelOpacity: 0.35,
-      style: { color: cssRgb("--c-fg", 0.5), fontSize: "10px", fontFamily: "'JetBrains Mono Variable', ui-monospace, monospace" },
-    });
     const hover = HoverPlugin.create({
       lineColor: cssRgb("--c-accent", 0.7),
       lineWidth: 1,
@@ -241,9 +265,9 @@ export default function Timeline(props: TimelineProps) {
       media,
       peaks: wavesurferPeaks(analysis),
       duration: durSec,
-      height: Math.max(40, boxHeight(box) - RULER_H),
-      waveColor: cssRgb("--c-fg", 0.55),
-      progressColor: cssRgb("--c-fg", 0.72),
+      height: waveHRef.current,
+      waveColor: cssRgb("--c-clip-wave", 0.95),
+      progressColor: cssRgb("--c-clip-wave", 0.95),
       cursorColor: "transparent",
       // 內建 cursor 停用：它畫在 .wrapper 裡會被 region 色塊蓋住，而且位置取自 media.duration
       // （我們餵給 wavesurfer 的是 ffprobe 時長），兩者不一致時會出現兩條線。改由 PlayheadOverlay 畫。
@@ -259,7 +283,7 @@ export default function Timeline(props: TimelineProps) {
       dragToSeek: tl.tool === "seek",
       hideScrollbar: false,
       normalize: false,
-      plugins: [regions, ruler, hover],
+      plugins: [regions, hover],
     });
     wsRef.current = ws;
     setWsInstance(ws);
@@ -269,16 +293,21 @@ export default function Timeline(props: TimelineProps) {
     selRegionRef.current = null;
 
     regions.on("region-created", (r) => {
-      if (regionMap.current.has(r.id) || r.id.startsWith("fx:") || r === selRegionRef.current) return;
+      // 自己加的（候選 / 效果 / 選取）不是使用者拖出來的：addRegion 會在回傳之前就同步發這個事件
+      if (addingRef.current || regionMap.current.has(r.id) || r.id.startsWith("fx:") || r === selRegionRef.current) return;
       // 拖曳選取（enableDragSelection）或本元件 addRegion 產生的選取 region
       const prev = selRegionRef.current;
       if (prev && prev !== r) prev.remove();
       selRegionRef.current = r;
       styleSelection(r);
       useTimeline.getState().setSelection({ startMs: r.start * 1000, endMs: r.end * 1000 });
-      if (!useTimeline.getState().selection) {
+      const sel = useTimeline.getState().selection;
+      if (!sel) {
         selRegionRef.current = null;
         r.remove();
+      } else if (!usePlayback.getState().playing) {
+        // 剛用滑鼠拖出一段：播放線跟到開頭，按空白鍵就從這一段開始聽
+        jumpTo(sel.startMs);
       }
     });
     regions.on("region-updated", (r) => {
@@ -294,19 +323,19 @@ export default function Timeline(props: TimelineProps) {
     });
     regions.on("region-clicked", (r, e) => {
       e.stopPropagation();
-      if (r === selRegionRef.current || r.id.startsWith("fx:")) {
-        ws.setTime(r.start);
-        return;
-      }
-      if (regionMap.current.has(r.id)) {
-        cb.current.onSelect(r.id);
-        ws.setTime(r.start);
-      }
+      if (regionMap.current.has(r.id)) cb.current.onSelect(r.id);
+      // 點在色塊上也是「點哪裡到哪裡」，不跳回色塊開頭
+      const box = ws.getWrapper().getBoundingClientRect();
+      if (box.width > 0) jumpTo(((e.clientX - box.left) / box.width) * durSec * 1000);
     });
+    ws.on("click", (relX) => jumpTo(relX * durSec * 1000));
     regions.on("region-double-clicked", (r, e) => {
       e.stopPropagation();
       if (regionMap.current.has(r.id)) cb.current.onToggle(r.id);
     });
+
+    // 雙擊空白處：選取兩刀之間那一段（色塊的雙擊由上面的 region 事件處理，不會傳到這裡）
+    ws.on("dblclick", (relX) => void selectSegmentAt(relX * durSec * 1000));
 
     // store → wavesurfer：縮放（同步套用，wheel 錨定才算得準）與捲動請求
     const safeZoom = (px: number) => {
@@ -341,14 +370,14 @@ export default function Timeline(props: TimelineProps) {
         ws.setScroll(ws.getScroll() + (e.deltaX || e.deltaY));
       }
     };
-    box.addEventListener("wheel", onWheel, { passive: false });
+    stage.addEventListener("wheel", onWheel, { passive: false });
     const ro = new ResizeObserver(() => useTimeline.getState().setFit(fitOf(), box.clientWidth));
     ro.observe(box);
 
     return () => {
       ro.disconnect();
       unsub();
-      box.removeEventListener("wheel", onWheel);
+      stage.removeEventListener("wheel", onWheel);
       disableDragRef.current?.();
       disableDragRef.current = null;
       try {
@@ -391,7 +420,7 @@ export default function Timeline(props: TimelineProps) {
     box.style.cursor = tool === "select" ? "text" : "";
     for (const [id, r] of regionMap.current) {
       const c = candidates.find((x) => x.id === id);
-      if (c) styleRegion(r, c, decisions, selectedIds.includes(id), tool === "seek");
+      if (c) styleRegion(r, c, decisions, selectedIds.includes(id), tool === "seek", dense);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tool, analysis, themeId]);
@@ -411,10 +440,10 @@ export default function Timeline(props: TimelineProps) {
         r.setOptions({ color });
         if (Math.abs(r.start * 1000 - c.startMs) > 1 || Math.abs(r.end * 1000 - c.endMs) > 1) r.setOptions({ start: c.startMs / 1000, end: c.endMs / 1000 });
       } else {
-        r = regions.addRegion({ id: c.id, start: c.startMs / 1000, end: c.endMs / 1000, color, drag: false, resize: true });
+        r = addRegion(regions, { id: c.id, start: c.startMs / 1000, end: c.endMs / 1000, color, drag: false, resize: true });
         map.set(c.id, r);
       }
-      styleRegion(r, c, decisions, selected, useTimeline.getState().tool === "seek");
+      styleRegion(r, c, decisions, selected, useTimeline.getState().tool === "seek", dense);
     }
     for (const [id, r] of map) {
       if (!seen.has(id)) {
@@ -422,7 +451,7 @@ export default function Timeline(props: TimelineProps) {
         map.delete(id);
       }
     }
-  }, [analysis, candidates, decisions, selectedIds, themeId]);
+  }, [analysis, candidates, decisions, selectedIds, themeId, dense]);
 
   // 效果 → regions（可拖曳 / 拉邊界，帶標籤）
   useEffect(() => {
@@ -438,7 +467,7 @@ export default function Timeline(props: TimelineProps) {
         if (Math.abs(r.start * 1000 - e.startMs) > 1 || Math.abs(r.end * 1000 - e.endMs) > 1) r.setOptions({ start: e.startMs / 1000, end: e.endMs / 1000 });
         r.setOptions({ content: effectLabel(e) });
       } else {
-        r = regions.addRegion({ id: rid, start: e.startMs / 1000, end: e.endMs / 1000, color: "transparent", drag: true, resize: true, content: effectLabel(e) });
+        r = addRegion(regions, { id: rid, start: e.startMs / 1000, end: e.endMs / 1000, color: "transparent", drag: true, resize: true, content: effectLabel(e) });
         map.set(rid, r);
       }
       styleEffect(r, e);
@@ -466,6 +495,24 @@ export default function Timeline(props: TimelineProps) {
     const px = s.pxPerSec ?? s.fitPxPerSec;
     const x = clientX - box.getBoundingClientRect().left;
     return Math.max(0, Math.min(durationMs, ((ws.getScroll() + x) / px) * 1000));
+  };
+
+  // 時間尺：按下就到那裡，按住拖就是找位置（任何工具下都一樣）
+  const scrubFrom = (clientX: number) => {
+    const go = (x: number) => {
+      const ms = msAtClientX(x);
+      if (ms !== null) jumpTo(ms);
+    };
+    const move = (e: PointerEvent) => go(e.clientX);
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    go(clientX);
   };
 
   // 滑過就聽得到。正在播的時候不做 —— 那會變成兩個聲音疊在一起
@@ -514,7 +561,7 @@ export default function Timeline(props: TimelineProps) {
       if (Math.abs(cur.start - s) > 0.0005 || Math.abs(cur.end - e) > 0.0005) cur.setOptions({ start: s, end: e });
       return;
     }
-    const r = regions.addRegion({ id: SEL_ID, start: s, end: e, color: cssRgb("--c-accent", 0.18), drag: true, resize: true });
+    const r = addRegion(regions, { id: SEL_ID, start: s, end: e, color: cssRgb("--c-accent", 0.18), drag: true, resize: true });
     selRegionRef.current = r;
     styleSelection(r);
   }, [selection, analysis]);
@@ -526,15 +573,19 @@ export default function Timeline(props: TimelineProps) {
   }
   return (
     <div className="relative h-full px-2 py-2 overflow-hidden" style={{ height }}>
-      <div className="relative w-full h-full">
+      <div className="flex w-full h-full">
+      {props.tracks && <TrackHeaders rulerH={RULER_H} captionH={captionH} waveH={waveH} />}
+      <div ref={stageRef} className="relative flex-1 min-w-0 h-full overflow-hidden">
+        <TimelineHead ws={wsInstance} rulerH={RULER_H} captionH={captionH} transcript={props.transcript} onSeekStart={scrubFrom} msAt={msAtClientX} />
+        <div className="absolute inset-x-0" style={{ top: headH, height: waveH, background: "rgb(var(--c-clip))" }} />
         {/* 頻譜圖在波形底下（DOM 排前面）；spectrum 模式時波形用 CSS ::part 壓淡 */}
-        <SpectrogramLayer ws={wsInstance} mediaId={props.mediaId} top={RULER_H} height={waveH} />
-        <div ref={boxRef} className={`w-full h-full tl-view-${viewMode}`} onContextMenu={onContextMenu} onPointerMove={onPointerMove} onPointerLeave={stopSkim} />
-        <BeatGridOverlay ws={wsInstance} height={waveH + RULER_H} />
-        <TrimHandles ws={wsInstance} height={waveH + RULER_H} seams={props.seams} onOpenMenu={props.onSeamMenu} />
+        <SpectrogramLayer ws={wsInstance} mediaId={props.mediaId} top={headH} height={waveH} />
+        <div ref={boxRef} className={`absolute inset-x-0 tl-view-${viewMode}`} style={{ top: headH, height: waveH }} onContextMenu={onContextMenu} onPointerMove={onPointerMove} onPointerLeave={stopSkim} />
+        <BeatGridOverlay ws={wsInstance} height={waveH + headH} />
+        <TrimHandles ws={wsInstance} height={waveH + headH} seams={props.seams} onOpenMenu={props.onSeamMenu} />
         <MarkerOverlay ws={wsInstance} markers={props.markers} onMove={props.onMarkerMove} onMenu={props.onMarkerMenu} />
-        <SpeakerRibbon ws={wsInstance} turns={props.speakerTurns} speakers={props.speakers} top={RULER_H + waveH - 4} />
-        <SnapIndicator ws={wsInstance} height={waveH + RULER_H} />
+        <SpeakerRibbon ws={wsInstance} turns={props.speakerTurns} speakers={props.speakers} top={headH + waveH - 4} />
+        <SnapIndicator ws={wsInstance} height={waveH + headH} />
         <OverlayLanes
           ws={wsInstance}
           edl={props.edl}
@@ -542,8 +593,10 @@ export default function Timeline(props: TimelineProps) {
           nameOf={props.mediaNameOf}
           onChange={props.onOverlayChange}
           onMenu={props.onOverlayMenu}
+          hideLabels={props.tracks}
         />
-        <PlayheadOverlay ws={wsInstance} height={waveH + RULER_H} />
+        <PlayheadOverlay ws={wsInstance} height={waveH + headH + lanesH} />
+      </div>
       </div>
       {hint && (
         <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
@@ -555,6 +608,3 @@ export default function Timeline(props: TimelineProps) {
 }
 
 /** 建立當下的可用高度（外層 py-2 = 16px 已扣在 box 上）。 */
-function boxHeight(box: HTMLDivElement): number {
-  return Math.max(56, box.clientHeight);
-}

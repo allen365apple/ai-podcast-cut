@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:20（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：中文輸入法給注音字元時改看實體鍵；Mac 顯示 ⌘⇧⌥
 /**
  * 快捷鍵的解析 / 比對 / 顯示。純函式，沒有 DOM 相依（KeyboardEvent 只用到幾個欄位）。
  *
@@ -53,8 +56,12 @@ const CODE_KEY: Record<string, string> = {
 
 type KeyLike = Pick<KeyboardEvent, "key" | "code" | "isComposing" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey">;
 
-export function effectiveKey(e: Pick<KeyboardEvent, "key" | "code" | "isComposing">): string {
-  if (e.key !== "Process" && e.key !== "Unidentified" && !e.isComposing) return e.key;
+export function effectiveKey(e: Pick<KeyboardEvent, "key" | "code" | "isComposing"> & { altKey?: boolean }): string {
+  // Mac 的 Option 會把字母換成符號（Option+M 是 µ），這時也要看實體鍵
+  const composed = "altKey" in e && e.altKey === true && (e.key.length === 1 || e.key === "Dead");
+  // 注音等輸入法在瀏覽器裡給的是「ㄛ」這種字元，不是 "Process"
+  const foreign = e.key.length === 1 && e.key.charCodeAt(0) > 0x2e7f;
+  if (e.key !== "Process" && e.key !== "Unidentified" && !e.isComposing && !composed && !foreign) return e.key;
   if (e.code.startsWith("Key") && e.code.length === 4) return e.code.slice(3).toLowerCase();
   return CODE_KEY[e.code] ?? e.key;
 }
@@ -92,6 +99,8 @@ const KEY_ALIAS: Record<string, string> = {
 
 function normalizeKey(k: string): string {
   if (k === "+") return "=";
+  if (k === "{") return "["; // Shift 之後的方括號
+  if (k === "}") return "]";
   if (k.length === 1) return k.toLowerCase();
   const alias = KEY_ALIAS[k.toLowerCase()];
   if (alias) return alias;
@@ -147,9 +156,15 @@ const DISPLAY: Record<string, string> = {
   "=": "=",
 };
 
-/** 顯示用："ctrl+shift+z" → "Ctrl+Shift+Z"。 */
-export function formatShortcut(s: string): string {
+const IS_MAC = typeof window !== "undefined" && /Mac/.test(window.navigator?.platform ?? "");
+
+/** 顯示用："ctrl+shift+z" → "Ctrl+Shift+Z"（Mac 是 "⇧⌘Z"）。 */
+export function formatShortcut(s: string, mac = IS_MAC): string {
   const c = parseShortcut(s);
+  if (mac) {
+    const key = c.key === "Delete" ? "⌦" : c.key === "Backspace" ? "⌫" : (DISPLAY[c.key] ?? (c.key.length === 1 ? c.key.toUpperCase() : c.key));
+    return `${c.alt ? "⌥" : ""}${c.shift ? "⇧" : ""}${c.ctrl ? "⌘" : ""}${key}`;
+  }
   const parts: string[] = [];
   if (c.ctrl) parts.push("Ctrl");
   if (c.alt) parts.push("Alt");

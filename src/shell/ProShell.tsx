@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:31（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：時間軸橫跨視窗底部，跟 DaVinci Resolve 一樣
 import { useMemo } from "react";
 import type { AudioEffect } from "../analysis/effects";
 import { useDecisions } from "../store/decisions";
@@ -11,12 +14,13 @@ import Splitter from "./Splitter";
 import StatusBar from "./StatusBar";
 import MenuBar from "./MenuBar";
 import Toolbar from "./Toolbar";
+import Workspace from "./Workspace";
 import WorkflowStrip from "./WorkflowStrip";
 import { useResizable } from "./useResizable";
 
 const EMPTY_FX: AudioEffect[] = [];
 
-/** 專業模式的殼：工具列 · 流程列 · [媒體 | 波形 + 逐字稿 | 右側欄] · 狀態列。 */
+/** 專業模式的殼：工具列 · 流程列 · [媒體 | 逐字稿 | 右側欄] · 播放列與時間軸 · 狀態列。 */
 export default function ProShell() {
   const active = useProject(selectActiveMedia);
   // 索引分頁要的接縫 / 效果。edlFor 直接讀 store，所以用這幾個當「該重算」的訊號。
@@ -36,12 +40,13 @@ export default function ProShell() {
       <Toolbar />
       <WorkflowStrip />
       <SetupBanner />
-      <div className="flex-1 flex min-h-0">
+      <div className="flex-1 flex min-h-0 overflow-hidden">
         <Sidebar width={sidebar.size} />
         <Splitter axis="x" onPointerDown={sidebar.onPointerDown} />
         <MainArea />
         <RightRail mediaId={active?.id ?? null} analysisState={active?.analysis ?? null} seams={railSeams} effects={railEffects} />
       </div>
+      <Workspace variant="pro" />
       <StatusBar />
     </>
   );

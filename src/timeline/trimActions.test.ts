@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:23（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：測試編輯點導覽與單邊清除入出點
 // 剪輯動作層（刀片 / 提起 / 接縫）的行為契約。
 //
 // 這一層是快捷鍵、右鍵選單、修剪把手與 MCP 工具**共用**的語意來源，而它一直沒有測試。
@@ -8,8 +11,10 @@ import type { Edl } from "../analysis/edl/build";
 
 vi.mock("../pipeline/rules", () => ({ edlFor: () => currentTestEdl }));
 
-const { seamsOfEdl, bladeAt, liftSelection, trimSeam } = await import("./trimActions");
+const { setPlayer } = await import("../preview/playerRef");
+const { cutToEditPoint, editPointRange, seamsOfEdl, bladeAt, liftSelection, selectSegmentAt, stepEditPoint, trimSeam } = await import("./trimActions");
 const { useDecisions } = await import("../store/decisions");
+const { usePlayback } = await import("../store/playback");
 const { useProject } = await import("../store/project");
 const { useTimeline } = await import("../store/timeline");
 const { useTranscript } = await import("../store/transcript");
@@ -183,5 +188,77 @@ describe("編排接縫（剪下貼上 / 搬移）", () => {
     });
     expect(trimSeam(0, 200, "ripple", "left")).toBe(true);
     expect(useDecisions.getState().candidates[MEDIA][0].startMs).not.toBe(1000);
+  });
+});
+
+describe("剪到上一刀 / 下一刀", () => {
+  const manual = () => (useDecisions.getState().candidates[MEDIA] ?? []).map((c) => [c.startMs, c.endMs]);
+  const at = (ms: number) => usePlayback.setState({ currentMs: ms } as never);
+  const split = (...ms: number[]) => useDecisions.setState({ splits: { [MEDIA]: ms.map((m) => ({ id: `s${m}`, ms: m })) } } as never);
+
+  beforeEach(() => useTimeline.setState({ snap: { ...useTimeline.getState().snap, enabled: false } }));
+
+  it("到最近的編輯點為止；沒有切過就到檔案頭尾", () => {
+    expect(editPointRange(5000, "before", [2000, 4000, 9000], 60_000)).toEqual({ startMs: 4000, endMs: 5000 });
+    expect(editPointRange(5000, "after", [2000, 4000, 9000], 60_000)).toEqual({ startMs: 5000, endMs: 9000 });
+    expect(editPointRange(5000, "before", [], 60_000)).toEqual({ startMs: 0, endMs: 5000 });
+    expect(editPointRange(5000, "after", [], 60_000)).toEqual({ startMs: 5000, endMs: 60_000 });
+    expect(editPointRange(4010, "before", [4000], 60_000)).toBeNull();
+    expect(editPointRange(0, "before", [], 60_000)).toBeNull();
+  });
+
+  it("兩側各剪一次，留下中間；在剪掉的範圍裡再按沒有作用", () => {
+    split(10_000, 40_000);
+    at(20_000);
+    expect(cutToEditPoint("before")).not.toBeNull();
+    at(30_000);
+    expect(cutToEditPoint("after")).not.toBeNull();
+    expect(manual()).toEqual([[10_000, 20_000], [30_000, 40_000]]);
+    at(15_000);
+    expect(cutToEditPoint("before")).toBeNull();
+    expect(cutToEditPoint("after")).toBeNull();
+  });
+
+  it("自動剪掉的贅字不算編輯點", () => {
+    useDecisions.setState({
+      candidates: { [MEDIA]: [{ id: "f", kind: "filler", startMs: 12_000, endMs: 12_300 }] },
+      decisions: { [MEDIA]: { f: { state: "auto", origin: "rule", at: "" } } },
+    } as never);
+    at(20_000);
+    cutToEditPoint("before");
+    expect(manual()).toContainEqual([0, 20_000]);
+  });
+
+  it("雙擊選取兩刀之間；沒有切過就不選（不會一下選到整集）", () => {
+    expect(selectSegmentAt(5000)).toBe(false);
+    split(10_000, 40_000);
+    expect(selectSegmentAt(15_000)).toBe(true);
+    expect(useTimeline.getState().selection).toEqual({ startMs: 10_000, endMs: 40_000 });
+  });
+
+  it("↑ ↓ 跳到上一刀 / 下一刀，沒有了就到頭尾", () => {
+    const el = { currentTime: 20, duration: 60, paused: true, src: "x" };
+    setPlayer(el as unknown as HTMLAudioElement);
+    split(10_000, 40_000);
+    at(20_000);
+    stepEditPoint(1);
+    expect(el.currentTime).toBe(40);
+    stepEditPoint(-1);
+    expect(el.currentTime).toBe(10);
+    at(5000);
+    stepEditPoint(-1);
+    expect(el.currentTime).toBe(0);
+    setPlayer(null);
+  });
+
+  it("入出點：單邊清除之後，補上新的一端就又成對", () => {
+    const tl = useTimeline.getState();
+    useTimeline.setState({ selection: null, pendingIn: null, pendingOut: null });
+    expect(tl.markIn(10_000)).toBe(false);
+    expect(tl.markOut(20_000)).toBe(true);
+    tl.clearMark("in");
+    expect(useTimeline.getState()).toMatchObject({ selection: null, pendingIn: null, pendingOut: 20_000 });
+    expect(tl.markIn(12_000)).toBe(true);
+    expect(useTimeline.getState().selection).toEqual({ startMs: 12_000, endMs: 20_000 });
   });
 });

@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:31（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：側欄變矮時整塊可以捲動，不蓋到播放列
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronLeft, ChevronRight, ListChecks, Play, X } from "lucide-react";
 import { candidateText } from "./group";
@@ -171,7 +174,7 @@ export default function DecisionPanel({
 
   return (
     <div
-      className={embedded ? "flex-1 min-h-0 flex flex-col text-sm" : "shrink-0 bg-panel border-l border-fg/10 flex flex-col text-sm relative min-h-0"}
+      className={embedded ? "flex-1 min-h-0 flex flex-col text-sm overflow-y-auto" : "shrink-0 bg-panel border-l border-fg/10 flex flex-col text-sm relative min-h-0"}
       style={embedded ? undefined : { width }}
     >
       {!embedded && <div onPointerDown={startResize} title={t("拖曳調整寬度")} className="absolute left-0 top-0 h-full w-1 cursor-col-resize hover:bg-accent/40 z-10" />}
@@ -183,7 +186,7 @@ export default function DecisionPanel({
         {!embedded && <IconButton icon={ChevronRight} label={t("收合面板")} iconSize={16} box="w-6 h-6" onClick={toggle} className="ml-auto" />}
       </div>
 
-      <div className="px-3 py-2 border-b border-fg/10 space-y-2">
+      <div className="shrink-0 px-3 py-2 border-b border-fg/10 space-y-2">
         <div className="flex items-center justify-between text-[11px] text-fg/50">
           <span>{t("激進度")}</span>
           <span className="mono">{aggrDraft}</span>
@@ -272,7 +275,7 @@ export default function DecisionPanel({
         </div>
       </div>
 
-      <div ref={v.scrollRef} className="flex-1 min-h-0 overflow-auto">
+      <div ref={v.scrollRef} className="flex-1 min-h-[180px] overflow-auto">
         {!mediaId || !candidates.length ? (
           analysisState === "analyzing" ? (
             <EmptyState compact icon={ListChecks} title={<span className="inline-flex items-center gap-2"><Spinner size={12} />{t("分析中…")}</span>} hint={t("逐字稿與候選會在轉寫完成後出現")} />

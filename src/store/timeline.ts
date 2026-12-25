@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:19（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：新增清除單邊入出點
 import { create } from "zustand";
 import { applyOverride, NO_OVERRIDE, tapTempo, type BeatGrid, type GridOverride } from "../analysis/beats";
 import { collectTargets, snapValue, toleranceMs, type SnapEnabled, type SnapKind, type SnapSources, type SnapTarget } from "../analysis/snap";
@@ -97,6 +100,8 @@ interface TimelineStore {
    */
   markIn: (ms: number) => boolean;
   markOut: (ms: number) => boolean;
+  /** 只清掉一端，另一端留著等新的。 */
+  clearMark: (side: "in" | "out") => void;
   /** 只標了一端、還在等另一端的入 / 出點。 */
   pendingIn: number | null;
   pendingOut: number | null;
@@ -288,6 +293,12 @@ export const useTimeline = create<TimelineStore>((set, get) => ({
     set({ pendingOut: ms, pendingIn: null, selection: null });
     return false;
   },
+  clearMark: (side) =>
+    set((s) => ({
+      selection: null,
+      pendingIn: side === "in" ? null : (s.selection?.startMs ?? s.pendingIn),
+      pendingOut: side === "out" ? null : (s.selection?.endMs ?? s.pendingOut),
+    })),
   setFit: (px, viewWidth) => set((s) => ({ fitPxPerSec: Math.max(0.01, px), viewWidth: viewWidth ?? s.viewWidth })),
   setPxPerSec: (px) => set({ pxPerSec: px == null ? null : clampZoom(px, get().fitPxPerSec) }),
   zoomBy: (factor) => set((s) => ({ pxPerSec: nextZoom(s.pxPerSec, s.fitPxPerSec, factor) })),

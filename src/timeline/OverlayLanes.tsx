@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:27（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：有軌道名稱欄時不重複寫軌道名
 // 配樂 / 音效軌：畫在波形下緣的兩條 lane，可拖曳移動、拖邊界修剪、右鍵設定。
 //
 // 一個座標軸的問題：波形是**來源時間**（你要看著它決定剪哪裡），但墊樂的位置是釘在
@@ -45,6 +48,7 @@ export default function OverlayLanes({
   nameOf,
   onChange,
   onMenu,
+  hideLabels = false,
 }: {
   ws: WaveSurfer | null;
   edl: Edl | null;
@@ -52,6 +56,7 @@ export default function OverlayLanes({
   nameOf: (mediaId: string) => string;
   onChange: (id: string, patch: Partial<Overlay>, label: string) => void;
   onMenu: (o: Overlay, x: number, y: number) => void;
+  hideLabels?: boolean;
 }) {
   const t = useT();
   // 錨在來源時間的 overlay（重錄這句 / 放進選取）：畫的位置每次都從 EDL 重算，剪掉前面的字它會跟著移
@@ -142,7 +147,7 @@ export default function OverlayLanes({
         return (
           <div key={lane} className="absolute inset-x-0" style={{ top: li * LANE_H, height: LANE_H }}>
             <div className="absolute inset-0 border-t border-fg/5 bg-app/35" />
-            {items.length === 0 && (
+            {items.length === 0 && !hideLabels && (
               <span className="absolute left-1 top-0.5 text-[9px] text-fg/25 select-none">{t(LANE_LABEL[lane])}</span>
             )}
             {items.map((o) => {

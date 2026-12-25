@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:07（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：random_token 開放給瀏覽器版共用
 //! 內建 MCP server（Streamable HTTP，JSON-RPC 2.0）：讓 claude CLI 以 `--mcp-config` 連進來操作剪輯決策。
 //!
 //! - 只綁 127.0.0.1 隨機 port；每次啟動隨機 bearer token（寫進 agent workspace 的 mcp.json，只給自家 claude 子程序）。
@@ -71,7 +74,7 @@ impl Default for McpBridge {
     }
 }
 
-fn random_token() -> String {
+pub(crate) fn random_token() -> String {
     use rand::RngCore;
     let mut b = [0u8; 24];
     rand::thread_rng().fill_bytes(&mut b);

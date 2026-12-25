@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:07（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：加上 YouTube 講話節目（−14）預設
 // 輸出預設集（Premiere / Audition 的 Export Presets）。
 //
 // 每一集輸出前都要重複做同樣四個決定：格式、目標響度、要不要逐段平衡、要不要分軌。
@@ -49,6 +52,16 @@ export const BUILTIN_PRESETS: ExportPreset[] = [
     stems: false,
     builtin: true,
     note: "串流平台會自己正規化到 −14；逐段平衡關掉，音樂的動態要留著。",
+  },
+  {
+    id: "youtube-talk",
+    label: "YouTube 講話節目",
+    format: "mp3",
+    targetLufs: -14,
+    leveling: true,
+    stems: false,
+    builtin: true,
+    note: "響度跟 YouTube 一樣是 −14，但開著逐段平衡：講話節目要把忽大忽小的音量拉平。",
   },
   {
     id: "broadcast",

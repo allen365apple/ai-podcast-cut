@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 21:45（台北時間）
+// 最後更新：2026-12-25 22:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增匯入 SRT / VTT 逐字稿的動作
+// 修改摘要：新增選取播放線所在那一段
 import { api, errMessage } from "../api";
 import { MEDIA_EXTENSIONS } from "../brand";
 import { nextSpeakerChange, speakerAtMs } from "../analysis/speakers";
@@ -20,13 +20,17 @@ import { usePlayback } from "../store/playback";
 import { selectActiveMedia, useProject } from "../store/project";
 import { useSettings } from "../store/settings";
 import { useTimeline } from "../store/timeline";
+import { useTranscript } from "../store/transcript";
 import { useUi } from "../store/ui";
 import { useVerify } from "../store/verify";
 import { formatMs } from "../time";
 import { clipboard, copySelection, cutSelectionToClipboard, moveSelectionToPlayhead, pasteAtPlayhead } from "../timeline/clipboard";
 import { clearSelection, cutSelection } from "../timeline/selectionActions";
-import { bladeAtPlayhead, currentEdl, liftSelection, seamsOfEdl } from "../timeline/trimActions";
+import { bladeAtPlayhead, currentEdl, cutToEditPoint, liftSelection, seamsOfEdl, selectSegmentAt } from "../timeline/trimActions";
 import { pickOpenFile, pickSaveFile, toast, uiConfirm } from "../ui";
+import { withUndoToast } from "./undoToast";
+import { isWeb } from "../web/env";
+import { earlierProject, isDraftPath } from "../web/session";
 
 /**
  * App 層的動作：從 App.tsx 的 closure 搬出來的 module 函式。
@@ -50,10 +54,20 @@ export async function openMedia(path?: string): Promise<void> {
     const p = path ?? (await pickOpenFile([{ name: t("音訊 / 影片"), extensions: MEDIA_EXTENSIONS }]));
     if (!p) return;
     if (p.endsWith(".aicut.json")) {
-      await useProject.getState().loadFrom(p);
+      await loadProject(p);
       rememberRecent(p);
       toast.success(t("已載入專案"));
       return;
+    }
+    // 瀏覽器版會自動暫存：同一個音檔剪過就接著剪，不要從頭來
+    if (isWeb() && !useProject.getState().media.length) {
+      const earlier = await earlierProject(p);
+      if (earlier) {
+        await loadProject(earlier);
+        rememberRecent(p);
+        toast.success(t("已接續上次的剪輯"));
+        return;
+      }
     }
     await useProject.getState().openMedia(p);
     rememberRecent(p);
@@ -62,13 +76,45 @@ export async function openMedia(path?: string): Promise<void> {
   }
 }
 
+/** 手上這份還沒寫進檔案的修改先寫進去（自動儲存有 2 秒的延遲）。 */
+async function flushProject(): Promise<void> {
+  const s = useProject.getState();
+  if (s.dirty && s.path) await s.saveTo(s.path, enrichAnalysis);
+}
+
+export async function loadProject(path: string): Promise<void> {
+  const cur = useProject.getState();
+  if (cur.path === path) return; // 已經開著
+  await flushProject();
+  // 逐字稿與剪輯依媒體 id 存在各自的 store。同一個音檔的另一份專案如果不先清掉，
+  // 畫面會留著舊的剪輯，兩秒後的自動儲存就把它寫進剛打開的這個檔。
+  await cur.loadFrom(path, (f) => {
+    for (const m of f.media) {
+      useTranscript.getState().setTranscript(m.id, null);
+      useDecisions.getState().clear(m.id);
+    }
+  });
+}
+
+export async function newProject(): Promise<void> {
+  try {
+    await flushProject();
+    useProject.getState().newProject();
+  } catch (e) {
+    toast.error(errMessage(e));
+  }
+}
+
 export async function saveProject(opts?: { as?: boolean }): Promise<void> {
   const st = useProject.getState();
   try {
-    let target = opts?.as ? null : st.path;
+    // 暫存檔不算使用者存的檔：第一次按存檔要問放哪裡
+    let target = opts?.as || isDraftPath(st.path) ? null : st.path;
     if (!target) {
-      const name = defaultProjectFileName(selectActiveMedia(st)?.name ?? null);
-      target = await pickSaveFile(name, [{ name: t("AI Podcast Cut 專案"), extensions: ["json"] }]);
+      const media = selectActiveMedia(st);
+      const name = defaultProjectFileName(media?.name ?? null);
+      const dir = media?.path.match(/^.*[\\/]/)?.[0] ?? "";
+      target = await pickSaveFile(dir + name, [{ name: t("AI Podcast Cut 專案"), extensions: ["json"] }]);
       if (!target) return;
     }
     await st.saveTo(target, enrichAnalysis);
@@ -291,6 +337,18 @@ export function bladeToggle(): void {
   const r = bladeAtPlayhead({ toggle: true });
   if (r === null) toast.info(t("這裡切不了：太靠近既有的接縫，或落在已剪掉的區段裡"));
   else toast.info(r ? t("切了一刀") : t("移除切點"));
+}
+
+export function cutToEditPointWithToast(side: "before" | "after"): void {
+  let done = false;
+  void withUndoToast(side === "before" ? t("剪掉了播放線前面那一段") : t("剪掉了播放線後面那一段"), () => {
+    done = cutToEditPoint(side) !== null;
+  });
+  if (!done) toast.info(t("播放線這一側沒有東西可以剪"));
+}
+
+export function selectSegmentAtPlayhead(): void {
+  if (!selectSegmentAt(usePlayback.getState().currentMs)) toast.info(t("還沒有切過，先按 ⌘B 切一刀"));
 }
 
 export function toggleSnapWithToast(): void {

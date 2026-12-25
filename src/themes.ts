@@ -1,7 +1,10 @@
+// 最後更新：2026-12-25 22:27（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：新增「剪輯室灰」主題，與播放線 / 音訊片段 / 字幕軌的顏色
 // 主題變體（承襲 db-kit 的寶石色盤，去掉 CodeMirror token 部分）。
 // 整個 app 的表面 6 階由 mix(bg → top) 生成、強調 / 意圖色各變體自帶；由 theme.ts 寫進 --c-* CSS 變數。
 
-export type ThemeId = "amethyst" | "moonstone" | "jade" | "garnet" | "amber" | "ruby" | "obsidian";
+export type ThemeId = "studio" | "amethyst" | "moonstone" | "jade" | "garnet" | "amber" | "ruby" | "obsidian";
 
 export interface ThemeDef {
   id: ThemeId;
@@ -23,6 +26,7 @@ export interface ThemeDef {
 const DARK_INTENT = { success: "#8AFF80", warning: "#FFFF80", danger: "#FF9580", info: "#80FFEA", shadow: "#000000", shadowStrength: 0.5 };
 
 export const THEMES: ThemeDef[] = [
+  { id: "studio", label: "Studio 剪輯室灰", dark: true, bg: "#17171A", fg: "#E9E9EC", top: "#37373D", accent: "#6AA5FF", ...DARK_INTENT },
   { id: "amethyst", label: "Amethyst 紫水晶", dark: true, bg: "#22212C", fg: "#F8F8F2", top: "#424450", accent: "#9580FF", ...DARK_INTENT },
   {
     id: "moonstone", label: "Moonstone 月光石", dark: false, bg: "#ECECF3", fg: "#1F1F1F", top: "#FFFFFF", accent: "#644AC9",
@@ -89,6 +93,11 @@ export function buildAppVars(def: ThemeDef): Record<string, string> {
     "--c-warning": hexToTriple(def.warning),
     "--c-danger": hexToTriple(def.danger),
     "--c-info": hexToTriple(def.info),
+    // 時間軸的顏色各主題共用：紅色播放線、綠色音訊片段、米色字幕，剪片的人一眼就認得
+    "--c-playhead": hexToTriple("#E5483D"),
+    "--c-clip": hexToTriple("#3B8560"),
+    "--c-clip-wave": hexToTriple("#DDF2E5"),
+    "--c-caption": hexToTriple("#BDB298"),
     "--c-shadow": hexToTriple(def.shadow),
     "--shadow-strength": String(def.shadowStrength),
   };

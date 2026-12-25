@@ -1,7 +1,7 @@
-// 最後更新：2026-12-25 21:45（台北時間）
+// 最後更新：2026-12-25 22:19（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：檔案選單新增「匯入逐字稿」
-import {
+// 修改摘要：播放與入出點快捷鍵比照 DaVinci Resolve
+import { ArrowLeftToLine, ArrowRightToLine,
   AudioLines,
   BookMarked,
   BrainCircuit,
@@ -64,7 +64,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { LANGUAGES, useLang } from "../i18n";
-import { playRange, seekTo, togglePlaySelectionAware } from "../preview/playerRef";
+import { playAround, playRange, seekTo, togglePlayback } from "../preview/playerRef";
 import { useAssistant } from "../store/assistant";
 import { useDecisions } from "../store/decisions";
 import { openDialog, useDialogs } from "../store/dialogs";
@@ -77,6 +77,7 @@ import { useTheme } from "../theme";
 import { THEMES } from "../themes";
 import { useHighlights } from "../store/highlights";
 import { keepOnlySelection } from "../timeline/selectionActions";
+import { stepEditPoint } from "../timeline/trimActions";
 import { toast } from "../ui";
 import { t } from "../i18n";
 import * as A from "./appActions";
@@ -140,7 +141,7 @@ export const CORE_COMMANDS: Command[] = [
       })),
     run: () => {},
   },
-  { id: "file.new", title: "新專案", group: "file", section: "檔案", icon: FilePlus, enabled: () => OK, run: () => useProject.getState().newProject() },
+  { id: "file.new", title: "新專案", group: "file", section: "檔案", icon: FilePlus, enabled: () => OK, run: () => A.newProject() },
   { id: "file.save", title: "儲存專案", group: "file", section: "檔案", icon: Save, shortcuts: ["Ctrl+S"], surfaces: ["menu", "palette", "toolbar"], badge: () => useProject.getState().dirty, enabled: () => OK, run: () => A.saveProject() },
   { id: "file.saveAs", title: "另存專案…", group: "file", section: "檔案", icon: Save, shortcuts: ["Ctrl+Shift+S"], enabled: () => OK, run: () => A.saveProject({ as: true }) },
   { id: "file.export", title: "輸出", group: "file", section: "輸出", icon: FileMusic, shortcuts: ["Ctrl+E"], surfaces: ["menu", "palette", "toolbar", "simple"], simple: true, simpleLabel: "輸出 mp3", simpleHint: "把剪好的結果存成 mp3 檔", simpleOrder: 8, keywords: ["export", "render"], enabled: needsMedia, run: () => A.openRender(null) },
@@ -242,7 +243,9 @@ export const CORE_COMMANDS: Command[] = [
     enabled: needsSelection,
     run: () => withUndoToast(t("只留下選的這段"), () => void keepOnlySelection()),
   },
-  { id: "edit.blade", title: "在播放線切一刀", group: "edit", section: "剪輯", icon: Slice, shortcuts: ["B"], enabled: needsMedia, run: () => A.bladeToggle() },
+  { id: "edit.blade", title: "在播放線切一刀", group: "edit", section: "剪輯", icon: Slice, shortcuts: ["B", "Ctrl+B"], enabled: needsMedia, run: () => A.bladeToggle() },
+  { id: "edit.trimStart", title: "剪掉播放線前面（到上一刀）", group: "edit", section: "剪輯", icon: ArrowLeftToLine, shortcuts: ["Ctrl+Shift+[", "Q"], keywords: ["trim start", "ripple"], enabled: needsMedia, run: () => A.cutToEditPointWithToast("before") },
+  { id: "edit.trimEnd", title: "剪掉播放線後面（到下一刀）", group: "edit", section: "剪輯", icon: ArrowRightToLine, shortcuts: ["Ctrl+Shift+]", "W"], keywords: ["trim end", "ripple"], enabled: needsMedia, run: () => A.cutToEditPointWithToast("after") },
   { id: "edit.cutClipboard", title: "剪下選取", group: "edit", section: "剪貼簿", icon: Clipboard, shortcuts: ["Ctrl+X"], enabled: needsSelection, run: () => A.cutToClipboard() },
   { id: "edit.copy", title: "複製選取", group: "edit", section: "剪貼簿", icon: Copy, shortcuts: ["Ctrl+C"], enabled: needsSelection, run: () => A.copyToClipboardAction() },
   { id: "edit.paste", title: "貼到播放線", group: "edit", section: "剪貼簿", icon: ClipboardPaste, shortcuts: ["Ctrl+V"], enabled: needsMedia, run: () => A.pasteAtPlayheadAction() },
@@ -264,8 +267,13 @@ export const CORE_COMMANDS: Command[] = [
   { id: "select.markOut", title: "標出點", group: "select", section: "入出點", icon: SquareDashed, shortcuts: ["O"], enabled: needsMedia, run: () => A.markOut() },
   { id: "select.gotoIn", title: "跳到入點", group: "select", section: "入出點", icon: SkipBack, shortcuts: ["Shift+I"], enabled: needsSelection, run: () => A.gotoIn() },
   { id: "select.gotoOut", title: "跳到出點", group: "select", section: "入出點", icon: SkipForward, shortcuts: ["Shift+O"], enabled: needsSelection, run: () => A.gotoOut() },
-  { id: "select.prevMarker", title: "上一個標記", group: "select", section: "導覽", icon: Flag, shortcuts: ["Alt+["], enabled: needsMedia, run: () => A.stepMarker(-1) },
-  { id: "select.nextMarker", title: "下一個標記", group: "select", section: "導覽", icon: Flag, shortcuts: ["Alt+]"], enabled: needsMedia, run: () => A.stepMarker(1) },
+  { id: "select.clearIn", title: "清除入點", group: "select", section: "入出點", icon: SquareDashed, shortcuts: ["Alt+I"], enabled: needsMedia, run: () => useTimeline.getState().clearMark("in") },
+  { id: "select.clearOut", title: "清除出點", group: "select", section: "入出點", icon: SquareDashed, shortcuts: ["Alt+O"], enabled: needsMedia, run: () => useTimeline.getState().clearMark("out") },
+  { id: "select.segment", title: "選取播放線所在的那一段", group: "select", section: "入出點", icon: SquareDashed, shortcuts: ["X"], enabled: needsMedia, run: () => A.selectSegmentAtPlayhead() },
+  { id: "select.prevEdit", title: "上一刀", group: "select", section: "導覽", icon: ChevronsLeft, shortcuts: ["Up"], enabled: needsMedia, run: () => stepEditPoint(-1) },
+  { id: "select.nextEdit", title: "下一刀", group: "select", section: "導覽", icon: ChevronsRight, shortcuts: ["Down"], enabled: needsMedia, run: () => stepEditPoint(1) },
+  { id: "select.prevMarker", title: "上一個標記", group: "select", section: "導覽", icon: Flag, shortcuts: ["Alt+[", "Shift+Up"], enabled: needsMedia, run: () => A.stepMarker(-1) },
+  { id: "select.nextMarker", title: "下一個標記", group: "select", section: "導覽", icon: Flag, shortcuts: ["Alt+]", "Shift+Down"], enabled: needsMedia, run: () => A.stepMarker(1) },
   { id: "select.prevSpeaker", title: "上一個換人處", group: "select", section: "導覽", icon: Users, shortcuts: ["Alt+Shift+["], enabled: needsMedia, run: () => A.stepSpeaker(-1) },
   { id: "select.nextSpeaker", title: "下一個換人處", group: "select", section: "導覽", icon: Users, shortcuts: ["Alt+Shift+]"], enabled: needsMedia, run: () => A.stepSpeaker(1) },
   { id: "select.find", title: "在逐字稿裡找字（找到可整集一次剪掉）", group: "select", section: "導覽", icon: Search, shortcuts: ["Ctrl+F"], keywords: ["find", "search"], enabled: needsAnalysis, run: () => useUi.getState().setTranscriptSearch(true) },
@@ -287,14 +295,15 @@ export const CORE_COMMANDS: Command[] = [
   },
 
   // ---- 播放 ----
-  { id: "playback.toggle", title: "播放 / 暫停", group: "playback", section: "播放", icon: Play, shortcuts: ["Space"], simple: true, enabled: needsMedia, run: () => togglePlaySelectionAware() },
+  { id: "playback.toggle", title: "播放 / 暫停", group: "playback", section: "播放", icon: Play, shortcuts: ["Space"], simple: true, enabled: needsMedia, run: () => togglePlayback() },
   {
     id: "playback.playSelection",
     title: "播放選取",
     group: "playback",
     section: "播放",
     icon: Play,
-    surfaces: ["palette", "context", "simple"],
+    shortcuts: ["Alt+/"],
+    surfaces: ["menu", "palette", "context", "simple"],
     simple: true,
     simpleLabel: "播放這段",
     enabled: needsSelection,
@@ -303,7 +312,8 @@ export const CORE_COMMANDS: Command[] = [
       if (sel) playRange(sel.startMs, sel.endMs, { skip: false, loop: useTimeline.getState().loopSelection });
     },
   },
-  { id: "playback.loop", title: "循環播放", group: "playback", section: "播放", icon: Repeat, surfaces: ["menu", "palette", "context"], checked: () => useTimeline.getState().loopSelection, enabled: needsMedia, run: () => useTimeline.getState().toggleLoop() },
+  { id: "playback.loop", title: "循環播放", group: "playback", section: "播放", icon: Repeat, shortcuts: ["Ctrl+/"], surfaces: ["menu", "palette", "context"], checked: () => useTimeline.getState().loopSelection, enabled: needsMedia, run: () => useTimeline.getState().toggleLoop() },
+  { id: "playback.around", title: "試聽播放線前後（各 2 秒）", group: "playback", section: "播放", icon: Play, shortcuts: ["/"], enabled: needsMedia, run: () => playAround() },
   { id: "playback.skip", title: "跳過剪掉的段落", group: "playback", section: "播放", icon: SkipForward, checked: () => usePlayback.getState().skipEnabled, enabled: needsMedia, run: () => usePlayback.getState().toggleSkip() },
   { id: "playback.home", title: "跳到開頭", group: "playback", section: "跳轉", icon: SkipBack, shortcuts: ["Home"], enabled: needsMedia, run: () => seekTo(0) },
   { id: "playback.end", title: "跳到結尾", group: "playback", section: "跳轉", icon: SkipForward, shortcuts: ["End"], enabled: needsMedia, run: () => seekTo(Number.MAX_SAFE_INTEGER) },
@@ -331,7 +341,7 @@ export const CORE_COMMANDS: Command[] = [
   { id: "view.follow", title: "跟隨播放線：翻頁 / 置中 / 關", group: "view", section: "波形", icon: MoveHorizontal, enabled: () => OK, run: () => usePlayback.getState().cycleFollow() },
   { id: "view.zoomIn", title: "放大", group: "view", section: "縮放", icon: ZoomIn, shortcuts: ["Ctrl+=", "Ctrl+Shift+="], simple: true, enabled: needsMedia, run: () => useTimeline.getState().zoomBy(1.25) },
   { id: "view.zoomOut", title: "縮小", group: "view", section: "縮放", icon: ZoomOut, shortcuts: ["Ctrl+-"], simple: true, enabled: needsMedia, run: () => useTimeline.getState().zoomBy(0.8) },
-  { id: "view.zoomFit", title: "整段適配", group: "view", section: "縮放", icon: ZoomOut, shortcuts: ["Ctrl+0"], simple: true, enabled: needsMedia, run: () => useTimeline.getState().fit() },
+  { id: "view.zoomFit", title: "整段適配", group: "view", section: "縮放", icon: ZoomOut, shortcuts: ["Ctrl+0", "Shift+Z"], simple: true, enabled: needsMedia, run: () => useTimeline.getState().fit() },
   ...RAIL_TABS.map<Command>((x) => ({
     id: `view.rail.${x.id}`,
     title: x.title,

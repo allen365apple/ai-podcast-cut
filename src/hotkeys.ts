@@ -1,7 +1,16 @@
+// 最後更新：2026-12-25 22:19（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：方向鍵改成 Resolve 的一格 / 一秒
 import { seekBy } from "./preview/playerRef";
 import { allCommands, runCommandObject, useCommands } from "./commands/registry";
 import { chordKey, chordOf, effectiveKey, parseShortcut, typingTarget } from "./commands/shortcut";
 import type { Command } from "./commands/types";
+
+/** 專業模式照 Resolve：一格（1/30 秒），按 Shift 一秒。簡易模式沒有「格」的概念，維持 1 / 5 秒。 */
+function arrowStep(shift: boolean, simple?: boolean): number {
+  if (simple) return shift ? 5000 : 1000;
+  return shift ? 1000 : 1000 / 30;
+}
 
 export interface HotkeyHandlers {
   /** J / K / L 轉盤。slow = 按住 K 的時候點的（0.5x）。 */
@@ -75,14 +84,14 @@ export function installHotkeys(h: HotkeyHandlers): () => void {
         return;
       case "ArrowLeft":
         e.preventDefault();
-        // Alt = 微調（Shift 再細一級）；否則維持原本的 ∓1 / ∓5 秒
+        // Alt = 微調（Shift 再細一級）
         if (e.altKey) h.nudge(e.shiftKey ? -1 : -10);
-        else seekBy(e.shiftKey ? -5000 : -1000);
+        else seekBy(-arrowStep(e.shiftKey, h.simpleOnly?.()));
         return;
       case "ArrowRight":
         e.preventDefault();
         if (e.altKey) h.nudge(e.shiftKey ? 1 : 10);
-        else seekBy(e.shiftKey ? 5000 : 1000);
+        else seekBy(arrowStep(e.shiftKey, h.simpleOnly?.()));
         return;
       default:
         return;

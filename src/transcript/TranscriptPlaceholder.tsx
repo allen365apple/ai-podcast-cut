@@ -1,7 +1,9 @@
-// 最後更新：2026-12-25 21:45（台北時間）
+// 最後更新：2026-12-25 22:12（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：還沒有逐字稿時多一顆「匯入逐字稿」按鈕
+// 修改摘要：電腦裡已有逐字稿時直接說可以載入，不再顯示要重新辨識
+import { useEffect, useState } from "react";
 import { FileText } from "lucide-react";
+import { api } from "../api";
 import { Button, EmptyState, Spinner } from "../ui/index";
 import { useT } from "../i18n";
 import { useJobs, type JobPhase } from "../store/jobs";
@@ -30,6 +32,20 @@ export default function TranscriptPlaceholder({ mediaId, onAnalyze, onImport, on
   const media = useProject((s) => s.media.find((m) => m.id === mediaId) ?? null);
   const job = useJobs((s) => s.jobs.find((j) => j.kind === "analyze" && j.mediaId === mediaId && (j.status === "running" || j.status === "queued")));
   const cancelJob = useJobs((s) => s.cancel);
+  const fingerprint = media?.fingerprint;
+  // 這個音檔以前就有逐字稿（辨識過或匯入過）：按下去只是載入，不會重新辨識
+  const [cachedFor, setCachedFor] = useState<string | null>(null);
+  useEffect(() => {
+    if (!fingerprint) return;
+    let live = true;
+    api
+      .mediaCacheStatus(fingerprint)
+      .then((s) => live && setCachedFor(s.transcript ? fingerprint : null))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [fingerprint, media?.analysis]);
   const phaseLabels: Record<JobPhase, string> = {
     prepare: t("轉檔"),
     transcribe: t("本機辨識"),
@@ -95,6 +111,28 @@ export default function TranscriptPlaceholder({ mediaId, onAnalyze, onImport, on
             </Button>
             <Button size="sm" variant="ghost" onClick={() => onOpenSettings()}>
               {t("設定")}
+            </Button>
+          </>
+        }
+      />
+    );
+  }
+
+  if (cachedFor === fingerprint) {
+    return (
+      <EmptyState
+        compact
+        icon={FileText}
+        title={t("這一集的逐字稿已經在電腦裡")}
+        hint={t("載入只要幾秒，不會重新辨識。")}
+        className="flex-1"
+        action={
+          <>
+            <Button size="sm" variant="primary" onClick={onAnalyze}>
+              {t("載入逐字稿")}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={onImport}>
+              {t("換一份（SRT / VTT）…")}
             </Button>
           </>
         }

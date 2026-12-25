@@ -1,3 +1,6 @@
+# 最後更新：2026-12-25 22:07（台北時間）
+# 誰幫忙的：Claude Code（Claude Opus 5.6）
+# 修改摘要：瀏覽器版需要的 futures-util 與 macOS 選檔面板
 [package]
 name = "ai-podcast-cut"
 version = "0.136.1"
@@ -37,6 +40,8 @@ dunce = "1"
 rand = "0.8"
 # 內建 MCP server（loopback + bearer token），供 claude CLI 以 --mcp-config 連入操作剪輯決策。
 axum = "0.8"
+# 瀏覽器版（web.rs）：SSE 串流與 HTTP 型別。
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 # EBU R128 響度（純 Rust）：本機分析 momentary/short-term LUFS 視窗。
 ebur128 = "0.1"
 # 串流剪接輸出 concat.wav。
@@ -50,6 +55,10 @@ keyring = { version = "3", features = ["windows-native"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3", features = ["apple-native"] }
+# 瀏覽器版沒有視窗可以掛選檔面板，自己開 NSOpenPanel / NSSavePanel。
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSOpenPanel", "NSPanel", "NSResponder", "NSSavePanel", "NSWindow", "NSWorkspace"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSBundle", "NSObject", "NSProcessInfo", "NSString", "NSURL"] }
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 keyring = { version = "3", features = ["sync-secret-service"] }

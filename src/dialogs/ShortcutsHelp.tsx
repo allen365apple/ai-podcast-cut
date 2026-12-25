@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:19（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：方向鍵說明改成一格 / 一秒
 import { Keyboard } from "lucide-react";
 import { GROUP_LABEL, commandLabel } from "../commands/menuModel";
 import { commandsWithShortcuts, useCommandTick } from "../commands/registry";
@@ -12,9 +15,11 @@ import { useT } from "../i18n";
  */
 const MANUAL_ROWS: [string, string][] = [
   ["J / K / L", "轉盤：倒退 / 停 / 前進，連按加速 1x → 2x → 4x（J 與 L 互相抵銷；按住 K 再點是 0.5x 慢速）"],
-  ["← / →", "±1 秒（Shift：±5 秒；Alt：微調 ±10 ms，Alt+Shift：±1 ms）"],
+  ["← / →", "一格（1/30 秒；Shift：1 秒；Alt：微調 10 ms，Alt+Shift：1 ms）"],
   ["Ctrl+滾輪 / 滾輪", "以游標為中心縮放 / 放大後水平捲動"],
+  ["點或拖時間尺", "播放線到那裡；正在播就從那裡接著播"],
   ["雙擊波形上的色塊", "剪 ↔ 不剪；拖色塊邊緣可調整範圍"],
+  ["雙擊波形空白處", "選取兩刀之間那一段（再按 Delete 剪掉）"],
   ["Shift+點逐字稿的字", "從上一個點的字選到這個字"],
 ];
 
@@ -46,7 +51,7 @@ export default function ShortcutsHelp({ onClose }: { onClose: () => void }) {
               </tr>,
               ...cmds.map((c) => (
                 <tr key={c.id} className="border-b border-fg/5">
-                  <td className="py-1.5 pr-3 mono text-fg/80 whitespace-nowrap">{(c.shortcuts ?? []).map(formatShortcut).join(" / ")}</td>
+                  <td className="py-1.5 pr-3 mono text-fg/80 whitespace-nowrap">{(c.shortcuts ?? []).map((x) => formatShortcut(x)).join(" / ")}</td>
                   <td className="py-1.5 text-fg/60">{commandLabel(c)}</td>
                 </tr>
               )),

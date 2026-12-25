@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:07（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：瀏覽器版：接續上次的專案、自動暫存、拖放找回本機檔案、連線提示
 import { useEffect } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { api, errMessage } from "./api";
@@ -19,9 +22,14 @@ import { defaultAggressiveness, selectActiveMedia, useProject } from "./store/pr
 import { useSettings } from "./store/settings";
 import { useUi } from "./store/ui";
 import { applyAppTheme, useTheme } from "./theme";
-import { UiHost } from "./ui";
+import { toast, UiHost } from "./ui";
+import { installWebDrop } from "./web/drop";
+import { isWeb } from "./web/env";
+import { installWebSession, lastSession } from "./web/session";
+import WebStatus from "./web/WebStatus";
 
 let devAutoOpened = false;
+let webSessionResumed = false;
 
 /** 開場畫面至少待這麼久（毫秒），動畫才看得完；淡出另外算。 */
 const SPLASH_MIN_MS = 780;
@@ -52,11 +60,16 @@ export default function App() {
   // 啟動：套主題、載設定並探測工具狀態。
   useEffect(() => {
     applyAppTheme(useTheme.getState().themeId);
-    void useSettings.getState().load().then(() => {
+    void useSettings.getState().load().then(async () => {
       // 設定載完才套「預設激進度」：store 的初始值是在模組載入時決定的，那時設定還沒進來。
       // 只在還沒開任何東西的時候套 —— 已經載入的專案有自己存的值，不能被設定蓋掉。
       const p = useProject.getState();
       if (!p.path && p.media.length === 0) p.setAggressiveness(defaultAggressiveness());
+      if (!isWeb() || webSessionResumed) return;
+      webSessionResumed = true;
+      // 分頁重新整理之後回到剛才剪的地方
+      const last = await lastSession().catch(() => null);
+      if (last && !useProject.getState().media.length) await A.loadProject(last).catch((e) => toast.error(errMessage(e)));
     });
     // React 已掛載 → 撤掉 index.html 的開場畫面。
     // 直接 remove() 的話，開場動畫在快的機器上只會閃一下就不見（等於白做），
@@ -109,6 +122,8 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => installWebSession(), []);
+
   // MCP 工具橋：登記工具目錄並接工具呼叫。
   //
   // `cancelled` 不是可有可無的防禦，是這裡的**正確性條件**：
@@ -136,6 +151,7 @@ export default function App() {
 
   // 拖放音檔 / 專案檔。
   useEffect(() => {
+    if (isWeb()) return installWebDrop((p) => void A.openMedia(p));
     let un: (() => void) | undefined;
     getCurrentWebview()
       .onDragDropEvent((ev) => {
@@ -166,6 +182,7 @@ export default function App() {
       {mode === "simple" ? <SimpleShell /> : <ProShell />}
       <DialogHost />
       <UiHost />
+      <WebStatus />
     </div>
   );
 }

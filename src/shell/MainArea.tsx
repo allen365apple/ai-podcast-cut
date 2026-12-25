@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:20（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：波形工作區移到視窗底部，這裡只留逐字稿
 import ReviewMode from "../decisions/ReviewMode";
 import PreviewBar from "../preview/PreviewBar";
 import { useDecisions } from "../store/decisions";
@@ -5,11 +8,10 @@ import { selectActiveMedia, useProject } from "../store/project";
 import { useTranscript } from "../store/transcript";
 import StartScreen from "./StartScreen";
 import TranscriptArea from "./TranscriptArea";
-import Workspace from "./Workspace";
 
 /**
- * 專業模式的中央區：波形工作區 + 逐字稿 + 預覽列 / 審核模式。
- * 波形與逐字稿本體都在 Workspace / TranscriptArea（簡易模式也掛同一份）。
+ * 專業模式的中央區：逐字稿 + 預覽列 / 審核模式。
+ * 波形工作區在 ProShell 的底部（跟 DaVinci Resolve 一樣橫跨整個視窗）。
  */
 export default function MainArea() {
   const active = useProject(selectActiveMedia);
@@ -24,7 +26,6 @@ export default function MainArea() {
         <StartScreen variant="pro" />
       ) : (
         <>
-          <Workspace variant="pro" />
           <TranscriptArea variant="pro" />
           {mediaId && hasTranscript && !reviewing && <PreviewBar mediaId={mediaId} />}
           {reviewing && mediaId && <ReviewMode mediaId={mediaId} onExit={() => setReviewing(false)} />}

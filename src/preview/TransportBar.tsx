@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:27（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：播放鈕從播放線開始播；時間碼放大
 import { useEffect, useRef, useState } from "react";
 import { Crosshair, Ear, FastForward, Hand, Maximize2, MousePointer2, MoveHorizontal, Music2, Pause, Play, Rewind, Scissors, SquareDashed, Target, Unlink, ZoomIn, ZoomOut } from "lucide-react";
 import { IconButton, Segmented } from "../ui/index";
@@ -9,7 +12,7 @@ import LoudnessMeter from "./LoudnessMeter";
 import RoleMixMenu from "./RoleMixMenu";
 import SnapMenu from "./SnapMenu";
 import { nextShuttle, shuttleLabel, SHUTTLE_STOPPED } from "./shuttle";
-import { togglePlaySelectionAware } from "./playerRef";
+import { togglePlayback } from "./playerRef";
 import { editedTimeAt, type Range } from "./skip";
 
 const RATES = [1, 1.25, 1.5, 2];
@@ -67,7 +70,7 @@ export default function TransportBar({ durationMs, cuts }: { durationMs: number;
         box="w-8 h-8"
         onClick={() => {
           if (shuttle.dir) setShuttle(SHUTTLE_STOPPED);
-          else togglePlaySelectionAware();
+          else togglePlayback();
         }}
       />
       <IconButton icon={FastForward} label={t("前進轉盤（L）—— 再點加速 1x / 2x / 4x")} active={shuttle.dir > 0} onClick={() => setShuttle(nextShuttle(shuttle, "L"))} />
@@ -89,7 +92,7 @@ export default function TransportBar({ durationMs, cuts }: { durationMs: number;
         {rate}×
       </button>
       <span className="mono text-xs text-fg/70 ml-2 tabular-nums whitespace-nowrap" title={t("原始時間 / 總長")}>
-        {formatMs(currentMs)} <span className="text-fg/30">/ {formatMs(durationMs)}</span>
+        <span className="text-lg font-semibold text-fg">{formatMs(currentMs)}</span> <span className="text-fg/30">/ {formatMs(durationMs)}</span>
       </span>
       {cuts.length > 0 ? (
         <span className="mono text-xs text-accent/80 ml-3 tabular-nums whitespace-nowrap" title={t("剪後時間 / 剪後總長")}>

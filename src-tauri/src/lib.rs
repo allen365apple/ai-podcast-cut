@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 21:45（台北時間）
+// 最後更新：2026-12-25 22:07（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：註冊 local_asr_align；從 Dock 開啟時補上 Homebrew 路徑
+// 修改摘要：加上瀏覽器版（--web）的啟動方式
 mod agent;
 mod align;
 mod cleanup;
@@ -24,6 +24,8 @@ mod record;
 mod render;
 mod spectrum;
 mod store;
+mod web;
+mod web_dialog;
 
 use tauri::Manager;
 
@@ -50,10 +52,21 @@ fn extend_path() {
 pub fn run() {
     #[cfg(target_os = "macos")]
     extend_path();
+    let web_mode = web::enabled();
+    if web_mode && web::handoff() {
+        return;
+    }
+    let mut ctx = tauri::generate_context!();
+    if web_mode {
+        web::prepare(&mut ctx);
+    }
+    // 瀏覽器版實際用到的 port（點 Dock 圖示時要再打開同一頁）
+    let web_port = std::sync::Arc::new(std::sync::OnceLock::new());
+    let port_slot = web_port.clone();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::new())
-        .setup(|app| {
+        .setup(move |app| {
             let handle = app.handle().clone();
             let loaded: store::AppSettings =
                 tauri::async_runtime::block_on(store::read_json(&handle, store::SETTINGS_FILE))
@@ -75,6 +88,13 @@ pub fn run() {
                     Ok(port) => eprintln!("[mcp] listening on 127.0.0.1:{port}"),
                     Err(e) => eprintln!("[mcp] failed to start: {e}"),
                 }
+            }
+            if web_mode {
+                let port = web::start(&handle)?;
+                eprintln!("[web] http://localhost:{port}/");
+                let _ = port_slot.set(port);
+                web::open_page(port);
+                return Ok(());
             }
             // 保險絲：視窗以 visible:false 啟動，正常由前端骨架屏呼叫 show_main_window；
             // 若前端 4 秒內沒呼叫（bundle 載入失敗 / JS 錯誤），強制顯示以免看起來像沒啟動。
@@ -150,6 +170,12 @@ pub fn run() {
             mcp::mcp_tool_result,
             mcp::mcp_info,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(ctx)
+        .expect("error while running tauri application")
+        .run(move |_app, _event| {
+            #[cfg(target_os = "macos")]
+            if let (tauri::RunEvent::Reopen { .. }, Some(port)) = (&_event, web_port.get()) {
+                web::open_page(*port);
+            }
+        });
 }

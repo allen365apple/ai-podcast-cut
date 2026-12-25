@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:27（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：專業模式放在視窗底部，並畫出字幕軌與軌道名稱
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BookMarked, Check, Flag, ListTree, MoveHorizontal, Music, Play, Scissors, Slice, SquareDashed, Tags, Trash, TrendingDown, TrendingUp, Volume2, Wind, X, ZoomIn } from "lucide-react";
 import type { AudioEffect } from "../analysis/effects";
@@ -86,7 +89,7 @@ export default function Workspace({ variant }: { variant: UiMode }) {
   const selection = useTimeline((s) => s.selection);
   const setSelection = useTimeline((s) => s.setSelection);
   const setFocusSeam = useTimeline((s) => s.setFocusSeam);
-  const timeline = useResizable({ storageKey: "aicut:timelineH", initial: 220, min: 140, max: () => window.innerHeight * 0.6, axis: "y" });
+  const timeline = useResizable({ storageKey: simple ? "aicut:timelineH" : "aicut:timelineProH", initial: simple ? 220 : 310, min: simple ? 140 : 210, max: () => window.innerHeight * 0.6, axis: "y", invert: !simple });
 
   // 簡易模式：工具固定在「選取」（定位 / 修剪是專業的東西，小白不該誤切過去）
   useEffect(() => {
@@ -383,6 +386,7 @@ export default function Workspace({ variant }: { variant: UiMode }) {
 
   return (
     <>
+      {!simple && <Splitter axis="y" onPointerDown={timeline.onPointerDown} />}
       {simple ? <SimpleTransport durationMs={durationMs} cuts={cuts} /> : <TransportBar durationMs={durationMs} cuts={cuts} />}
       {!simple && <PrecisionTrim seams={seams} analysis={local} transcript={transcript ?? null} />}
       <div className="relative shrink-0 bg-well border-b border-fg/10" style={{ height: timeline.size }} data-testid="timeline-box">
@@ -403,6 +407,8 @@ export default function Workspace({ variant }: { variant: UiMode }) {
           seams={seams}
           onSeamMenu={(seam, x, y) => setSeamMenu({ seam, x, y })}
           markers={markers}
+          tracks={!simple}
+          transcript={transcript}
           speakerTurns={speakers.turns}
           speakers={speakers.list}
           onMarkerMove={(id, ms) => mediaId && updateMarker(mediaId, id, { ms })}
@@ -423,7 +429,7 @@ export default function Workspace({ variant }: { variant: UiMode }) {
       </div>
       <ArrangementStrip mediaId={mediaId} />
       <OverviewStrip mediaId={mediaId} durationMs={durationMs} />
-      <Splitter axis="y" onPointerDown={timeline.onPointerDown} />
+      {simple && <Splitter axis="y" onPointerDown={timeline.onPointerDown} />}
     </>
   );
 }

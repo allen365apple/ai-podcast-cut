@@ -1,10 +1,13 @@
+// 最後更新：2026-12-25 22:19（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：播放鈕改成從播放線開始播
 import { Pause, Play, Repeat, Scissors } from "lucide-react";
 import { useT } from "../i18n";
 import { usePlayback } from "../store/playback";
 import { useTimeline } from "../store/timeline";
 import { formatMs } from "../time";
 import { IconButton } from "../ui/index";
-import { togglePlaySelectionAware } from "./playerRef";
+import { togglePlayback } from "./playerRef";
 import { editedTimeAt, type Range } from "./skip";
 
 /** 縮放滑桿的刻度：從整段適配到 MAX_PX_PER_SEC 之間取對數，拖起來兩端一樣靈敏。 */
@@ -40,7 +43,7 @@ export default function SimpleTransport({ durationMs, cuts }: { durationMs: numb
 
   return (
     <div className="h-10 shrink-0 flex items-center gap-2 px-3 border-b border-fg/10 bg-panel min-w-0" data-testid="simple-transport">
-      <IconButton icon={playing ? Pause : Play} label={playing ? t("暫停") : t("播放 / 暫停")} iconSize={18} box="w-8 h-8" onClick={togglePlaySelectionAware} data-cmd="playback.toggle" />
+      <IconButton icon={playing ? Pause : Play} label={playing ? t("暫停") : t("播放 / 暫停")} iconSize={18} box="w-8 h-8" onClick={togglePlayback} data-cmd="playback.toggle" />
       <span className="mono text-xs text-fg/70 tabular-nums whitespace-nowrap">
         {formatMs(currentMs)} <span className="text-fg/30">/ {formatMs(durationMs)}</span>
       </span>

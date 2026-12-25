@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 21:45（台北時間）
+// 最後更新：2026-12-25 22:07（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：分析流程可改用匯入的 SRT / VTT，不重新辨識
+// 修改摘要：沒有逐字稿的專案也要還原手動剪輯
 // 分析流程狀態機：probe → [本機波形/響度（waveform.ts，開檔時多半已好）∥ prepare → 本機轉寫] → normalize → 存 store / 專案。
 // 規則層 / LLM 判讀 / EDL 在 M3+ 接在 `afterTranscript` 之後。
 import { listen } from "@tauri-apps/api/event";
@@ -12,6 +12,7 @@ import { t } from "../i18n";
 import { newJobId, useJobs, type JobPhase } from "../store/jobs";
 import { useProject } from "../store/project";
 import { useSettings } from "../store/settings";
+import { useDecisions } from "../store/decisions";
 import { useTranscript } from "../store/transcript";
 import { toast } from "../ui";
 import { restoreDecisions, type StoredAnalysis } from "./persist";
@@ -165,5 +166,8 @@ export async function restoreAnalysis(mediaId: string): Promise<void> {
   if (rec?.transcript && Array.isArray(rec.transcript.words) && !useTranscript.getState().byMedia[mediaId]) {
     useTranscript.getState().setTranscript(mediaId, rec.transcript);
     if (!restoreDecisions(mediaId, rec)) runRulesFor(mediaId, { record: false });
+  } else if (rec && !rec.transcript && !useDecisions.getState().candidates[mediaId]) {
+    // 還沒匯入逐字稿就手動剪的專案。不還原的話，下一次自動存檔會把檔案裡的剪輯清空
+    restoreDecisions(mediaId, rec);
   }
 }

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 21:45（台北時間）
+// 最後更新：2026-12-25 22:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增匯入逐字稿的翻譯
+// 修改摘要：新增達芬奇式操作的翻譯
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -1817,6 +1817,38 @@ const en: Catalog = {
   "這個 API 後端還缺模型或金鑰，請到設定的「AI 後端設定」補上。": "This API backend is still missing a model or a key. Add it in Settings under the AI backend section.",
   "這個 API 後端還沒設定 Base URL，請到設定的「AI 後端設定」填。": "This API backend has no base URL yet. Set it in Settings under the AI backend section.",
   "需要先設定 API 後端": "Configure the API backend first",
+  // 瀏覽器版與達芬奇式快捷鍵
+  "這一集的逐字稿已經在電腦裡": "This episode already has a transcript",
+  "載入只要幾秒，不會重新辨識。": "Loading takes a few seconds. Nothing is transcribed again.",
+  "載入逐字稿": "Load transcript",
+  "換一份（SRT / VTT）…": "Use another (SRT / VTT)…",
+  "試聽播放線前後（各 2 秒）": "Play around playhead (2 s each side)",
+  "清除入點": "Clear in point",
+  "清除出點": "Clear out point",
+  "選取播放線所在的那一段": "Select the segment under the playhead",
+  "上一刀": "Previous edit",
+  "下一刀": "Next edit",
+  "還沒有切過，先按 ⌘B 切一刀": "No blades yet — press ⌘B to make one",
+  "一格（1/30 秒；Shift：1 秒；Alt：微調 10 ms，Alt+Shift：1 ms）": "One frame (1/30 s; Shift: 1 s; Alt: nudge 10 ms, Alt+Shift: 1 ms)",
+  "點或拖時間尺": "Click or drag the ruler",
+  "播放線到那裡；正在播就從那裡接著播": "Moves the playhead there; playback continues from that point",
+  "雙擊波形空白處": "Double-click an empty part of the waveform",
+  "選取兩刀之間那一段（再按 Delete 剪掉）": "Select the segment between two blades (then Delete removes it)",
+  "已接續上次的剪輯": "Picked up where you left off",
+  "剪掉了播放線前面那一段": "Removed the part before the playhead",
+  "剪掉了播放線後面那一段": "Removed the part after the playhead",
+  "播放線這一側沒有東西可以剪": "Nothing to remove on this side of the playhead",
+  "剪掉播放線前面（到上一刀）": "Trim start to playhead (back to the last blade)",
+  "剪掉播放線後面（到下一刀）": "Trim end to playhead (up to the next blade)",
+  "已自動暫存（按 Ctrl+S 存成專案檔）": "Auto-kept (Ctrl+S to save as a project file)",
+  "介面更新了": "The interface was updated",
+  "重新整理": "Reload",
+  "已經在另一個分頁打開": "Already open in another tab",
+  "改在這一頁剪": "Edit here instead",
+  "同一時間只能在一個分頁剪輯，免得兩邊互相蓋掉。這一頁可以直接關掉。": "Only one tab can edit at a time, so the two don't overwrite each other. You can close this one.",
+  "剪輯程式沒有在執行": "The editor isn't running",
+  "重新打開「AI Podcast Cut 網頁版」，這一頁就會自動接回來。請先不要關掉這個分頁。": "Open “AI Podcast Cut 網頁版” again and this page reconnects by itself. Please keep this tab open.",
+  "找不到「{name}」在電腦裡的位置，請改用「開啟音檔」選它": "Couldn't find where “{name}” is on this computer. Use Open audio to pick it.",
 };
 
 
