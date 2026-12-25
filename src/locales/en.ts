@@ -2131,6 +2131,7 @@ const en: Catalog = {
   "快很多，準度接近 large-v3": "Much faster, close to large-v3",
   "比 large 小一號": "One size below large",
   "最快，中文比較容易聽錯": "Fastest, but mishears Chinese more often",
+  "章節會重新分析。": " Chapters will be analyzed again.",
 };
 
 

@@ -1973,6 +1973,7 @@ const zhHans: Catalog = {
   "快很多，準度接近 large-v3": "快很多，准度接近 large-v3",
   "比 large 小一號": "比 large 小一号",
   "最快，中文比較容易聽錯": "最快，中文比较容易听错",
+  "章節會重新分析。": "章节会重新分析。",
 };
 
 export default zhHans;

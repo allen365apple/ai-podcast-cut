@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:02（台北時間）
+// 最後更新：2026-12-26 07:08（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：語音辨識：第一次直接跑，重新辨識先確認
+// 修改摘要：語音辨識：第一次直接跑，重新辨識先確認並說明章節會重分
 import { api, errMessage } from "../api";
 import { MEDIA_EXTENSIONS } from "../brand";
 import { t } from "../i18n";
@@ -14,6 +14,7 @@ import { openDialog, type SettingsFocus } from "../store/dialogs";
 import { usePlayback } from "../store/playback";
 import { selectActiveMedia, useProject } from "../store/project";
 import { useSettings } from "../store/settings";
+import { outlineOf } from "../store/outline";
 import { activeModel, useSpeech } from "../store/speech";
 import { activeRange, useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
@@ -140,6 +141,9 @@ export function analyzeWithPreflight(mediaId?: string, opts: AnalyzeOptions = {}
   void runAnalyze(id, opts).catch(() => {});
 }
 
+/** 章節是照句子編號記的，換了逐字稿就要重分；先講，免得白等一次。 */
+const chaptersNote = (mediaId: string) => (outlineOf(mediaId) ? t("章節會重新分析。") : "");
+
 /** 選單的「語音辨識」。已經有逐字稿的話，問過才重來一次。 */
 export async function recognize(): Promise<void> {
   const media = selectActiveMedia(useProject.getState());
@@ -147,7 +151,7 @@ export async function recognize(): Promise<void> {
   if (media.analysis !== "ready") return analyzeWithPreflight(media.id);
   await useSpeech.getState().refresh();
   const model = activeModel(useSpeech.getState().models);
-  const ok = await uiConfirm(t("用 {model} 重新辨識？現在的逐字稿會換掉，剪好的地方不變。", { model: model?.name ?? "" }));
+  const ok = await uiConfirm(t("用 {model} 重新辨識？現在的逐字稿會換掉，剪好的地方不變。", { model: model?.name ?? "" }) + chaptersNote(media.id));
   if (ok) analyzeWithPreflight(media.id, { forceTranscribe: true });
 }
 
@@ -157,7 +161,7 @@ export async function importTranscript(): Promise<void> {
   if (!media) return;
   const p = await pickOpenFile([{ name: t("字幕檔（SRT / VTT）"), extensions: ["srt", "vtt"] }]);
   if (!p) return;
-  if (media.analysis === "ready" && !(await uiConfirm(t("這一集已經有逐字稿，要換成匯入的這一份嗎？")))) return;
+  if (media.analysis === "ready" && !(await uiConfirm(t("這一集已經有逐字稿，要換成匯入的這一份嗎？") + chaptersNote(media.id)))) return;
   analyzeWithPreflight(media.id, { subtitlePath: p });
 }
 
