@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 03:20（台北時間）
+// 最後更新：2026-12-26 04:21（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：跳到新位置時播放線立刻更新
+// 修改摘要：使用者跳到別處時記一次，逐字稿才知道要跟過去
 // 單一 <audio> 元素的全域參考：讓快捷鍵 / 工具 / 時間軸不必透過 React 樹就能控制播放。
 import { usePlayback } from "../store/playback";
 import { useTimeline } from "../store/timeline";
@@ -68,7 +68,7 @@ export function seekTo(ms: number) {
   const at = Math.max(0, Math.min(dur, ms));
   p.currentTime = at / 1000;
   // 不等下一格：點完馬上按 ⌘B，要切在剛點的地方
-  usePlayback.getState().setCurrent(at);
+  usePlayback.getState().jumped(at);
 }
 
 /** 目前是否在播放某個範圍（預聽 / 選取播放）。 */
@@ -133,6 +133,7 @@ export function playRange(startMs: number, endMs: number, opts: PlayRangeOptions
   const loop = opts.loop === true;
   usePlayback.getState().setPreview({ startMs, endMs, skip: opts.skip });
   p.currentTime = Math.max(0, startMs) / 1000;
+  usePlayback.getState().jumped(p.currentTime * 1000);
 
   let stopped = false;
   let started = false;

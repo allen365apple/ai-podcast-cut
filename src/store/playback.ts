@@ -1,3 +1,6 @@
+// 最後更新：2026-12-26 04:21（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：記下使用者跳了幾次，逐字稿才分得出「他跳過去」和「播放自己走過去」
 import { create } from "zustand";
 import { SHUTTLE_STOPPED, type ShuttleState } from "../preview/shuttle";
 
@@ -29,12 +32,16 @@ interface PlaybackStore {
   followMode: FollowMode;
   /** 一次性 seek 請求（AudioPlayer 消費）；nonce 讓同一 ms 也能重複觸發。 */
   seekReq: { ms: number; nonce: number } | null;
+  /** 使用者跳了幾次（點字、點時間軸、按方向鍵…）。播放自己越過剪掉的地方不算。 */
+  jumps: number;
   /** 預聽中的範圍（playerRef.playRange 設定）。 */
   preview: PreviewRange | null;
   /** J / K / L 轉盤狀態（0 = 沒在轉盤模式，一般播放仍走 playing / rate）。 */
   shuttle: ShuttleState;
   setShuttle: (s: ShuttleState) => void;
   seek: (ms: number) => void;
+  /** 播放器已經跳到 ms 了：記一次跳轉。 */
+  jumped: (ms: number) => void;
   setCurrent: (ms: number) => void;
   setPlaying: (b: boolean) => void;
   setRate: (r: number) => void;
@@ -52,9 +59,11 @@ export const usePlayback = create<PlaybackStore>((set) => ({
   skipEnabled: true,
   followMode: "page",
   seekReq: null,
+  jumps: 0,
   preview: null,
   shuttle: SHUTTLE_STOPPED,
-  seek: (ms) => set((s) => ({ currentMs: Math.max(0, ms), seekReq: { ms: Math.max(0, ms), nonce: (s.seekReq?.nonce ?? 0) + 1 } })),
+  seek: (ms) => set((s) => ({ currentMs: Math.max(0, ms), seekReq: { ms: Math.max(0, ms), nonce: (s.seekReq?.nonce ?? 0) + 1 }, jumps: s.jumps + 1 })),
+  jumped: (ms) => set((s) => ({ currentMs: ms, jumps: s.jumps + 1 })),
   setCurrent: (ms) => set({ currentMs: ms }),
   setPlaying: (b) => set({ playing: b }),
   setRate: (r) => set({ rate: r }),

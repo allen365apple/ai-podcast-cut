@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 03:20（台北時間）
+// 最後更新：2026-12-26 04:21（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補上片段時間軸的字串
+// 修改摘要：新增「回到正在播的地方」的翻譯
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -1906,6 +1906,7 @@ const en: Catalog = {
   "畫面跟隨：置中": "Follow playhead: centered",
   "畫面跟隨：翻頁": "Follow playhead: page",
   "畫面跟隨：關": "Follow playhead: off",
+  "回到正在播的地方": "Back to what’s playing",
   "監聽": "Monitor",
   "監聽（只影響試聽）": "Monitor (playback only)",
   "目標": "Target",
