@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 04:21（台北時間）
+// 最後更新：2026-12-26 05:07（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增「回到正在播的地方」的翻譯
+// 修改摘要：合併時間軸工具列與「回到正在播的地方」的翻譯
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2059,6 +2059,8 @@ const en: Catalog = {
   "看全長": "Fit all",
   "移除「{name}」": "Remove “{name}”",
   "{n} 段": "{n} clips",
+  "符合畫面": "Fit to view",
+  "時間軸縮放": "Timeline zoom",
 };
 
 

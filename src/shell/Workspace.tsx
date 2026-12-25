@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 03:20（台北時間）
+// 最後更新：2026-12-26 04:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：時間軸改成片段：切開就是兩塊，可以點選、多選、拉邊緣
+// 修改摘要：復原、分割、吸附、縮放搬到時間軸上方的工具列；S 也能分割
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, Flag, Music, Pencil, Play, Scissors, Slice, SquareDashed, Tags, Trash, TrendingDown, TrendingUp, Undo2, Volume2, WandSparkles, Wind, ZoomIn } from "lucide-react";
 import { effectLabel, type AudioEffect } from "../analysis/effects";
@@ -40,6 +40,7 @@ import { formatMs } from "../time";
 import OverviewStrip from "../timeline/OverviewStrip";
 import SelectionBar from "../timeline/SelectionBar";
 import Timeline, { type WaveMenuInfo } from "../timeline/Timeline";
+import TimelineToolbar from "../timeline/TimelineToolbar";
 import WaveContextMenu, { type MenuItem } from "../timeline/WaveContextMenu";
 import { gapBeside, makeAxis, toOut, toSrc, type Edge } from "../timeline/axis";
 import { cutsInGap, selectAllClips } from "../timeline/clipActions";
@@ -227,7 +228,7 @@ export default function Workspace({ variant }: { variant: UiMode }) {
     if (!mediaId) return [];
     const join = info.edge ? joinMenuItems(mediaId, info.edge) : [];
     if (join.length) return join;
-    const view: MenuItem[] = [{ label: t("看全長"), icon: ZoomIn, shortcut: formatShortcut("Shift+Z"), onClick: fitZoom }];
+    const view: MenuItem[] = [{ label: t("符合畫面"), icon: ZoomIn, shortcut: formatShortcut("Shift+Z"), onClick: fitZoom }];
     if (info.clip < 0) return [{ label: t("全選"), icon: SquareDashed, shortcut: formatShortcut("Ctrl+A"), onClick: selectAllClips }, ...view];
     const fx = info.effectId ? effects.find((x) => x.id === info.effectId) : undefined;
     return [
@@ -351,6 +352,7 @@ export default function Workspace({ variant }: { variant: UiMode }) {
     <>
       {!simple && <Splitter axis="y" onPointerDown={timeline.onPointerDown} />}
       {simple ? <SimpleTransport durationMs={durationMs} cuts={cuts} /> : <TransportBar />}
+      {!simple && <TimelineToolbar />}
       <div className="relative shrink-0 bg-well border-b border-fg/10" style={{ height: timeline.size }} data-testid="timeline-box">
         <Timeline
           mediaId={mediaId}

@@ -1,7 +1,7 @@
-// 最後更新：2026-12-26 03:20（台北時間）
+// 最後更新：2026-12-26 04:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：時間改成剪完之後的時間
-import { Crosshair, FastForward, Maximize2, Pause, Play, Rewind, Target, Unlink, VolumeX, ZoomIn, ZoomOut } from "lucide-react";
+// 修改摘要：復原、分割、吸附、縮放搬到時間軸上方的工具列；S 也能分割
+import { Crosshair, FastForward, Pause, Play, Rewind, Target, Unlink, VolumeX } from "lucide-react";
 import { IconButton } from "../ui/index";
 import { useT } from "../i18n";
 import { usePlayback } from "../store/playback";
@@ -10,7 +10,6 @@ import { formatMs } from "../time";
 import { toOut } from "../timeline/axis";
 import LoudnessMeter from "./LoudnessMeter";
 import RoleMixMenu from "./RoleMixMenu";
-import SnapMenu from "./SnapMenu";
 import { nextShuttle, shuttleLabel, SHUTTLE_STOPPED } from "./shuttle";
 import { togglePlayback } from "./playerRef";
 
@@ -26,10 +25,6 @@ export default function TransportBar() {
   const setShuttle = usePlayback((s) => s.setShuttle);
   const followMode = usePlayback((s) => s.followMode);
   const cycleFollow = usePlayback((s) => s.cycleFollow);
-  const pxPerSec = useTimeline((s) => s.pxPerSec);
-  const zoomBy = useTimeline((s) => s.zoomBy);
-  const fit = useTimeline((s) => s.fit);
-  const beatGrid = useTimeline((s) => s.beatGrid);
   const axis = useTimeline((s) => s.axis);
   return (
     <div className="min-h-10 shrink-0 flex flex-wrap items-center gap-x-1 gap-y-0.5 px-2 py-1 border-b border-fg/10 bg-panel min-w-0">
@@ -68,14 +63,8 @@ export default function TransportBar() {
       >
         <span className="text-lg font-semibold text-fg">{formatMs(toOut(axis, currentMs))}</span> <span className="text-fg/30">/ {formatMs(axis.durMs, { millis: false })}</span>
       </span>
-      <SnapMenu hasGrid={!!beatGrid} />
       <RoleMixMenu />
       <LoudnessMeter />
-      <span className="flex items-center gap-0.5">
-        <IconButton icon={ZoomOut} label={t("縮小（Ctrl+-）")} onClick={() => zoomBy(0.8)} disabled={pxPerSec === null} />
-        <IconButton icon={ZoomIn} label={t("放大（Ctrl+=）")} onClick={() => zoomBy(1.25)} />
-        <IconButton icon={Maximize2} label={t("看全長（Shift+Z）")} active={pxPerSec === null} onClick={fit} />
-      </span>
       <span className="flex items-center gap-0.5">
         <IconButton
           icon={followMode === "off" ? Unlink : followMode === "center" ? Crosshair : Target}
