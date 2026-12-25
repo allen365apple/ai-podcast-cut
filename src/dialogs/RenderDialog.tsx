@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 00:54（台北時間）
+// 最後更新：2026-12-26 03:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：不再提醒沒有章節標記
+// 修改摘要：時間改成剪完之後的時間
 import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, FileMusic, FolderOpen, Play, Scissors } from "lucide-react";
 import { api, errMessage, type RenderDone, type RenderProgress } from "../api";
@@ -30,6 +30,7 @@ import { qcFor } from "../pipeline/audioQc";
 import { alreadyRepaired, repairsForQc, type RepairPlan } from "../analysis/fx/repairs";
 import type { Overlay } from "../analysis/overlays";
 import type { Candidate, DecisionMap, Marker } from "../analysis/types";
+import { useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { useProject } from "../store/project";
 import { useVerify } from "../store/verify";
@@ -37,6 +38,7 @@ import { useSettings } from "../store/settings";
 import { checkCompliance, explainMiss } from "../analysis/loudness/compliance";
 import { usePlayback } from "../store/playback";
 import { formatMs } from "../time";
+import { toOut } from "../timeline/axis";
 
 // 空陣列常數：selector 每次回傳新的 [] 會讓 zustand 每次都判定變了
 const EMPTY_OVERLAYS: Overlay[] = [];
@@ -66,6 +68,7 @@ export default function RenderDialog({
   reelBed?: string | null;
 }) {
   const t = useT();
+  const axis = useTimeline((x) => x.axis);
   // 簡易模式：只剩路徑與一顆「輸出」；預設集 / 格式 / 響度 / 三個勾選都藏起來（用專案裡的值）
   const simple = useUi((s) => s.mode === "simple");
   const media = useProject((s) => s.media.find((m) => m.id === mediaId) ?? null);
@@ -302,7 +305,7 @@ export default function RenderDialog({
                       }}
                     >
                       <Play size={12} aria-hidden />
-                      {formatMs(f.atMs, { millis: false })}
+                      {formatMs(toOut(axis, f.atMs), { millis: false })}
                     </button>
                   )}
                   {(f.id === "qc-clipping" || f.id === "qc-dc") && repairFor(f.id) && (
@@ -418,9 +421,9 @@ export default function RenderDialog({
         {range && !reel?.length && (
           <div className="rounded border border-accent/30 bg-accent/5 px-2 py-1.5 text-[11px] leading-relaxed text-fg/70">
             {t("只輸出 {a}–{b}（{len} 秒）", {
-              a: formatMs(range.startMs, { millis: false }),
-              b: formatMs(range.endMs, { millis: false }),
-              len: ((range.endMs - range.startMs) / 1000).toFixed(1),
+              a: formatMs(toOut(axis, range.startMs), { millis: false }),
+              b: formatMs(toOut(axis, range.endMs, "prev"), { millis: false }),
+              len: ((toOut(axis, range.endMs, "prev") - toOut(axis, range.startMs)) / 1000).toFixed(1),
             })}
           </div>
         )}

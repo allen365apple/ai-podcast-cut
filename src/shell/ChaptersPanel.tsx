@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 01:52（台北時間）
+// 最後更新：2026-12-26 03:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：沒接 AI 時直接給「接上 AI」
+// 修改摘要：時間改成剪完之後的時間
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, Bot, ChevronDown, ChevronRight, ListTree, MessagesSquare, Play, RefreshCw, Trash2, WandSparkles } from "lucide-react";
 import { activeCuts, coverage, joinMeta } from "../analysis/cuts";
@@ -21,6 +21,7 @@ import { useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { useUi } from "../store/ui";
 import { formatDuration } from "../time";
+import { toOut } from "../timeline/axis";
 import { cutRanges, restoreRange, revertJoin } from "../timeline/selectionActions";
 import { Button, EmptyState, IconButton, Spinner } from "../ui/index";
 import Icon from "../ui/Icon";
@@ -186,6 +187,10 @@ function Row({
   const until = transcript.sentences[block.to + 1]?.startMs ?? Infinity;
   const here = usePlayback((s) => s.currentMs >= span.startMs - 1 && s.currentMs < until);
   const playing = usePlayback((s) => s.playing);
+  const axis = useTimeline((s) => s.axis);
+  const at = toOut(axis, span.startMs);
+  // 剪掉的顯示原本多長，其他的是剪完之後的長度
+  const len = gone ? span.endMs - span.startMs : toOut(axis, span.endMs, "prev") - at;
   const now = here && !head;
   useEffect(() => {
     if (now && playing) ref.current?.scrollIntoView({ block: "nearest" });
@@ -210,7 +215,7 @@ function Row({
     >
       {children}
       <button type="button" onClick={go} title={tip || undefined} className="flex min-w-0 flex-1 items-baseline gap-2 py-1 text-left focus-visible:outline-2 focus-visible:outline-accent/60">
-        <span className="mono w-10 shrink-0 text-right text-[11px] text-fg/40">{formatDuration(span.startMs)}</span>
+        <span className="mono w-10 shrink-0 text-right text-[11px] text-fg/40">{formatDuration(at)}</span>
         <span className={`min-w-0 flex-1 text-[13px] leading-snug ${head ? "font-medium" : ""} ${gone ? "text-fg/35 line-through" : head ? "text-fg" : "text-fg/75"}`}>
           {title}
         </span>
@@ -220,7 +225,7 @@ function Row({
           </span>
         )}
         <span title={t("長度")} className="mono shrink-0 text-[11px] text-fg/35">
-          {formatDuration(span.endMs - span.startMs)}
+          {formatDuration(Math.max(0, len))}
         </span>
       </button>
       {gone ? (

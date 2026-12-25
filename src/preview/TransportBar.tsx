@@ -1,22 +1,22 @@
-// 最後更新：2026-12-26 00:38（台北時間）
+// 最後更新：2026-12-26 03:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拿掉跳播開關、拍線與滑過就播
-import { Crosshair, FastForward, Maximize2, MousePointer2, MoveHorizontal, Pause, Play, Rewind, Scissors, SquareDashed, Target, Unlink, VolumeX, ZoomIn, ZoomOut } from "lucide-react";
-import { IconButton, Segmented } from "../ui/index";
+// 修改摘要：時間改成剪完之後的時間
+import { Crosshair, FastForward, Maximize2, Pause, Play, Rewind, Target, Unlink, VolumeX, ZoomIn, ZoomOut } from "lucide-react";
+import { IconButton } from "../ui/index";
 import { useT } from "../i18n";
 import { usePlayback } from "../store/playback";
-import { useTimeline, type TimelineTool } from "../store/timeline";
+import { useTimeline } from "../store/timeline";
 import { formatMs } from "../time";
+import { toOut } from "../timeline/axis";
 import LoudnessMeter from "./LoudnessMeter";
 import RoleMixMenu from "./RoleMixMenu";
 import SnapMenu from "./SnapMenu";
 import { nextShuttle, shuttleLabel, SHUTTLE_STOPPED } from "./shuttle";
 import { togglePlayback } from "./playerRef";
-import { editedTimeAt, type Range } from "./skip";
 
 const RATES = [1, 1.25, 1.5, 2];
 
-export default function TransportBar({ durationMs, cuts }: { durationMs: number; cuts: Range[] }) {
+export default function TransportBar() {
   const t = useT();
   const playing = usePlayback((s) => s.playing);
   const currentMs = usePlayback((s) => s.currentMs);
@@ -29,11 +29,8 @@ export default function TransportBar({ durationMs, cuts }: { durationMs: number;
   const pxPerSec = useTimeline((s) => s.pxPerSec);
   const zoomBy = useTimeline((s) => s.zoomBy);
   const fit = useTimeline((s) => s.fit);
-  const tool = useTimeline((s) => s.tool);
   const beatGrid = useTimeline((s) => s.beatGrid);
-  const setTool = useTimeline((s) => s.setTool);
-  const removedMs = cuts.reduce((s, c) => s + (c.endMs - c.startMs), 0);
-  const editedNow = editedTimeAt(cuts, currentMs);
+  const axis = useTimeline((s) => s.axis);
   return (
     <div className="min-h-10 shrink-0 flex flex-wrap items-center gap-x-1 gap-y-0.5 px-2 py-1 border-b border-fg/10 bg-panel min-w-0">
       <IconButton
@@ -65,27 +62,12 @@ export default function TransportBar({ durationMs, cuts }: { durationMs: number;
       <button type="button" onClick={() => setRate(RATES[(RATES.indexOf(rate) + 1) % RATES.length] ?? 1)} title={t("播放速率")} className="h-7 px-2 rounded-sm text-xs mono text-fg/70 hover:bg-fg/5">
         {rate}×
       </button>
-      <span className="mono text-xs text-fg/70 ml-2 tabular-nums whitespace-nowrap" title={t("現在位置 / 總長")}>
-        <span className="text-lg font-semibold text-fg">{formatMs(currentMs)}</span> <span className="text-fg/30">/ {formatMs(durationMs)}</span>
+      <span
+        className="mono text-xs text-fg/70 ml-2 mr-auto tabular-nums whitespace-nowrap"
+        title={`${t("現在位置 / 剪完的長度")}\n${t("原始錄音 {len}", { len: formatMs(axis.srcMs, { millis: false }) })}`}
+      >
+        <span className="text-lg font-semibold text-fg">{formatMs(toOut(axis, currentMs))}</span> <span className="text-fg/30">/ {formatMs(axis.durMs, { millis: false })}</span>
       </span>
-      {cuts.length > 0 ? (
-        <span className="mono text-xs text-fg/60 ml-3 tabular-nums whitespace-nowrap" title={t("剪後時間 / 剪後總長")}>
-          <Scissors size={12} className="mr-1 inline -translate-y-px" />
-          {formatMs(editedNow, { millis: false })} <span className="text-fg/30">/ {formatMs(durationMs - removedMs, { millis: false })}</span>
-        </span>
-      ) : null}
-      <Segmented<TimelineTool>
-        size="sm"
-        className="ml-auto"
-        value={tool}
-        onChange={setTool}
-        ariaLabel={t("時間軸工具")}
-        options={[
-          { value: "seek", label: "", icon: MousePointer2, title: t("定位（V）—— 拖曳移動播放線") },
-          { value: "select", label: "", icon: SquareDashed, title: t("選取（S）—— 拖曳選一段") },
-          { value: "trim", label: "", icon: MoveHorizontal, title: t("修剪（T）—— 左右推接縫") },
-        ]}
-      />
       <SnapMenu hasGrid={!!beatGrid} />
       <RoleMixMenu />
       <LoudnessMeter />

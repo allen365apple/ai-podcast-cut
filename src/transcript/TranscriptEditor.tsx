@@ -1,14 +1,16 @@
-// 最後更新：2026-12-26 00:39（台北時間）
+// 最後更新：2026-12-26 03:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：點字、拖選、雙擊剪掉；拿掉待決標記
+// 修改摘要：時間改成剪完之後的時間
 import { memo, useEffect, useMemo, useRef } from "react";
 import { activeCuts } from "../analysis/cuts";
 import type { Candidate, DecisionMap, Sentence, Transcript } from "../analysis/types";
 import { speakerColor, type Speaker } from "../analysis/speakers";
 import { t, useLang } from "../i18n";
 import { usePlayback } from "../store/playback";
+import { useTimeline } from "../store/timeline";
 import { wordIndexAt } from "../store/transcript";
 import { formatMs } from "../time";
+import { toOut } from "../timeline/axis";
 import { sameRow, type RowProps } from "./rowEquals";
 import { useWordDrag } from "./useWordDrag";
 import { useVirtual } from "../ui/useVirtual";
@@ -58,6 +60,7 @@ export default function TranscriptEditor({
   onlySpeaker = null,
 }: TranscriptEditorProps) {
   const currentMs = usePlayback((s) => s.currentMs);
+  const axis = useTimeline((s) => s.axis);
   const follow = usePlayback((s) => s.followMode !== "off");
   const lang = useLang((s) => s.lang);
 
@@ -135,6 +138,7 @@ export default function TranscriptEditor({
           key={s.id}
           rowRef={v.measure(String(s.id))}
           sentence={s}
+          atMs={toOut(axis, s.startMs)}
           words={words}
           // **只把 activeWordId 傳給真的含有它的那一列。**
           // 傳給每一列的話，播放線每動一次、1140 個 memo 全部失效 ——
@@ -161,6 +165,7 @@ export default function TranscriptEditor({
 const SentenceRow = memo(function SentenceRow({
   rowRef,
   sentence,
+  atMs,
   words,
   activeWordId,
   isActive,
@@ -184,7 +189,7 @@ const SentenceRow = memo(function SentenceRow({
       style={speaker ? { borderLeft: `2px solid ${speakerColor(speaker.colorIndex)}`, paddingLeft: 6 } : undefined}
     >
       <button type="button" onClick={() => onSentenceClick(sentence)} className="mono text-[11px] text-fg/35 hover:text-accent shrink-0 self-start pt-1.5 tabular-nums" title={t("選這一句")}>
-        {formatMs(sentence.startMs, { millis: false })}
+        {formatMs(atMs, { millis: false })}
       </button>
       {speaker && showSpeakerName && (
         <span

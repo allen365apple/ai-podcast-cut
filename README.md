@@ -1,7 +1,7 @@
 <!--
-最後更新：2026-12-26 01:23（台北時間）
+最後更新：2026-12-26 03:20（台北時間）
 誰幫忙的：Claude Code（Claude Opus 5.6）
-修改摘要：AI 後端加上 Gemini 訂閱（Antigravity）
+修改摘要：時間軸改成片段；package.json 拿掉不再使用的 wavesurfer.js
 -->
 # AI Podcast Cut
 

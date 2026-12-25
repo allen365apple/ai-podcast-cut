@@ -1,9 +1,9 @@
-// 最後更新：2026-12-26 02:31（台北時間）
+// 最後更新：2026-12-26 03:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：播放的接點跟輸出看同一份
-import { useEffect, useMemo, useRef, useState } from "react";
+// 修改摘要：時間軸改成片段：切開就是兩塊，可以點選、多選、拉邊緣
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, Flag, Music, Pencil, Play, Scissors, Slice, SquareDashed, Tags, Trash, TrendingDown, TrendingUp, Undo2, Volume2, WandSparkles, Wind, ZoomIn } from "lucide-react";
-import type { AudioEffect } from "../analysis/effects";
+import { effectLabel, type AudioEffect } from "../analysis/effects";
 import { joinMeta } from "../analysis/cuts";
 import { joinSpot } from "../analysis/join";
 import { detectBeats, MIN_BEAT_CONFIDENCE } from "../analysis/beats";
@@ -11,11 +11,11 @@ import { activeRanges } from "../analysis/edl/build";
 import { mapSrcToOut } from "../analysis/edl/map";
 import { DEFAULT_DUCK, DEFAULT_MUSIC, DEFAULT_SFX, LANE_LABEL, planDuck, voiceRegionsInOutput, type Overlay } from "../analysis/overlays";
 import { BUILTIN_ROLES, overlayRole, roleLabel } from "../analysis/roles";
-import type { SpeakerState } from "../analysis/speakers";
 import type { Candidate, DecisionMap, Marker, SplitPoint } from "../analysis/types";
 import type { Paste } from "../analysis/edl/arrange";
 import { openSettings } from "../commands/appActions";
 import { selectionMenuItems } from "../commands/menuModel";
+import { formatShortcut } from "../commands/shortcut";
 import { useT } from "../i18n";
 import { restoreAnalysis } from "../pipeline/analyze";
 import { runJoin } from "../pipeline/join";
@@ -37,13 +37,14 @@ import { useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { useUi, type UiMode } from "../store/ui";
 import { formatMs } from "../time";
-import ArrangementStrip from "../timeline/ArrangementStrip";
 import OverviewStrip from "../timeline/OverviewStrip";
 import SelectionBar from "../timeline/SelectionBar";
 import Timeline, { type WaveMenuInfo } from "../timeline/Timeline";
 import WaveContextMenu, { type MenuItem } from "../timeline/WaveContextMenu";
-import { applyCandidateRange, cutsOf, removeEffect, revertJoin, updateEffectRange } from "../timeline/selectionActions";
-import { bladeAt, removeSeamSplit, seamsOfEdl, setSeamPause, type SeamInfo } from "../timeline/trimActions";
+import { gapBeside, makeAxis, toOut, toSrc, type Edge } from "../timeline/axis";
+import { cutsInGap, selectAllClips } from "../timeline/clipActions";
+import { clearSelection, cutsOf, removeEffect, revertJoin } from "../timeline/selectionActions";
+import { bladeAt, removeSeamSplit, seamsOfEdl, setSeamPause } from "../timeline/trimActions";
 import { toast, uiPrompt } from "../ui";
 import Splitter from "./Splitter";
 import { useResizable } from "./useResizable";
@@ -51,7 +52,6 @@ import { useResizable } from "./useResizable";
 const EMPTY_C: Candidate[] = [];
 const EMPTY_D: DecisionMap = {};
 const EMPTY_E: AudioEffect[] = [];
-const EMPTY_SPK: SpeakerState = { list: [], turns: [] };
 const EMPTY_S: SplitPoint[] = [];
 const EMPTY_P: Paste[] = [];
 const EMPTY_MK: Marker[] = [];
@@ -76,23 +76,13 @@ export default function Workspace({ variant }: { variant: UiMode }) {
   const effects = useDecisions((s) => (mediaId ? s.effects[mediaId] ?? EMPTY_E : EMPTY_E));
   const splits = useDecisions((s) => (mediaId ? s.splits[mediaId] ?? EMPTY_S : EMPTY_S));
   const pastes = useDecisions((s) => (mediaId ? s.pastes[mediaId] ?? EMPTY_P : EMPTY_P));
-  const speakers = useDecisions((s) => (mediaId ? s.speakers[mediaId] ?? EMPTY_SPK : EMPTY_SPK));
-  const selectedIds = useDecisions((s) => s.selectedIds);
   const aggressiveness = useProject((s) => s.aggressiveness);
-  const select = useDecisions((s) => s.select);
   const editCuts = useDecisions((s) => s.editCuts);
   const [menu, setMenu] = useState<WaveMenuInfo | null>(null);
   const fitZoom = useTimeline((s) => s.fit);
   const uiMode = useUi((s) => s.mode);
   const seek = usePlayback((s) => s.seek);
-  const selection = useTimeline((s) => s.selection);
-  const setSelection = useTimeline((s) => s.setSelection);
   const timeline = useResizable({ storageKey: simple ? "aicut:timelineH" : "aicut:timelineProH", initial: simple ? 220 : 310, min: simple ? 140 : 210, max: () => window.innerHeight * 0.6, axis: "y", invert: !simple });
-
-  // 簡易模式：工具固定在「選取」（定位 / 修剪是專業的東西，小白不該誤切過去）
-  useEffect(() => {
-    if (simple) useTimeline.getState().setTool("select");
-  }, [simple]);
 
   // 跳播與輸出必須看同一份剪除區。舊版跳播吃 activeRanges（原始候選直接合併），
   // 輸出吃 buildEdl（pad / 貼齊能量最低點 / 呼吸還原 / 守門降級），兩者差好幾十毫秒 ——
@@ -111,8 +101,12 @@ export default function Workspace({ variant }: { variant: UiMode }) {
     () => (edl ? liveJoins(edl, srcMs) : activeRanges(candidates, decisions).map((r) => ({ ...r, halfMs: MIN_HALF_MS }))),
     [edl, srcMs, candidates, decisions],
   );
-  const seams = useMemo(() => seamsOfEdl(edl), [edl]);
-  const [seamMenu, setSeamMenu] = useState<{ seam: SeamInfo; x: number; y: number } | null>(null);
+  const axis = useMemo(() => makeAxis(edl, active?.probe?.duration_ms ?? transcript?.durationMs ?? 0), [edl, active?.probe?.duration_ms, transcript?.durationMs]);
+  // 還沒動過剪輯就變長度，是檔案剛讀進來：重新貼齊。剪了之後維持使用者看的比例
+  useLayoutEffect(() => {
+    const d = useDecisions.getState();
+    useTimeline.getState().setAxis(axis, !d.past.length && !d.future.length);
+  }, [axis]);
   const markers = useDecisions((s) => (mediaId ? s.markers[mediaId] ?? EMPTY_MK : EMPTY_MK));
   const updateMarker = useDecisions((s) => s.updateMarker);
   const removeMarker = useDecisions((s) => s.removeMarker);
@@ -183,7 +177,8 @@ export default function Workspace({ variant }: { variant: UiMode }) {
     if (active && active.analysis === "ready") void restoreAnalysis(active.id);
     if (active?.id !== lastMediaId.current) {
       lastMediaId.current = active?.id ?? null;
-      setSelection(null);
+      clearSelection();
+      fitZoom();
     }
   }, [active?.id, active?.analysis]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -193,70 +188,65 @@ export default function Workspace({ variant }: { variant: UiMode }) {
     return !!tr && !!mediaId && !!joinSpot(tr, cutsOf(mediaId), c);
   };
 
-  /** 右鍵選單內容：依游標下是候選 / 效果 / 有無選取決定。 */
-  const menuItems = (info: WaveMenuInfo): MenuItem[] => {
-    const dur = active?.probe?.duration_ms ?? 0;
-    const c = info.candidateId ? candidates.find((x) => x.id === info.candidateId) : undefined;
-    if (c && mediaId) {
+  /** 接點的選單：聽、放回來、AI 接順；刀片切開的可以接回去或留白。 */
+  const joinMenuItems = (id: string, edge: Edge): MenuItem[] => {
+    const k = axis.keeps[edge.clip];
+    const at = edge.side === "head" ? k.outStartMs : k.outEndMs;
+    const around: MenuItem = { label: t("聽接起來的樣子"), icon: Play, onClick: () => playRange(toSrc(axis, Math.max(0, at - 2000)), toSrc(axis, Math.min(axis.durMs, at + 2000)), { skip: true }) };
+    const seam = seamsOfEdl(edl)[edge.side === "head" ? edge.clip - 1 : edge.clip];
+    if (seam?.splitId) {
       return [
-        { label: t("聽接起來的樣子"), icon: Play, onClick: () => playRange(c.startMs - 2000, c.endMs + 2000, { skip: true }) },
-        ...(joinMeta(c)
-          ? [{ label: t("還原接點"), icon: Undo2, onClick: () => revertJoin(mediaId, c) }]
-          : joinable(c)
-            ? [{ label: t("讓 AI 接順"), icon: WandSparkles, onClick: () => void runJoin(mediaId, c.id) }]
-            : []),
-        { label: t("放回來"), icon: ArchiveRestore, shortcut: "R", onClick: () => putBack(c.id) },
-        { label: t("選取這段範圍"), icon: SquareDashed, onClick: () => setSelection({ startMs: c.startMs, endMs: c.endMs }) },
-      ];
-    }
-    const fx = info.effectId ? effects.find((x) => x.id === info.effectId) : undefined;
-    if (fx) {
-      return [
-        { label: t("選取這段範圍"), icon: SquareDashed, onClick: () => setSelection({ startMs: fx.startMs, endMs: fx.endMs }) },
-        { label: t("移除效果"), icon: Trash, danger: true, onClick: () => removeEffect(fx.id) },
-      ];
-    }
-    // 有選取：效果 ▸ / 修復 ▸ 從指令註冊表長出來（簡易模式是平的七格）
-    if (selection) return selectionMenuItems({ mode: uiMode });
-    if (simple) {
-      return [
-        { label: t("從這裡播放"), icon: Play, onClick: () => { seek(info.ms); playRange(info.ms, dur, { skip: true }); } },
+        around,
+        { label: t("接回去"), icon: Undo2, onClick: () => removeSeamSplit(seam.afterKeepId) },
         { separator: true },
-        { label: t("從開頭選到這裡"), icon: SquareDashed, onClick: () => setSelection({ startMs: 0, endMs: info.ms }) },
-        { label: t("從這裡選到結尾"), icon: SquareDashed, onClick: () => setSelection({ startMs: info.ms, endMs: dur }) },
-        { label: t("全選"), icon: SquareDashed, onClick: () => setSelection({ startMs: 0, endMs: dur }) },
+        ...PAUSE_STEPS.map<MenuItem>((ms) => ({
+          label: ms === 0 ? t("不留白") : t("留白 {s} 秒", { s: ms / 1000 }),
+          icon: ms === 0 ? Scissors : Wind,
+          checked: Math.round(seam.gapMs) === ms,
+          onClick: () => setSeamPause(seam.afterKeepId, ms),
+        })),
       ];
     }
+    const gap = gapBeside(axis, edge);
+    const cuts = cutsInGap(id, gap);
+    if (!cuts.length) return [];
+    const only = cuts.length === 1 ? cuts[0] : null;
     return [
-      { label: t("從這裡播放"), icon: Play, onClick: () => { seek(info.ms); playRange(info.ms, dur, { skip: true }); } },
-      { label: t("在這裡切一刀"), icon: Slice, shortcut: "B", onClick: () => void bladeAt(info.ms) },
-      { label: t("在這裡下標記"), icon: Flag, shortcut: "M", onClick: () => mediaId && addMarker(mediaId, info.ms, "standard") },
-      ...(otherMedia.length
-        ? [
-            { separator: true } as MenuItem,
-            ...otherMedia.slice(0, 6).map<MenuItem>((m) => ({
-              label: t("在這裡放配樂：{name}", { name: m.name }),
-              icon: Music,
-              onClick: () => placeOverlay(m.id, "music", info.ms),
-            })),
-            ...otherMedia.slice(0, 6).map<MenuItem>((m) => ({
-              label: t("在這裡放音效：{name}", { name: m.name }),
-              icon: Volume2,
-              onClick: () => placeOverlay(m.id, "sfx", info.ms),
-            })),
-          ]
-        : []),
+      around,
+      ...(only && joinMeta(only)
+        ? [{ label: t("還原接點"), icon: Undo2, onClick: () => revertJoin(id, only) }]
+        : only && joinable(only)
+          ? [{ label: t("讓 AI 接順"), icon: WandSparkles, onClick: () => void runJoin(id, only.id) }]
+          : []),
+      { label: t("放回來（{len}）", { len: formatMs(gap.endMs - gap.startMs, { millis: false }) }), icon: ArchiveRestore, onClick: () => editCuts(id, cuts.map((c) => c.id), [], "放回來") },
+    ];
+  };
+
+  /** 右鍵選單：貼著片段邊緣是接點，其他地方是片段。 */
+  const menuItems = (info: WaveMenuInfo): MenuItem[] => {
+    if (!mediaId) return [];
+    const join = info.edge ? joinMenuItems(mediaId, info.edge) : [];
+    if (join.length) return join;
+    const view: MenuItem[] = [{ label: t("看全長"), icon: ZoomIn, shortcut: formatShortcut("Shift+Z"), onClick: fitZoom }];
+    if (info.clip < 0) return [{ label: t("全選"), icon: SquareDashed, shortcut: formatShortcut("Ctrl+A"), onClick: selectAllClips }, ...view];
+    const fx = info.effectId ? effects.find((x) => x.id === info.effectId) : undefined;
+    return [
+      ...selectionMenuItems({ mode: uiMode }),
       { separator: true },
-      { label: t("從開頭選到這裡"), icon: SquareDashed, onClick: () => setSelection({ startMs: 0, endMs: info.ms }) },
-      { label: t("從這裡選到結尾"), icon: SquareDashed, onClick: () => setSelection({ startMs: info.ms, endMs: dur }) },
-      { label: t("全選"), icon: SquareDashed, shortcut: "Ctrl+A", onClick: () => setSelection({ startMs: 0, endMs: dur }) },
+      ...(fx ? [{ label: t("移除「{name}」", { name: effectLabel(fx) }), icon: Trash, onClick: () => removeEffect(fx.id) } as MenuItem] : []),
+      { label: t("在這裡切一刀"), icon: Slice, onClick: () => void bladeAt(info.ms) },
+      { label: t("在這裡下標記"), icon: Flag, onClick: () => addMarker(mediaId, info.ms, "standard") },
+      ...otherMedia.slice(0, 6).flatMap<MenuItem>((m) => [
+        { label: t("在這裡放配樂：{name}", { name: m.name }), icon: Music, onClick: () => placeOverlay(m.id, "music", info.ms) },
+        { label: t("在這裡放音效：{name}", { name: m.name }), icon: Volume2, onClick: () => placeOverlay(m.id, "sfx", info.ms) },
+      ]),
       { separator: true },
-      { label: t("整段適配"), icon: ZoomIn, shortcut: "Ctrl+0", onClick: fitZoom },
+      ...view,
     ];
   };
 
   const markerMenuItems = (m: Marker): MenuItem[] => [
-    { label: `${formatMs(m.ms, { millis: false })}${m.title ? "　" + m.title : ""}`, disabled: true },
+    { label: `${formatMs(toOut(axis, m.ms), { millis: false })}${m.title ? "　" + m.title : ""}`, disabled: true },
     { separator: true },
     { label: t("跳到這裡"), icon: Play, onClick: () => seek(m.ms) },
     {
@@ -354,63 +344,24 @@ export default function Workspace({ variant }: { variant: UiMode }) {
     toast.success(t("已加入{lane}：{name}", { lane: LANE_LABEL[lane], name: src.name }));
   };
 
-  const seamMenuItems = (s: SeamInfo): MenuItem[] => {
-    const around = () => playRange(Math.max(0, s.srcBeforeMs - 1200), s.srcAfterMs + 1200, { skip: true });
-    const items: MenuItem[] = [
-      { label: s.splitId ? t("切點 {at}", { at: formatMs(s.srcBeforeMs, { millis: true }) }) : t("接縫 {at}", { at: formatMs(s.srcBeforeMs, { millis: true }) }), disabled: true },
-      { separator: true },
-      { label: t("巡這個接縫（前後各 1.2 秒）"), icon: Play, onClick: around },
-      { label: t("選取這個接縫附近"), icon: SquareDashed, onClick: () => setSelection({ startMs: Math.max(0, s.srcBeforeMs - 600), endMs: s.srcAfterMs + 600 }) },
-    ];
-    if (s.splitId) {
-      items.push(
-        { separator: true },
-        ...PAUSE_STEPS.map<MenuItem>((ms) => ({
-          label: ms === 0 ? t("不留白（直接對接）") : t("插入留白 {ms} ms", { ms }),
-          icon: ms === 0 ? Scissors : Wind,
-          checked: Math.round(s.gapMs) === ms,
-          onClick: () => setSeamPause(s.afterKeepId, ms),
-        })),
-        { separator: true },
-        { label: t("移除切點"), icon: Trash, danger: true, onClick: () => removeSeamSplit(s.afterKeepId) },
-      );
-    }
-    return items;
-  };
-
-  const putBack = (id: string) => {
-    if (mediaId) editCuts(mediaId, [id], [], "放回來");
-  };
-
   if (!active) return null;
   const durationMs = active.probe?.duration_ms ?? 0;
 
   return (
     <>
       {!simple && <Splitter axis="y" onPointerDown={timeline.onPointerDown} />}
-      {simple ? <SimpleTransport durationMs={durationMs} cuts={cuts} /> : <TransportBar durationMs={durationMs} cuts={cuts} />}
+      {simple ? <SimpleTransport durationMs={durationMs} cuts={cuts} /> : <TransportBar />}
       <div className="relative shrink-0 bg-well border-b border-fg/10" style={{ height: timeline.size }} data-testid="timeline-box">
         <Timeline
           mediaId={mediaId}
           analysis={local}
-          durationMs={durationMs}
           height={timeline.size}
-          candidates={candidates}
-          decisions={decisions}
-          selectedIds={selectedIds}
-          onSelect={(id) => select([id])}
-          onToggle={putBack}
-          onRangeChange={applyCandidateRange}
+          axis={axis}
           effects={effects}
-          onEffectChange={updateEffectRange}
           onContextMenu={setMenu}
-          seams={seams}
-          onSeamMenu={(seam, x, y) => setSeamMenu({ seam, x, y })}
           markers={markers}
           tracks={!simple}
           transcript={transcript}
-          speakerTurns={speakers.turns}
-          speakers={speakers.list}
           onMarkerMove={(id, ms) => mediaId && updateMarker(mediaId, id, { ms })}
           onMarkerMenu={(marker, x, y) => setMarkerMenu({ marker, x, y })}
           edl={edl}
@@ -423,13 +374,10 @@ export default function Workspace({ variant }: { variant: UiMode }) {
         />
         <SelectionBar variant={variant} />
         {menu && <WaveContextMenu x={menu.x} y={menu.y} items={menuItems(menu)} onClose={() => setMenu(null)} />}
-        {seamMenu && <WaveContextMenu x={seamMenu.x} y={seamMenu.y} items={seamMenuItems(seamMenu.seam)} onClose={() => setSeamMenu(null)} />}
         {markerMenu && <WaveContextMenu x={markerMenu.x} y={markerMenu.y} items={markerMenuItems(markerMenu.marker)} onClose={() => setMarkerMenu(null)} />}
         {overlayMenu && <WaveContextMenu x={overlayMenu.x} y={overlayMenu.y} items={overlayMenuItems(overlayMenu.o)} onClose={() => setOverlayMenu(null)} />}
       </div>
-      {/* 只有貼上或搬過段落才需要看成品順序；單純剪掉的，波形上的空格就看得到 */}
-      {pastes.length > 0 && <ArrangementStrip mediaId={mediaId} />}
-      <OverviewStrip mediaId={mediaId} durationMs={durationMs} />
+      <OverviewStrip mediaId={mediaId} />
       {simple && <Splitter axis="y" onPointerDown={timeline.onPointerDown} />}
     </>
   );

@@ -1,11 +1,11 @@
-// 最後更新：2026-12-26 00:38（台北時間）
+// 最後更新：2026-12-26 03:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：提示文字改成沒有逐字稿 / 先選一段
+// 修改摘要：選取的可以是片段，也可以是一段範圍
 import { useDecisions } from "../store/decisions";
 import { useJobs } from "../store/jobs";
 import { useProject } from "../store/project";
 import { useSettings } from "../store/settings";
-import { useTimeline } from "../store/timeline";
+import { activeRange, useTimeline } from "../store/timeline";
 import { useUi } from "../store/ui";
 import { OK, bumpCommandTick } from "./registry";
 import type { Enabled } from "./types";
@@ -42,7 +42,13 @@ export function needsNotAnalyzing(): Enabled {
 export function needsSelection(): Enabled {
   const m = needsMedia();
   if (!m.ok) return m;
-  return useTimeline.getState().selection ? OK : { ok: false, why: "先選一段" };
+  if (activeRange()) return OK;
+  return { ok: false, why: useTimeline.getState().clips.length ? "只能用在連在一起的片段" : "先選一段" };
+}
+
+/** 選了片段（跳著選也可以）或一段範圍。 */
+export function needsClipsOrRange(): Enabled {
+  return needsMedia().ok && useTimeline.getState().clips.length ? OK : needsSelection();
 }
 
 export function needsTwoMedia(): Enabled {
@@ -93,7 +99,7 @@ export function installCommandReactivity(): () => void {
         bumpCommandTick();
     }),
     useTimeline.subscribe((s, p) => {
-      if (s.selection !== p.selection || s.tool !== p.tool || s.snap !== p.snap || s.skim !== p.skim || s.showBeats !== p.showBeats || s.beatGrid !== p.beatGrid || s.loopSelection !== p.loopSelection || s.showLoudness !== p.showLoudness)
+      if (s.selection !== p.selection || s.clips !== p.clips || s.axis !== p.axis || s.snap !== p.snap || s.skim !== p.skim || s.showBeats !== p.showBeats || s.beatGrid !== p.beatGrid || s.loopSelection !== p.loopSelection || s.showLoudness !== p.showLoudness)
         bumpCommandTick();
     }),
     useSettings.subscribe((s, p) => {

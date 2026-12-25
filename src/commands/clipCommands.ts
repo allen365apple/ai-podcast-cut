@@ -1,3 +1,6 @@
+// 最後更新：2026-12-26 03:20（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：選取的可以是片段，也可以是一段範圍
 import { FileInput } from "lucide-react";
 import { api, errMessage } from "../api";
 import { AUDIO_EXTENSIONS } from "../brand";
@@ -7,7 +10,7 @@ import { t } from "../i18n";
 import { edlFor } from "../pipeline/rules";
 import { useDecisions } from "../store/decisions";
 import { useProject } from "../store/project";
-import { useTimeline } from "../store/timeline";
+import { activeRange } from "../store/timeline";
 import { pickOpenFile, toast } from "../ui";
 import { activeId, needsSelection } from "./guards";
 import type { Command } from "./types";
@@ -19,7 +22,7 @@ import { withUndoToast } from "./undoToast";
  */
 export async function importIntoSelection(path?: string): Promise<string | null> {
   const mainId = activeId();
-  const sel = useTimeline.getState().selection;
+  const sel = activeRange();
   if (!mainId || !sel) return null;
   const p = path ?? (await pickOpenFile([{ name: t("音訊"), extensions: AUDIO_EXTENSIONS }]));
   if (!p) return null;

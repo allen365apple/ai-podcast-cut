@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:23（台北時間）
+// 最後更新：2026-12-26 03:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：測試編輯點導覽與單邊清除入出點
+// 修改摘要：選取的可以是片段，也可以是一段範圍
 // 剪輯動作層（刀片 / 提起 / 接縫）的行為契約。
 //
 // 這一層是快捷鍵、右鍵選單、修剪把手與 MCP 工具**共用**的語意來源，而它一直沒有測試。
@@ -11,10 +11,8 @@ import type { Edl } from "../analysis/edl/build";
 
 vi.mock("../pipeline/rules", () => ({ edlFor: () => currentTestEdl }));
 
-const { setPlayer } = await import("../preview/playerRef");
-const { cutToEditPoint, editPointRange, seamsOfEdl, bladeAt, liftSelection, selectSegmentAt, stepEditPoint, trimSeam } = await import("./trimActions");
+const { seamsOfEdl, bladeAt, liftSelection, trimSeam } = await import("./trimActions");
 const { useDecisions } = await import("../store/decisions");
-const { usePlayback } = await import("../store/playback");
 const { useProject } = await import("../store/project");
 const { useTimeline } = await import("../store/timeline");
 const { useTranscript } = await import("../store/transcript");
@@ -37,7 +35,7 @@ beforeEach(() => {
   useProject.setState({ activeMediaId: MEDIA, media: [{ id: MEDIA, name: "a.wav", path: "/a.wav", probe: { duration_ms: 60_000 } }] as never });
   useTranscript.setState({ byMedia: {}, local: {} } as never);
   useDecisions.setState({ candidates: {}, decisions: {}, effects: {}, splits: {}, markers: {}, overlays: {}, speakers: {}, past: [], future: [], selectedIds: [] });
-  useTimeline.setState({ selection: null });
+  useTimeline.setState({ selection: null, clips: [] });
 });
 
 describe("seamsOfEdl", () => {
@@ -94,10 +92,10 @@ describe("bladeAt", () => {
     expect(useDecisions.getState().splits[MEDIA], "第二次呼叫不該移除切點").toHaveLength(1);
   });
 
-  it("鍵盤的 B 才是 toggle（按兩次＝反悔）", () => {
-    bladeAt(10_000, { toggle: true });
-    expect(bladeAt(10_000, { toggle: true })).toBe(false);
-    expect(useDecisions.getState().splits[MEDIA] ?? []).toHaveLength(0);
+  it("切開之後不留著原本的選取（不然接著按 Delete 會兩段一起不見）", () => {
+    useTimeline.setState({ clips: [{ startMs: 0, endMs: 30_000 }] });
+    bladeAt(10_000);
+    expect(useTimeline.getState().clips).toEqual([]);
   });
 
   it("附近 20ms 內算同一刀（不要因為差幾毫秒就切出兩刀）", () => {
@@ -106,15 +104,15 @@ describe("bladeAt", () => {
     expect(useDecisions.getState().splits[MEDIA]).toHaveLength(1);
   });
 
-  it("切在會產生過短碎片的位置回 null（不動任何東西）", () => {
+  it("切在會產生過短碎片的位置回 false（不動任何東西）", () => {
     // 保留段只有 0–30000，切在 10ms 會留下一個 10ms 的碎片
-    expect(bladeAt(10)).toBeNull();
+    expect(bladeAt(10)).toBe(false);
     expect(useDecisions.getState().splits[MEDIA] ?? []).toHaveLength(0);
   });
 
-  it("沒有開啟的媒體時回 null 而不是丟例外", () => {
+  it("沒有開啟的媒體時回 false 而不是丟例外", () => {
     useProject.setState({ activeMediaId: null } as never);
-    expect(bladeAt(10_000)).toBeNull();
+    expect(bladeAt(10_000)).toBe(false);
   });
 });
 
@@ -191,67 +189,8 @@ describe("編排接縫（剪下貼上 / 搬移）", () => {
   });
 });
 
-describe("剪到上一刀 / 下一刀", () => {
-  const manual = () => (useDecisions.getState().candidates[MEDIA] ?? []).map((c) => [c.startMs, c.endMs]);
-  const at = (ms: number) => usePlayback.setState({ currentMs: ms } as never);
-  const split = (...ms: number[]) => useDecisions.setState({ splits: { [MEDIA]: ms.map((m) => ({ id: `s${m}`, ms: m })) } } as never);
-
-  beforeEach(() => useTimeline.setState({ snap: { ...useTimeline.getState().snap, enabled: false } }));
-
-  it("到最近的編輯點為止；沒有切過就到檔案頭尾", () => {
-    expect(editPointRange(5000, "before", [2000, 4000, 9000], 60_000)).toEqual({ startMs: 4000, endMs: 5000 });
-    expect(editPointRange(5000, "after", [2000, 4000, 9000], 60_000)).toEqual({ startMs: 5000, endMs: 9000 });
-    expect(editPointRange(5000, "before", [], 60_000)).toEqual({ startMs: 0, endMs: 5000 });
-    expect(editPointRange(5000, "after", [], 60_000)).toEqual({ startMs: 5000, endMs: 60_000 });
-    expect(editPointRange(4010, "before", [4000], 60_000)).toBeNull();
-    expect(editPointRange(0, "before", [], 60_000)).toBeNull();
-  });
-
-  it("兩側各剪一次，留下中間；在剪掉的範圍裡再按沒有作用", () => {
-    split(10_000, 40_000);
-    at(20_000);
-    expect(cutToEditPoint("before")).not.toBeNull();
-    at(30_000);
-    expect(cutToEditPoint("after")).not.toBeNull();
-    expect(manual()).toEqual([[10_000, 20_000], [30_000, 40_000]]);
-    at(15_000);
-    expect(cutToEditPoint("before")).toBeNull();
-    expect(cutToEditPoint("after")).toBeNull();
-  });
-
-  it("自動剪掉的贅字不算編輯點", () => {
-    useDecisions.setState({
-      candidates: { [MEDIA]: [{ id: "f", kind: "filler", startMs: 12_000, endMs: 12_300 }] },
-      decisions: { [MEDIA]: { f: { state: "auto", origin: "rule", at: "" } } },
-    } as never);
-    at(20_000);
-    cutToEditPoint("before");
-    expect(manual()).toContainEqual([0, 20_000]);
-  });
-
-  it("雙擊選取兩刀之間；沒有切過就不選（不會一下選到整集）", () => {
-    expect(selectSegmentAt(5000)).toBe(false);
-    split(10_000, 40_000);
-    expect(selectSegmentAt(15_000)).toBe(true);
-    expect(useTimeline.getState().selection).toEqual({ startMs: 10_000, endMs: 40_000 });
-  });
-
-  it("↑ ↓ 跳到上一刀 / 下一刀，沒有了就到頭尾", () => {
-    const el = { currentTime: 20, duration: 60, paused: true, src: "x" };
-    setPlayer(el as unknown as HTMLAudioElement);
-    split(10_000, 40_000);
-    at(20_000);
-    stepEditPoint(1);
-    expect(el.currentTime).toBe(40);
-    stepEditPoint(-1);
-    expect(el.currentTime).toBe(10);
-    at(5000);
-    stepEditPoint(-1);
-    expect(el.currentTime).toBe(0);
-    setPlayer(null);
-  });
-
-  it("入出點：單邊清除之後，補上新的一端就又成對", () => {
+describe("入出點", () => {
+  it("單邊清除之後，補上新的一端就又成對", () => {
     const tl = useTimeline.getState();
     useTimeline.setState({ selection: null, pendingIn: null, pendingOut: null });
     expect(tl.markIn(10_000)).toBe(false);

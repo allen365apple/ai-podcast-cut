@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 00:49（台北時間）
+// 最後更新：2026-12-26 03:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：套用與還原接點
+// 修改摘要：選取的可以是片段，也可以是一段範圍
 // 時間選取（拖選波形 / 逐字稿 Shift+點）的動作：剪掉、只保留、預聽、清除。
 // 不經 React 樹直接操作 store，讓快捷鍵、浮動動作列、MCP 工具都能共用同一套語意。
 import { effectId, type EffectKind, type FadeShape } from "../analysis/effects";
@@ -10,7 +10,7 @@ import type { Candidate, Transcript } from "../analysis/types";
 import { playRange } from "../preview/playerRef";
 import { useDecisions } from "../store/decisions";
 import { useProject } from "../store/project";
-import { useTimeline } from "../store/timeline";
+import { activeRange, useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { formatMs } from "../time";
 
@@ -27,7 +27,7 @@ export function wordIdsInRange(transcript: Transcript | null | undefined, startM
 
 function ctx() {
   const mediaId = useProject.getState().activeMediaId;
-  const sel = useTimeline.getState().selection;
+  const sel = activeRange();
   if (!mediaId || !sel) return null;
   return { mediaId, sel, transcript: useTranscript.getState().byMedia[mediaId] ?? null };
 }
@@ -40,7 +40,7 @@ export function cutsOf(mediaId: string): Candidate[] {
   return activeCuts(d.candidates[mediaId] ?? [], d.decisions[mediaId] ?? {});
 }
 
-function toCut(transcript: Transcript | null, { startMs, endMs, join }: NewCut) {
+export function toCut(transcript: Transcript | null, { startMs, endMs, join }: NewCut) {
   const r = { startMs: Math.round(startMs), endMs: Math.round(endMs) };
   const wordIds = cutWordIds(transcript, r);
   const sentenceId = wordIds.length ? (transcript?.sentences.find((s) => s.wordIds.includes(wordIds[0]))?.id ?? -1) : -1;
@@ -139,7 +139,9 @@ export function previewSelection(): boolean {
 }
 
 export function clearSelection(): void {
-  useTimeline.getState().setSelection(null);
+  const tl = useTimeline.getState();
+  tl.setSelection(null);
+  tl.setClips([]);
 }
 
 /** 對目前選取加效果（靜音 / 淡入 / 淡出 / 增益 dB / 反相；淡入淡出可帶曲線）。 */

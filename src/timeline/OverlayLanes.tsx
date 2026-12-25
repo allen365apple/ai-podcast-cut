@@ -1,19 +1,14 @@
-// 最後更新：2026-12-25 22:27（台北時間）
+// 最後更新：2026-12-26 03:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：有軌道名稱欄時不重複寫軌道名
+// 修改摘要：時間軸改成片段：切開就是兩塊，可以點選、多選、拉邊緣
 // 配樂 / 音效軌：畫在波形下緣的兩條 lane，可拖曳移動、拖邊界修剪、右鍵設定。
 //
-// 一個座標軸的問題：波形是**來源時間**（你要看著它決定剪哪裡），但墊樂的位置是釘在
-// **成品時間**上的（剪完之後的節目）。所以存的是 outStartMs，畫的時候用 mapOutToSrc
-// 換回來源時間 —— 這樣音樂條會跟它實際蓋住的內容對齊，而不是漂在一個看不懂的位置。
-// 拖曳時反過來，落點的來源時間用 mapSrcToOut 換成成品時間再存。
+// 墊樂的位置釘在剪完之後的時間上（outStartMs），跟時間軸同一個座標，直接畫就對齊。
 import { useEffect, useMemo, useRef, useState } from "react";
-import type WaveSurfer from "wavesurfer.js";
 import type { Edl } from "../analysis/edl/build";
-import { mapOutToSrc } from "../analysis/edl/map";
 import { envDbToY, envYToDb, LANE_LABEL, overlayLengthMs, resolveOverlays, type Overlay, type OverlayLane } from "../analysis/overlays";
 import { useT } from "../i18n";
-import { useTimeline } from "../store/timeline";
+import { pxPerSecOf, useTimeline } from "../store/timeline";
 import { formatMs } from "../time";
 
 const LANES: OverlayLane[] = ["music", "sfx"];
@@ -42,7 +37,6 @@ interface DragState {
 }
 
 export default function OverlayLanes({
-  ws,
   edl,
   overlays: rawOverlays,
   nameOf,
@@ -50,7 +44,6 @@ export default function OverlayLanes({
   onMenu,
   hideLabels = false,
 }: {
-  ws: WaveSurfer | null;
   edl: Edl | null;
   overlays: Overlay[];
   nameOf: (mediaId: string) => string;
@@ -61,23 +54,14 @@ export default function OverlayLanes({
   const t = useT();
   // 錨在來源時間的 overlay（重錄這句 / 放進選取）：畫的位置每次都從 EDL 重算，剪掉前面的字它會跟著移
   const overlays = useMemo(() => resolveOverlays(rawOverlays, edl?.keeps ?? []), [rawOverlays, edl]);
-  const pxPerSec = useTimeline((s) => s.pxPerSec);
-  const fitPx = useTimeline((s) => s.fitPxPerSec);
-  const [scroll, setScroll] = useState(0);
+  const px = useTimeline(pxPerSecOf);
+  const viewStartMs = useTimeline((s) => s.viewStartMs);
+  const width = useTimeline((s) => s.viewWidth);
   const [drag, setDrag] = useState<DragState | null>(null);
   const dragRef = useRef(drag);
   dragRef.current = drag;
   const overlaysRef = useRef(overlays);
   overlaysRef.current = overlays;
-  const px = pxPerSec ?? fitPx;
-
-  useEffect(() => {
-    if (!ws) return;
-    const sync = () => setScroll(ws.getScroll());
-    sync();
-    const offs = [ws.on("scroll", sync), ws.on("zoom", sync), ws.on("redraw", sync), ws.on("redrawcomplete", sync)];
-    return () => offs.forEach((f) => f());
-  }, [ws]);
 
   useEffect(() => {
     if (!drag) return;
@@ -133,12 +117,7 @@ export default function OverlayLanes({
     };
   }, [drag, px, onChange]);
 
-  if (!ws) return null;
-  const width = ws.getWrapper()?.clientWidth ?? 0;
-  const keeps = edl?.keeps ?? [];
-  // 沒有 EDL（還沒探測）時就當作沒剪過：成品時間＝來源時間
-  const outToSrc = (ms: number) => (keeps.length ? mapOutToSrc(keeps, ms) : ms);
-  const xOf = (srcMs: number) => (srcMs / 1000) * px - scroll;
+  const xOf = (outMs: number) => ((outMs - viewStartMs) / 1000) * px;
 
   return (
     <div className="absolute inset-x-0 bottom-0 z-[5]" style={{ height: LANE_H * LANES.length, pointerEvents: "none" }}>
@@ -156,8 +135,8 @@ export default function OverlayLanes({
               const inMs = d?.kind === "in" ? o.srcInMs + d.deltaMs : o.srcInMs;
               const outMs = d?.kind === "out" ? o.srcOutMs + d.deltaMs : o.srcOutMs;
               const lenMs = Math.max(0, outMs - inMs);
-              const x0 = xOf(outToSrc(outStart));
-              const x1 = xOf(outToSrc(outStart + lenMs));
+              const x0 = xOf(outStart);
+              const x1 = xOf(outStart + lenMs);
               const w = Math.max(3, x1 - x0);
               if (x1 < -20 || x0 > width + 20) return null;
               const label = `${nameOf(o.mediaId)}　${o.gainDb > 0 ? "+" : ""}${o.gainDb} dB${o.points?.length ? t("　閃避 {n} 點", { n: o.points.length }) : ""}`;

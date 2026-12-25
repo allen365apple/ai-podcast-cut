@@ -1,18 +1,18 @@
-// 最後更新：2026-12-25 22:44（台北時間）
+// 最後更新：2026-12-26 03:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
+// 修改摘要：時間軸改成片段：切開就是兩塊，可以點選、多選、拉邊緣
 // 標記圖釘：畫在時間尺上，點一下跳過去、拖曳可以移動、右鍵有選單。
 //
 // 與拍線 / 播放線不同，這一層要吃滑鼠事件，所以用 DOM 而不是 canvas。
 // 只畫可視範圍內的（40 分鐘的節目可以有上百個標記，全部掛 DOM 會拖慢捲動）。
 import { useEffect, useRef, useState } from "react";
-import type WaveSurfer from "wavesurfer.js";
 import type { Marker } from "../analysis/types";
 import { MARKER_KIND_LABEL } from "../analysis/types";
 import { useT } from "../i18n";
 import { usePlayback } from "../store/playback";
-import { useTimeline } from "../store/timeline";
+import { pxPerSecOf, useTimeline } from "../store/timeline";
 import { formatMs } from "../time";
+import { isCutAt, toOut, toSrc } from "./axis";
 
 const COLORS: Record<Marker["kind"], string> = {
   standard: "bg-fg/60",
@@ -21,41 +21,31 @@ const COLORS: Record<Marker["kind"], string> = {
 };
 
 export default function MarkerOverlay({
-  ws,
   markers,
   onMove,
   onMenu,
 }: {
-  ws: WaveSurfer | null;
   markers: Marker[];
   onMove: (id: string, ms: number) => void;
   onMenu: (marker: Marker, x: number, y: number) => void;
 }) {
   const t = useT();
-  const pxPerSec = useTimeline((s) => s.pxPerSec);
-  const fitPx = useTimeline((s) => s.fitPxPerSec);
+  const px = useTimeline(pxPerSecOf);
+  const viewStartMs = useTimeline((s) => s.viewStartMs);
+  const width = useTimeline((s) => s.viewWidth);
+  const axis = useTimeline((s) => s.axis);
   const snapMs = useTimeline((s) => s.snapMs);
   const seek = usePlayback((s) => s.seek);
-  const [scroll, setScroll] = useState(0);
   const [drag, setDrag] = useState<{ id: string; startX: number; startMs: number; ms: number } | null>(null);
   const dragRef = useRef(drag);
   dragRef.current = drag;
-  const px = pxPerSec ?? fitPx;
-
-  useEffect(() => {
-    if (!ws) return;
-    const sync = () => setScroll(ws.getScroll());
-    sync();
-    const offs = [ws.on("scroll", sync), ws.on("zoom", sync), ws.on("redraw", sync), ws.on("redrawcomplete", sync)];
-    return () => offs.forEach((f) => f());
-  }, [ws]);
 
   useEffect(() => {
     if (!drag) return;
     const onMoveEv = (e: MouseEvent) => {
       const d = dragRef.current;
       if (!d) return;
-      setDrag({ ...d, ms: Math.max(0, d.startMs + ((e.clientX - d.startX) / px) * 1000) });
+      setDrag({ ...d, ms: toSrc(axis, Math.max(0, toOut(axis, d.startMs) + ((e.clientX - d.startX) / px) * 1000)) });
     };
     const onUp = () => {
       const d = dragRef.current;
@@ -69,18 +59,19 @@ export default function MarkerOverlay({
       window.removeEventListener("mousemove", onMoveEv);
       window.removeEventListener("mouseup", onUp);
     };
-  }, [drag, px, onMove, snapMs]);
+  }, [drag, px, axis, onMove, snapMs]);
 
-  if (!ws || !markers.length) return null;
-  const width = ws.getWrapper()?.clientWidth ?? 0;
+  if (!markers.length) return null;
 
   return (
     <div className="absolute inset-x-0 top-0 h-4 z-[4]" style={{ pointerEvents: "none" }}>
       {markers.map((m) => {
         const ms = drag?.id === m.id ? drag.ms : m.ms;
-        const x = (ms / 1000) * px - scroll;
-        if (x < -12 || x > width + 12) return null;
-        const label = `${MARKER_KIND_LABEL[m.kind]}　${formatMs(ms, { millis: false })}${m.title ? "　" + m.title : ""}`;
+        const at = toOut(axis, ms);
+        const x = ((at - viewStartMs) / 1000) * px;
+        // 標在剪掉的地方：跟著那一段一起不見，放回來就又出現
+        if (x < -12 || x > width + 12 || isCutAt(axis, ms)) return null;
+        const label = `${MARKER_KIND_LABEL[m.kind]}　${formatMs(at, { millis: false })}${m.title ? "　" + m.title : ""}`;
         return (
           <button
             key={m.id}

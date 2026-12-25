@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 00:38（台北時間）
+// 最後更新：2026-12-26 03:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：精簡版拿掉的指令清單
+// 修改摘要：選取的可以是片段，也可以是一段範圍
 /**
  * 精簡版不放進介面的指令。
  *
@@ -14,7 +14,7 @@ export const HIDDEN_COMMANDS: ReadonlySet<string> = new Set([
   // 播放一律是剪完的樣子
   "playback.skip", "playback.loop",
   // 右側只剩章節一個分頁，也只剩一種介面
-  "view.rail.decisions", "view.rail.index", "view.rail.history", "view.rail.assistant", "view.rail.verify", "view.mode.toggle", "view.beats",
+  "view.rail.decisions", "view.rail.index", "view.rail.history", "view.rail.assistant", "view.rail.verify", "view.mode.toggle", "view.beats", "view.spectrogram",
   // 章節改由 AI 分好，剪輯只留「剪掉」與「放回來」
   "edit.chapter", "edit.todo", "edit.cutClipboard", "edit.copy", "edit.paste", "edit.move",
   // 跟剪這一集無關

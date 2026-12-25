@@ -1,23 +1,21 @@
-// 最後更新：2026-12-26 00:39（台北時間）
+// 最後更新：2026-12-26 03:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：剪到一半以上的字才算剪掉
+// 修改摘要：選取的可以是片段，也可以是一段範圍
 // 刀片與修剪的動作層：把 analysis/edl/trim.ts 的算術接到 store。
 // 與 selectionActions 一樣不經 React 樹，讓快捷鍵、右鍵選單、修剪把手、MCP 工具共用同一套語意。
 import { effectId } from "../analysis/effects";
 import type { Edl } from "../analysis/edl/build";
 import { isArrangementSeam } from "../analysis/edl/map";
 import { canSplitAt } from "../analysis/edl/split";
-import { MIN_REMOVAL_MS, planSplitRipple, planTrim, type TrimCandidate, type TrimMode, type TrimSide } from "../analysis/edl/trim";
+import { planSplitRipple, planTrim, type TrimCandidate, type TrimMode, type TrimSide } from "../analysis/edl/trim";
 import { edlFor } from "../pipeline/rules";
-import { isActiveState } from "../analysis/types";
 import { useDecisions } from "../store/decisions";
-import { jumpTo } from "../preview/playerRef";
-import { usePlayback } from "../store/playback";
 import { useProject } from "../store/project";
-import { useTimeline } from "../store/timeline";
+import { activeRange, useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { formatMs } from "../time";
 import { cutWordIds } from "../analysis/cuts";
+import { clearSelection } from "./selectionActions";
 
 function mediaCtx() {
   const mediaId = useProject.getState().activeMediaId;
@@ -73,91 +71,22 @@ export function currentEdl(): Edl | null {
   return mediaId ? edlFor(mediaId) : null;
 }
 
-export interface BladeOptions {
-  /**
-   * 同一個位置已經有切點時要不要拿掉它。
-   *
-   * 鍵盤的 B 是 true（按兩次＝反悔），但**工具 / API 一律用 false**：
-   * agent 重試或連續呼叫兩次是常態，toggle 會讓它安靜地把自己剛切的那一刀砍掉，
-   * 而且從回傳值看起來還像成功了（實測 claude 就這樣來回切了三次，什麼都沒留下）。
-   */
-  toggle?: boolean;
-}
-
 /**
- * 刀片：在 ms 切一刀。回傳切完之後那裡有沒有切點；
- * 位置不能切（會切出比 minKeepMs 短的碎片、或落在剪除區裡）時回 null。
+ * 在來源時間 at 切一刀，這裡就變成兩個片段。已經切過就當作成功；
+ * 切不了（離邊緣太近、或在剪掉的範圍裡）回 false。
  */
-export function bladeAt(ms: number, opts: BladeOptions = {}): boolean | null {
+export function bladeAt(at: number): boolean {
   const c = mediaCtx();
-  if (!c) return null;
-  const at = useTimeline.getState().snapMs(ms);
-  const edl = currentEdl();
-  const existing = (useDecisions.getState().splits[c.mediaId] ?? []).some((s) => Math.abs(s.ms - at) <= 20);
-  if (existing && opts.toggle !== true) return true; // 已經有了就當作成功（冪等）
-  if (!existing && edl && !canSplitAt(edl.keeps, at, 80)) return null;
-  return useDecisions.getState().toggleSplit(c.mediaId, at);
-}
-
-export function bladeAtPlayhead(opts: BladeOptions = {}): boolean | null {
-  return bladeAt(usePlayback.getState().currentMs, opts);
-}
-
-/**
- * 播放線這一側要剪掉的範圍：到最近的一個編輯點為止（刀片切點、手動剪除的邊緣、檔案頭尾）。
- *
- * 規則自動剪掉的贅字不算編輯點 —— 一集有上千個，算進去的話每次只會剪到前一個「呃」。
- */
-export function editPointRange(atMs: number, side: "before" | "after", points: number[], durationMs: number): { startMs: number; endMs: number } | null {
-  const all = [0, durationMs, ...points].filter((p) => p >= 0 && p <= durationMs);
-  const edge = side === "before" ? Math.max(...all.filter((p) => p <= atMs)) : Math.min(...all.filter((p) => p >= atMs));
-  if (!Number.isFinite(edge) || Math.abs(edge - atMs) < MIN_REMOVAL_MS) return null;
-  return side === "before" ? { startMs: edge, endMs: atMs } : { startMs: atMs, endMs: edge };
-}
-
-/** 這個媒體的編輯點：刀片切點與手動剪除的邊緣。 */
-function editPoints(mediaId: string) {
-  const d = useDecisions.getState();
-  const cuts = (d.candidates[mediaId] ?? []).filter((x) => x.kind === "manual" && isActiveState(d.decisions[mediaId]?.[x.id]?.state));
-  return { cuts, points: [...(d.splits[mediaId] ?? []).map((s) => s.ms), ...cuts.flatMap((x) => [x.startMs, x.endMs])] };
-}
-
-/** 往前 / 往後跳到最近的編輯點；沒有就到檔案頭 / 尾。 */
-export function stepEditPoint(dir: 1 | -1): void {
-  const c = mediaCtx();
-  if (!c?.durationMs) return;
-  const cur = usePlayback.getState().currentMs;
-  const { points } = editPoints(c.mediaId);
-  jumpTo(dir > 0 ? Math.min(c.durationMs, ...points.filter((p) => p > cur + 5)) : Math.max(0, ...points.filter((p) => p < cur - 5)));
-}
-
-/** 選取 ms 所在的那一段（兩個編輯點之間），接著按 Delete 就剪掉。整個檔案都還沒切過就不選。 */
-export function selectSegmentAt(ms: number): boolean {
-  const c = mediaCtx();
-  if (!c?.durationMs) return false;
-  const { points } = editPoints(c.mediaId);
-  if (!points.length) return false;
-  const all = [0, c.durationMs, ...points];
-  const startMs = Math.max(...all.filter((p) => p <= ms));
-  const endMs = Math.min(...all.filter((p) => p > ms));
-  if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return false;
-  useTimeline.getState().setSelection({ startMs, endMs });
+  if (!c) return false;
+  const ms = Math.round(at);
+  if (!(useDecisions.getState().splits[c.mediaId] ?? []).some((s) => Math.abs(s.ms - ms) <= 20)) {
+    const edl = currentEdl();
+    if (edl && !canSplitAt(edl.keeps, ms, 80)) return false;
+    useDecisions.getState().toggleSplit(c.mediaId, ms);
+  }
+  // 原本選著的片段現在是兩段：不清掉的話，接著按 Delete 會兩段一起不見
+  useTimeline.getState().setClips([]);
   return true;
-}
-
-/** 剪掉播放線到上一刀（before）或下一刀（after）之間的內容，後面自動接上。沒有東西可剪回 null。 */
-export function cutToEditPoint(side: "before" | "after"): string | null {
-  const c = mediaCtx();
-  if (!c?.durationMs) return null;
-  const { cuts, points } = editPoints(c.mediaId);
-  const at = useTimeline.getState().snapMs(usePlayback.getState().currentMs);
-  // 已經在剪掉的範圍裡面：再剪一次不會有任何改變
-  if (cuts.some((x) => x.startMs < at && at < x.endMs)) return null;
-  const r = editPointRange(at, side, points, c.durationMs);
-  if (!r) return null;
-  const range = `${formatMs(r.startMs, { millis: false })}–${formatMs(r.endMs, { millis: false })}`;
-  const words = cutWordIds(c.transcript, r);
-  return useDecisions.getState().addManualCut(c.mediaId, r.startMs, r.endMs, words, `手動剪除 ${range}`);
 }
 
 /**
@@ -168,11 +97,11 @@ export function cutToEditPoint(side: "before" | "after"): string | null {
  */
 export function liftSelection(): string | null {
   const c = mediaCtx();
-  const sel = useTimeline.getState().selection;
+  const sel = activeRange();
   if (!c || !sel) return null;
   const id = effectId("mute", sel.startMs, sel.endMs);
   useDecisions.getState().addEffect(c.mediaId, { id, kind: "mute", startMs: sel.startMs, endMs: sel.endMs });
-  useTimeline.getState().setSelection(null);
+  clearSelection();
   return id;
 }
 

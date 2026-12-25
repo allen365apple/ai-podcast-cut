@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 02:31（台北時間）
+// 最後更新：2026-12-26 03:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：方向鍵與聽接點都照剪完的長度走
+// 修改摘要：跳到新位置時播放線立刻更新
 // 單一 <audio> 元素的全域參考：讓快捷鍵 / 工具 / 時間軸不必透過 React 樹就能控制播放。
 import { usePlayback } from "../store/playback";
 import { useTimeline } from "../store/timeline";
@@ -65,7 +65,10 @@ export function seekTo(ms: number) {
   const p = el;
   if (!p) return;
   const dur = Number.isFinite(p.duration) ? p.duration * 1000 : Number.POSITIVE_INFINITY;
-  p.currentTime = Math.max(0, Math.min(dur, ms)) / 1000;
+  const at = Math.max(0, Math.min(dur, ms));
+  p.currentTime = at / 1000;
+  // 不等下一格：點完馬上按 ⌘B，要切在剛點的地方
+  usePlayback.getState().setCurrent(at);
 }
 
 /** 目前是否在播放某個範圍（預聽 / 選取播放）。 */

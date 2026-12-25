@@ -1,3 +1,6 @@
+// 最後更新：2026-12-26 03:20（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：選取的可以是片段，也可以是一段範圍
 // AI 助手的工具目錄（MCP tools）：名稱 / JSON schema / handler。
 // Rust 端只當 JSON-RPC 轉發器：claude 呼叫 → `mcp-tool-call` 事件 → 這裡執行 → `mcp_tool_result` 回寫。
 import { listen } from "@tauri-apps/api/event";
@@ -584,9 +587,8 @@ export const TOOLS: ToolSpec[] = [
       ctxMedia();
       const ms = num(a.ms, -1);
       if (ms < 0) throw new ToolError("ms 必須是非負數");
-      const r = bladeAt(ms);
-      if (r === null) throw new ToolError("這個位置切不了：太靠近既有接縫，或落在已經剪掉的區段裡");
-      return { bladed: r, ms: Math.round(ms), next: "用 list_seams 拿這一刀的 afterKeepId，再用 insert_pause / trim_seam 動它" };
+      if (!bladeAt(ms)) throw new ToolError("這個位置切不了：太靠近既有接縫，或落在已經剪掉的區段裡");
+      return { bladed: true, ms: Math.round(ms), next: "用 list_seams 拿這一刀的 afterKeepId，再用 insert_pause / trim_seam 動它" };
     },
   },
   {

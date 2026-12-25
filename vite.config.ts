@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:05（台北時間）
+// 最後更新：2026-12-26 03:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：測試範圍加上 scripts/
+// 修改摘要：拿掉舊波形元件用的程式
 
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
@@ -24,7 +24,6 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (!id.includes("node_modules")) return;
-          if (/[\\/]node_modules[\\/]wavesurfer\.js[\\/]/.test(id)) return "wavesurfer";
           if (/[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return "react-vendor";
         },
       },

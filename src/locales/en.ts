@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 01:52（台北時間）
+// 最後更新：2026-12-26 03:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增 AI 模型、推理強度與登入的翻譯
+// 修改摘要：補上片段時間軸的字串
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2047,6 +2047,17 @@ const en: Catalog = {
   "接上 AI": "Connect AI",
   "換 AI": "Change AI",
   "一集大約一分鐘，推理越強越久": "About a minute per episode; stronger reasoning takes longer",
+  "選取播放線所在的片段": "Select the clip at the playhead",
+  "只能用在連在一起的片段": "Only works on clips next to each other",
+  "現在位置 / 剪完的長度": "Position / length after cuts",
+  "原始錄音 {len}": "Original recording {len}",
+  "接回去": "Rejoin",
+  "不留白": "No pause",
+  "留白 {s} 秒": "{s}s pause",
+  "放回來（{len}）": "Put back ({len})",
+  "看全長": "Fit all",
+  "移除「{name}」": "Remove “{name}”",
+  "{n} 段": "{n} clips",
 };
 
 

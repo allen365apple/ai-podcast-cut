@@ -1,3 +1,6 @@
+// 最後更新：2026-12-26 03:20（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：選取的可以是片段，也可以是一段範圍
 import { isCleanupActive } from "../analysis/cleanup";
 import { needsMedia, needsSelection } from "../commands/guards";
 import type { Command, Enabled } from "../commands/types";
@@ -6,7 +9,7 @@ import { useCleanup } from "../store/cleanup";
 import { openDialog } from "../store/dialogs";
 import { useDecisions } from "../store/decisions";
 import { useProject } from "../store/project";
-import { useTimeline, type TimeSelection } from "../store/timeline";
+import { activeRange, type TimeSelection } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { toast } from "../ui";
 import { resolveValues, type EffectApplication, type EffectContext, type EffectSpec, type Suggestion } from "./spec";
@@ -37,7 +40,7 @@ export function effectContext(mediaId: string): EffectContext {
     mediaId,
     local: tr.local[mediaId] ?? null,
     transcript: tr.byMedia[mediaId] ?? null,
-    selection: useTimeline.getState().selection,
+    selection: activeRange(),
     durationMs: media?.probe?.duration_ms ?? tr.byMedia[mediaId]?.durationMs ?? 0,
   };
 }

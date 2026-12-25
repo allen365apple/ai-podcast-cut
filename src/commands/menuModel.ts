@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 00:38（台北時間）
+// 最後更新：2026-12-26 03:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：選取選單加上「放回來」
+// 修改摘要：選取的可以是片段，也可以是一段範圍
 import { t } from "../i18n";
 import type { MenuItem } from "../ui/MenuPanel";
 import { command, commandsIn, runCommandObject } from "./registry";
@@ -110,7 +110,7 @@ function byIds(ids: string[], opts: ToMenuOpts = {}): MenuItem[] {
 }
 
 /** 選取選單裡「先選一段」是廢話 —— 選單本身就隱含有選取，這些原因的項目直接不畫。 */
-const SELECTION_WHY = ["先在波形上拖一段", "先選一段", "先選一段剪掉的"] as const;
+const SELECTION_WHY = ["先在波形上拖一段", "先選一段", "先選一段剪掉的", "只能用在連在一起的片段"] as const;
 
 export interface SelectionMenuCtx {
   mode: "pro" | "simple";

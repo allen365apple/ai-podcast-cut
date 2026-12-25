@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 00:39（台北時間）
+// 最後更新：2026-12-26 03:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：只比剪掉的字與選取
+// 修改摘要：時間改成剪完之後的時間
 import type { Sentence, Word } from "../analysis/types";
 import type { Speaker } from "../analysis/speakers";
 
@@ -8,6 +8,8 @@ export interface RowProps {
   /** 量高度用（虛擬清單）。每次繪製都是新的函式，所以**不比較**它。 */
   rowRef?: (el: HTMLElement | null) => void;
   sentence: Sentence;
+  /** 這一句在剪完之後的哪裡。 */
+  atMs: number;
   words: Word[];
   activeWordId: number;
   isActive: boolean;
@@ -35,6 +37,7 @@ export function sameRow(a: RowProps, b: RowProps): boolean {
   if (
     a.sentence !== b.sentence ||
     a.words !== b.words ||
+    Math.floor(a.atMs / 1000) !== Math.floor(b.atMs / 1000) ||
     a.isActive !== b.isActive ||
     a.activeWordId !== b.activeWordId ||
     a.speaker !== b.speaker ||

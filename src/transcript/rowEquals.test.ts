@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 00:39（台北時間）
+// 最後更新：2026-12-26 03:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：配合逐字稿欄位精簡
+// 修改摘要：時間改成剪完之後的時間
 import { describe, expect, it } from "vitest";
 import { sameRow, type RowProps } from "./rowEquals";
 import type { Sentence } from "../analysis/types";
@@ -14,6 +14,7 @@ const noop = () => {};
 function base(over: Partial<RowProps> = {}): RowProps {
   return {
     sentence,
+    atMs: 1000,
     words: [],
     activeWordId: -1,
     isActive: false,
@@ -28,6 +29,12 @@ function base(over: Partial<RowProps> = {}): RowProps {
 }
 
 describe("sameRow", () => {
+  it("前面剪掉一段：時間往前移的那一列要重畫，不到一秒的不用", () => {
+    const a = base();
+    expect(sameRow(a, { ...a, atMs: 1400 })).toBe(true);
+    expect(sameRow(a, { ...a, atMs: 400 })).toBe(false);
+  });
+
   it("換了一份新的集合、但這一句的字沒變 → 不重繪", () => {
     const a = base({ cutWordIds: new Set([11]) });
     expect(sameRow(a, { ...a, cutWordIds: new Set([11]) })).toBe(true);
@@ -96,7 +103,7 @@ describe("sameRow", () => {
   it("每一個會影響畫面的欄位都被比到（漏一個就是靜默的 UI bug）", () => {
     // 這個測試釘住「欄位清單」：新增 prop 卻忘了進比較器時，這裡會紅。
     const compared = new Set([
-      "sentence", "words", "activeWordId", "isActive", "cutWordIds", "selection",
+      "sentence", "atMs", "words", "activeWordId", "isActive", "cutWordIds", "selection",
       "onWordClick", "onWordToggle", "onWordMenu", "onSentenceClick",
       "hitWordIds", "activeHitWordIds", "speaker", "showSpeakerName",
     ]);

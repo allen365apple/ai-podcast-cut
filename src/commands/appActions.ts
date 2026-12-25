@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 02:31（台北時間）
+// 最後更新：2026-12-26 03:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：微調播放線會跨過剪掉的地方
+// 修改摘要：選取的可以是片段，也可以是一段範圍
 import { api, errMessage } from "../api";
 import { MEDIA_EXTENSIONS } from "../brand";
 import { nextSpeakerChange, speakerAtMs } from "../analysis/speakers";
@@ -24,7 +24,8 @@ import { useTranscript } from "../store/transcript";
 import { useVerify } from "../store/verify";
 import { clipboard, copySelection, cutSelectionToClipboard, moveSelectionToPlayhead, pasteAtPlayhead } from "../timeline/clipboard";
 import { clearSelection, cutSelection, restoreSelection } from "../timeline/selectionActions";
-import { bladeAtPlayhead, currentEdl, cutToEditPoint, liftSelection, seamsOfEdl, selectSegmentAt } from "../timeline/trimActions";
+import { cutClips, cutToEditPoint, selectAllClips, selectClipAt } from "../timeline/clipActions";
+import { bladeAt, currentEdl, liftSelection, seamsOfEdl } from "../timeline/trimActions";
 import { pickOpenFile, pickSaveFile, toast, uiConfirm } from "../ui";
 import { isWeb } from "../web/env";
 import { earlierProject, isDraftPath } from "../web/session";
@@ -253,9 +254,10 @@ export function previewSelected(): void {
   playRange(c.startMs - 1000, c.endMs + 1000, { skip: isActiveState(d.decisions[id]?.[c.id]?.state) });
 }
 
-/** Delete：剪掉選取的那一段。已經剪掉的再按一次不會變回來，要放回來是另一個動作。 */
+/** Delete：剪掉選取的片段或範圍，後面自動接上。 */
 export function deleteKey(): void {
-  cutSelection();
+  if (useTimeline.getState().clips.length) cutClips();
+  else cutSelection();
 }
 
 export function restoreWithToast(): void {
@@ -329,17 +331,17 @@ export function stepSpeaker(dir: 1 | -1): void {
   if (who) toast.info(t("換到 {who}", { who }));
 }
 
-export function bladeToggle(): void {
-  const r = bladeAtPlayhead({ toggle: true });
-  if (r === null) toast.info(t("這裡切不了"));
+/** 切在播放線正下方，不吸附：線畫在哪裡就切在哪裡。 */
+export function bladeWithToast(): void {
+  if (!bladeAt(usePlayback.getState().currentMs)) toast.info(t("這裡切不了"));
 }
 
 export function cutToEditPointWithToast(side: "before" | "after"): void {
-  if (cutToEditPoint(side) === null) toast.info(t("這一側沒有東西可以剪"));
+  if (!cutToEditPoint(side)) toast.info(t("這一側沒有東西可以剪"));
 }
 
-export function selectSegmentAtPlayhead(): void {
-  if (!selectSegmentAt(usePlayback.getState().currentMs)) toast.info(t("還沒有切過"));
+export function selectClipAtPlayhead(): void {
+  selectClipAt(usePlayback.getState().currentMs);
 }
 
 export function toggleSnapWithToast(): void {
@@ -350,10 +352,7 @@ export function liftWithToast(): void {
   if (!liftSelection()) toast.info(t("先選一段再提起"));
 }
 
-export function selectAll(): void {
-  const m = selectActiveMedia(useProject.getState());
-  if (m?.probe) useTimeline.getState().setSelection({ startMs: 0, endMs: m.probe.duration_ms });
-}
+export const selectAll = selectAllClips;
 
 export { clearSelection };
 

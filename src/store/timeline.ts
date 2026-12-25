@@ -1,18 +1,20 @@
-// 最後更新：2026-12-26 00:39（台北時間）
+// 最後更新：2026-12-26 03:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：選字不吸附，循環播放固定關閉
+// 修改摘要：時間軸改成片段：切開就是兩塊，可以點選、多選、拉邊緣
 import { create } from "zustand";
 import { applyOverride, NO_OVERRIDE, tapTempo, type BeatGrid, type GridOverride } from "../analysis/beats";
 import { collectTargets, snapValue, toleranceMs, type SnapEnabled, type SnapKind, type SnapSources, type SnapTarget } from "../analysis/snap";
+import type { CutRange } from "../analysis/cuts";
+import { EMPTY_AXIS, pickClips, solidRange, toOut, type Axis } from "../timeline/axis";
 import { usePlayback } from "./playback";
 
-/** 時間軸縮放與工具狀態。pxPerSec = null 代表「整段適配」（fit-to-width），由 Timeline 依容器寬度算出 fitPxPerSec。 */
+// 縮放、捲動用的都是**剪完之後**的時間（跟畫面上的片段一樣）；
+// 選取、入出點、吸附目標記的是來源時間。兩邊的換算在 timeline/axis.ts。
 export const MAX_PX_PER_SEC = 500;
 
 /** 選取的最短長度：比這短就當作沒選（setSelection 會丟掉）。 */
 export const MIN_RANGE_MS = 20;
 
-export type TimelineTool = "seek" | "select" | "trim";
 /** 波形 / 頻譜 / 疊合（頻譜是 on-demand 的 PNG，見 timeline/SpectrogramLayer）。 */
 export type TimelineViewMode = "wave" | "spectrum" | "both";
 
@@ -24,27 +26,26 @@ export interface TimeSelection {
 }
 
 interface TimelineStore {
+  /** null = 看全長。 */
   pxPerSec: number | null;
+  /** 看全長時的比例，也是縮小的下限。剪短之後不會自己放大，要按「看全長」才重算。 */
   fitPxPerSec: number;
-  /** 波形容器寬度（px），縮放到選取用。 */
+  /** 時間軸看得到的寬度（px）。 */
   viewWidth: number;
+  /** 目前剪輯的座標：有哪些片段、各在哪裡。由 Workspace 跟著剪輯更新。 */
+  axis: Axis;
+  /** 選取的片段（來源範圍）。跟時間選取不會同時有。 */
+  clips: CutRange[];
   showLoudness: boolean;
   viewMode: TimelineViewMode;
   setViewMode: (m: TimelineViewMode) => void;
   /** wave → spectrum → both → wave */
   cycleViewMode: () => void;
-  /** seek：點擊 / 拖曳定位；select：拖曳選取一段（手動剪輯）；trim：抓接縫做漣漪 / 捲動修剪。 */
-  tool: TimelineTool;
-  /** 目前的時間選取（select 工具拖出來、或逐字稿 Shift+點）。 */
+  /** 目前的時間選取（逐字稿選的字，或入點到出點）。 */
   selection: TimeSelection | null;
   /** 播放選取時是否循環。 */
   loopSelection: boolean;
-  /** 一次性捲動請求（Timeline 消費）。 */
-  scrollReq: { ms: number; nonce: number } | null;
-  /**
-   * 目前可視範圍的起點（來源時間）。由 wavesurfer 的 scroll 事件回填 ——
-   * 捲動是 wavesurfer 自己管的，總覽條要畫「你在看哪裡」就得知道這個值。
-   */
+  /** 畫面左緣是剪完之後的第幾毫秒。 */
   viewStartMs: number;
   /** 目前媒體的拍網格（剪音樂用；語音檔信心低時為 null）。 */
   beatGrid: BeatGrid | null;
@@ -107,16 +108,18 @@ interface TimelineStore {
   /** 只標了一端、還在等另一端的入 / 出點。 */
   pendingIn: number | null;
   pendingOut: number | null;
-  setFit: (px: number, viewWidth?: number) => void;
+  setViewWidth: (px: number) => void;
+  /** refit：不是使用者剪的（剛開檔、換檔），看全長時重新貼齊。 */
+  setAxis: (axis: Axis, refit: boolean) => void;
   setPxPerSec: (px: number | null) => void;
-  zoomBy: (factor: number) => void;
+  /** 縮放。anchorX = 固定住的位置（px）；不給就固定播放線，播放線不在畫面上時把它帶到中間。 */
+  zoomBy: (factor: number, anchorX?: number) => void;
   fit: () => void;
   zoomToSelection: () => void;
-  scrollTo: (ms: number) => void;
-  setViewStart: (ms: number) => void;
+  setViewStart: (outMs: number) => void;
   toggleLoudness: () => void;
-  setTool: (tool: TimelineTool) => void;
   setSelection: (sel: TimeSelection | null) => void;
+  setClips: (clips: CutRange[]) => void;
   toggleLoop: () => void;
 }
 
@@ -132,13 +135,26 @@ export function nextZoom(cur: number | null, fit: number, factor: number): numbe
   return next <= fit * 1.001 ? null : next;
 }
 
-function readTool(): TimelineTool {
-  try {
-    const v = localStorage.getItem("aicut:tool");
-    return v === "seek" || v === "trim" ? v : "select";
-  } catch {
-    return "select";
-  }
+/** 看全長時右邊留一點空，最後一段的邊緣才抓得到。 */
+const FIT_MARGIN_PX = 24;
+
+type View = Pick<TimelineStore, "pxPerSec" | "fitPxPerSec" | "viewWidth" | "viewStartMs" | "axis">;
+
+export const pxPerSecOf = (s: Pick<TimelineStore, "pxPerSec" | "fitPxPerSec">) => s.pxPerSec ?? s.fitPxPerSec;
+
+const fitOf = (axis: Axis, width: number) => Math.max(0.01, (Math.max(40, width - FIT_MARGIN_PX) * 1000) / Math.max(1, axis.durMs));
+
+/** 捲動的範圍：看全長時不捲；放大時最後一段後面留一點空。 */
+function clampStart(s: View, ms: number): number {
+  const visible = (s.viewWidth / pxPerSecOf(s)) * 1000;
+  return Math.max(0, Math.min(ms, s.axis.durMs - visible * (s.pxPerSec === null ? 1 : 0.9)));
+}
+
+const withStart = (s: View, patch: Partial<View>, ms: number): Partial<View> => ({ ...patch, viewStartMs: clampStart({ ...s, ...patch }, ms) });
+
+/** 目前選到的範圍：時間選取，或連在一起的片段。跳著選的片段不是一個範圍，回 null。 */
+export function activeRange(s: Pick<TimelineStore, "selection" | "clips" | "axis"> = useTimeline.getState()): TimeSelection | null {
+  return s.selection ?? solidRange(s.axis, pickClips(s.axis, s.clips));
 }
 
 function readBool(key: string, fallback: boolean): boolean {
@@ -187,13 +203,13 @@ export const useTimeline = create<TimelineStore>((set, get) => ({
   pxPerSec: null,
   fitPxPerSec: 1,
   viewWidth: 800,
+  axis: EMPTY_AXIS,
+  clips: [],
   showLoudness: readBool("aicut:showLoudness", false),
   viewMode: readViewMode(),
-  tool: readTool(),
   selection: null,
   // 循環播放已經從介面拿掉：以前開著的人不能被留在關不掉的狀態
   loopSelection: false,
-  scrollReq: null,
   viewStartMs: 0,
   beatGrid: null,
   rawGrid: null,
@@ -282,7 +298,7 @@ export const useTimeline = create<TimelineStore>((set, get) => ({
       s.setSelection({ startMs: ms, endMs: end });
       return true;
     }
-    set({ pendingIn: ms, pendingOut: null, selection: null });
+    set({ pendingIn: ms, pendingOut: null, selection: null, clips: [] });
     return false;
   },
   markOut: (ms) => {
@@ -293,7 +309,7 @@ export const useTimeline = create<TimelineStore>((set, get) => ({
       s.setSelection({ startMs: start, endMs: ms });
       return true;
     }
-    set({ pendingOut: ms, pendingIn: null, selection: null });
+    set({ pendingOut: ms, pendingIn: null, selection: null, clips: [] });
     return false;
   },
   clearMark: (side) =>
@@ -302,20 +318,46 @@ export const useTimeline = create<TimelineStore>((set, get) => ({
       pendingIn: side === "in" ? null : (s.selection?.startMs ?? s.pendingIn),
       pendingOut: side === "out" ? null : (s.selection?.endMs ?? s.pendingOut),
     })),
-  setFit: (px, viewWidth) => set((s) => ({ fitPxPerSec: Math.max(0.01, px), viewWidth: viewWidth ?? s.viewWidth })),
-  setPxPerSec: (px) => set({ pxPerSec: px == null ? null : clampZoom(px, get().fitPxPerSec) }),
-  zoomBy: (factor) => set((s) => ({ pxPerSec: nextZoom(s.pxPerSec, s.fitPxPerSec, factor) })),
-  fit: () => set({ pxPerSec: null }),
-  zoomToSelection: () => {
-    const { selection, viewWidth, fitPxPerSec } = get();
-    if (!selection) return;
-    const len = Math.max(0.05, (selection.endMs - selection.startMs) / 1000);
-    const px = nextZoom(null, fitPxPerSec, (viewWidth * 0.8) / len / fitPxPerSec);
-    set({ pxPerSec: px });
-    if (px !== null) get().scrollTo(Math.max(0, selection.startMs - len * 1000 * 0.1));
+  setViewWidth: (w) => set((s) => withStart(s, { viewWidth: w, fitPxPerSec: fitOf(s.axis, w) }, s.viewStartMs)),
+  setAxis: (axis, refit) =>
+    set((s) => {
+      const fit = fitOf(axis, s.viewWidth);
+      // 剪短了就維持原本的比例，右邊空出來；變長到放不下才縮小
+      return { axis, ...withStart(s, { axis, fitPxPerSec: refit ? fit : Math.min(s.fitPxPerSec, fit) }, s.viewStartMs) };
+    }),
+  setPxPerSec: (px) => {
+    const s = get();
+    s.zoomBy((px ?? s.fitPxPerSec) / pxPerSecOf(s));
   },
-  scrollTo: (ms) => set((s) => ({ scrollReq: { ms: Math.max(0, ms), nonce: (s.scrollReq?.nonce ?? 0) + 1 } })),
-  setViewStart: (ms) => set((s) => (Math.abs(s.viewStartMs - ms) < 1 ? s : { viewStartMs: Math.max(0, ms) })),
+  zoomBy: (factor, anchorX) =>
+    set((s) => {
+      const from = pxPerSecOf(s) / 1000;
+      const pxPerSec = nextZoom(s.pxPerSec, s.fitPxPerSec, factor);
+      const to = (pxPerSec ?? s.fitPxPerSec) / 1000;
+      let x = anchorX;
+      let at = s.viewStartMs + (x ?? 0) / from;
+      if (x === undefined) {
+        at = toOut(s.axis, usePlayback.getState().currentMs);
+        x = (at - s.viewStartMs) * from;
+        if (x < 0 || x > s.viewWidth) x = s.viewWidth / 2;
+      }
+      return withStart(s, { pxPerSec }, at - x / to);
+    }),
+  fit: () => set((s) => ({ pxPerSec: null, fitPxPerSec: fitOf(s.axis, s.viewWidth), viewStartMs: 0 })),
+  zoomToSelection: () =>
+    set((s) => {
+      const r = activeRange(s);
+      if (!r) return {};
+      const from = toOut(s.axis, r.startMs);
+      const len = Math.max(50, toOut(s.axis, r.endMs, "prev") - from);
+      const pxPerSec = clampZoom((s.viewWidth * 800) / len, s.fitPxPerSec);
+      return withStart(s, { pxPerSec }, from - len * 0.12);
+    }),
+  setViewStart: (ms) =>
+    set((s) => {
+      const viewStartMs = clampStart(s, ms);
+      return Math.abs(s.viewStartMs - viewStartMs) < 0.01 ? s : { viewStartMs };
+    }),
   toggleLoudness: () =>
     set((s) => {
       writeBool("aicut:showLoudness", !s.showLoudness);
@@ -333,14 +375,7 @@ export const useTimeline = create<TimelineStore>((set, get) => ({
     const cur = get().viewMode;
     get().setViewMode(cur === "wave" ? "spectrum" : cur === "spectrum" ? "both" : "wave");
   },
-  setTool: (tool) => {
-    try {
-      localStorage.setItem("aicut:tool", tool);
-    } catch {
-      /* ignore */
-    }
-    set({ tool });
-  },
+  setClips: (clips) => set((s) => ({ clips, selection: clips.length ? null : s.selection })),
   setSelection: (sel) => {
     if (!sel) {
       set({ selection: null, pendingIn: null, pendingOut: null });
@@ -349,15 +384,13 @@ export const useTimeline = create<TimelineStore>((set, get) => ({
     const st = get();
     // 選的是字：邊界就是字的頭尾。縮到看整集時吸附範圍有好幾個字寬，吸過去會選到別的字
     if (sel.words) {
-      set({ selection: { startMs: Math.round(sel.startMs), endMs: Math.round(sel.endMs), words: true } });
+      set({ clips: [], selection: { startMs: Math.round(sel.startMs), endMs: Math.round(sel.endMs), words: true } });
       return;
     }
-    // 吸附的唯一入口：波形拖曳、右鍵都會經過這裡，
-    // 所以同一個位置在哪個介面上操作都會停在同一個地方。
     const ctx = snapContextOf(st);
     const startMs = Math.max(0, snapValue(Math.min(sel.startMs, sel.endMs), ctx).ms);
     const endMs = snapValue(Math.max(sel.startMs, sel.endMs), ctx).ms;
-    set({ selection: endMs - startMs < MIN_RANGE_MS ? null : { startMs: Math.round(startMs), endMs: Math.round(endMs) } });
+    set({ clips: [], selection: endMs - startMs < MIN_RANGE_MS ? null : { startMs: Math.round(startMs), endMs: Math.round(endMs) } });
   },
   toggleLoop: () =>
     set((s) => {

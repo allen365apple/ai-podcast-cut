@@ -1,10 +1,7 @@
-// 播放線的座標換算。跟 BeatGridOverlay 用同一組公式（時間 × px/s − 捲動量），
-// 線才會跟拍線對得起來；放大到 300 px/s 時差 1 px 就看得出來。
-
-/** 來源時間 → 波形容器內的 x（px）。scrollPx = wavesurfer 的水平捲動量。 */
-export function playheadX(ms: number, pxPerSec: number, scrollPx: number): number {
-  return (ms / 1000) * pxPerSec - scrollPx;
-}
+// 最後更新：2026-12-26 03:20（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：拿掉舊波形元件用的程式
+// 播放線看不看得到、要不要翻頁。純函式。
 
 /** x 是否落在可視寬度內（pad 讓剛好壓在邊界的線也算看得到）。 */
 export function isVisibleX(x: number, width: number, pad = 2): boolean {

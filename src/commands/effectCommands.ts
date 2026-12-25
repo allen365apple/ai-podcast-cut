@@ -1,10 +1,10 @@
-// 最後更新：2026-12-25 22:44（台北時間）
+// 最後更新：2026-12-26 03:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
+// 修改摘要：選取的可以是片段，也可以是一段範圍
 import { SlidersHorizontal, TrendingDown, TrendingUp, VolumeX, AudioWaveform } from "lucide-react";
 import { effectId, type AudioEffect } from "../analysis/effects";
 import { useDecisions } from "../store/decisions";
-import { useTimeline } from "../store/timeline";
+import { activeRange } from "../store/timeline";
 import { denoiseDbFor, describeCleanup, estimateCleanup } from "../analysis/cleanup";
 import { makeNoisePrint } from "../analysis/levels";
 import { Fingerprint } from "lucide-react";
@@ -72,7 +72,7 @@ export const EFFECT_COMMANDS: Command[] = [
     enabled: needsSelection,
     run: () => {
       const id = activeId();
-      const sel = useTimeline.getState().selection;
+      const sel = activeRange();
       if (!id || !sel) return;
       const len = Math.min(FADE_MAX_MS, Math.floor((sel.endMs - sel.startMs) / 4));
       if (len < 20) {
@@ -139,7 +139,7 @@ export const EFFECT_COMMANDS: Command[] = [
     },
     run: () => {
       const id = activeId();
-      const sel = useTimeline.getState().selection;
+      const sel = activeRange();
       if (!id || !sel) return;
       const r = makeNoisePrint(useTranscript.getState().local[id] ?? null, sel.startMs, sel.endMs);
       if ("error" in r) {

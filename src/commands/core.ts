@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 01:21（台北時間）
+// 最後更新：2026-12-26 03:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：語音辨識安裝的說明改寫
+// 修改摘要：選取的可以是片段，也可以是一段範圍
 import {
   ArchiveRestore,
   ArrowLeftToLine,
@@ -38,7 +38,6 @@ import {
   MessageSquareOff,
   Mic,
   MicOff,
-  MousePointer2,
   Move,
   MoveHorizontal,
   Music,
@@ -77,19 +76,19 @@ import { openDialog, useDialogs } from "../store/dialogs";
 import { usePlayback } from "../store/playback";
 import { useProject } from "../store/project";
 import { useSettings } from "../store/settings";
-import { useTimeline } from "../store/timeline";
+import { activeRange, useTimeline } from "../store/timeline";
 import { useUi, type Density, type RailTab } from "../store/ui";
 import { useTheme } from "../theme";
 import { THEMES } from "../themes";
 import { useHighlights } from "../store/highlights";
 import { keepOnlySelection, selectionHasCut } from "../timeline/selectionActions";
-import { stepEditPoint } from "../timeline/trimActions";
+import { keepOnlyClips, stepEditPoint } from "../timeline/clipActions";
 import { toast } from "../ui";
 import { canSwitchWindow, isAppWindow } from "../web/window";
 import { t } from "../i18n";
 import * as A from "./appActions";
 import { withUndoToast } from "./undoToast";
-import { activeId, needsAnalysis, needsAnyMedia, needsClaude, needsHistory, needsIdle, needsMedia, needsNotAnalyzing, needsSelectedCandidate, needsSelection, needsTwoMedia } from "./guards";
+import { activeId, needsAnalysis, needsAnyMedia, needsClaude, needsHistory, needsIdle, needsMedia, needsNotAnalyzing, needsClipsOrRange, needsSelectedCandidate, needsSelection, needsTwoMedia } from "./guards";
 import { OK } from "./registry";
 import type { Command, Enabled } from "./types";
 
@@ -167,7 +166,7 @@ export const CORE_COMMANDS: Command[] = [
     simpleOrder: 7,
     keywords: ["retake", "punch in", "redub", "re-record"],
     enabled: needsSelection,
-    run: () => openDialog("record", { mode: "retake", range: useTimeline.getState().selection }),
+    run: () => openDialog("record", { mode: "retake", range: activeRange() }),
   },
   { id: "file.merge", title: "合併檔案…", group: "file", section: "輸出", icon: Layers, surfaces: ["menu", "palette", "simple"], simple: true, simpleLabel: "合併檔案", simpleHint: "把幾個音檔接成一個", keywords: ["merge", "join", "concat", "append"], enabled: () => OK, run: () => openDialog("merge") },
   {
@@ -183,7 +182,7 @@ export const CORE_COMMANDS: Command[] = [
     keywords: ["export selection", "clip", "extract"],
     enabled: needsSelection,
     run: () => {
-      const sel = useTimeline.getState().selection;
+      const sel = activeRange();
       if (sel) A.openRender({ startMs: sel.startMs, endMs: sel.endMs });
     },
   },
@@ -231,7 +230,7 @@ export const CORE_COMMANDS: Command[] = [
     simpleHint: "把拖選的那一段拿掉，後面的接上來",
     simpleOrder: 4,
     keywords: ["cut", "delete"],
-    enabled: needsSelection,
+    enabled: needsClipsOrRange,
     run: () => A.deleteKey(),
   },
   {
@@ -262,10 +261,10 @@ export const CORE_COMMANDS: Command[] = [
     simpleLabel: "只留選的這段",
     simpleHint: "頭尾都剪掉，只留下拖選的",
     simpleOrder: 5,
-    enabled: needsSelection,
-    run: () => withUndoToast(t("只留下選的這段"), () => void keepOnlySelection()),
+    enabled: needsClipsOrRange,
+    run: () => withUndoToast(t("只留下選的這段"), () => void (useTimeline.getState().clips.length ? keepOnlyClips() : keepOnlySelection())),
   },
-  { id: "edit.blade", title: "在播放線切一刀", group: "edit", section: "剪輯", icon: Slice, shortcuts: ["B", "Ctrl+B"], enabled: needsMedia, run: () => A.bladeToggle() },
+  { id: "edit.blade", title: "在播放線切一刀", group: "edit", section: "剪輯", icon: Slice, shortcuts: ["B", "Ctrl+B"], enabled: needsMedia, run: () => A.bladeWithToast() },
   { id: "edit.trimStart", title: "剪掉播放線前面（到上一刀）", group: "edit", section: "剪輯", icon: ArrowLeftToLine, shortcuts: ["Ctrl+[", "Q", "Ctrl+Shift+["], keywords: ["trim start", "ripple"], enabled: needsMedia, run: () => A.cutToEditPointWithToast("before") },
   { id: "edit.trimEnd", title: "剪掉播放線後面（到下一刀）", group: "edit", section: "剪輯", icon: ArrowRightToLine, shortcuts: ["Ctrl+]", "W", "Ctrl+Shift+]"], keywords: ["trim end", "ripple"], enabled: needsMedia, run: () => A.cutToEditPointWithToast("after") },
   { id: "edit.cutClipboard", title: "剪下選取", group: "edit", section: "剪貼簿", icon: Clipboard, shortcuts: ["Ctrl+X"], enabled: needsSelection, run: () => A.cutToClipboard() },
@@ -283,7 +282,7 @@ export const CORE_COMMANDS: Command[] = [
 
   // ---- 選取 ----
   { id: "select.all", title: "全選", group: "select", section: "選取", icon: SquareDashed, shortcuts: ["Ctrl+A"], simple: true, enabled: needsMedia, run: () => A.selectAll() },
-  { id: "select.clear", title: "清除選取", group: "select", section: "選取", icon: SquareDashed, shortcuts: ["Escape", "Alt+X"], surfaces: ["menu", "palette", "context"], simple: true, enabled: needsSelection, run: () => A.clearSelection() },
+  { id: "select.clear", title: "清除選取", group: "select", section: "選取", icon: SquareDashed, shortcuts: ["Escape", "Alt+X"], surfaces: ["menu", "palette", "context"], simple: true, enabled: needsClipsOrRange, run: () => A.clearSelection() },
   { id: "select.zoom", title: "縮放到選取", group: "select", section: "選取", icon: ZoomIn, shortcuts: ["Z"], surfaces: ["menu", "palette", "context"], simple: true, enabled: needsSelection, run: () => useTimeline.getState().zoomToSelection() },
   { id: "select.markIn", title: "標入點", group: "select", section: "入出點", icon: SquareDashed, shortcuts: ["I"], enabled: needsMedia, run: () => A.markIn() },
   { id: "select.markOut", title: "標出點", group: "select", section: "入出點", icon: SquareDashed, shortcuts: ["O"], enabled: needsMedia, run: () => A.markOut() },
@@ -291,7 +290,7 @@ export const CORE_COMMANDS: Command[] = [
   { id: "select.gotoOut", title: "跳到出點", group: "select", section: "入出點", icon: SkipForward, shortcuts: ["Shift+O"], enabled: needsSelection, run: () => A.gotoOut() },
   { id: "select.clearIn", title: "清除入點", group: "select", section: "入出點", icon: SquareDashed, shortcuts: ["Alt+I"], enabled: needsMedia, run: () => useTimeline.getState().clearMark("in") },
   { id: "select.clearOut", title: "清除出點", group: "select", section: "入出點", icon: SquareDashed, shortcuts: ["Alt+O"], enabled: needsMedia, run: () => useTimeline.getState().clearMark("out") },
-  { id: "select.segment", title: "選取播放線所在的那一段", group: "select", section: "入出點", icon: SquareDashed, shortcuts: ["X"], enabled: needsMedia, run: () => A.selectSegmentAtPlayhead() },
+  { id: "select.segment", title: "選取播放線所在的片段", group: "select", section: "入出點", icon: SquareDashed, shortcuts: ["X"], enabled: needsMedia, run: () => A.selectClipAtPlayhead() },
   { id: "select.prevEdit", title: "上一刀", group: "select", section: "導覽", icon: ChevronsLeft, shortcuts: ["Up"], enabled: needsMedia, run: () => stepEditPoint(-1) },
   { id: "select.nextEdit", title: "下一刀", group: "select", section: "導覽", icon: ChevronsRight, shortcuts: ["Down"], enabled: needsMedia, run: () => stepEditPoint(1) },
   { id: "select.prevMarker", title: "上一個標記", group: "select", section: "導覽", icon: Flag, shortcuts: ["Alt+[", "Shift+Up"], enabled: needsMedia, run: () => A.stepMarker(-1) },
@@ -309,7 +308,7 @@ export const CORE_COMMANDS: Command[] = [
     enabled: needsSelection,
     run: () => {
       const id = activeId();
-      const sel = useTimeline.getState().selection;
+      const sel = activeRange();
       if (!id || !sel) return;
       useHighlights.getState().add(id, sel.startMs, sel.endMs);
       toast.success(t("已加進精華片段（共 {n} 段）").replace("{n}", String(useHighlights.getState().list(id).length)));
@@ -330,7 +329,7 @@ export const CORE_COMMANDS: Command[] = [
     simpleLabel: "播放這段",
     enabled: needsSelection,
     run: () => {
-      const sel = useTimeline.getState().selection;
+      const sel = activeRange();
       if (sel) playRange(sel.startMs, sel.endMs, { skip: true, loop: useTimeline.getState().loopSelection });
     },
   },
@@ -342,9 +341,6 @@ export const CORE_COMMANDS: Command[] = [
   { id: "playback.shuttle", title: "轉盤：倒退 / 停 / 前進", group: "playback", section: "跳轉", icon: MoveHorizontal, shortcuts: ["J", "K", "L"], shortcutManual: true, surfaces: [], enabled: needsMedia, run: () => {} },
 
   // ---- 檢視 ----
-  { id: "view.toolSeek", title: "工具：定位", group: "view", section: "工具", icon: MousePointer2, shortcuts: ["V"], checked: () => useTimeline.getState().tool === "seek", enabled: () => OK, run: () => useTimeline.getState().setTool("seek") },
-  { id: "view.toolSelect", title: "工具：選取", group: "view", section: "工具", icon: SquareDashed, shortcuts: ["S"], checked: () => useTimeline.getState().tool === "select", enabled: () => OK, run: () => useTimeline.getState().setTool("select") },
-  { id: "view.toolTrim", title: "工具：修剪", group: "view", section: "工具", icon: MoveHorizontal, shortcuts: ["T"], checked: () => useTimeline.getState().tool === "trim", enabled: () => OK, run: () => useTimeline.getState().setTool("trim") },
   { id: "view.snap", title: "吸附", group: "view", section: "波形", icon: Magnet, shortcuts: ["N"], checked: () => useTimeline.getState().snap.enabled, enabled: () => OK, run: () => A.toggleSnapWithToast() },
   { id: "view.skim", title: "滑過波形就聽得到（skimming）開關", group: "view", section: "波形", icon: Volume2, shortcuts: ["Shift+S"], checked: () => useTimeline.getState().skim, enabled: () => OK, run: () => useTimeline.getState().toggleSkim() },
   { id: "view.beats", title: "顯示拍線", group: "view", section: "波形", icon: Music, checked: () => useTimeline.getState().showBeats, enabled: () => (useTimeline.getState().beatGrid ? OK : { ok: false, why: "這個檔案沒有偵測到拍子" }), run: () => useTimeline.getState().toggleBeats() },
