@@ -1,0 +1,118 @@
+// 最後更新：2026-12-26 06:24（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：新增：時間軸上的章節名條
+// 章節的名條：在字幕下面、片段上面。滑鼠指著看名字與剪完的長度，點一下改名換色，拉兩端改邊界。
+import { useEffect, useMemo, useRef } from "react";
+import { SquareDashed } from "lucide-react";
+import type { ShownPart } from "../analysis/outline";
+import { useT } from "../i18n";
+import { usePlayback } from "../store/playback";
+import { pxPerSecOf, useTimeline } from "../store/timeline";
+import { formatDuration } from "../time";
+import { colorOf } from "../tracks/colors";
+import { toSrc, type Derived } from "../tracks/derive";
+import { heardIn, sectionRuns, type Run, type Section } from "../tracks/sections";
+import { IconButton } from "../ui/index";
+import { dragSectionEdge, removeSection, selectSection, setSection } from "./actions";
+import { snapBy, snapPoints, STRIP_H } from "./geometry";
+import TagPanel, { TAG_PANEL_W } from "./TagPanel";
+
+const SNAP_PX = 7;
+/** 夠寬才寫字、寫長度、放拉邊界的把手。 */
+const TEXT_PX = 26;
+const LENGTH_PX = 96;
+const GRIP_PX = 18;
+
+export default function ChapterStrip({ mediaId, d, sections, parts, top }: { mediaId: string; d: Derived; sections: Section[]; parts: ShownPart[]; top: number }) {
+  const t = useT();
+  const px = useTimeline(pxPerSecOf);
+  const viewStartMs = useTimeline((s) => s.viewStartMs);
+  const width = useTimeline((s) => s.viewWidth);
+  const naming = useTimeline((s) => s.naming);
+  const setNaming = useTimeline((s) => s.setNaming);
+  const stop = useRef<(() => void) | null>(null);
+  useEffect(() => () => stop.current?.(), []);
+  const runs = useMemo(() => sectionRuns(d, sections), [d, sections]);
+  const info = useMemo(() => new Map(sections.map((s) => [s.id, { s, ai: s.title ? "" : (parts.find((p) => p.section?.id === s.id)?.title ?? ""), len: formatDuration(heardIn(d, s)) }])), [d, sections, parts]);
+
+  const xOf = (ms: number) => ((ms - viewStartMs) / 1000) * px;
+  const drag = (e: React.PointerEvent, r: Run, side: "start" | "end") => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const from = side === "start" ? r.startMs : r.endMs;
+    const merge = `chapter:${r.id}:${side}:${Date.now()}`;
+    const snaps = useTimeline.getState().snap ? snapPoints(d.tl, () => false, [usePlayback.getState().outMs]) : [];
+    let moved = false;
+    const move = (ev: PointerEvent) => {
+      moved ||= Math.abs(ev.clientX - e.clientX) >= 2;
+      if (!moved) return;
+      const out = Math.min(d.outMs, Math.max(0, from + ((ev.clientX - e.clientX) / px) * 1000));
+      dragSectionEdge(mediaId, r.id, side, toSrc(d, out + (snapBy(snaps, [out], (SNAP_PX / px) * 1000)?.by ?? 0)), merge);
+    };
+    const end = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      stop.current = null;
+    };
+    stop.current = end;
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+  };
+
+  const open = naming ? info.get(naming) : undefined;
+  const mine = open ? runs.filter((r) => r.id === naming) : [];
+  const anchor = mine.find((r) => xOf(r.endMs) > 0 && xOf(r.startMs) < width) ?? mine[0];
+  const last = new Map(runs.map((r, i) => [r.id, i]));
+  const first = new Map(runs.map((r, i) => [r.id, i] as const).reverse());
+
+  return (
+    <div data-testid="chapter-strip" className="pointer-events-none absolute inset-x-0 z-[5]" style={{ top, height: STRIP_H }}>
+      {runs.map((r, i) => {
+        const [x0, x1] = [xOf(r.startMs), xOf(r.endMs)];
+        if (x1 < 0 || x0 > width) return null;
+        const { s, ai, len } = info.get(r.id)!;
+        const name = s.title || ai || t("未命名");
+        const left = Math.max(-4, x0);
+        const w = Math.max(1, Math.min(width + 4, x1) - left - 1);
+        return (
+          <div key={`${r.id}:${i}`} className="absolute inset-y-px" style={{ left, width: w }}>
+            <button
+              type="button"
+              data-section={r.id}
+              title={`${name}\n${len}`}
+              onClick={() => setNaming(r.id)}
+              className="pointer-events-auto flex h-full w-full cursor-pointer items-center gap-1.5 overflow-hidden rounded-[3px] px-1.5 text-left text-[11px] leading-none text-fg/90 hover:brightness-125"
+              style={{ background: colorOf(r.color, 0.38), boxShadow: `inset 2px 0 0 ${colorOf(r.color)}` }}
+            >
+              {w > TEXT_PX && <span className={`min-w-0 truncate ${s.title ? "" : "text-fg/55"}`}>{name}</span>}
+              {w > LENGTH_PX && <span className="mono ml-auto shrink-0 text-[10px] text-fg/60">{len}</span>}
+            </button>
+            {w > GRIP_PX && first.get(r.id) === i && x0 > -4 && <span data-edge="start" onPointerDown={(e) => drag(e, r, "start")} className="pointer-events-auto absolute inset-y-0 -left-[3px] w-[6px] cursor-col-resize" />}
+            {w > GRIP_PX && last.get(r.id) === i && x1 < width + 4 && <span data-edge="end" onPointerDown={(e) => drag(e, r, "end")} className="pointer-events-auto absolute inset-y-0 -right-[3px] w-[6px] cursor-col-resize" />}
+          </div>
+        );
+      })}
+      {open && anchor && (
+        <TagPanel
+          key={open.s.id}
+          label={t("章節")}
+          title={open.s.title}
+          placeholder={open.ai || t("章節名稱")}
+          color={open.s.color}
+          left={Math.min(Math.max(4, xOf(anchor.startMs)), Math.max(4, width - TAG_PANEL_W - 4))}
+          top={STRIP_H + 2}
+          removeLabel={t("拿掉章節顏色")}
+          onTitle={(title) => setSection(mediaId, open.s.id, { title })}
+          onColor={(color) => setSection(mediaId, open.s.id, { color })}
+          onRemove={() => removeSection(mediaId, open.s.id)}
+          onClose={() => setNaming(null)}
+        >
+          <IconButton icon={SquareDashed} label={t("選取整個章節")} iconSize={14} box="h-6 w-6" onClick={() => selectSection(mediaId, open.s.id)} />
+        </TagPanel>
+      )}
+    </div>
+  );
+}

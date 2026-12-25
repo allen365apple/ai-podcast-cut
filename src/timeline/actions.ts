@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 06:07（台北時間）
+// 最後更新：2026-12-26 06:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：剪掉時記下原本的樣子，放回來才會一樣
+// 修改摘要：加上色分章節、改名、拉邊界
 // 在時間軸上做的每一件事：剪、切、修、搬、貼、音量、接點、標記。
 // 直接操作 store，滑鼠、快捷鍵、選單、逐字稿、章節共用。鎖住的軌道動不了時講一聲。
 import { baseOf, coverage, cutWordIds, wordCut, wordRestore, type Cut, type CutRange } from "../analysis/cuts";
@@ -9,12 +9,14 @@ import { heardMs, seek, seekSrc } from "../engine/player";
 import { t } from "../i18n";
 import { useEdits } from "../store/edits";
 import { useProject } from "../store/project";
+import { usePlayback } from "../store/playback";
 import { activeRange, selectedClips, useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { derivedOf, editTimeline, sourceMs, timelineOf } from "../tracks/current";
 import { srcRanges, toSrc } from "../tracks/derive";
 import { clipAtMs, clipId, endOf, findClip, lenOf, type Clip, type Timeline, type Track } from "../tracks/model";
 import * as ops from "../tracks/ops";
+import { erase, heardIn, moveEdge, nextColor, paint, sectionRuns, SLIVER_MS, upTo, type Heard, type Section } from "../tracks/sections";
 import { toast } from "../ui";
 
 const active = () => useProject.getState().activeMediaId;
@@ -484,6 +486,68 @@ export const applyJoin = (mediaId: string, cut: Cut, plan: JoinPlan): void => mo
 
 /** 回到接順之前的範圍。 */
 export const revertJoin = (mediaId: string, cut: Cut): void => moveHole(mediaId, cut, baseOf(cut), undefined, "還原接點");
+
+// ---- 章節（塗顏色） ----
+
+const NO_SECTIONS: Section[] = [];
+export const sectionsOf = (mediaId: string): Section[] => useEdits.getState().sections[mediaId] ?? NO_SECTIONS;
+const heardOn =
+  (mediaId: string): Heard =>
+  (r) =>
+    heardIn(derivedOf(mediaId), r);
+
+/**
+ * 把選到的塗成一個章節，沒選就從上一個章節結束的地方塗到播放線。
+ * color 不給就自動挑一個跟旁邊不一樣的，給 null 是拿掉顏色。停著的時候順便打開命名。
+ */
+export function paintSelected(color?: number | null): void {
+  const id = active();
+  if (!id) return;
+  const s = sel();
+  const list = sectionsOf(id);
+  const heard = heardOn(id);
+  let ranges: CutRange[];
+  if (s.clips.length || s.range || s.words) {
+    ranges = selectedSource();
+    if (!ranges.length) return void toast.info(t("只能用在主要的錄音上"));
+  } else {
+    const to = upTo(list, toSrc(derivedOf(id), heardMs()));
+    if ("at" in to) return s.setNaming(to.at.id);
+    if (heard(to.range) < SLIVER_MS) return void toast.info(t("先選一段，或播到這一段的結尾"));
+    ranges = [to.range];
+  }
+  const { commit } = useEdits.getState();
+  if (color === null) return void commit(id, "拿掉章節顏色", { sections: ranges.reduce((x, r) => erase(x, r, heard), list) });
+  const pick = color ?? nextColor(list, { startMs: ranges[0].startMs, endMs: ranges[ranges.length - 1].endMs });
+  let next = list;
+  let last = "";
+  for (const r of ranges) ({ list: next, id: last } = paint(next, r, pick, heard));
+  commit(id, "上色分章節", { sections: next });
+  // 播放中不跳出來搶鍵盤，之後點一下名字就能改
+  if (!usePlayback.getState().playing) s.setNaming(last);
+}
+
+export function setSection(mediaId: string, id: string, patch: Partial<Pick<Section, "title" | "color">>): void {
+  useEdits.getState().commit(mediaId, "調整章節", { sections: sectionsOf(mediaId).map((s) => (s.id === id ? { ...s, ...patch } : s)) });
+}
+
+export function removeSection(mediaId: string, id: string): void {
+  useEdits.getState().commit(mediaId, "拿掉章節顏色", { sections: sectionsOf(mediaId).filter((s) => s.id !== id) });
+}
+
+/** 拉章節的邊界；同一次拖曳用同一個 merge，復原一次就回去。 */
+export function dragSectionEdge(mediaId: string, id: string, side: "start" | "end", srcMs: number, merge: string): void {
+  useEdits.getState().commit(mediaId, "移動章節邊界", { sections: moveEdge(sectionsOf(mediaId), id, side, srcMs, heardOn(mediaId)) }, false, merge);
+}
+
+/** 把整個章節選起來。 */
+export function selectSection(mediaId: string, id: string): void {
+  const s = sectionsOf(mediaId).find((x) => x.id === id);
+  if (!s) return;
+  const runs = sectionRuns(derivedOf(mediaId), [s]);
+  if (runs.length === 1) sel().setRange(runs[0]);
+  else sel().setWords({ startMs: s.startMs, endMs: s.endMs });
+}
 
 // ---- 標記（釘在主錄音上，剪別的地方不會跑掉） ----
 

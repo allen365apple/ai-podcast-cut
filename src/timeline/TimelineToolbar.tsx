@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 06:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：工具列加上新增音軌、磁吸、主軌自動接合
+// 修改摘要：工具列加上色分章節
 import { Maximize2, Trash2, ZoomIn, ZoomOut } from "lucide-react";
 import { commandLabel } from "../commands/menuModel";
 import { command, runCommand, useCommandTick } from "../commands/registry";
@@ -45,6 +45,7 @@ export default function TimelineToolbar() {
       {button("edit.cut", Trash2)}
       <Line />
       {button("edit.addTrack")}
+      {button("edit.chapter")}
       <span className="flex min-w-0 flex-1 justify-center px-2">
         <SelectionBar />
       </span>

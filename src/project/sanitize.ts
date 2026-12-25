@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 06:07（台北時間）
+// 最後更新：2026-12-26 06:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：存檔多留剪掉之前的樣子
+// 修改摘要：存章節顏色，可以復原
 // 專案檔裡 `analysis` 那一段的防禦性解析。
 //
 // 專案檔會在機器之間複製、被手改、被不同版本寫過。壞掉的時間進了 store，會變成 NaN 一路傳到
@@ -10,8 +10,9 @@ import { CLEANUP_OFF, normalizeCleanup, type CleanupSpec } from "../analysis/cle
 import { ALL_EFFECT_KINDS, FADE_SHAPES, type AudioEffect, type EffectKind, type FadeShape } from "../analysis/effects";
 import type { NoisePrint } from "../analysis/levels";
 import type { Marker } from "../analysis/types";
-import { clipId, trackId, type Clip, type Removed, type Timeline, type Track } from "../tracks/model";
+import { clipId, sectionId, trackId, type Clip, type Removed, type Timeline, type Track } from "../tracks/model";
 import { tidy } from "../tracks/ops";
+import type { Section } from "../tracks/sections";
 
 const EFFECT_KINDS: readonly EffectKind[] = ALL_EFFECT_KINDS;
 
@@ -92,6 +93,27 @@ export function sanitizeMarkers(v: unknown, r: SanitizeReport): Marker[] {
     });
   }
   return out.sort((a, b) => a.ms - b.ms);
+}
+
+/** 章節：依時間排、互不重疊。疊到前一個的從前一個的結尾開始算。 */
+export function sanitizeSections(v: unknown, r: SanitizeReport): Section[] {
+  if (!Array.isArray(v)) {
+    drop(r, "sections", v == null ? 0 : 1);
+    return [];
+  }
+  const list = v.map(rec).filter((o): o is Record<string, unknown> => !!o && span(o) && (o.startMs as number) >= 0);
+  const out: Section[] = [];
+  const seen = new Set<string>();
+  for (const o of list.sort((a, b) => (a.startMs as number) - (b.startMs as number))) {
+    const startMs = Math.max(Math.round(o.startMs as number), out[out.length - 1]?.endMs ?? 0);
+    const endMs = Math.round(o.endMs as number);
+    if (endMs <= startMs) continue;
+    const id = str(o.id) && !seen.has(o.id) ? o.id : sectionId();
+    seen.add(id);
+    out.push({ id, startMs, endMs, color: Number.isInteger(o.color) && (o.color as number) >= 0 ? (o.color as number) : 0, title: typeof o.title === "string" ? o.title : "" });
+  }
+  drop(r, "sections", v.length - out.length);
+  return out;
 }
 
 /** 時間軸：每一段都要指得到來源、時間是整數；少了主軌就補一條。整份看不懂回 undefined。 */

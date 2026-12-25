@@ -1,8 +1,8 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 06:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：每條軌的靜音、鎖定、自動變小聲、音量、改名、排序
+// 修改摘要：片段照章節上色，多一條章節名條
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { ArrowDown, ArrowUp, Captions, Ellipsis, Lock, LockOpen, Pencil, Plus, Trash2, TrendingDown, Volume2, VolumeX, type LucideIcon } from "lucide-react";
+import { ArrowDown, ArrowUp, Captions, Ellipsis, Lock, LockOpen, Palette, Pencil, Plus, Trash2, TrendingDown, Volume2, VolumeX, type LucideIcon } from "lucide-react";
 import { useT } from "../i18n";
 import { useTimeline } from "../store/timeline";
 import type { Timeline, Track } from "../tracks/model";
@@ -10,10 +10,9 @@ import { trackName } from "../tracks/names";
 import { uiConfirm } from "../ui";
 import { Icon, IconButton, Slider } from "../ui/index";
 import * as T from "./actions";
-import { CAPTION_H, MAX_ROW_H, MIN_ROW_H, rowAt, RULER_H, type Row } from "./geometry";
+import { CAPTION_H, MAX_ROW_H, MIN_ROW_H, rowAt, RULER_H, STRIP_H, type Row } from "./geometry";
 import WaveContextMenu, { type MenuItem } from "./WaveContextMenu";
 
-const TOP = RULER_H + CAPTION_H;
 /** 這麼高才放得下兩行。 */
 const TWO_LINES = 52;
 const GAIN = { min: -30, max: 12 };
@@ -35,7 +34,7 @@ function follow(e: ReactPointerEvent, move: (ev: PointerEvent) => void, end: (ok
 }
 
 /** 時間軸左邊：每條軌的名字、靜音、閃避、鎖定與音量。拖名字換順序，拉下緣改高度。 */
-export default function TrackHeaders({ tl, rows, height }: { tl: Timeline; rows: readonly Row[]; height: number }) {
+export default function TrackHeaders({ tl, rows, height, top }: { tl: Timeline; rows: readonly Row[]; height: number; top: number }) {
   const t = useT();
   const viewTop = useTimeline((s) => s.viewTop);
   const box = useRef<HTMLDivElement>(null);
@@ -51,7 +50,7 @@ export default function TrackHeaders({ tl, rows, height }: { tl: Timeline; rows:
       e,
       (ev) => {
         if (to < 0 && Math.abs(ev.clientY - e.clientY) < 5) return;
-        to = Math.min(rows.length - 1, Math.max(1, rowAt(rows, ev.clientY - box.current!.getBoundingClientRect().top - TOP + viewTop)));
+        to = Math.min(rows.length - 1, Math.max(1, rowAt(rows, ev.clientY - box.current!.getBoundingClientRect().top - top + viewTop)));
         setMove({ id, to });
       },
       (ok) => {
@@ -95,7 +94,7 @@ export default function TrackHeaders({ tl, rows, height }: { tl: Timeline; rows:
   const line = move && rows[move.to];
   return (
     <div ref={box} className="relative w-[152px] shrink-0 select-none overflow-hidden border-r border-fg/10" style={{ height }} data-testid="track-headers">
-      <div className="absolute inset-x-0" style={{ top: TOP - viewTop }}>
+      <div className="absolute inset-x-0" style={{ top: top - viewTop }}>
         {tl.tracks.map((x, i) => (
           <Head
             key={x.id}
@@ -117,10 +116,15 @@ export default function TrackHeaders({ tl, rows, height }: { tl: Timeline; rows:
         ))}
         {line && <div className="pointer-events-none absolute inset-x-0 z-10 h-0.5 bg-accent" style={{ top: (move.to > tl.tracks.findIndex((x) => x.id === move.id) ? line.top + line.h : line.top) - 1 }} />}
       </div>
-      <div className="absolute inset-x-0 top-0 bg-well" style={{ height: TOP }}>
-        <div title={t("字幕")} className="absolute inset-x-0 bottom-0 flex items-center gap-2 border-y border-fg/10 px-2 text-fg/60" style={{ height: CAPTION_H }}>
+      <div className="absolute inset-x-0 top-0 bg-well" style={{ height: top }}>
+        <div title={t("字幕")} className="absolute inset-x-0 flex items-center gap-2 border-y border-fg/10 px-2 text-fg/60" style={{ top: RULER_H, height: CAPTION_H }}>
           <Icon icon={Captions} size={15} />
         </div>
+        {top > RULER_H + CAPTION_H && (
+          <div title={t("章節")} className="absolute inset-x-0 bottom-0 flex items-center border-b border-fg/10 px-2 text-fg/60" style={{ height: STRIP_H }}>
+            <Icon icon={Palette} size={14} />
+          </div>
+        )}
       </div>
       {menu && <WaveContextMenu x={menu.x} y={menu.y} items={items(menu.id)} onClose={() => setMenu(null)} />}
     </div>

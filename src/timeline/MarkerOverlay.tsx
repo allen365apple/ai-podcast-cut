@@ -1,11 +1,10 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 06:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：標記可以拖、可以加備註和顏色
+// 修改摘要：小視窗抽出去跟章節共用
 // 標記圖釘：釘在時間尺上。點一下打開小視窗（備註、顏色、刪除），拖曳移動。
 //
 // 這一層要吃滑鼠事件，所以用 DOM 而不是 canvas；只畫看得到的。
 import { useEffect, useRef, useState } from "react";
-import { Trash2 } from "lucide-react";
 import type { Marker } from "../analysis/types";
 import { seekSrc } from "../engine/player";
 import { useT } from "../i18n";
@@ -13,10 +12,10 @@ import { useEdits } from "../store/edits";
 import { usePlayback } from "../store/playback";
 import { pxPerSecOf, useTimeline } from "../store/timeline";
 import { formatMs } from "../time";
-import { COLORS, colorOf } from "../tracks/colors";
+import { colorOf } from "../tracks/colors";
 import { toOut, toSrc, type Derived } from "../tracks/derive";
-import { IconButton, Input } from "../ui/index";
 import { RULER_H, snapBy, snapPoints } from "./geometry";
+import TagPanel, { TAG_PANEL_W } from "./TagPanel";
 
 const SNAP_PX = 7;
 const DRAG_PX = 3;
@@ -94,72 +93,22 @@ export default function MarkerOverlay({ mediaId, markers, d }: { mediaId: string
           </button>
         );
       })}
-      {editing && !gone(editing.ms) && <MarkerPanel key={editing.id} mediaId={mediaId} marker={editing} left={Math.min(Math.max(4, xOf(editing.ms) - 20), Math.max(4, width - 260))} onClose={() => setOpen(null)} label={t("標記")} />}
-    </div>
-  );
-}
-
-function MarkerPanel({ mediaId, marker, left, label, onClose }: { mediaId: string; marker: Marker; left: number; label: string; onClose: () => void }) {
-  const t = useT();
-  const ref = useRef<HTMLDivElement>(null);
-  const [title, setTitle] = useState(marker.title);
-  const text = useRef(title);
-  text.current = title;
-  const { updateMarker, removeMarker } = useEdits.getState();
-
-  // 關掉的時候才存：打一個字就記一筆的話，復原要按好幾次
-  const close = useRef(() => {});
-  close.current = () => {
-    if (text.current.trim() !== marker.title) updateMarker(mediaId, marker.id, { title: text.current.trim() });
-    onClose();
-  };
-  useEffect(() => {
-    const down = (e: PointerEvent) => {
-      if (!ref.current?.contains(e.target as Node)) close.current();
-    };
-    window.addEventListener("pointerdown", down, true);
-    return () => window.removeEventListener("pointerdown", down, true);
-  }, []);
-
-  return (
-    <div
-      ref={ref}
-      role="dialog"
-      aria-label={label}
-      className="pointer-events-auto absolute z-20 w-64 rounded-md border border-fg/10 bg-elevated p-2 shadow-e3"
-      style={{ left, top: RULER_H + 2 }}
-      onKeyDown={(e) => {
-        e.stopPropagation();
-        if (e.key === "Enter" && !e.nativeEvent.isComposing) close.current();
-        if (e.key === "Escape") onClose();
-      }}
-    >
-      <Input autoFocus value={title} placeholder={t("備註")} onChange={(e) => setTitle(e.target.value)} />
-      <div className="mt-2 flex items-center gap-1.5">
-        {COLORS.map((c, i) => (
-          <button
-            key={c.name}
-            type="button"
-            title={t(c.name)}
-            aria-label={t(c.name)}
-            aria-pressed={(marker.color ?? 0) === i}
-            onClick={() => updateMarker(mediaId, marker.id, { color: i })}
-            className={`h-[18px] w-[18px] rounded-full ${(marker.color ?? 0) === i ? "outline outline-2 outline-offset-2 outline-fg/80" : ""}`}
-            style={{ background: colorOf(i) }}
-          />
-        ))}
-        <span className="flex-1" />
-        <IconButton
-          icon={Trash2}
-          label={t("移除標記")}
-          iconSize={14}
-          box="h-6 w-6"
-          onClick={() => {
-            onClose();
-            removeMarker(mediaId, marker.id);
-          }}
+      {editing && !gone(editing.ms) && (
+        <TagPanel
+          key={editing.id}
+          label={t("標記")}
+          title={editing.title}
+          placeholder={t("備註")}
+          color={editing.color ?? 0}
+          left={Math.min(Math.max(4, xOf(editing.ms) - 20), Math.max(4, width - TAG_PANEL_W - 4))}
+          top={RULER_H + 2}
+          removeLabel={t("移除標記")}
+          onTitle={(title) => useEdits.getState().updateMarker(mediaId, editing.id, { title })}
+          onColor={(color) => useEdits.getState().updateMarker(mediaId, editing.id, { color })}
+          onRemove={() => useEdits.getState().removeMarker(mediaId, editing.id)}
+          onClose={() => setOpen(null)}
         />
-      </div>
+      )}
     </div>
   );
 }

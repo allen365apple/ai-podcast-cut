@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 06:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：測試改用多軌時間軸
+// 修改摘要：存章節顏色，可以復原
 // 專案檔的往返最怕安靜地掉東西：存檔看起來成功、下次開起來少了配樂或標記，而且沒有任何錯誤。
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { normalizeOutline } from "../analysis/outline";
@@ -27,7 +27,7 @@ const TL: Timeline = {
 const save = () => JSON.parse(JSON.stringify(enrichAnalysis({})[M])) as StoredAnalysis;
 
 beforeEach(() => {
-  useEdits.setState({ timelines: {}, effects: {}, markers: {}, past: [], future: [] });
+  useEdits.setState({ timelines: {}, effects: {}, markers: {}, sections: {}, past: [], future: [] });
   useProject.setState({ media: [{ id: M, name: "a.wav", path: "/a.wav", probe: { duration_ms: 10_000 } }] as never, activeMediaId: null, analysis: {} });
   useTranscript.setState({ byMedia: {} });
   useOutline.setState({ byMedia: {} });
@@ -114,7 +114,7 @@ describe("舊的專案檔", () => {
 });
 
 it("章節存得進去也讀得回來；換過逐字稿的不寫、不讀", () => {
-  const outline = normalizeOutline({ parts: [{ title: "前", summary: "", from: 0, points: [{ title: "試音", chat: true, from: 0 }] }, { title: "後", summary: "", from: 2, points: [] }] }, T, "2026-01-01T00:00:00.000Z")!;
+  const outline = normalizeOutline({ parts: [{ title: "前", summary: "", from: 0, points: [{ title: "試音", chat: true, from: 0 }] }, { title: "後", summary: "", from: 2, points: [] }] }, T, { madeAt: "2026-01-01T00:00:00.000Z" })!;
   useTranscript.setState({ byMedia: { [M]: T } });
   useOutline.setState({ byMedia: { [M]: outline } });
   const stored = save();
@@ -128,4 +128,17 @@ it("章節存得進去也讀得回來；換過逐字稿的不寫、不讀", () =
   useTranscript.setState({ byMedia: { [M]: other } });
   useOutline.setState({ byMedia: { [M]: outline } });
   expect(save().outline).toBeUndefined();
+});
+
+it("塗的章節存得進去也讀得回來；壞掉的略過、重疊的排開", () => {
+  const good = [{ id: "a", startMs: 0, endMs: 3000, color: 2, title: "自介" }, { id: "b", startMs: 3000, endMs: 9000, color: 5, title: "" }];
+  restoreEdits(M, { sections: good } as StoredAnalysis);
+  expect(save()?.sections).toEqual(good);
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  restoreEdits(M, { sections: [{ id: "a", startMs: 5000, endMs: 9000, color: -1 }, { startMs: 0, endMs: 6000, color: 1 }, { id: "x", startMs: 9, endMs: Number.NaN }, null] } as unknown as StoredAnalysis);
+  expect(useEdits.getState().sections[M].map((s) => [s.startMs, s.endMs, s.color, s.title])).toEqual([[0, 6000, 1, ""], [6000, 9000, 0, ""]]);
+  expect(warn).toHaveBeenCalledOnce();
+  warn.mockRestore();
+  useEdits.setState({ sections: { [M]: [] } });
+  expect(enrichAnalysis({})[M]).toBeUndefined();
 });

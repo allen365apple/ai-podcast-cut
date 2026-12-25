@@ -1,8 +1,8 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 06:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：選取工具改放工具列中間，不再蓋住軌道
-import { useMemo } from "react";
-import { ArchiveRestore, Crop, Play, Scissors, Share2, Square, TrendingDown, TrendingUp, VolumeX, X, ZoomIn } from "lucide-react";
+// 修改摘要：選取列加章節顏色
+import { useMemo, useState } from "react";
+import { ArchiveRestore, Crop, Palette, Play, Scissors, Share2, Square, TrendingDown, TrendingUp, VolumeX, X, ZoomIn } from "lucide-react";
 import { pause, playRange } from "../engine/player";
 import { useT } from "../i18n";
 import { openDialog } from "../store/dialogs";
@@ -13,7 +13,9 @@ import { formatMs } from "../time";
 import { useDerived } from "../tracks/current";
 import { lenOf } from "../tracks/model";
 import { IconButton } from "../ui/index";
-import { deleteSelected, fadeSelected, keepOnly, muteSelected, restoreSelected, selectionHasCut } from "./actions";
+import { deleteSelected, fadeSelected, keepOnly, muteSelected, restoreSelected, selectedSource, selectionHasCut } from "./actions";
+import { chapterColorItems } from "./chapterMenu";
+import WaveContextMenu from "./WaveContextMenu";
 
 const Line = () => <span className="w-px h-4 bg-fg/10 mx-0.5" aria-hidden />;
 
@@ -33,9 +35,10 @@ export default function SelectionBar() {
   const sel = useMemo(() => {
     const picked = selectedClips(clips);
     const r = activeRange({ clips, range, words, gap: null });
-    return { r, picked, cut: selectionHasCut(), muted: picked.length > 0 && picked.every((c) => c.muted), len: picked.length ? picked.reduce((sum, c) => sum + lenOf(c), 0) : r ? r.endMs - r.startMs : 0 };
+    return { r, picked, voice: selectedSource().length > 0, cut: selectionHasCut(), muted: picked.length > 0 && picked.every((c) => c.muted), len: picked.length ? picked.reduce((sum, c) => sum + lenOf(c), 0) : r ? r.endMs - r.startMs : 0 };
   }, [clips, range, words, d]); // eslint-disable-line react-hooks/exhaustive-deps
   const { r, picked, cut, len } = sel;
+  const [colors, setColors] = useState<{ x: number; y: number } | null>(null);
   if (!mediaId || !(picked.length || range || words)) return null;
   const here = playing && !!preview && !!r && preview.startMs === r.startMs && preview.endMs === r.endMs;
 
@@ -48,6 +51,18 @@ export default function SelectionBar() {
       {r && <IconButton icon={here ? Square : Play} label={here ? t("停止") : t("播放選取（Alt+/）")} active={here} onClick={() => (here ? pause() : playRange(r.startMs, r.endMs))} />}
       <Line />
       {r && <IconButton icon={Scissors} label={t("剪掉這段（Delete）")} className="text-danger" onClick={() => void deleteSelected()} data-cmd="edit.cut" />}
+      {sel.voice && (
+        <IconButton
+          icon={Palette}
+          label={t("章節顏色（C）")}
+          data-cmd="edit.chapter.color"
+          onClick={(e) => {
+            const b = e.currentTarget.getBoundingClientRect();
+            setColors({ x: b.left, y: b.bottom + 4 });
+          }}
+        />
+      )}
+      {colors && <WaveContextMenu {...colors} items={chapterColorItems()} onClose={() => setColors(null)} />}
       {cut && <IconButton icon={ArchiveRestore} label={t("放回來（R）")} onClick={() => void restoreSelected()} data-cmd="edit.restore" />}
       {r && (
         <>

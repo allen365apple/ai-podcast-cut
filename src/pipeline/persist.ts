@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 06:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：存軌道與片段；舊的專案檔打開時自動轉換
+// 修改摘要：存章節顏色，可以復原
 // 專案檔 ↔ 執行期 store 的橋：存檔時把剪輯寫進 analysis[mediaId]；載入時還原。
 import type { CleanupSpec } from "../analysis/cleanup";
 import type { AudioEffect } from "../analysis/effects";
@@ -9,13 +9,14 @@ import { normalizeOutline, transcriptKey, type Outline } from "../analysis/outli
 import type { Marker, Transcript } from "../analysis/types";
 import type { MediaAnalysisV1 } from "../project/format";
 import { hasLegacyEdits, isRangeEffect, migrate, type Legacy } from "../project/legacy";
-import { emptyReport, sanitizeCleanup, sanitizeEffects, sanitizeMarkers, sanitizeNoisePrint, sanitizeTimeline } from "../project/sanitize";
+import { emptyReport, sanitizeCleanup, sanitizeEffects, sanitizeMarkers, sanitizeNoisePrint, sanitizeSections, sanitizeTimeline } from "../project/sanitize";
 import { useCleanup } from "../store/cleanup";
 import { useEdits } from "../store/edits";
 import { outlineOf, useOutline } from "../store/outline";
 import { useProject } from "../store/project";
 import { useTranscript } from "../store/transcript";
 import type { Timeline } from "../tracks/model";
+import type { Section } from "../tracks/sections";
 
 export interface StoredAnalysis extends MediaAnalysisV1, Legacy {
   transcript?: Transcript;
@@ -23,6 +24,8 @@ export interface StoredAnalysis extends MediaAnalysisV1, Legacy {
   timeline?: Timeline;
   effects?: AudioEffect[];
   markers?: Marker[];
+  /** 塗了顏色的章節。 */
+  sections?: Section[];
   /** 修聲設定（輸出設定，不進 undo）。 */
   cleanup?: CleanupSpec;
   /** 噪音樣本（量測值，不進 undo）。 */
@@ -42,7 +45,7 @@ export function enrichAnalysis(analysis: Record<string, MediaAnalysisV1>): Recor
   const d = useEdits.getState();
   const cl = useCleanup.getState();
   const out: Record<string, MediaAnalysisV1> = { ...analysis };
-  const ids = new Set([analysis, ts.byMedia, d.timelines, d.effects, d.markers, cl.byMedia, cl.noisePrint].flatMap((x) => Object.keys(x)));
+  const ids = new Set([analysis, ts.byMedia, d.timelines, d.effects, d.markers, d.sections, cl.byMedia, cl.noisePrint].flatMap((x) => Object.keys(x)));
   for (const id of ids) {
     const rec: StoredAnalysis = { ...(analysis[id] as StoredAnalysis | undefined) };
     // 還沒開過的檔案 store 裡什麼都沒有：檔案裡原有的照留，不能當成「被清空了」
@@ -62,6 +65,7 @@ export function enrichAnalysis(analysis: Record<string, MediaAnalysisV1>): Recor
       put("effects", d.effects[id]);
     }
     put("markers", d.markers[id]);
+    put("sections", d.sections[id]);
     put("cleanup", cl.byMedia[id]);
     put("noisePrint", cl.noisePrint[id]);
     put("outline", outlineOf(id));
@@ -82,7 +86,7 @@ export function restoreEdits(mediaId: string, rec: StoredAnalysis | undefined): 
   const durationMs = useProject.getState().media.find((m) => m.id === mediaId)?.probe?.duration_ms ?? rec?.transcript?.durationMs ?? 0;
   const timeline =
     sanitizeTimeline(rec?.timeline, r) ?? (legacy && durationMs && hasLegacyEdits(legacy) ? migrate({ ...legacy, effects: sanitizeEffects(legacy.effects, r) }, mediaId, durationMs, rec?.transcript?.words ?? []) : null);
-  useEdits.getState().load(mediaId, { timeline, effects: effects.filter(isRangeEffect), markers: sanitizeMarkers(rec?.markers, r) });
+  useEdits.getState().load(mediaId, { timeline, effects: effects.filter(isRangeEffect), markers: sanitizeMarkers(rec?.markers, r), sections: sanitizeSections(rec?.sections, r) });
   // 靜靜地少東西比壞掉更難查，所以要留下痕跡
   if (r.total > 0) console.warn("[project] 專案檔有壞掉的欄位，已略過：", r.dropped);
 }
@@ -92,5 +96,5 @@ function storedOutline(rec: StoredAnalysis | undefined): Outline | null {
   const tr = rec?.transcript;
   const o = rec?.outline;
   if (!o || !Array.isArray(tr?.sentences) || o.transcript !== transcriptKey(tr)) return null;
-  return normalizeOutline(o, tr, typeof o.madeAt === "string" ? o.madeAt : undefined);
+  return normalizeOutline(o, tr, { madeAt: typeof o.madeAt === "string" ? o.madeAt : undefined, basis: typeof o.basis === "string" ? o.basis : undefined });
 }

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 06:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：測試改用多軌時間軸
+// 修改摘要：測試跟著多了章節顏色
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../api", () => ({ api: {}, errMessage: String }));
@@ -27,7 +27,7 @@ const ms = (c: { src: number; out: number; len: number }) => [c.src / 48, c.out 
 const media = (id: string, duration_ms: number) => ({ id, name: `${id}.wav`, path: `/${id}.wav`, probe: { duration_ms, audio: { channels: 2 } }, analysis: "ready" });
 
 beforeEach(() => {
-  useEdits.setState({ timelines: {}, effects: {}, markers: {}, past: [], future: [] });
+  useEdits.setState({ timelines: {}, effects: {}, markers: {}, sections: {}, past: [], future: [] });
   useCleanup.setState({ byMedia: {} });
   useProject.setState({ activeMediaId: M, media: [media(M, 60_000), media("bgm", 30_000)] as never });
   useTranscript.setState({ byMedia: { [M]: T }, local: {} });

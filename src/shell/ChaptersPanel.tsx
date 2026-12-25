@@ -1,28 +1,30 @@
-// 最後更新：2026-12-26 06:07（台北時間）
+// 最後更新：2026-12-26 06:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：章節放回來時回到剪掉之前的樣子
+// 修改摘要：塗了顏色的章節排在一起看，可以照顏色重新分析
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, Bot, ChevronDown, ChevronRight, ListTree, MessagesSquare, Play, RefreshCw, Trash2, WandSparkles } from "lucide-react";
-import { coverage, type Cut } from "../analysis/cuts";
+import { coverage, type Cut, type CutRange } from "../analysis/cuts";
 import { joinedSentences, joinSpot } from "../analysis/join";
-import { cutRangeOf, sentenceText, spanOf, transcriptKey, type Outline, type OutlinePart, type OutlinePoint } from "../analysis/outline";
+import { basisOf, cutRangeOf, sentenceText, spanOf, type OutlinePoint, type ShownPart } from "../analysis/outline";
 import type { Transcript } from "../analysis/types";
 import { playRange, seekSrc } from "../engine/player";
 import { useT } from "../i18n";
 import { runJoin } from "../pipeline/join";
 import { runOutline } from "../pipeline/outline";
+import { useChapters } from "../store/chapters";
 import { useJobs } from "../store/jobs";
 import { useOutline } from "../store/outline";
 import { usePlayback } from "../store/playback";
 import { selectActiveMedia, useProject } from "../store/project";
 import { aiState, agentBackend, useSettings } from "../store/settings";
 import { useTimeline } from "../store/timeline";
-import { useTranscript } from "../store/transcript";
 import { useUi } from "../store/ui";
 import { formatDuration } from "../time";
 import { cutRanges, restoreRange, revertJoin } from "../timeline/actions";
+import { colorOf } from "../tracks/colors";
 import { derivedOf, useDerived } from "../tracks/current";
 import { toOut, type Derived } from "../tracks/derive";
+import { heardIn } from "../tracks/sections";
 import { Button, EmptyState, IconButton, Spinner } from "../ui/index";
 import Icon from "../ui/Icon";
 
@@ -38,15 +40,15 @@ export default function ChaptersPanel({ width }: { width: number }) {
   const t = useT();
   const media = useProject(selectActiveMedia);
   const mediaId = media?.id ?? null;
-  const transcript = useTranscript((s) => (mediaId ? (s.byMedia[mediaId] ?? null) : null));
-  const stored = useOutline((s) => (mediaId ? (s.byMedia[mediaId] ?? null) : null));
+  const { transcript, outline, sections, parts } = useChapters(mediaId);
   const d = useDerived(mediaId);
   const cuts = d.cuts;
   const job = useJobs((s) => s.jobs.filter((j) => j.kind === "outline" && j.mediaId === mediaId).pop() ?? null);
   const busy = job?.status === "running";
   const noAi = useSettings((x) => ["missing", "login", "unset"].includes(aiState(agentBackend(), x)));
-  const outline = stored && transcript && stored.transcript === transcriptKey(transcript) ? stored : null;
-  const joins = useMemo(() => (outline && transcript ? joinsAfter(outline, transcript, cuts) : NO_JOINS), [outline, transcript, cuts]);
+  const joins = useMemo(() => (transcript ? joinsAfter(parts, transcript, cuts) : NO_JOINS), [parts, transcript, cuts]);
+  // 塗的範圍跟上次分析時不一樣了
+  const stale = useMemo(() => !!transcript && sections.length > 0 && basisOf(sections, transcript) !== outline?.basis, [transcript, sections, outline]);
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
 
   if (!mediaId || !transcript) return <div className="shrink-0 border-l border-fg/10 bg-panel" style={{ width }} />;
@@ -63,11 +65,19 @@ export default function ChaptersPanel({ width }: { width: number }) {
     <aside data-testid="chapters" className="flex min-h-0 shrink-0 flex-col border-l border-fg/10 bg-panel" style={{ width }}>
       <div className="flex h-9 shrink-0 items-center gap-1 border-b border-fg/8 pl-3 pr-1.5">
         <span className="flex-1 text-[13px] font-medium text-fg/80">{t("章節")}</span>
-        {busy ? <Spinner size={14} className="mx-1.5 text-accent" /> : outline && <IconButton icon={RefreshCw} label={t("重新分析章節")} iconSize={14} onClick={run} />}
+        {busy ? <Spinner size={14} className="mx-1.5 text-accent" /> : outline && !stale && <IconButton icon={RefreshCw} label={t("重新分析章節")} iconSize={14} onClick={run} />}
       </div>
-      {outline ? (
+      {parts.length ? (
         <div className="min-h-0 flex-1 overflow-y-auto pb-4">
-          {outline.parts.map((p) => (
+          {stale && !busy && (
+            <div className="px-3 pb-1 pt-2">
+              <Button variant="primary" className="w-full" onClick={noAi ? () => setTimeout(() => useUi.getState().setAiMenu(true)) : run}>
+                <Icon icon={noAi ? Bot : WandSparkles} size={14} />
+                {noAi ? t("接上 AI") : t("照顏色分析章節")}
+              </Button>
+            </div>
+          )}
+          {parts.map((p) => (
             <Part key={p.id} part={p} mediaId={mediaId} transcript={transcript} d={d} joins={joins} open={!closed.has(p.id)} onToggle={() => toggle(p.id)} />
           ))}
         </div>
@@ -102,10 +112,10 @@ export default function ChaptersPanel({ width }: { width: number }) {
 /**
  * 刪掉的小重點 → 它下面要不要放接點。連著刪好幾塊只有一個接點，放在最後那一塊下面。
  */
-function joinsAfter(outline: Outline, t: Transcript, cuts: Cut[]): ReadonlyMap<string, Cut> {
+function joinsAfter(parts: readonly ShownPart[], t: Transcript, cuts: Cut[]): ReadonlyMap<string, Cut> {
   const out = new Map<string, Cut>();
   if (!cuts.length) return out;
-  const points = outline.parts.flatMap((p) => p.points);
+  const points = parts.flatMap((p) => p.points);
   const gone = points.map((x) => isGone(t, cuts, x));
   points.forEach((x, i) => {
     if (!gone[i] || gone[i + 1] || i === points.length - 1) return;
@@ -124,7 +134,7 @@ function Part({
   open,
   onToggle,
 }: {
-  part: OutlinePart;
+  part: ShownPart;
   mediaId: string;
   transcript: Transcript;
   d: Derived;
@@ -138,10 +148,25 @@ function Part({
     return cut && <JoinRow cut={cut} mediaId={mediaId} transcript={transcript} />;
   };
   const gone = isGone(transcript, d.cuts, part);
+  const { section } = part;
   return (
     <section>
-      <Row block={part} title={part.title} tip={part.summary} gone={gone} mediaId={mediaId} transcript={transcript} d={d} head>
-        <IconButton icon={open ? ChevronDown : ChevronRight} label={open ? t("收合") : t("展開")} iconSize={14} box="h-6 w-6" onClick={onToggle} />
+      <Row block={part} range={section} title={part.title || t("未命名")} tip={part.summary} gone={gone} mediaId={mediaId} transcript={transcript} d={d} head>
+        {part.points.length ? <IconButton icon={open ? ChevronDown : ChevronRight} label={open ? t("收合") : t("展開")} iconSize={14} box="h-6 w-6" onClick={onToggle} /> : <span className="w-6 shrink-0" />}
+        {section && (
+          <button
+            type="button"
+            title={t("改名字、換顏色")}
+            aria-label={t("改名字、換顏色")}
+            className="mt-1.5 grid h-4 w-4 shrink-0 place-items-center rounded-full hover:bg-fg/10"
+            onClick={() => {
+              seekSrc(section.startMs);
+              useTimeline.getState().setNaming(section.id);
+            }}
+          >
+            <span className="h-2.5 w-2.5 rounded-full" style={{ background: colorOf(section.color) }} />
+          </button>
+        )}
       </Row>
       {open
         ? part.points.map((x) => (
@@ -150,7 +175,7 @@ function Part({
               {join(x.id)}
             </Fragment>
           ))
-        : join(part.points[part.points.length - 1].id)}
+        : part.points.length > 0 && join(part.points[part.points.length - 1].id)}
     </section>
   );
 }
@@ -159,6 +184,7 @@ const isGone = (t: Transcript, cuts: Cut[], b: Block) => coverage(cuts, spanOf(t
 
 function Row({
   block,
+  range,
   title,
   tip,
   chat = false,
@@ -170,6 +196,8 @@ function Row({
   children,
 }: {
   block: Block;
+  /** 使用者塗的範圍；沒有就照句子算。 */
+  range?: CutRange;
   title: string;
   tip?: string;
   chat?: boolean;
@@ -182,13 +210,13 @@ function Row({
 }) {
   const t = useT();
   const ref = useRef<HTMLDivElement>(null);
-  const span = spanOf(transcript, block.from, block.to);
+  const span = range ?? spanOf(transcript, block.from, block.to);
   const until = transcript.sentences[block.to + 1]?.startMs ?? Infinity;
   const here = usePlayback((s) => s.currentMs >= span.startMs - 1 && s.currentMs < until);
   const playing = usePlayback((s) => s.playing);
   const at = toOut(d, span.startMs);
   // 剪掉的顯示原本多長，其他的是剪完之後的長度
-  const len = gone ? span.endMs - span.startMs : toOut(d, span.endMs, "prev") - at;
+  const len = gone ? span.endMs - span.startMs : heardIn(d, span);
   const now = here && !head;
   useEffect(() => {
     if (now && playing) ref.current?.scrollIntoView({ block: "nearest" });
@@ -213,7 +241,7 @@ function Row({
     >
       {children}
       <button type="button" onClick={go} title={tip || undefined} className="flex min-w-0 flex-1 items-baseline gap-2 py-1 text-left focus-visible:outline-2 focus-visible:outline-accent/60">
-        <span className="mono w-10 shrink-0 text-right text-[11px] text-fg/40">{formatDuration(at)}</span>
+        <span className="mono w-[46px] shrink-0 text-right text-[11px] text-fg/40">{formatDuration(at)}</span>
         <span className={`min-w-0 flex-1 text-[13px] leading-snug ${head ? "font-medium" : ""} ${gone ? "text-fg/35 line-through" : head ? "text-fg" : "text-fg/75"}`}>
           {title}
         </span>

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 06:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：選取分成片段、空白、範圍、字四種
+// 修改摘要：記住正在改名字的章節
 import { create } from "zustand";
 import type { CutRange } from "../analysis/cuts";
 import { derivedOf, timelineOf } from "../tracks/current";
@@ -55,6 +55,9 @@ interface TimelineStore extends Selection {
   viewTop: number;
   /** 拉過高度的軌道。 */
   rowH: Record<string, number>;
+  /** 正在改名字的章節。 */
+  naming: string | null;
+  setNaming: (section: string | null) => void;
   setViewTop: (px: number) => void;
   setRowH: (track: string, px: number) => void;
   toggleSnap: () => void;
@@ -152,6 +155,8 @@ export const useTimeline = create<TimelineStore>((set, get) => ({
   showLoudness: readBool("aicut:showLoudness", false),
   viewTop: 0,
   rowH: readHeights(),
+  naming: null,
+  setNaming: (naming) => set({ naming }),
   setViewTop: (px) => set((s) => (s.viewTop === px ? s : { viewTop: px })),
   setRowH: (track, px) =>
     set((s) => {

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 06:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：畫出片段、淡化、接點與拖曳中的樣子
+// 修改摘要：片段照章節上色，多一條章節名條
 // 時間軸的畫面：時間尺、字幕、每條軌的片段與波形、接點、選取。只負責畫，不碰 store。
 import type { CutRange } from "../analysis/cuts";
 import { effectLabel, type AudioEffect } from "../analysis/effects";
@@ -8,7 +8,9 @@ import type { Transcript } from "../analysis/types";
 import { seamOf } from "../engine/mix";
 import { cssRgb } from "../theme";
 import { formatMs } from "../time";
+import { colorOf } from "../tracks/colors";
 import { endOf, lastStartingBy, lenOf, type Clip, type Timeline, type Track } from "../tracks/model";
+import type { Section } from "../tracks/sections";
 import { CAPTION_H, DOT_Y, fadeDots, RULER_H, type Grip, type Row } from "./geometry";
 import { levelFor, peakIn, type Wave } from "./wave";
 
@@ -16,7 +18,6 @@ const STEPS_S = [0.1, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 36
 const MIN_LABEL_PX = 76;
 const MONO = "10px 'JetBrains Mono Variable', ui-monospace, monospace";
 const SANS = "11px 'Inter Variable', system-ui, sans-serif";
-const TOP = RULER_H + CAPTION_H;
 /** 片段上寫檔名的那一條。 */
 const NAME_H = 15;
 
@@ -55,6 +56,8 @@ export function sentenceAt<T extends { startMs: number; endMs: number }>(sentenc
 export interface Scene {
   w: number;
   h: number;
+  /** 第一條軌從哪裡開始。 */
+  top: number;
   tl: Timeline;
   rows: readonly Row[];
   /** 軌道往下捲了多少。 */
@@ -69,6 +72,7 @@ export interface Scene {
   lengthOf: (mediaId: string) => number;
   transcript: Transcript | null;
   effects: readonly AudioEffect[];
+  sections: readonly Section[];
   picked: ReadonlySet<string>;
   /** 滑鼠停在哪個片段的哪裡，或正在拉哪裡。 */
   grip: { clip: string; grip: Grip } | null;
@@ -97,16 +101,16 @@ export function drawTimeline(g: CanvasRenderingContext2D, s: Scene): void {
 
   g.save();
   g.beginPath();
-  g.rect(0, TOP, w, h - TOP);
+  g.rect(0, s.top, w, h - s.top);
   g.clip();
   s.tl.tracks.forEach((t, i) => {
     const row = s.rows[i];
-    if (row) drawRow(g, s, t, row, TOP + row.top - s.viewTop, x, fromMs, toMs);
+    if (row) drawRow(g, s, t, row, s.top + row.top - s.viewTop, x, fromMs, toMs);
   });
   for (const m of s.ghosts) {
     const row = s.rows[m.row];
     if (!row) continue;
-    box(g, x(m.startMs), TOP + row.top - s.viewTop + 2, m.lenMs * pxPerMs, row.h - 4);
+    box(g, x(m.startMs), s.top + row.top - s.viewTop + 2, m.lenMs * pxPerMs, row.h - 4);
     g.fillStyle = ink("--c-accent", 0.2);
     g.fill();
     g.strokeStyle = ink("--c-accent", 0.9);
@@ -148,7 +152,7 @@ function box(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: nu
 
 function drawRow(g: CanvasRenderingContext2D, s: Scene, t: Track, row: Row, top: number, x: (ms: number) => number, fromMs: number, toMs: number) {
   const { w } = s;
-  if (top > s.h || top + row.h < TOP) return;
+  if (top > s.h || top + row.h < s.top) return;
   g.fillStyle = ink("--c-fg", 0.08);
   g.fillRect(0, top + row.h - 1, w, 1);
   if (t.kind !== "main") {
@@ -202,15 +206,24 @@ function drawClip(g: CanvasRenderingContext2D, s: Scene, t: Track, c: Clip, top:
   g.save();
   if (t.muted || c.muted) g.globalAlpha = 0.35;
   box(g, l, y, r - l, h);
-  g.fillStyle = cssRgb(bed ? "--c-clip-bed" : "--c-clip");
+  g.fillStyle = ink(bed ? "--c-clip-bed" : "--c-clip");
   g.fill();
-  if (on) {
-    g.fillStyle = ink("--c-fg", 0.14);
-    g.fill();
-  }
   // 下面全部畫在片段裡面，超出去的切掉
   g.save();
   g.clip();
+  if (!bed) {
+    for (const k of s.sections) {
+      const a = Math.max(k.startMs, c.inMs);
+      const b = Math.min(k.endMs, c.outMs);
+      if (b <= a) continue;
+      g.fillStyle = colorOf(k.color);
+      g.fillRect(x0 + (a - c.inMs) * pxPerMs, y, (b - a) * pxPerMs, h);
+    }
+  }
+  if (on) {
+    g.fillStyle = ink("--c-fg", 0.14);
+    g.fillRect(l, y, r - l, h);
+  }
 
   const named = bed && r - l > 34 && h >= 34;
   const head = named ? NAME_H : 0;
@@ -221,7 +234,8 @@ function drawClip(g: CanvasRenderingContext2D, s: Scene, t: Track, c: Clip, top:
     const amp = ((half - 3) / 127) * wave.gain * Math.min(4, 10 ** ((c.gainDb ?? 0) / 20));
     const level = levelFor(wave, 1 / pxPerMs);
     const out: [number, number] = [0, 0];
-    g.fillStyle = ink("--c-clip-wave", 0.92);
+    // 塗過顏色之後底色不只一種，波形改用中性的白
+    g.fillStyle = !bed && s.sections.length ? "rgb(255 255 255 / 0.84)" : ink("--c-clip-wave", 0.92);
     for (let px = Math.max(0, Math.ceil(l)); px < Math.min(w, Math.floor(r)); px++) {
       const at = c.inMs + (px - x0) / pxPerMs;
       peakIn(level, at, at + 1 / pxPerMs, out);

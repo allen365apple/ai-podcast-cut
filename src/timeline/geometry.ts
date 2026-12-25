@@ -1,12 +1,14 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 06:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：滑鼠指著什麼、磁吸貼到哪的計算
+// 修改摘要：片段照章節上色，多一條章節名條
 // 時間軸的版面：每條軌在哪裡、滑鼠指著什麼、磁吸貼到哪。純函式。
 import type { CutRange } from "../analysis/cuts";
 import { clipAtMs, endOf, gapAtMs, lastStartingBy, lenOf, type Clip, type Timeline, type Track } from "../tracks/model";
 
 export const RULER_H = 20;
 export const CAPTION_H = 26;
+/** 章節名條，有塗顏色才出現。 */
+export const STRIP_H = 19;
 const AUDIO_H = 58;
 export const MIN_ROW_H = 34;
 export const MAX_ROW_H = 260;

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 06:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：改看多軌算出來的資料
+// 修改摘要：總覽畫出章節顏色
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { editedBars, editedLine, scrollTargetMs, viewportOf, xFromMs } from "../analysis/overview";
 import { addLines, gainLine, loudnessFraction, loudnessLine, loudnormOffset, quietShare, shiftLine } from "../analysis/loudnessLine";
@@ -15,6 +15,7 @@ import { useTranscript } from "../store/transcript";
 import { colorOf } from "../tracks/colors";
 import { useDerived } from "../tracks/current";
 import { toOut } from "../tracks/derive";
+import { sectionRuns } from "../tracks/sections";
 
 /**
  * 時間軸放大時下面那條縮圖：剪完之後整集的樣子，框起來的是現在看到的範圍。
@@ -50,6 +51,7 @@ export default function OverviewStrip({ mediaId }: { mediaId: string | null }) {
   const leveling = useProject((s) => s.leveling);
   const local = useTranscript((s) => (mediaId ? s.local[mediaId] : undefined));
   const markers = useEdits((s) => (mediaId ? s.markers[mediaId] : undefined));
+  const sections = useEdits((s) => (mediaId ? s.sections[mediaId] : undefined));
   // callback ref 而不是 useEffect([])：這條在整段適配時整個不渲染，
   // 用 effect 的話第一次跑時 ref 還是 null，之後元素出現也不會再跑一次 ——
   // 寬度就永遠是 0，畫布不會被調整、點擊換算還會除到 0。
@@ -125,6 +127,16 @@ export default function OverviewStrip({ mediaId }: { mediaId: string | null }) {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, w, HEIGHT);
 
+    // 章節
+    for (const r of sectionRuns(d, sections ?? [])) {
+      const x = xFromMs(r.startMs, w, durationMs);
+      const x1 = xFromMs(r.endMs, w, durationMs);
+      g.fillStyle = colorOf(r.color, 0.32);
+      g.fillRect(x, 0, x1 - x, HEIGHT);
+      g.fillStyle = colorOf(r.color);
+      g.fillRect(x, HEIGHT - 3, x1 - x, 3);
+    }
+
     // 波形
     if (bars) {
       g.fillStyle = cssRgb("--c-fg", 0.4);
@@ -176,7 +188,7 @@ export default function OverviewStrip({ mediaId }: { mediaId: string | null }) {
       g.fillStyle = colorOf(m.color);
       g.fillRect(xFromMs(toOut(d, m.ms), w, durationMs) - 1, 0, 2, 6);
     }
-  }, [bars, d, markers, w, durationMs, loud, after, targetLufs, vp.full]);
+  }, [bars, d, markers, sections, w, durationMs, loud, after, targetLufs, vp.full]);
 
   // 整段適配時這條跟上面的波形是同一張圖，留著只是佔高度
   if (!mediaId || !durationMs || vp.full) return null;

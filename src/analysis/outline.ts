@@ -1,10 +1,11 @@
-// 最後更新：2026-12-26 06:07（台北時間）
+// 最後更新：2026-12-26 06:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：放回章節用跟剪掉時一樣的範圍
+// 修改摘要：分析章節照使用者塗的顏色分段
 // 章節大綱：把一集分成幾個大段，每段再分成幾個小重點，剪輯的人可以整塊刪掉。
 //
 // 全部用**句子的索引**定位，不用時間：AI 回時間戳會差個幾秒，切下去就在一句話中間；
 // 回句子編號不是對就是錯，錯了也驗得出來。這個檔案只有純函式。
+import type { Section } from "../tracks/sections";
 import type { CutRange } from "./cuts";
 import type { Transcript } from "./types";
 
@@ -32,6 +33,8 @@ export interface Outline {
   /** 是照哪一份逐字稿分的（換了逐字稿就不能再用）。 */
   transcript: string;
   madeAt: string;
+  /** 分的時候使用者塗好的章節在哪幾句（見 basisOf）；沒有塗就沒有。 */
+  basis?: string;
 }
 
 /** 句子的數量與結尾：改錯字不會變，換一份逐字稿會變。 */
@@ -104,13 +107,21 @@ export function numberedLines(t: Transcript, from = 0, to = t.sentences.length -
   return out.join("\n");
 }
 
-export function outlinePrompt(t: Transcript, languageLine = ""): string {
+export function outlinePrompt(t: Transcript, languageLine = "", sections: readonly Section[] = []): string {
   const n = t.sentences.length;
   const minutes = Math.max(1, Math.round((t.sentences[n - 1]?.endMs ?? 0) / 60_000));
+  const fixed = sentenceBlocks(sections, t);
+  const done = fixed.reduce((ms, b) => ms + spanMs(t, b), 0);
   const parts = Math.max(2, Math.min(14, Math.round(minutes / 9)));
+  const rest = Math.round(Math.max(0, minutes - done / 60_000) / 9);
+  const plan = !fixed.length
+    ? `把整集從頭到尾分成大約 ${Math.max(2, parts - 2)} 到 ${parts + 2} 個大段，每個大段再分成 2 到 8 個小重點。`
+    : `剪輯的人已經把下面這幾段定好了，一行就是一個大段，邊界照用，不要合併、不要拆開：
+${fixed.map((b) => `- 第 ${b.from} 到 ${b.to} 句：${b.section.title ? `名字是「${b.section.title}」，title 照抄` : "還沒有名字，由你取"}`).join("\n")}
+這幾段的 from 就填上面那個開頭的編號。上面沒有列到的句子，照話題自己分成${rest > 1 ? `大約 ${rest} 個` : ""}大段；每一段定好的講完之後，下一句如果沒有列在上面，就從那一句開始新的一段。每個大段都再分成 2 到 8 個小重點。`;
   return `下面是一集 Podcast 的逐字稿，全長約 ${minutes} 分鐘。每一行是一句，行首的數字是句子編號（0 到 ${n - 1}），[分:秒] 是那附近的時間。逐字稿是機器聽寫的，會有錯字，照意思理解。
 
-把整集從頭到尾分成大約 ${Math.max(2, parts - 2)} 到 ${parts + 2} 個大段，每個大段再分成 2 到 8 個小重點。剪輯的人會照這份清單決定哪些整塊不要，所以：
+${plan}剪輯的人會照這份清單決定哪些整塊不要，所以：
 
 1. 邊界落在話題真的換掉的地方。from 是新話題的第一句，包含帶出它的那句提問或轉折；不要切在一句話或一問一答的中間。
 2. 錄音前的試音、中途休息、跟主題無關的閒聊、離題、講錯重來的片段，都要自己獨立成一個小重點，chat 設為 true，不要跟正題混在一起。只要超過大約 20 秒就值得獨立出來。正題的 chat 是 false。
@@ -132,7 +143,7 @@ const index = (v: unknown, n: number): number | null => (typeof v === "number" &
  * 編號超出範圍的丟掉、順序亂的排好、同一句開頭的只留第一個；每一塊的結尾都由下一塊的
  * 開頭推出來，所以不會有哪一句沒有人管，也不會有一句被算進兩塊。沒有可用的回 null。
  */
-export function normalizeOutline(raw: unknown, t: Transcript, madeAt = new Date().toISOString()): Outline | null {
+export function normalizeOutline(raw: unknown, t: Transcript, { madeAt = new Date().toISOString(), basis }: { madeAt?: string; basis?: string } = {}): Outline | null {
   const n = t.sentences.length;
   const list = (raw as { parts?: unknown } | null)?.parts;
   if (!n || !Array.isArray(list)) return null;
@@ -156,6 +167,7 @@ export function normalizeOutline(raw: unknown, t: Transcript, madeAt = new Date(
   return {
     transcript: transcriptKey(t),
     madeAt,
+    ...(basis ? { basis } : {}),
     parts: parts.map((p, i) => {
       const to = i + 1 < parts.length ? parts[i + 1].from - 1 : n - 1;
       const seen = new Set<number>();
@@ -201,4 +213,96 @@ export function cutRangeOf(t: Transcript, from: number, to: number): CutRange {
 /** 第 from 到 to 句真正在講話的範圍（算長度、判斷剪掉多少用）。 */
 export function spanOf(t: Transcript, from: number, to: number): CutRange {
   return { startMs: t.sentences[from]?.startMs ?? 0, endMs: t.sentences[to]?.endMs ?? 0 };
+}
+
+// ---- 使用者塗好的章節 ----
+
+interface Block {
+  from: number;
+  to: number;
+}
+
+const spanMs = (t: Transcript, b: Block): number => Math.max(0, (t.sentences[b.to]?.endMs ?? 0) - (t.sentences[b.from]?.startMs ?? 0));
+const overlapMs = (t: Transcript, a: Block, b: Block): number => {
+  const from = Math.max(a.from, b.from);
+  const to = Math.min(a.to, b.to);
+  return to < from ? 0 : spanMs(t, { from, to });
+};
+
+/** 每個章節是第幾句到第幾句。一句話過半在裡面就算它的；一句都沒有的不列。 */
+export function sentenceBlocks(sections: readonly Section[], t: Transcript): (Block & { section: Section })[] {
+  const out: (Block & { section: Section })[] = [];
+  let i = 0;
+  for (const section of sections) {
+    const mid = (k: number) => (t.sentences[k].startMs + t.sentences[k].endMs) / 2;
+    while (i < t.sentences.length && mid(i) < section.startMs) i++;
+    const from = i;
+    while (i < t.sentences.length && mid(i) < section.endMs) i++;
+    if (i > from) out.push({ from, to: i - 1, section });
+  }
+  return out;
+}
+
+/** 章節的邊界變了，AI 分的就該重來一次；只改名字、換顏色不用。 */
+export const basisOf = (sections: readonly Section[], t: Transcript): string | undefined => sentenceBlocks(sections, t).map((b) => `${b.from}-${b.to}`).join(",") || undefined;
+
+/** 畫面上的一段：AI 分的，或是使用者塗了顏色的。 */
+export interface ShownPart extends OutlinePart {
+  section?: Section;
+}
+
+/** 被邊界切掉之後剩這麼短的就不列了。 */
+const SCRAP_MS = 10_000;
+
+/**
+ * 使用者塗的章節為主，AI 分的補細節：塗過的一段就是一段，名字用他取的，沒取就借 AI 的；
+ * 裡面的小重點、還沒塗到的地方照 AI 分的，只裁到邊界為止。
+ */
+export function applySections(o: Outline | null, sections: readonly Section[], t: Transcript): ShownPart[] {
+  const mine = sentenceBlocks(sections, t);
+  if (!mine.length) return o?.parts ?? [];
+  const parts = o?.parts ?? [];
+  const points = parts.flatMap((p) => p.points);
+  // 只露出一小角的不算
+  const scrap = (x: Block, b: Block) => {
+    const ms = overlapMs(t, x, b);
+    return !ms || (ms < SCRAP_MS && ms < spanMs(t, x) / 2);
+  };
+  const pointsIn = (b: Block): OutlinePoint[] => {
+    const list = points.filter((x) => !scrap(x, b));
+    return list.map((x, i) => {
+      const from = i ? Math.max(b.from, x.from) : b.from;
+      return { ...x, id: `s${from}`, from, to: i + 1 < list.length ? list[i + 1].from - 1 : b.to };
+    });
+  };
+  const biggest = <T extends Block>(list: readonly T[], b: Block): T | undefined => list.filter((x) => overlapMs(t, x, b)).sort((x, y) => overlapMs(t, y, b) - overlapMs(t, x, b))[0];
+
+  const out: ShownPart[] = [];
+  const plain = (from: number, to: number) => {
+    if (to < from) return;
+    for (const p of parts) {
+      if (scrap(p, { from, to })) continue;
+      const b = { from: Math.max(from, p.from), to: Math.min(to, p.to) };
+      out.push(b.from === p.from && b.to === p.to ? p : { ...p, ...b, id: `${p.id}:${b.from}`, points: pointsIn(b) });
+    }
+  };
+  let next = 0;
+  for (const b of mine) {
+    plain(next, b.from - 1);
+    const part = biggest(parts, b);
+    // AI 那一段大半都在別的地方：它的名字講的不是這裡，改用這裡最長的小重點
+    const same = part && overlapMs(t, part, b) >= spanMs(t, part) / 2;
+    out.push({
+      id: b.section.id,
+      title: b.section.title || (same ? part.title : biggest(points, b)?.title) || "",
+      summary: same ? part.summary : "",
+      from: b.from,
+      to: b.to,
+      points: pointsIn(b),
+      section: b.section,
+    });
+    next = b.to + 1;
+  }
+  plain(next, t.sentences.length - 1);
+  return out;
 }

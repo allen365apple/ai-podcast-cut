@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 06:07（台北時間）
+// 最後更新：2026-12-26 06:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：放回章節改成完全還原
+// 修改摘要：測試跟著多了章節顏色
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const claudeStructured = vi.fn();
@@ -31,7 +31,7 @@ const moved = cutRangeOf(T, 19, 27);
 describe("runJoin", () => {
   beforeEach(() => {
     claudeStructured.mockReset();
-    useEdits.setState({ timelines: {}, effects: {}, markers: {}, past: [], future: [] });
+    useEdits.setState({ timelines: {}, effects: {}, markers: {}, sections: {}, past: [], future: [] });
     useJobs.setState({ jobs: [] });
     useOutline.setState({ byMedia: {}, joining: new Set() });
     useProject.setState({ activeMediaId: M, media: [{ id: M, name: "a.wav", path: "/a.wav", probe: { duration_ms: 600_000 }, analysis: "ready" }] as never });

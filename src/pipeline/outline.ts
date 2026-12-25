@@ -1,11 +1,12 @@
-// 最後更新：2026-12-26 01:52（台北時間）
+// 最後更新：2026-12-26 06:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：推理強度高時等久一點
+// 修改摘要：分析章節照使用者塗的顏色分段
 // 分析章節：把整份逐字稿交給 AI，要回大段與小重點。
 import { api, errMessage } from "../api";
 import { outputLanguageLine } from "../analysis/lang";
-import { normalizeOutline, OUTLINE_SCHEMA, OUTLINE_SYSTEM, outlinePrompt, transcriptKey } from "../analysis/outline";
+import { basisOf, normalizeOutline, OUTLINE_SCHEMA, OUTLINE_SYSTEM, outlinePrompt, transcriptKey } from "../analysis/outline";
 import { aiOutputLanguage, t } from "../i18n";
+import { useEdits } from "../store/edits";
 import { newJobId, useJobs } from "../store/jobs";
 import { outlineOf, useOutline } from "../store/outline";
 import { agentBackend, aiState, primaryModel, useSettings } from "../store/settings";
@@ -41,12 +42,13 @@ export async function runOutline(mediaId: string, opts: { auto?: boolean } = {})
   upsert({ id, kind: "outline", mediaId, step: t("AI 正在讀逐字稿"), pct: null, status: "running", cancel: () => void ((canceled = true), running.delete(mediaId)) });
   try {
     const lang = outputLanguageLine(aiOutputLanguage(tr.language));
-    const raw = await api.claudeStructured(outlinePrompt(tr, lang), OUTLINE_SCHEMA, primaryModel(), OUTLINE_SYSTEM, TIMEOUT_MS, agentBackend());
+    const sections = useEdits.getState().sections[mediaId] ?? [];
+    const raw = await api.claudeStructured(outlinePrompt(tr, lang, sections), OUTLINE_SCHEMA, primaryModel(), OUTLINE_SYSTEM, TIMEOUT_MS, agentBackend());
     if (canceled) return;
     const now = useTranscript.getState().byMedia[mediaId];
     // 等的時候逐字稿被換掉了：句子編號對不上，這份不能用
     if (!now || transcriptKey(now) !== transcriptKey(tr)) return void upsert({ id, status: "canceled", endedAt: Date.now() });
-    const outline = normalizeOutline(raw, now);
+    const outline = normalizeOutline(raw, now, { basis: basisOf(sections, now) });
     if (!outline) throw new Error(t("AI 沒有分出章節，再試一次"));
     useOutline.getState().set(mediaId, outline);
     upsert({ id, status: "done", step: t("完成"), pct: 100, endedAt: Date.now() });

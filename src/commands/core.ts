@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 06:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：指令改接多軌時間軸
+// 修改摘要：加上色分章節（C）
 import {
   ArchiveRestore,
   ArrowLeftToLine,
@@ -229,6 +229,7 @@ export const CORE_COMMANDS: Command[] = [
     enabled: needsMedia,
     run: () => T.toggleAutoJoin(),
   },
+  { id: "edit.chapter", title: "上色分章節（沒選就塗到播放線）", group: "edit", section: "標記", icon: Palette, shortcuts: ["C"], keywords: ["chapter", "color", "colour", "section"], enabled: needsMedia, run: () => T.paintSelected() },
   { id: "edit.marker", title: "在播放線下標記", group: "edit", section: "標記", icon: Flag, shortcuts: ["M"], enabled: needsMedia, run: () => void T.addMarkerAtPlayhead() },
 
   // ---- 選取 ----

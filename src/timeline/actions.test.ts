@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 06:07（台北時間）
+// 最後更新：2026-12-26 06:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上章節剪掉再放回來的測試
+// 修改摘要：加上色分章節、改名、拉邊界
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const info = vi.fn();
@@ -29,7 +29,7 @@ const undos = () => useEdits.getState().past.length;
 beforeEach(() => {
   at = 0;
   info.mockClear();
-  useEdits.setState({ timelines: {}, effects: {}, markers: {}, past: [], future: [] });
+  useEdits.setState({ timelines: {}, effects: {}, markers: {}, sections: {}, past: [], future: [] });
   useProject.setState({ activeMediaId: M, media: [media(M, 60_000), media("bgm", 30_000), media("ding", 2000)] as never });
   useTranscript.setState({ byMedia: { [M]: TR } });
   sel().clearSelection();
@@ -237,4 +237,75 @@ it("主軌自動接合打開時收掉空白，並講一聲", () => {
   T.toggleAutoJoin();
   expect(rows()[0]).toBe("10000-60000@0");
   expect(info).toHaveBeenCalledWith("主軌的空白收掉了");
+});
+
+describe("塗顏色分章節", () => {
+  const list = () => T.sectionsOf(M).map((s) => [s.startMs, s.endMs, s.title]);
+
+  it("沒選東西：從上一個章節的結尾塗到播放線，顏色自動換", () => {
+    at = 10_000;
+    T.paintSelected();
+    at = 25_000;
+    T.paintSelected();
+    expect(list()).toEqual([[0, 10_000, ""], [10_000, 25_000, ""]]);
+    const [a, b] = T.sectionsOf(M);
+    expect(a.color).not.toBe(b.color);
+    expect(sel().naming).toBe(b.id);
+    useEdits.getState().undo();
+    expect(list()).toHaveLength(1);
+  });
+
+  it("播放線在章節裡：打開那一個，不會多塗", () => {
+    at = 10_000;
+    T.paintSelected();
+    const { id } = T.sectionsOf(M)[0];
+    sel().setNaming(null);
+    at = 5000;
+    T.paintSelected();
+    expect(sel().naming).toBe(id);
+    expect(undos()).toBe(1);
+  });
+
+  it("選幾段一起塗；剪掉中間、放回來，顏色都跟著內容", () => {
+    at = 10_000;
+    T.splitAtPlayhead();
+    at = 20_000;
+    T.splitAtPlayhead();
+    sel().setClips(ids().slice(0, 2));
+    T.paintSelected(3);
+    T.setSection(M, T.sectionsOf(M)[0].id, { title: "自介" });
+    expect(list()).toEqual([[0, 20_000, "自介"]]);
+    T.cutRanges(M, [{ startMs: 5000, endMs: 8000 }]);
+    T.selectSection(M, T.sectionsOf(M)[0].id);
+    expect(sel().range).toEqual({ startMs: 0, endMs: 17_000 });
+    T.restoreRange(M, { startMs: 5000, endMs: 8000 });
+    T.selectSection(M, T.sectionsOf(M)[0].id);
+    expect(sel().range).toEqual({ startMs: 0, endMs: 20_000 });
+  });
+
+  it("拿掉顏色；選的是配樂就講一聲", () => {
+    sel().setRange({ startMs: 0, endMs: 30_000 });
+    T.paintSelected(1);
+    sel().setRange({ startMs: 10_000, endMs: 20_000 });
+    T.paintSelected(null);
+    expect(list()).toEqual([[0, 10_000, ""], [20_000, 30_000, ""]]);
+    T.placeMedia("ding", 1000, null);
+    const ding = timelineOf(M).tracks.flatMap((x) => x.clips).find((c) => c.mediaId === "ding")!;
+    sel().setClips([ding.id]);
+    info.mockClear();
+    T.paintSelected(2);
+    expect(info).toHaveBeenCalledOnce();
+    expect(list()).toHaveLength(2);
+  });
+
+  it("拉邊界：貼著的兩段一起動，整次拖曳一步復原", () => {
+    at = 10_000;
+    T.paintSelected();
+    at = 25_000;
+    T.paintSelected();
+    const n = undos();
+    for (const ms of [11_000, 12_000, 13_000]) T.dragSectionEdge(M, T.sectionsOf(M)[0].id, "end", ms, "x");
+    expect(list()).toEqual([[0, 13_000, ""], [13_000, 25_000, ""]]);
+    expect(undos()).toBe(n + 1);
+  });
 });

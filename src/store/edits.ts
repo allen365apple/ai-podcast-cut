@@ -1,11 +1,12 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 06:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：剪輯只剩軌道、效果、標記三份資料，共用一條復原歷史
+// 修改摘要：存章節顏色，可以復原
 // 每個錄音的剪輯：軌道與片段、範圍效果（降噪…）、標記。每次修改是一筆可復原的動作。
 import { create } from "zustand";
 import type { AudioEffect } from "../analysis/effects";
 import { markerId, type Marker } from "../analysis/types";
 import type { Timeline } from "../tracks/model";
+import type { Section } from "../tracks/sections";
 import { useProject } from "./project";
 
 interface Snapshot {
@@ -14,6 +15,8 @@ interface Snapshot {
   /** 位置是來源時間。 */
   effects: AudioEffect[];
   markers: Marker[];
+  /** 塗了顏色的章節，依時間排、互不重疊。 */
+  sections: Section[];
 }
 
 interface Patch {
@@ -33,6 +36,7 @@ interface EditsStore {
   timelines: Record<string, Timeline>;
   effects: Record<string, AudioEffect[]>;
   markers: Record<string, Marker[]>;
+  sections: Record<string, Section[]>;
   past: Patch[];
   future: Patch[];
   /** 最近一次修改的 follow，播放引擎看這個決定播放線放哪。 */
@@ -57,7 +61,7 @@ const byMs = (a: Marker, b: Marker) => a.ms - b.ms;
 const byStart = (a: AudioEffect, b: AudioEffect) => a.startMs - b.startMs;
 
 export const useEdits = create<EditsStore>((set, get) => {
-  const snapshot = (id: string): Snapshot => ({ timeline: get().timelines[id] ?? null, effects: get().effects[id] ?? NONE, markers: get().markers[id] ?? NONE });
+  const snapshot = (id: string): Snapshot => ({ timeline: get().timelines[id] ?? null, effects: get().effects[id] ?? NONE, markers: get().markers[id] ?? NONE, sections: get().sections[id] ?? NONE });
   const put = (s: EditsStore, id: string, x: Snapshot) => {
     const timelines = { ...s.timelines };
     if (x.timeline) timelines[id] = x.timeline;
@@ -67,12 +71,13 @@ export const useEdits = create<EditsStore>((set, get) => {
       timelines: s.timelines[id] === (x.timeline ?? undefined) ? s.timelines : timelines,
       effects: s.effects[id] === x.effects ? s.effects : { ...s.effects, [id]: x.effects },
       markers: s.markers[id] === x.markers ? s.markers : { ...s.markers, [id]: x.markers },
+      sections: s.sections[id] === x.sections ? s.sections : { ...s.sections, [id]: x.sections },
     };
   };
   const commit: EditsStore["commit"] = (mediaId, label, next, follow = true, merge) => {
     const before = snapshot(mediaId);
     const after = { ...before, ...next };
-    if (after.timeline === before.timeline && after.effects === before.effects && after.markers === before.markers) return false;
+    if ((Object.keys(after) as (keyof Snapshot)[]).every((k) => after[k] === before[k])) return false;
     const { past } = get();
     const last = past[past.length - 1];
     const same = !!merge && last?.merge === merge && last.mediaId === mediaId;
@@ -94,6 +99,7 @@ export const useEdits = create<EditsStore>((set, get) => {
     timelines: {},
     effects: {},
     markers: {},
+    sections: {},
     past: [],
     future: [],
     follow: true,
@@ -129,7 +135,7 @@ export const useEdits = create<EditsStore>((set, get) => {
 
     undo: () => step("past"),
     redo: () => step("future"),
-    load: (id, next) => set((s) => put(s, id, { timeline: null, effects: NONE, markers: NONE, ...next })),
+    load: (id, next) => set((s) => put(s, id, { timeline: null, effects: NONE, markers: NONE, sections: NONE, ...next })),
     clear: (id) =>
       set((s) => {
         const drop = <T,>(r: Record<string, T>) => {
@@ -137,7 +143,7 @@ export const useEdits = create<EditsStore>((set, get) => {
           delete next[id];
           return next;
         };
-        return { timelines: drop(s.timelines), effects: drop(s.effects), markers: drop(s.markers), past: s.past.filter((p) => p.mediaId !== id), future: s.future.filter((p) => p.mediaId !== id) };
+        return { timelines: drop(s.timelines), effects: drop(s.effects), markers: drop(s.markers), sections: drop(s.sections), past: s.past.filter((p) => p.mediaId !== id), future: s.future.filter((p) => p.mediaId !== id) };
       }),
   };
 });

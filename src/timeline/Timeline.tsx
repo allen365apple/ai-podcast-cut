@@ -1,12 +1,13 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 06:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：時間軸改成多軌：拖曳、換軌、重疊淡化、鎖定都在這裡
+// 修改摘要：片段照章節上色，多一條章節名條
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { CutRange } from "../analysis/cuts";
 import type { AudioEffect } from "../analysis/effects";
 import type { Marker, Transcript } from "../analysis/types";
 import { scrub, seek } from "../engine/player";
 import { useT } from "../i18n";
+import { useChapters } from "../store/chapters";
 import { usePlayback } from "../store/playback";
 import { useProject } from "../store/project";
 import { pxPerSecOf, useTimeline } from "../store/timeline";
@@ -19,14 +20,14 @@ import { endOf, findClip, lenOf, type Clip, type Timeline as Tracks } from "../t
 import * as ops from "../tracks/ops";
 import { applyDraft, dropClips, placeMedia, sayLocked } from "./actions";
 import { drawTimeline, lengthText, sentenceAt, type Scene } from "./draw";
-import { CAPTION_H, clipsIn, hitAt, layoutRows, rowAt, RULER_H, snapBy, snapPoints, type Grip, type Hit } from "./geometry";
+import ChapterStrip from "./ChapterStrip";
+import { CAPTION_H, clipsIn, hitAt, layoutRows, rowAt, RULER_H, snapBy, snapPoints, STRIP_H, type Grip, type Hit } from "./geometry";
 import MarkerOverlay from "./MarkerOverlay";
 import PlayheadOverlay from "./PlayheadOverlay";
 import TimelinePlaceholder from "./TimelinePlaceholder";
 import TrackHeaders from "./TrackHeaders";
 import { waveOf } from "./wave";
 
-const TOP = RULER_H + CAPTION_H;
 /** 從媒體清單拖過來的東西。 */
 export const MEDIA_DRAG = "application/x-aicut-media";
 /** 按住移動超過這麼多才算拖曳，不然是點一下。 */
@@ -103,12 +104,15 @@ export default function Timeline(props: TimelineProps) {
   const heights = useTimeline((s) => s.rowH);
   const ready = !!local[mediaId];
   const stageH = height - 16;
+  const { sections, parts } = useChapters(mediaId);
+  const stripTop = RULER_H + CAPTION_H;
+  const top = stripTop + (sections.length ? STRIP_H : 0);
 
   /** 拖出一條新軌道時，畫面要先長出那一列。 */
   const [extra, setExtra] = useState<Tracks | null>(null);
   const shown = extra ?? tl;
-  const { rows, height: rowsH } = useMemo(() => layoutRows(shown.tracks, stageH - TOP, heights), [shown.tracks, stageH, heights]);
-  const maxTop = Math.max(0, rowsH - (stageH - TOP));
+  const { rows, height: rowsH } = useMemo(() => layoutRows(shown.tracks, stageH - top, heights), [shown.tracks, stageH, top, heights]);
+  const maxTop = Math.max(0, rowsH - (stageH - top));
   useEffect(() => {
     const s = useTimeline.getState();
     if (s.viewTop > maxTop) s.setViewTop(maxTop);
@@ -117,8 +121,8 @@ export default function Timeline(props: TimelineProps) {
   const live = useRef<Live>({ ...IDLE });
   /** ⇧ 連選從哪一段開始算。 */
   const anchor = useRef<string | null>(null);
-  const latest = useRef({ props, rows, stageH, maxTop, local, media, t });
-  latest.current = { props, rows, stageH, maxTop, local, media, t };
+  const latest = useRef({ props, rows, stageH, top, sections, maxTop, local, media, t });
+  latest.current = { props, rows, stageH, top, sections, maxTop, local, media, t };
 
   const raf = useRef(0);
   const redraw = useRef(() => {
@@ -143,6 +147,7 @@ export default function Timeline(props: TimelineProps) {
       drawTimeline(g, {
         w: s.viewWidth,
         h: v.stageH,
+        top: v.top,
         tl: m.draft ?? p.d.tl,
         rows: v.rows,
         viewTop: s.viewTop,
@@ -154,6 +159,7 @@ export default function Timeline(props: TimelineProps) {
         lengthOf: sourceMs,
         transcript: p.transcript,
         effects: p.effects,
+        sections: v.sections,
         picked: new Set(m.picked ?? s.clips),
         grip: m.grip,
         gap: s.gap,
@@ -181,7 +187,7 @@ export default function Timeline(props: TimelineProps) {
     return () => ro.disconnect();
   }, [ready]);
 
-  useEffect(redraw, [redraw, d, local, media, rows, stageH, props.transcript, props.effects, themeId]);
+  useEffect(redraw, [redraw, d, local, media, rows, stageH, sections, props.transcript, props.effects, themeId]);
   useEffect(() => {
     const offs = [
       useTimeline.subscribe(redraw),
@@ -223,9 +229,9 @@ export default function Timeline(props: TimelineProps) {
     const pxPerMs = pxPerSecOf(s) / 1000;
     const x = e.clientX - box.left;
     const y = e.clientY - box.top;
-    return { x, y, rowY: y - TOP + s.viewTop, pxPerMs, out: s.viewStartMs + x / pxPerMs };
+    return { x, y, rowY: y - top + s.viewTop, pxPerMs, out: s.viewStartMs + x / pxPerMs };
   };
-  const inRows = (y: number) => y >= TOP;
+  const inRows = (y: number) => y >= top;
   const hit = (p: ReturnType<typeof at>): Hit => {
     const { clips } = useTimeline.getState();
     return hitAt(tl, rows, p.out, p.rowY, p.pxPerMs, clips.length === 1 ? clips[0] : null);
@@ -244,7 +250,7 @@ export default function Timeline(props: TimelineProps) {
       if (!moved || !box) return;
       const over = (v: number, a: number, b: number) => (v < a + EDGE_PX ? Math.max(-EDGE_PX, v - a - EDGE_PX) : v > b - EDGE_PX ? Math.min(EDGE_PX, v - b + EDGE_PX) : 0) / 2;
       const s = useTimeline.getState();
-      const [dx, dy] = [over(last.clientX, box.left, box.right), over(last.clientY, box.top + TOP - EDGE_PX, box.bottom)];
+      const [dx, dy] = [over(last.clientX, box.left, box.right), over(last.clientY, box.top + top - EDGE_PX, box.bottom)];
       s.setViewStart(s.viewStartMs + (dx / pxPerSecOf(s)) * 1000);
       if (latest.current.maxTop) s.setViewTop(Math.min(latest.current.maxTop, Math.max(0, s.viewTop + dy)));
       const now = useTimeline.getState();
@@ -438,7 +444,7 @@ export default function Timeline(props: TimelineProps) {
         if (!boxed && Math.hypot(p.x - p0.x, p.y - p0.y) < DRAG_PX) return;
         boxed = true;
         const now = useTimeline.getState();
-        const clampY = (y: number) => Math.min(stageH - 1, Math.max(TOP, y));
+        const clampY = (y: number) => Math.min(stageH - 1, Math.max(top, y));
         // 起點跟著捲動走，框才不會跑掉
         live.current.marquee = { x0: p0.x - (now.viewStartMs - start0) * p.pxPerMs, y0: clampY(p0.y - (now.viewTop - top0)), x1: p.x, y1: clampY(p.y) };
         now.setClips([...new Set([...before, ...clipsIn(tl, rows, [p0.out, p.out], [p0.rowY, Math.max(0, p.rowY)])])]);
@@ -508,7 +514,7 @@ export default function Timeline(props: TimelineProps) {
 
   const onDoubleClick = (e: ReactMouseEvent) => {
     const p = at(e);
-    if (p.y < RULER_H || p.y >= TOP || !props.transcript) return;
+    if (p.y < RULER_H || p.y >= stripTop || !props.transcript) return;
     const q = sentenceAt(props.transcript.sentences, toSrc(d, p.out));
     if (q) useTimeline.getState().setWords({ startMs: q.startMs, endMs: q.endMs });
   };
@@ -540,7 +546,7 @@ export default function Timeline(props: TimelineProps) {
   return (
     <div className="relative h-full overflow-hidden px-2 py-2" style={{ height }}>
       <div className="flex h-full w-full">
-        <TrackHeaders tl={shown} rows={rows} height={stageH} />
+        <TrackHeaders tl={shown} rows={rows} height={stageH} top={top} />
         <div ref={stageRef} className="relative h-full min-w-0 flex-1 touch-none select-none overflow-hidden">
           <canvas
             ref={canvasRef}
@@ -556,6 +562,7 @@ export default function Timeline(props: TimelineProps) {
             onDragLeave={onDragLeave}
             onDrop={onDrop}
           />
+          {sections.length > 0 && <ChapterStrip mediaId={mediaId} d={d} sections={sections} parts={parts} top={stripTop} />}
           <MarkerOverlay mediaId={mediaId} markers={props.markers} d={d} />
           <PlayheadOverlay height={stageH} dragging={() => live.current.dragging} />
         </div>

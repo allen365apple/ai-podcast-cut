@@ -1,8 +1,9 @@
-// 最後更新：2026-12-26 06:07（台北時間）
+// 最後更新：2026-12-26 06:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：跟著拿掉不用的函式
+// 修改摘要：分析章節照使用者塗的顏色分段
 import { describe, expect, it } from "vitest";
-import { cutRangeOf, normalizeOutline, numberedLines, outlinePrompt, sentenceText, transcriptKey } from "./outline";
+import type { Section } from "../tracks/sections";
+import { applySections, basisOf, cutRangeOf, normalizeOutline, numberedLines, outlinePrompt, sentenceBlocks, sentenceText, transcriptKey } from "./outline";
 import type { Transcript } from "./types";
 
 /** 第 i 句：i×10 秒開始、講 8 秒（中間停 2 秒），兩個字。 */
@@ -82,5 +83,54 @@ describe("給 AI 的逐字稿", () => {
   it("改錯字不影響、換一份逐字稿會變", () => {
     expect(transcriptKey({ ...T, words: T.words.map((w) => ({ ...w, text: "丙" })) })).toBe(transcriptKey(T));
     expect(transcriptKey(tr(19))).not.toBe(transcriptKey(T));
+  });
+});
+
+describe("使用者塗的章節", () => {
+  /** 秒；一句 10 秒。 */
+  const sec = (id: string, a: number, b: number, title = ""): Section => ({ id, startMs: a * 1000, endMs: b * 1000, color: 0, title });
+  const AI = normalizeOutline({ parts: [part(0, [point(0), point(4)]), part(10, [point(10), point(15)])] }, T)!;
+  const view = (list: Section[], o: typeof AI | null = AI) => applySections(o, list, T).map((p) => [p.title, p.from, p.to, p.points.map((x) => [x.title, x.from, x.to])]);
+
+  it("一句話過半在裡面就算它的；一句都沒有的不列", () => {
+    expect(sentenceBlocks([sec("a", 0, 35), sec("b", 35, 38), sec("c", 38, 100)], T).map((b) => [b.section.id, b.from, b.to])).toEqual([["a", 0, 3], ["c", 4, 9]]);
+    // 第 3 句是 30–38 秒，中點 34：33 秒切就歸後面
+    expect(sentenceBlocks([sec("a", 0, 33), sec("b", 33, 60)], T).map((b) => [b.from, b.to])).toEqual([[0, 2], [3, 5]]);
+  });
+
+  it("沒塗就照 AI 的；沒有 AI 也列得出來", () => {
+    expect(applySections(AI, [], T)).toBe(AI.parts);
+    expect(view([sec("a", 0, 60, "自介"), sec("b", 60, 200)], null)).toEqual([["自介", 0, 5, []], ["", 6, 19, []]]);
+  });
+
+  it("名字用自己取的，沒取借 AI 的；小重點裁到邊界", () => {
+    expect(view([sec("a", 0, 60, "自介"), sec("b", 60, 200)])).toEqual([
+      ["自介", 0, 5, [["點0", 0, 3], ["點4", 4, 5]]],
+      ["段10", 6, 19, [["點4", 6, 9], ["點10", 10, 14], ["點15", 15, 19]]],
+    ]);
+  });
+
+  it("還沒塗的地方照 AI 的，只裁到邊界", () => {
+    expect(view([sec("a", 50, 120, "中間")]).map((x) => x.slice(0, 3))).toEqual([["段0", 0, 4], ["中間", 5, 11], ["段10", 12, 19]]);
+    // 每一塊的編號都不一樣，畫面才不會弄混
+    const ids = applySections(AI, [sec("a", 30, 60)], T).map((p) => p.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("只是一大段裡的一小塊：借小重點的名字，不借整段的", () => {
+    expect(view([sec("a", 0, 40)])[0].slice(0, 3)).toEqual(["點0", 0, 3]);
+  });
+
+  it("邊界變了才要重新分析，改名字不用", () => {
+    expect(basisOf([], T)).toBeUndefined();
+    expect(basisOf([sec("a", 0, 60)], T)).toBe(basisOf([sec("b", 0, 61, "自介")], T));
+    expect(basisOf([sec("a", 0, 60)], T)).not.toBe(basisOf([sec("a", 0, 80)], T));
+    expect(normalizeOutline({ parts: [part(0)] }, T, { basis: "0-5" })?.basis).toBe("0-5");
+  });
+
+  it("提示詞：定好的段落寫明編號，有名字的照抄", () => {
+    const p = outlinePrompt(T, "", [sec("a", 0, 60, "自介"), sec("b", 60, 120)]);
+    expect(p).toContain("- 第 0 到 5 句：名字是「自介」，title 照抄\n- 第 6 到 11 句：還沒有名字，由你取");
+    expect(outlinePrompt(T)).not.toContain("已經把下面這幾段定好了");
   });
 });

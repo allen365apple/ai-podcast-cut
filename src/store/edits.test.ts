@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 06:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增測試
+// 修改摘要：測試跟著多了章節顏色
 import { beforeEach, describe, expect, it } from "vitest";
 import { newTimeline } from "../tracks/model";
 import { addTrack } from "../tracks/ops";
@@ -12,7 +12,7 @@ const A = newTimeline(M, 1000);
 const B = addTrack(A).tl;
 const C = addTrack(B).tl;
 
-beforeEach(() => useEdits.setState({ timelines: {}, effects: {}, markers: {}, past: [], future: [], follow: true }));
+beforeEach(() => useEdits.setState({ timelines: {}, effects: {}, markers: {}, sections: {}, past: [], future: [], follow: true }));
 
 describe("剪輯的復原", () => {
   it("改一次一筆，復原回到原本的物件，重做再回來", () => {

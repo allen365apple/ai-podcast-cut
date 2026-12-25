@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 06:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上多軌時間軸的翻譯
+// 修改摘要：補章節顏色的翻譯
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2101,6 +2101,19 @@ const en: Catalog = {
   "主軌": "Main",
   "回到正在播的地方": "Back to what’s playing",
   "這一軌鎖住了": "This track is locked",
+  "未命名": "Untitled",
+  "章節名稱": "Chapter name",
+  "拿掉章節顏色": "Clear chapter colour",
+  "選取整個章節": "Select whole chapter",
+  "章節顏色": "Chapter colour",
+  "章節顏色（C）": "Chapter colour (C)",
+  "上色分章節（沒選就塗到播放線）": "Colour a chapter (up to the playhead if nothing is selected)",
+  "上色分章節": "Colour a chapter",
+  "調整章節": "Edit chapter",
+  "移動章節邊界": "Move chapter edge",
+  "先選一段，或播到這一段的結尾": "Select a range, or play to the end of this part first",
+  "照顏色分析章節": "Analyse by colour",
+  "改名字、換顏色": "Rename or recolour",
 };
 
 

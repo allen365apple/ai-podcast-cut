@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 06:07（台北時間）
+// 最後更新：2026-12-26 06:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：時間軸多記剪掉之前的樣子
+// 修改摘要：加章節的編號
 // 時間軸的資料：好幾條軌道，每條上面放片段。設計見 docs/timeline-v2.md。
 // 時間一律是整數毫秒：48 kHz 下 1 毫秒剛好 48 個 frame，畫面、播放、輸出三邊才不會有進位差。
 import type { CutRange } from "../analysis/cuts";
@@ -67,6 +67,7 @@ let seq = 0;
 const newId = (kind: string) => `${kind}${Date.now().toString(36)}${(seq++).toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 export const clipId = () => newId("c");
 export const trackId = () => newId("t");
+export const sectionId = () => newId("k");
 
 export function newTimeline(mediaId: string, durationMs: number): Timeline {
   const outMs = Math.round(durationMs);

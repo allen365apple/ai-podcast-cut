@@ -1,8 +1,8 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 06:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：改用多軌時間軸，右鍵選單依指到的東西變化
+// 修改摘要：右鍵選單加章節顏色
 import { useEffect, useMemo, useState } from "react";
-import { ArchiveRestore, AudioLines, Flag, FoldHorizontal, ListPlus, Play, Slice, SquareDashed, Trash, Undo2, WandSparkles, ZoomIn } from "lucide-react";
+import { ArchiveRestore, AudioLines, Flag, FoldHorizontal, ListPlus, Palette, Play, Slice, SquareDashed, Trash, Undo2, WandSparkles, ZoomIn } from "lucide-react";
 import { errMessage } from "../api";
 import { effectLabel, type AudioEffect } from "../analysis/effects";
 import { joinSpot } from "../analysis/join";
@@ -23,6 +23,7 @@ import { useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { formatMs } from "../time";
 import * as T from "../timeline/actions";
+import { chapterColorItems } from "../timeline/chapterMenu";
 import OverviewStrip from "../timeline/OverviewStrip";
 import Timeline, { type WaveMenuInfo } from "../timeline/Timeline";
 import TimelineToolbar from "../timeline/TimelineToolbar";
@@ -132,6 +133,7 @@ export default function Workspace() {
     return [
       ...selectionMenuItems(),
       { separator: true },
+      ...(T.selectedSource().length ? [{ label: t("章節顏色"), icon: Palette, children: chapterColorItems } as MenuItem] : []),
       ...(fx ? [{ label: t("移除「{name}」", { name: effectLabel(fx) }), icon: Trash, onClick: () => useEdits.getState().removeEffect(mediaId, fx.id) } as MenuItem] : []),
       { label: t("在這裡切一刀"), icon: Slice, onClick: () => void T.splitClip(clip.id, info.ms) },
       ...extra,
