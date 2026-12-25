@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 06:07（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：測試改用多軌時間軸
+// 修改摘要：加上剪掉之前的樣子的測試
 // 壞掉的專案檔不能讓時間軸靜靜地壞掉：每一條都對應一種進了 store 才發作、而且離原因很遠的資料。
 import { describe, expect, it } from "vitest";
 import { emptyReport, sanitizeCleanup, sanitizeEffects, sanitizeMarkers, sanitizeTimeline } from "./sanitize";
@@ -38,6 +38,14 @@ describe("sanitizeMarkers", () => {
 describe("sanitizeTimeline", () => {
   const clip = (id: string, inMs: unknown, outMs: unknown, startMs: unknown, more = {}) => ({ id, mediaId: "m", inMs, outMs, startMs, ...more });
   const tl = (main: unknown[], more: unknown[] = [], autoJoin = true) => ({ autoJoin, tracks: [{ id: "main", kind: "main", clips: main }, ...more] });
+
+  it("剪掉之前的樣子留著；壞掉的那幾筆丟掉", () => {
+    const good = { startMs: 1000, endMs: 2000, clips: [clip("a", 0, 5000, 0, { gainDb: -3 })], splits: [1500] };
+    const out = sanitizeTimeline({ ...tl([clip("a", 0, 1000, 0), clip("b", 2000, 5000, 1000)]), removed: [good, { startMs: 5, endMs: 1, clips: [] }, "x", { startMs: 1, endMs: 5, clips: [{}] }] }, emptyReport())!;
+    expect(out.removed).toHaveLength(1);
+    expect(out.removed![0]).toMatchObject({ startMs: 1000, endMs: 2000, splits: [1500], clips: [{ inMs: 0, outMs: 5000, gainDb: -3 }] });
+    expect(sanitizeTimeline(tl([clip("a", 0, 10, 0)]), emptyReport())).not.toHaveProperty("removed");
+  });
 
   it("沒有就是沒有；整份看不懂也回 undefined", () => {
     const r = emptyReport();

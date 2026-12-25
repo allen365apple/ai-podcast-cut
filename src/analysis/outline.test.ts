@@ -1,8 +1,8 @@
-// 最後更新：2026-12-26 00:49（台北時間）
+// 最後更新：2026-12-26 06:07（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：章節大綱的測試
+// 修改摘要：跟著拿掉不用的函式
 import { describe, expect, it } from "vitest";
-import { cutRangeOf, normalizeOutline, numberedLines, outlinePrompt, restoreRangeOf, sentenceText, transcriptKey } from "./outline";
+import { cutRangeOf, normalizeOutline, numberedLines, outlinePrompt, sentenceText, transcriptKey } from "./outline";
 import type { Transcript } from "./types";
 
 /** 第 i 句：i×10 秒開始、講 8 秒（中間停 2 秒），兩個字。 */
@@ -64,13 +64,6 @@ describe("要剪的範圍", () => {
   it("第一塊從檔案開頭剪、最後一塊剪到檔案結尾", () => {
     expect(cutRangeOf(T, 0, 1)).toEqual({ startMs: 0, endMs: 19_750 });
     expect(cutRangeOf(T, 18, 19)).toEqual({ startMs: 178_250, endMs: 205_000 });
-  });
-
-  it("相鄰兩塊都剪掉再放回一塊：只還自己，隔壁那塊照樣剪著", () => {
-    const back = restoreRangeOf(T, 3, 5);
-    expect(back).toEqual({ startMs: 29_750, endMs: 58_250 });
-    expect(back.startMs).toBeGreaterThanOrEqual(cutRangeOf(T, 3, 5).startMs);
-    expect(back.endMs).toBeLessThanOrEqual(cutRangeOf(T, 3, 5).endMs);
   });
 });
 

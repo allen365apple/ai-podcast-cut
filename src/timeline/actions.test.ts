@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 06:07（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增測試
+// 修改摘要：加上章節剪掉再放回來的測試
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const info = vi.fn();
@@ -91,6 +91,64 @@ describe("放回來", () => {
     expect(derivedOf(M).cuts).toHaveLength(1);
     T.toggleWord(M, words[7]);
     expect(rows()[0]).toBe("0-60000@0");
+  });
+
+  describe("章節：放回來要跟剪掉之前一樣", () => {
+    const block = { startMs: 10_000, endMs: 20_000 };
+    const back = (b = block) => T.restoreRange(M, b, { asBefore: true });
+
+    it("裡面的切點、音量都留著；原本就剪掉的不跟著回來", () => {
+      for (const ms of [12_000, 15_000]) (at = ms), T.splitAtPlayhead();
+      sel().setClips([ids()[1]]);
+      T.gainSelected(-6);
+      T.cutRanges(M, [{ startMs: 18_000, endMs: 25_000 }]);
+      const before = rows();
+      T.cutRanges(M, [block]);
+      expect(rows()[0]).toBe("0-10000@0 25000-60000@10000");
+      expect(back()).toBe(true);
+      expect(rows()).toEqual(before);
+      expect(timelineOf(M).tracks[0].clips.map((c) => c.gainDb)).toEqual([undefined, -6, undefined, undefined]);
+    });
+
+    it("切在章節邊界上的刀還在；沒切過的地方不會多一刀", () => {
+      at = 10_000;
+      T.splitAtPlayhead();
+      T.cutRanges(M, [block]);
+      back();
+      expect(rows()[0]).toBe("0-10000@0 10000-60000@10000");
+      expect(timelineOf(M).removed).toBeUndefined();
+    });
+
+    it("兩章都剪掉，各自放回來：先放的不會帶到旁邊那章，都放回來就跟原本一樣", () => {
+      const next = { startMs: 19_900, endMs: 30_000 };
+      T.cutRanges(M, [block]);
+      T.cutRanges(M, [next]);
+      back();
+      expect(rows()[0]).toBe("0-20000@0 30000-60000@20000");
+      back(next);
+      expect(rows()[0]).toBe("0-60000@0");
+    });
+
+    it("先剪小重點再剪整章：放回整章時小重點還是剪著，再放一次小重點就全部回來", () => {
+      const point = { startMs: 12_000, endMs: 14_000 };
+      T.cutRanges(M, [point]);
+      T.cutRanges(M, [block]);
+      back();
+      expect(derivedOf(M).cuts).toMatchObject([point]);
+      T.cutRanges(M, [block]);
+      // 整章剪著的時候直接放回小重點
+      back(point);
+      expect(rows()[0]).toBe("0-10000@0 12000-14000@10000 20000-60000@12000");
+    });
+
+    it("右鍵接點放回來：整個空隙都回來，切點照舊", () => {
+      at = 12_000;
+      T.splitAtPlayhead();
+      T.cutRanges(M, [{ startMs: 18_000, endMs: 25_000 }]);
+      T.cutRanges(M, [block]);
+      T.restoreRange(M, derivedOf(M).cuts[0]);
+      expect(rows()[0]).toBe("0-12000@0 12000-60000@12000");
+    });
   });
 
   it("接順過的只放回一部分：剩下的不再算 AI 接的那一刀", () => {

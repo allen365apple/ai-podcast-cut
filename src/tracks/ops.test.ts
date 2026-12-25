@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 06:07（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：測試改用多軌時間軸
+// 修改摘要：加上剪掉再放回來要一模一樣的測試
 import { describe, expect, it } from "vitest";
 import { clipAtMs, durationOf, endOf, gapAtMs, lenOf, newTimeline, type Clip, type Timeline } from "./model";
 import * as O from "./ops";
@@ -241,6 +241,31 @@ describe("不變的規則", () => {
     expect(new Set(ids).size).toBe(ids.length);
     expect(t.tracks[0].kind).toBe("main");
   };
+  it("照順序剪的錄音：剪掉任何一段再放回來，跟剪之前一模一樣", () => {
+    const look = (t: Timeline) => t.tracks[0].clips.map(({ id: _id, ...x }) => x);
+    for (let n = 0; n < 500; n++) {
+      let t = newTimeline(M, D);
+      for (let i = rnd(6); i > 0; i--) {
+        const x = clipAtMs(t.tracks[0], rnd(durationOf(t)));
+        const at = x ? x.startMs + 100 + rnd(Math.max(1, lenOf(x) - 200)) : 0;
+        if (x) t = O.splitAt(t, at, [x.id]);
+      }
+      for (const x of t.tracks[0].clips) if (rnd(3) === 0) t = O.setClip(t, [x.id], { gainDb: -1 - rnd(9) });
+      for (let i = rnd(3); i > 0; i--) {
+        const a = rnd(D);
+        const r = [{ startMs: a, endMs: Math.min(D, a + 100 + rnd(900)) }];
+        t = O.rememberRemoved(t, O.cutSource(t, M, r), M, r);
+      }
+      const a = rnd(D - 200);
+      const r = { startMs: a, endMs: Math.min(D, a + 100 + rnd(4000)) };
+      const cut = O.rememberRemoved(t, O.cutSource(t, M, [r]), M, [r]);
+      if (cut === t) continue;
+      // 剪完太短的碎屑會一起剪掉，那種情況不要求一格不差
+      const main = t.tracks[0].clips;
+      if (main.some((x) => [r.startMs - x.inMs, x.outMs - r.endMs].some((d) => d > 0 && d < 80))) continue;
+      expect(look(O.restoreSource(cut, M, r, D, true))).toEqual(look(t));
+    }
+  });
   it("一萬次隨機操作", () => {
     let t = newTimeline(M, D);
     const locked = JSON.stringify(t);
@@ -265,8 +290,12 @@ describe("不變的規則", () => {
         case 5: t = O.roll(t, id, rnd(1000) - 500, D); break;
         case 6: t = O.moveClips(t, [id, all[rnd(all.length)]], id, { track, startMs: at }, rnd(4) === 0 && all.length < 40).tl; break;
         case 7: t = O.moveClips(t, [id], id, { track, startMs: at }).tl; break;
-        case 8: t = O.cutSource(t, M, [{ startMs: src, endMs: src + rnd(300) }]); break;
-        case 9: t = O.restoreSource(t, M, { startMs: src, endMs: Math.min(D, src + rnd(3000)) }, D); break;
+        case 8: {
+          const r = [{ startMs: src, endMs: src + 1 + rnd(300) }];
+          t = O.rememberRemoved(t, O.cutSource(t, M, r), M, r);
+          break;
+        }
+        case 9: t = O.restoreSource(t, M, { startMs: src, endMs: Math.min(D, src + rnd(3000)) }, D, rnd(2) === 0); break;
         case 10: t = O.setAutoJoin(t, rnd(2) === 0); break;
         case 11: t = O.cutRange(t, at, at + rnd(200)); break;
         case 12: t = t.tracks.length < 4 ? O.addTrack(t).tl : t; break;

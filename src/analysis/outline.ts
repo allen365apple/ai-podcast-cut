@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 00:49（台北時間）
+// 最後更新：2026-12-26 06:07（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：AI 章節大綱的格式、提示詞與剪除範圍
+// 修改摘要：放回章節用跟剪掉時一樣的範圍
 // 章節大綱：把一集分成幾個大段，每段再分成幾個小重點，剪輯的人可以整塊刪掉。
 //
 // 全部用**句子的索引**定位，不用時間：AI 回時間戳會差個幾秒，切下去就在一句話中間；
@@ -196,11 +196,6 @@ function lead(t: Transcript, i: number): number {
 /** 拿掉第 from 到 to 句要剪的範圍：前後兩句各留自己的呼吸，中間的停頓跟著一起走。 */
 export function cutRangeOf(t: Transcript, from: number, to: number): CutRange {
   return { startMs: Math.round(tail(t, from - 1)), endMs: Math.round(lead(t, to + 1)) };
-}
-
-/** 放回第 from 到 to 句要還的範圍：只還它自己，旁邊還剪著的不動。 */
-export function restoreRangeOf(t: Transcript, from: number, to: number): CutRange {
-  return { startMs: Math.round(lead(t, from)), endMs: Math.round(tail(t, to)) };
 }
 
 /** 第 from 到 to 句真正在講話的範圍（算長度、判斷剪掉多少用）。 */

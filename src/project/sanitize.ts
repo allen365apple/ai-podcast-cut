@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 06:07（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：檢查軌道與片段的資料
+// 修改摘要：存檔多留剪掉之前的樣子
 // 專案檔裡 `analysis` 那一段的防禦性解析。
 //
 // 專案檔會在機器之間複製、被手改、被不同版本寫過。壞掉的時間進了 store，會變成 NaN 一路傳到
@@ -10,7 +10,7 @@ import { CLEANUP_OFF, normalizeCleanup, type CleanupSpec } from "../analysis/cle
 import { ALL_EFFECT_KINDS, FADE_SHAPES, type AudioEffect, type EffectKind, type FadeShape } from "../analysis/effects";
 import type { NoisePrint } from "../analysis/levels";
 import type { Marker } from "../analysis/types";
-import { clipId, trackId, type Clip, type Timeline, type Track } from "../tracks/model";
+import { clipId, trackId, type Clip, type Removed, type Timeline, type Track } from "../tracks/model";
 import { tidy } from "../tracks/ops";
 
 const EFFECT_KINDS: readonly EffectKind[] = ALL_EFFECT_KINDS;
@@ -151,7 +151,14 @@ export function sanitizeTimeline(v: unknown, r: SanitizeReport): Timeline | unde
     else tracks.push(track);
   }
   if (tracks[0]?.kind !== "main") tracks.unshift({ id: id("main", trackId), kind: "main", clips: [] });
-  return tidy({ autoJoin: o.autoJoin !== false, tracks });
+  const removed = (Array.isArray(o.removed) ? o.removed : []).flatMap((x): Removed[] => {
+    const e = rec(x);
+    if (!e || !span(e) || !Array.isArray(e.clips)) return [];
+    const clips = e.clips.map(clip).filter((c): c is Clip => !!c);
+    const splits = (Array.isArray(e.splits) ? e.splits : []).filter(fin);
+    return clips.length ? [{ startMs: e.startMs as number, endMs: e.endMs as number, clips, splits }] : [];
+  });
+  return tidy({ autoJoin: o.autoJoin !== false, tracks, ...(removed.length ? { removed } : {}) });
 }
 
 export function sanitizeCleanup(v: unknown, r: SanitizeReport): CleanupSpec | undefined {

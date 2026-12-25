@@ -1,11 +1,11 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 06:07（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：章節的刪除與放回改用多軌的剪輯
+// 修改摘要：章節放回來時回到剪掉之前的樣子
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, Bot, ChevronDown, ChevronRight, ListTree, MessagesSquare, Play, RefreshCw, Trash2, WandSparkles } from "lucide-react";
 import { coverage, type Cut } from "../analysis/cuts";
 import { joinedSentences, joinSpot } from "../analysis/join";
-import { cutRangeOf, restoreRangeOf, sentenceText, spanOf, transcriptKey, type Outline, type OutlinePart, type OutlinePoint } from "../analysis/outline";
+import { cutRangeOf, sentenceText, spanOf, transcriptKey, type Outline, type OutlinePart, type OutlinePoint } from "../analysis/outline";
 import type { Transcript } from "../analysis/types";
 import { playRange, seekSrc } from "../engine/player";
 import { useT } from "../i18n";
@@ -227,7 +227,7 @@ function Row({
         </span>
       </button>
       {gone ? (
-        <IconButton icon={ArchiveRestore} label={t("放回來")} iconSize={14} box="mt-0.5 h-6 w-6" onClick={() => void restoreRange(mediaId, restoreRangeOf(transcript, block.from, block.to))} />
+        <IconButton icon={ArchiveRestore} label={t("放回來")} iconSize={14} box="mt-0.5 h-6 w-6" onClick={() => void restoreRange(mediaId, cutRangeOf(transcript, block.from, block.to), { asBefore: true })} />
       ) : (
         <IconButton icon={Trash2} label={head ? t("剪掉整段") : t("剪掉")} iconSize={14} box="mt-0.5 h-6 w-6" className="opacity-45 group-hover:opacity-100" onClick={cut} />
       )}

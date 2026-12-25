@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 04:40（台北時間）
+// 最後更新：2026-12-26 06:07（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：時間軸的資料（軌道＋片段）
+// 修改摘要：時間軸多記剪掉之前的樣子
 // 時間軸的資料：好幾條軌道，每條上面放片段。設計見 docs/timeline-v2.md。
 // 時間一律是整數毫秒：48 kHz 下 1 毫秒剛好 48 個 frame，畫面、播放、輸出三邊才不會有進位差。
 import type { CutRange } from "../analysis/cuts";
@@ -36,11 +36,20 @@ export interface Track {
   clips: Clip[];
 }
 
+/** 用字或章節剪掉的一段（來源時間），以及剪掉之前主軌在那裡的樣子。放回來時才能跟原本一樣。 */
+export interface Removed extends CutRange {
+  clips: Clip[];
+  /** 那裡原本就切開、但前後連著的地方。 */
+  splits: number[];
+}
+
 export interface Timeline {
   /** 主軌自動接合：前後永遠相連。 */
   autoJoin: boolean;
   /** 第一條一定是主軌。 */
   tracks: Track[];
+  /** 新的在後面；整段都放回來了就不留。 */
+  removed?: Removed[];
 }
 
 /** 切出來、修出來的片段最短這麼長。 */

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 06:07（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：測試改用多軌時間軸
+// 修改摘要：放回章節改成完全還原
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const claudeStructured = vi.fn();
@@ -9,7 +9,7 @@ vi.mock("../ui", () => ({ toast: { error: vi.fn(), info: vi.fn(), success: vi.fn
 vi.mock("../engine/player", () => ({ heardMs: () => 0, seek: vi.fn(), seekSrc: vi.fn() }));
 
 import { coverage } from "../analysis/cuts";
-import { cutRangeOf, restoreRangeOf, spanOf } from "../analysis/outline";
+import { cutRangeOf, spanOf } from "../analysis/outline";
 import type { Transcript } from "../analysis/types";
 import { useEdits } from "../store/edits";
 import { useJobs } from "../store/jobs";
@@ -61,9 +61,8 @@ describe("runJoin", () => {
   it("接順之後把章節放回來：多剪的那一句跟著回來", async () => {
     claudeStructured.mockResolvedValue({ lastKeep: 18, firstResume: 28, reason: "" });
     await runJoin(M, cuts()[0].id);
-    restoreRange(M, restoreRangeOf(T, 20, 29));
-    // 只剩兩側不到一秒的停頓，沒有任何一句還剪著
-    for (let i = 0; i < 60; i++) expect(coverage(cuts(), spanOf(T, i, i))).toBe(0);
+    restoreRange(M, cutRangeOf(T, 20, 29), { asBefore: true });
+    expect(cuts()).toEqual([]);
   });
 
   it("原本就順、答案不合理、或等的時候這一段被改掉：都不動", async () => {

@@ -1,11 +1,11 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 06:07（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：分軌改成照軌道分
+// 修改摘要：回報完整混音的響度；取消不再當成錯誤
 // 分軌輸出：完整混音一個檔，每條軌各一個檔。
 //
 // 各軌要沿用完整混音那一趟的響度量測。每一軌各自量的話，配樂會被拉到跟人聲一樣大聲，
 // 軌跟軌之間的大小聲就跟剪輯時聽到的不一樣了。
-import type { LoudnormStats } from "../api";
+import type { RenderDone } from "../api";
 import { t } from "../i18n";
 import type { Timeline, Track } from "../tracks/model";
 import { trackName } from "../tracks/names";
@@ -43,16 +43,16 @@ export function stemsOf(tl: Timeline): Stem[] {
   ];
 }
 
-export async function renderStems(mediaId: string, tl: Timeline, opts: RenderOptions, onStep?: (p: StemProgress) => void): Promise<{ label: string; path: string }[]> {
+/** 一個一個輸出。中途失敗或取消就停，回那一個的結果；都成功回完整混音的結果。 */
+export async function renderStems(mediaId: string, tl: Timeline, opts: RenderOptions, onStep?: (p: StemProgress) => void): Promise<{ done: RenderDone; labels: string[] }> {
   const stems = stemsOf(tl);
-  const out: { label: string; path: string }[] = [];
-  let measured: LoudnormStats | null = null;
+  let mix: RenderDone | null = null;
   for (const [index, s] of stems.entries()) {
     onStep?.({ label: s.label, index, total: stems.length });
-    const done = await runRender(mediaId, { ...opts, outPath: withSuffix(opts.outPath, s.suffix), only: s.only, loudnormMeasured: measured });
-    if (!done.ok || !done.out_path) throw new Error(done.error ?? t("輸出失敗"));
-    measured ??= done.measured ?? null;
-    out.push({ label: s.label, path: done.out_path });
+    const done = await runRender(mediaId, { ...opts, outPath: withSuffix(opts.outPath, s.suffix), only: s.only, loudnormMeasured: mix?.measured ?? null });
+    if (!done.ok) return { done, labels: [] };
+    mix ??= done;
   }
-  return out;
+  if (!mix) throw new Error(t("沒有可以輸出的聲音"));
+  return { done: mix, labels: stems.map((s) => s.label) };
 }

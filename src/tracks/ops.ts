@@ -1,10 +1,10 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 06:07（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：貼上改成從播放線切開插進去
+// 修改摘要：放回來時還原切點、音量與更早剪掉的地方
 // 時間軸能做的事，一律是「舊的進、新的出」：不碰 store、不改原本的物件，沒有變化就回同一個物件。
 // 鎖住的軌道在這一層就動不了，介面只負責講原因。
 import type { CutRange } from "../analysis/cuts";
-import { clipAtMs, clipId, continuous, endOf, findClip, lastStartingBy, lenOf, MIN_CLIP_MS, trackEnd, trackId, type Clip, type Timeline, type Track } from "./model";
+import { clipAtMs, clipId, continuous, endOf, findClip, lastStartingBy, lenOf, MIN_CLIP_MS, trackEnd, trackId, type Clip, type Removed, type Timeline, type Track } from "./model";
 
 const byStart = (a: Clip, b: Clip) => a.startMs - b.startMs || a.inMs - b.inMs;
 
@@ -268,32 +268,85 @@ export function holesOf(tl: Timeline, mediaId: string, durationMs: number): CutR
   return out;
 }
 
+const hits = (a: CutRange, b: CutRange) => a.startMs < b.endMs && a.endMs > b.startMs;
+const srcOf = (c: Clip): CutRange => ({ startMs: c.inMs, endMs: c.outMs });
+
+/** 還有一部分沒放回來的才留著。 */
+function pruneRemoved(tl: Timeline, mediaId: string): Timeline {
+  if (!tl.removed) return tl;
+  const holes = holesOf(tl, mediaId, Infinity);
+  const left = tl.removed.filter((e) => e.clips[0].mediaId !== mediaId || holes.some((h) => hits(h, e)));
+  if (left.length === tl.removed.length) return tl;
+  const { removed: _old, ...rest } = tl;
+  return left.length ? { ...rest, removed: left } : rest;
+}
+
+/** 記下 ranges 剪掉之前的樣子。before、after 是剪之前與之後的時間軸。 */
+export function rememberRemoved(before: Timeline, after: Timeline, mediaId: string, ranges: readonly CutRange[]): Timeline {
+  if (after === before) return after;
+  const mine = before.tracks[0].clips.filter((c) => c.mediaId === mediaId);
+  const ins = new Set(mine.map((c) => c.inMs));
+  const added = ranges.flatMap((x): Removed[] => {
+    const r = { startMs: Math.round(x.startMs), endMs: Math.round(x.endMs) };
+    const clips = mine.filter((c) => hits(srcOf(c), r));
+    return clips.length ? [{ ...r, clips, splits: mine.map((c) => c.outMs).filter((ms) => ms >= r.startMs && ms <= r.endMs && ins.has(ms)) }] : [];
+  });
+  return added.length ? pruneRemoved({ ...after, removed: [...(after.removed ?? []), ...added] }, mediaId) : after;
+}
+
 /** 放回來時剩下不到這麼長的空隙，乾脆整個放回來。 */
 const MIN_HOLE_MS = 20;
 
+type Piece = Omit<Clip, "id" | "startMs">;
+
+/** hole 放回來是哪幾塊：剪掉之前有記錄的照原樣，其他的補一段普通的（only 就不補）。 */
+function piecesFor(hole: CutRange, mediaId: string, from: readonly Removed[], only: boolean): Piece[] {
+  let left = [hole];
+  const out: Piece[] = [];
+  for (const c of from.flatMap((e) => e.clips)) {
+    left = left.flatMap((x) => {
+      if (!hits(srcOf(c), x)) return [x];
+      const inMs = Math.max(c.inMs, x.startMs);
+      const outMs = Math.min(c.outMs, x.endMs);
+      const { id: _id, startMs: _at, fadeInMs, fadeOutMs, join, ...rest } = c;
+      const head = inMs === c.inMs;
+      out.push({ ...rest, inMs, outMs, ...(fadeInMs && head ? { fadeInMs } : {}), ...(join && head ? { join } : {}), ...(fadeOutMs && outMs === c.outMs ? { fadeOutMs } : {}) });
+      return [{ startMs: x.startMs, endMs: inMs }, { startMs: outMs, endMs: x.endMs }].filter((y) => y.endMs > y.startMs);
+    });
+  }
+  if (!only) out.push(...left.map((x) => ({ mediaId, inMs: x.startMs, outMs: x.endMs })));
+  return out.sort((a, b) => a.inMs - b.inMs);
+}
+
 /**
  * 把來源的一段放回主軌：接在原本就在它前面的那段內容後面。
- * 跟前後接得起來就併成同一段。
+ * 跟前後接得起來就併成同一段，原本就切開的地方照樣切開。
+ * asBefore：只回到剪掉那一刻之前的樣子，更早就剪掉的不跟著回來。
  */
-export function restoreSource(tl: Timeline, mediaId: string, range: CutRange, durationMs: number): Timeline {
+export function restoreSource(tl: Timeline, mediaId: string, range: CutRange, durationMs: number, asBefore = false): Timeline {
   const main = tl.tracks[0];
   if (main.locked) return tl;
-  let clips = main.clips.slice();
-  let done = false;
+  const holes: CutRange[] = [];
   for (const h of holesOf(tl, mediaId, durationMs)) {
     let a = Math.max(h.startMs, Math.round(range.startMs));
     let b = Math.min(h.endMs, Math.round(range.endMs));
     if (b <= a) continue;
     if (a - h.startMs < MIN_HOLE_MS) a = h.startMs;
     if (h.endMs - b < MIN_HOLE_MS) b = h.endMs;
-    done = true;
-    clips = insertSource(clips, mediaId, a, b);
+    holes.push({ startMs: a, endMs: b });
   }
-  if (!done) return tl;
-  return rippled(tl, tidy({ ...tl, tracks: tl.tracks.map((t, i) => (i ? t : { ...t, clips })) }));
+  if (!holes.length) return tl;
+  const near = (tl.removed ?? []).filter((e) => e.clips[0].mediaId === mediaId && holes.some((h) => hits(h, e))).reverse();
+  const last = asBefore ? near.find((e) => e.startMs <= range.startMs && e.endMs >= range.endMs && e.clips.some((c) => holes.some((h) => hits(h, srcOf(c))))) : undefined;
+  const splits = new Set(near.flatMap((e) => e.splits));
+  let clips = main.clips.slice();
+  for (const h of holes) for (const p of piecesFor(h, mediaId, last ? [last] : near, !!last)) clips = insertSource(clips, p, splits);
+  const next = rippled(tl, tidy({ ...tl, tracks: tl.tracks.map((t, i) => (i ? t : { ...t, clips })) }));
+  return pruneRemoved(next, mediaId);
 }
 
-function insertSource(clips: Clip[], mediaId: string, inMs: number, outMs: number): Clip[] {
+function insertSource(clips: Clip[], piece: Piece, splits: ReadonlySet<number>): Clip[] {
+  const { mediaId, inMs, outMs } = piece;
   // 前面最近的內容；都沒有就放在後面最近的內容之前
   let prev = -1;
   let next = -1;
@@ -305,8 +358,9 @@ function insertSource(clips: Clip[], mediaId: string, inMs: number, outMs: numbe
   const at = prev >= 0 ? prev + 1 : next >= 0 ? next : clips.length;
   const startMs = prev >= 0 ? endOf(clips[prev]) : next >= 0 ? clips[next].startMs : trackEnd({ clips });
   const len = outMs - inMs;
-  const out = [...clips.slice(0, at), { id: clipId(), mediaId, inMs, outMs, startMs }, ...clips.slice(at).map((c) => ({ ...c, startMs: c.startMs + len }))];
-  return mergeAt(mergeAt(out, at), at - 1);
+  let out = [...clips.slice(0, at), { ...piece, id: clipId(), startMs }, ...clips.slice(at).map((c) => ({ ...c, startMs: c.startMs + len }))];
+  if (!splits.has(outMs)) out = mergeAt(out, at);
+  return splits.has(inMs) ? out : mergeAt(out, at - 1);
 }
 
 /** 第 i 段跟下一段接得起來就併成一段。 */

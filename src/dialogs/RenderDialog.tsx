@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 06:07（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：改用多軌時間軸的資料
+// 修改摘要：分軌輸出完也顯示響度與峰值
 import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, FileMusic, FolderOpen, Play, Scissors } from "lucide-react";
 import { api, errMessage, type RenderDone, type RenderProgress } from "../api";
@@ -134,17 +134,13 @@ export default function RenderDialog({
     pause();
     try {
       const base = { format, outPath: outPath.trim(), leveling, targetLufs: target, rangeMs: range, preserveDynamics };
-      if (stems && canSplit) {
-        const files = await renderStems(mediaId, d.tl, base, setStemStep);
-        setStemStep(null);
-        toast.success(t("分軌輸出完成：{files}", { files: files.map((f) => f.label).join("、") }));
-        setDone({ job_id: "", ok: true, out_path: files[0].path, error: null, input_lufs: null, output_lufs: null, output_tp: null, elapsed_ms: 0 });
-      } else {
-        const r = await runRender(mediaId, base, setProgress);
-        setDone(r);
-        if (r.ok) toast.success(t("輸出完成：{lufs} LUFS", { lufs: r.output_lufs?.toFixed(1) ?? "?" }));
-        else if (r.error !== "已取消") toast.error(r.error ?? t("輸出失敗"));
-      }
+      const split = stems && canSplit ? await renderStems(mediaId, d.tl, base, setStemStep) : null;
+      const r = split?.done ?? (await runRender(mediaId, base, setProgress));
+      setDone(r);
+      if (!r.ok) {
+        if (r.error !== "已取消") toast.error(r.error ?? t("輸出失敗"));
+      } else if (split) toast.success(t("分軌輸出完成：{files}", { files: split.labels.join("、") }));
+      else toast.success(t("輸出完成：{lufs} LUFS", { lufs: r.output_lufs?.toFixed(1) ?? "?" }));
     } catch (e) {
       toast.error(errMessage(e));
     } finally {

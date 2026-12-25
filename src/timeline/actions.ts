@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 06:07（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：時間軸上每一個動作都集中在這裡
+// 修改摘要：剪掉時記下原本的樣子，放回來才會一樣
 // 在時間軸上做的每一件事：剪、切、修、搬、貼、音量、接點、標記。
 // 直接操作 store，滑鼠、快捷鍵、選單、逐字稿、章節共用。鎖住的軌道動不了時講一聲。
 import { baseOf, coverage, cutWordIds, wordCut, wordRestore, type Cut, type CutRange } from "../analysis/cuts";
@@ -49,7 +49,7 @@ const withoutJoin = (tl: Timeline, which: (c: Clip) => boolean): Timeline => ({
 
 /** 剪掉主錄音的幾段（來源時間），後面自動接上。本來就都剪掉了回 false。 */
 export function cutRanges(mediaId: string, ranges: readonly CutRange[], label = "剪掉"): boolean {
-  const done = editTimeline(mediaId, label, (tl) => ops.cutSource(tl, mediaId, ranges, hasWordIn(mediaId)));
+  const done = editTimeline(mediaId, label, (tl) => ops.rememberRemoved(tl, ops.cutSource(tl, mediaId, ranges, hasWordIn(mediaId)), mediaId, ranges));
   if (!done && timelineOf(mediaId).tracks[0].locked) toast.info(t(LOCKED));
   return done;
 }
@@ -57,8 +57,11 @@ export function cutRanges(mediaId: string, ranges: readonly CutRange[], label = 
 /** 剪掉幾個字：前後的停頓一起處理乾淨。 */
 export const cutWords = (mediaId: string, range: CutRange): boolean => cutRanges(mediaId, [wordCut(transcriptOf(mediaId), derivedOf(mediaId).cuts, range)]);
 
-/** 把主錄音的一段放回來。那裡沒有剪過回 false。 */
-export function restoreRange(mediaId: string, range: CutRange, words = false): boolean {
+/**
+ * 把主錄音的一段放回來。那裡沒有剪過回 false。
+ * asBefore：只回到剪掉它之前的樣子，更早就剪掉的不跟著回來（章節用；range 要跟當初剪的一樣）。
+ */
+export function restoreRange(mediaId: string, range: CutRange, { words = false, asBefore = false }: { words?: boolean; asBefore?: boolean } = {}): boolean {
   const { cuts } = derivedOf(mediaId);
   const r = words ? wordRestore(transcriptOf(mediaId), cuts, range) : range;
   const hits = (x: CutRange) => x.startMs < r.endMs && x.endMs > r.startMs;
@@ -67,7 +70,7 @@ export function restoreRange(mediaId: string, range: CutRange, words = false): b
   const extra = joined.filter((c) => hits(baseOf(c))).flatMap((c) => [{ startMs: c.startMs, endMs: Math.min(c.endMs, baseOf(c).startMs) }, { startMs: Math.max(c.startMs, baseOf(c).endMs), endMs: c.endMs }]);
   const ends = new Set(joined.map((c) => c.endMs));
   const done = editTimeline(mediaId, "放回來", (tl) => {
-    const next = [r, ...extra.filter((x) => x.endMs > x.startMs)].reduce((x, y) => ops.restoreSource(x, mediaId, y, sourceMs(mediaId)), tl);
+    const next = extra.filter((x) => x.endMs > x.startMs).reduce((x, y) => ops.restoreSource(x, mediaId, y, sourceMs(mediaId)), ops.restoreSource(tl, mediaId, r, sourceMs(mediaId), asBefore));
     // 剩下還剪著的已經不是 AI 接的那一刀
     return next === tl || !ends.size ? next : withoutJoin(next, (c) => c.mediaId === mediaId && ends.has(c.inMs));
   });
@@ -150,7 +153,7 @@ export function restoreSelected(): boolean {
   const id = active();
   const words = !!sel().words;
   if (!id) return false;
-  const done = selectedSource().reduce((d, r) => restoreRange(id, r, words) || d, false);
+  const done = selectedSource().reduce((d, r) => restoreRange(id, r, { words }) || d, false);
   if (done) sel().clearSelection();
   return done;
 }
