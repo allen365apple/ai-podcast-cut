@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 00:39（台北時間）
+// 最後更新：2026-12-26 00:58（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：固定用同一種介面
+// 修改摘要：章節面板預設打開，收合另外記
 // 介面外觀狀態（右側欄分頁 / 寬度 / 密度）。存 localStorage —— 這些是「習慣」，
 // 不是專案內容，不該進專案檔、也不該跟著檔案走。
 import { create } from "zustand";
@@ -61,8 +61,10 @@ export function parsePersisted(raw: string | null): Persisted {
 
 function load(): Persisted {
   try {
-    // 只剩一種介面，切換鈕也拿掉了：以前存成簡易的人不能被留在回不來的畫面
-    return { ...parsePersisted(localStorage.getItem(KEY)), mode: "pro" };
+    const raw = localStorage.getItem(KEY);
+    // 只剩一種介面，切換鈕也拿掉了：以前存成簡易的人不能被留在回不來的畫面。
+    // 右側以前是別的面板，收起來過的人也要看得到新的章節面板，所以另外記
+    return { ...parsePersisted(raw), mode: "pro", railOpen: (JSON.parse(raw ?? "{}") as { chaptersOpen?: boolean }).chaptersOpen !== false };
   } catch {
     return DEFAULTS;
   }
@@ -70,7 +72,7 @@ function load(): Persisted {
 
 function save(p: Persisted) {
   try {
-    localStorage.setItem(KEY, JSON.stringify(p));
+    localStorage.setItem(KEY, JSON.stringify({ ...p, chaptersOpen: p.railOpen }));
   } catch {
     /* 私密視窗 / 停用儲存 */
   }

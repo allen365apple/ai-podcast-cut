@@ -1,4 +1,4 @@
-// 最後更新：2026-12-26 00:49（台北時間）
+// 最後更新：2026-12-26 00:58（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：新增：分析章節的流程測試
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -66,6 +66,13 @@ describe("runOutline", () => {
     await b;
     expect(useOutline.getState().byMedia[M]).toBeUndefined();
     expect(last().status).toBe("canceled");
+  });
+
+  it("自己跑的那一次：同一份逐字稿已經分過就不再問", async () => {
+    claudeStructured.mockResolvedValue(answer);
+    await runOutline(M, { auto: true });
+    await runOutline(M, { auto: true });
+    expect(claudeStructured).toHaveBeenCalledTimes(1);
   });
 
   it("自己跑的那一次：沒有裝 AI 就安靜跳過", async () => {

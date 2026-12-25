@@ -1,13 +1,13 @@
-// 最後更新：2026-12-26 00:49（台北時間）
+// 最後更新：2026-12-26 00:58（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：請 AI 分析章節
+// 修改摘要：同一份逐字稿分過就不自動重分
 // 分析章節：把整份逐字稿交給 AI，要回大段與小重點。
 import { api, errMessage } from "../api";
 import { outputLanguageLine } from "../analysis/lang";
 import { normalizeOutline, OUTLINE_SCHEMA, OUTLINE_SYSTEM, outlinePrompt, transcriptKey } from "../analysis/outline";
 import { aiOutputLanguage, t } from "../i18n";
 import { newJobId, useJobs } from "../store/jobs";
-import { useOutline } from "../store/outline";
+import { outlineOf, useOutline } from "../store/outline";
 import { agentBackend, primaryModel, useSettings } from "../store/settings";
 import { useTranscript } from "../store/transcript";
 import { toast } from "../ui";
@@ -34,7 +34,8 @@ function noAi(): boolean {
 export async function runOutline(mediaId: string, opts: { auto?: boolean } = {}): Promise<void> {
   const tr = useTranscript.getState().byMedia[mediaId];
   if (!tr?.sentences.length || running.has(mediaId)) return;
-  if (opts.auto && noAi()) return;
+  // 同一份逐字稿已經分過就不再自動重分：花額度，邊界也會跟已經剪掉的對不上
+  if (opts.auto && (noAi() || outlineOf(mediaId))) return;
   running.add(mediaId);
   const id = newJobId();
   const { upsert } = useJobs.getState();
