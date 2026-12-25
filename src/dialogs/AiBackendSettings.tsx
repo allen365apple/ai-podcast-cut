@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 01:23（台北時間）
+// 最後更新：2026-12-26 01:32（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：只問用哪個 AI、能不能用；加上 Gemini 與它的模型；API 設定縮成服務、金鑰、模型
+// 修改摘要：ChatGPT 也可以選模型
 // 選 AI：工具列的小選單與設定畫面共用這一份。
 //
 // 前三個用各自的訂閱登入（本機裝的官方程式），最後一個是自己貼 API 金鑰。
@@ -33,6 +33,14 @@ const CLAUDE_MODELS = [
   { value: "opus", label: "Opus", title: "最仔細，比較慢" },
   { value: "sonnet", label: "Sonnet", title: "一般用這個" },
   { value: "haiku", label: "Haiku", title: "最快" },
+];
+
+/** 空白＝照 codex 自己的設定，所以方案沒有這幾個模型的人也一定有得用。 */
+const CHATGPT_MODELS = [
+  { value: "", label: "預設", title: "跟你在 Codex 裡設定的一樣" },
+  { value: "gpt-6.3-astra", label: "Astra", title: "最聰明，額度用得比較快" },
+  { value: "gpt-6.2-sol", label: "Sol", title: "一般用這個" },
+  { value: "gpt-6-luna", label: "Luna", title: "最快、最省額度" },
 ];
 
 /** 名稱照 Google 的；同一集實測分別約 40 秒、100 秒、450 秒。 */
@@ -87,6 +95,14 @@ export default function AiBackendSettings() {
   const cli = SUBSCRIPTIONS.find((x) => x.id === backend);
   const cliState = cli ? aiState(cli.id, states) : null;
   const command = cliState === "missing" ? cli!.install : cliState === "login" ? cli!.login : null;
+  const picker =
+    backend === "claude"
+      ? { options: CLAUDE_MODELS, value: s.claude_model || "sonnet", save: (v: string) => void save({ claude_model: v }) }
+      : backend === "codex"
+        ? { options: CHATGPT_MODELS, value: s.codex_model ?? "", save: (v: string) => void save({ codex_model: v }) }
+        : backend === "antigravity"
+          ? { options: GEMINI_MODELS, value: s.gemini_model ?? "", save: (v: string) => void save({ gemini_model: v }) }
+          : null;
   const apiKind: LlmBackend = isApiBackendId(backend) ? backend : "openai-api";
 
   return (
@@ -107,12 +123,8 @@ export default function AiBackendSettings() {
         <Row name={t("API 金鑰")} hint={t("沒有訂閱才需要，用多少付多少")} state={aiState(apiKind, states)} active={isApiBackendId(backend)} onPick={() => void save({ agent_backend: apiKind })} />
       </div>
 
-      {backend === "claude" && cliState === "ready" && (
-        <Segmented full ariaLabel={t("模型")} value={s.claude_model || "sonnet"} onChange={(v) => void save({ claude_model: v })} options={CLAUDE_MODELS.map((m) => ({ ...m, title: t(m.title) }))} />
-      )}
-
-      {backend === "antigravity" && cliState === "ready" && (
-        <Segmented full ariaLabel={t("模型")} value={s.gemini_model ?? ""} onChange={(v) => void save({ gemini_model: v })} options={GEMINI_MODELS.map((m) => ({ ...m, title: t(m.title) }))} />
+      {picker && cliState === "ready" && (
+        <Segmented full tight ariaLabel={t("模型")} value={picker.value} onChange={picker.save} options={picker.options.map((m) => ({ ...m, label: t(m.label), title: t(m.title) }))} />
       )}
 
       {command && (

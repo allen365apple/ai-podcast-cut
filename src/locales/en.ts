@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 01:21（台北時間）
+// 最後更新：2026-12-26 01:32（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補上 AI 選單與設定的翻譯
+// 修改摘要：補上 ChatGPT 模型的翻譯
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2027,6 +2027,9 @@ const en: Catalog = {
   "最快，一般用這個": "Fastest, the usual choice",
   "想得比較久，一集約兩分鐘": "Thinks longer, about two minutes per episode",
   "想得最久，一集要七八分鐘": "Thinks longest, seven or eight minutes per episode",
+  "跟你在 Codex 裡設定的一樣": "Same as your Codex setting",
+  "最聰明，額度用得比較快": "Smartest, uses your quota faster",
+  "最快、最省額度": "Fastest and lightest on quota",
 };
 
 

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 01:23（台北時間）
+// 最後更新：2026-12-26 01:32（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上 Gemini（Antigravity）、它的模型與統一的 AI 狀態
+// 修改摘要：ChatGPT 也可以選模型
 import { create } from "zustand";
 import { setFillerRules } from "../analysis/lexicon";
 import { setPromptOverrides } from "../analysis/prompts";
@@ -10,6 +10,7 @@ import { isApiBackendId, LLM_BACKENDS } from "../llm/presets";
 export const DEFAULT_SETTINGS: AppSettings = {
   ffmpeg_path: null,
   claude_model: "sonnet",
+  codex_model: "",
   gemini_model: "",
   agent_backend: "claude",
   llm_anthropic_base_url: "https://api.anthropic.com",
@@ -163,13 +164,13 @@ export function isApiBackend(backend = agentBackend()): boolean {
 /**
  * 判讀 / 助手 / 節目筆記用的模型。
  *
- * API 供應商回 `null`：模型名存在後端設定裡（`llm_*_model`），把 claude 的別名
- * （sonnet / haiku）餵給 OpenAI 端點只會換得一個 404。codex 也一樣：模型寫在它自己的
- * config.toml，硬塞 "sonnet" 進去它會說沒有這個模型，每一次呼叫都失敗。
+ * 回 `null` = 不指定，讓那個程式用它自己的設定。模型名各家不通用：把 claude 的 "sonnet"
+ * 塞給 codex 或 OpenAI 端點，它會說沒有這個模型，每一次呼叫都失敗。
  */
 export function primaryModel(): string | null {
   const s = useSettings.getState().s;
   if (s.agent_backend === "antigravity") return s.gemini_model || null;
+  if (s.agent_backend === "codex") return s.codex_model || null;
   if ((s.agent_backend || "claude") !== "claude") return null;
   return s.claude_model || "sonnet";
 }

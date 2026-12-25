@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 01:23（台北時間）
+// 最後更新：2026-12-26 01:32（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增 agyDetect 與 gemini_model
+// 修改摘要：新增 codex_model
 import { invoke } from "@tauri-apps/api/core";
 import type { RenderFxRegion, RenderRangeFx } from "./analysis/fx/regions";
 import type { RenderFormat } from "./analysis/formats";
@@ -10,6 +10,8 @@ import type { RenderFormat } from "./analysis/formats";
 export interface AppSettings {
   ffmpeg_path: string | null;
   claude_model: string;
+  /** ChatGPT 訂閱用哪個模型；空＝照 codex 自己的設定。 */
+  codex_model: string;
   /** Gemini 訂閱用哪個模型；空＝預設（最快的）。 */
   gemini_model: string;
   /** AI 後端："claude" / "codex" / "antigravity"（本機 CLI）或 "anthropic-api" / "openai-api"（HTTP 相容端點）。 */
