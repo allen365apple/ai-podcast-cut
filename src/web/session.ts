@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:12（台北時間）
+// 最後更新：2026-12-26 00:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增瀏覽器版的自動暫存與接續
+// 修改摘要：已經交棒給另一頁的分頁，關掉時不再詢問
 
 // 瀏覽器的分頁隨時可能被重新整理或關掉，所以瀏覽器版不等使用者按存檔：
 // 一開檔就在設定資料夾建一份暫存專案，之後走原本的自動儲存。使用者按 Ctrl+S 才問要存成哪個檔。
@@ -8,7 +8,7 @@ import { api } from "../api";
 import { enrichAnalysis } from "../pipeline/persist";
 import { useJobs } from "../store/jobs";
 import { isSaving, useProject } from "../store/project";
-import { isWeb } from "./env";
+import { isWeb, useWebLink } from "./env";
 
 const LAST_KEY = "aicut:web:last";
 /** 媒體 id → 最近一次剪它的專案檔（暫存或正式的都算）。 */
@@ -90,6 +90,7 @@ export function installWebSession(): () => void {
     if (!s.path && s.media.length && s.dirty) void createDraft().catch(() => {});
   });
   const onLeave = (e: BeforeUnloadEvent) => {
+    if (useWebLink.getState().state === "replaced") return; // 後端已經不收這一頁的東西
     const busy = useJobs.getState().jobs.some((j) => j.status === "running" || j.status === "queued");
     if (useProject.getState().dirty || isSaving() || busy) e.preventDefault();
   };

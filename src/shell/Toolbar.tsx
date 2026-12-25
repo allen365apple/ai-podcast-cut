@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:40（台北時間）
+// 最後更新：2026-12-26 00:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：只留圖示，名稱與快捷鍵放到提示框；選單與模型狀態併進同一排
+// 修改摘要：右上角加上獨立視窗 / 瀏覽器分頁切換鈕
 import { commandLabel } from "../commands/menuModel";
 import { command, runCommand, useCommandTick } from "../commands/registry";
 import { formatShortcut } from "../commands/shortcut";
@@ -72,6 +72,7 @@ export default function Toolbar() {
         </span>
       ))}
       <span className="ml-auto flex items-center gap-1.5">
+        {button("view.webWindow")}
         <ModelMenu side="bottom" onOpenSettings={() => openSettings(null)} />
         {button("file.export", true)}
       </span>

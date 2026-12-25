@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 23:11（台北時間）
+// 最後更新：2026-12-26 00:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：更新平台響度預設的翻譯
+// 修改摘要：加上視窗切換的翻譯
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -1843,6 +1843,11 @@ const en: Catalog = {
   "已自動暫存（按 Ctrl+S 存成專案檔）": "Auto-kept (Ctrl+S to save as a project file)",
   "介面更新了": "The interface was updated",
   "重新整理": "Reload",
+  "改用獨立視窗": "Switch to standalone window",
+  "改回瀏覽器分頁": "Back to browser tab",
+  "視窗": "Window",
+  "等目前的工作做完再切換": "Wait for the current job to finish before switching",
+  "還沒存好，請再按一次": "Still saving, please try again",
   "已經在另一個分頁打開": "Already open in another tab",
   "改在這一頁剪": "Edit here instead",
   "同一時間只能在一個分頁剪輯，免得兩邊互相蓋掉。這一頁可以直接關掉。": "Only one tab can edit at a time, so the two don't overwrite each other. You can close this one.",

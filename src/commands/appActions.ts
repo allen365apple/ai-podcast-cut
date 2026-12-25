@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:20（台北時間）
+// 最後更新：2026-12-26 00:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增選取播放線所在那一段
+// 修改摘要：新增切換獨立視窗 / 瀏覽器分頁
 import { api, errMessage } from "../api";
 import { MEDIA_EXTENSIONS } from "../brand";
 import { nextSpeakerChange, speakerAtMs } from "../analysis/speakers";
@@ -29,6 +29,7 @@ import { bladeAtPlayhead, currentEdl, cutToEditPoint, liftSelection, seamsOfEdl,
 import { pickOpenFile, pickSaveFile, toast, uiConfirm } from "../ui";
 import { isWeb } from "../web/env";
 import { earlierProject, isDraftPath } from "../web/session";
+import { switchWindow } from "../web/window";
 
 /**
  * App 層的動作：從 App.tsx 的 closure 搬出來的 module 函式。
@@ -90,6 +91,15 @@ export async function loadProject(path: string): Promise<void> {
       useDecisions.getState().clear(m.id);
     }
   });
+}
+
+/** 瀏覽器版：一般分頁與獨立視窗互換。 */
+export async function switchWebWindow(): Promise<void> {
+  try {
+    if (!(await switchWindow(flushProject))) toast.error(t("還沒存好，請再按一次"));
+  } catch (e) {
+    toast.error(errMessage(e));
+  }
 }
 
 export async function newProject(): Promise<void> {

@@ -1,4 +1,8 @@
+// 最後更新：2026-12-26 00:06（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：新增「沒有工作在跑」的條件，工作開始與結束時更新按鈕
 import { useDecisions } from "../store/decisions";
+import { useJobs } from "../store/jobs";
 import { useProject } from "../store/project";
 import { useSettings } from "../store/settings";
 import { useTimeline } from "../store/timeline";
@@ -66,12 +70,21 @@ export function needsClaude(): Enabled {
   return c && !c.installed ? { ok: false, why: "需要安裝並登入 Claude Code CLI" } : OK;
 }
 
+const busy = (jobs: { status: string }[]) => jobs.some((j) => j.status === "running" || j.status === "queued");
+
+/** 分析與輸出是這一頁在跑的，換頁會中斷。 */
+export const needsIdle = (): Enabled => (busy(useJobs.getState().jobs) ? { ok: false, why: "等目前的工作做完再切換" } : OK);
+
 /** enabled() 讀的東西一變就 bump；只挑會影響「能不能做」的欄位，播放線不算。 */
 let installed = false;
 export function installCommandReactivity(): () => void {
   if (installed) return () => {};
   installed = true;
   const uns = [
+    // 進度每秒都在變，只有「開始」和「都做完」才需要更新
+    useJobs.subscribe((s, p) => {
+      if (s.jobs !== p.jobs && busy(s.jobs) !== busy(p.jobs)) bumpCommandTick();
+    }),
     useProject.subscribe((s, p) => {
       if (s.activeMediaId !== p.activeMediaId || s.media !== p.media || s.dirty !== p.dirty || s.path !== p.path) bumpCommandTick();
     }),

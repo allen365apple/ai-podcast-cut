@@ -1,9 +1,11 @@
-// 最後更新：2026-12-25 23:59（台北時間）
+// 最後更新：2026-12-26 00:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：剪掉播放線前後改用 ⌘[ 與 ⌘]，瀏覽器分頁裡也收得到
+// 修改摘要：瀏覽器版新增切換獨立視窗的指令
 import {
   ArrowLeftToLine,
   ArrowRightToLine,
+  AppWindow,
+  PanelTop,
   AudioLines,
   BookMarked,
   ClipboardCheck,
@@ -82,10 +84,11 @@ import { useHighlights } from "../store/highlights";
 import { keepOnlySelection } from "../timeline/selectionActions";
 import { stepEditPoint } from "../timeline/trimActions";
 import { toast } from "../ui";
+import { canSwitchWindow, isAppWindow } from "../web/window";
 import { t } from "../i18n";
 import * as A from "./appActions";
 import { withUndoToast } from "./undoToast";
-import { activeId, needsAnalysis, needsAnyMedia, needsClaude, needsHistory, needsMedia, needsNotAnalyzing, needsSelectedCandidate, needsSelection, needsTwoMedia } from "./guards";
+import { activeId, needsAnalysis, needsAnyMedia, needsClaude, needsHistory, needsIdle, needsMedia, needsNotAnalyzing, needsSelectedCandidate, needsSelection, needsTwoMedia } from "./guards";
 import { OK } from "./registry";
 import type { Command, Enabled } from "./types";
 
@@ -345,6 +348,21 @@ export const CORE_COMMANDS: Command[] = [
   { id: "view.zoomIn", title: "放大", group: "view", section: "縮放", icon: ZoomIn, shortcuts: ["Ctrl+=", "Ctrl+Shift+="], simple: true, enabled: needsMedia, run: () => useTimeline.getState().zoomBy(1.25) },
   { id: "view.zoomOut", title: "縮小", group: "view", section: "縮放", icon: ZoomOut, shortcuts: ["Ctrl+-"], simple: true, enabled: needsMedia, run: () => useTimeline.getState().zoomBy(0.8) },
   { id: "view.zoomFit", title: "整段適配", group: "view", section: "縮放", icon: ZoomOut, shortcuts: ["Ctrl+0", "Shift+Z"], simple: true, enabled: needsMedia, run: () => useTimeline.getState().fit() },
+  ...(canSwitchWindow()
+    ? [
+        {
+          id: "view.webWindow",
+          title: isAppWindow() ? "改回瀏覽器分頁" : "改用獨立視窗",
+          group: "view",
+          section: "視窗",
+          icon: isAppWindow() ? PanelTop : AppWindow,
+          keywords: ["window", "tab", "browser"],
+          simple: true,
+          enabled: needsIdle,
+          run: () => A.switchWebWindow(),
+        } satisfies Command,
+      ]
+    : []),
   ...RAIL_TABS.map<Command>((x) => ({
     id: `view.rail.${x.id}`,
     title: x.title,

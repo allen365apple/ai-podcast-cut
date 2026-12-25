@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 23:59（台北時間）
+// 最後更新：2026-12-26 00:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：改用瀏覽器的一般分頁開啟
+// 修改摘要：改用一般分頁開啟；可以切換成獨立視窗
 
 //! 瀏覽器版：同一個後端，介面改在使用者自己的瀏覽器裡開（`http://localhost:5480`）。
 //!
@@ -98,6 +98,36 @@ pub fn open_page(port: u16) {
         return;
     }
     crate::proc::open_url(&page_url(port));
+}
+
+/// 獨立視窗的網址記號：介面靠它知道自己在哪一種視窗（src/web/window.ts）。
+const WINDOW_QUERY: &str = "?window";
+
+/// 介面回報的瀏覽器 → bundle id。只認得能用 `--app` 開獨立視窗的這幾個。
+fn app_browser(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "edge" => "com.microsoft.edgemac",
+        "chrome" => "com.google.Chrome",
+        "brave" => "com.brave.Browser",
+        _ => return None,
+    })
+}
+
+/// 在同一個瀏覽器裡換成獨立視窗（沒有分頁列與網址列）或一般分頁。
+async fn switch_window(v: &Value, port: u16) -> bool {
+    if !cfg!(target_os = "macos") {
+        return false;
+    }
+    let Some(bundle) = v.get("browser").and_then(Value::as_str).and_then(app_browser) else { return false };
+    let url = page_url(port);
+    let mut open = crate::proc::cmd("open");
+    if v.get("app").and_then(Value::as_bool) == Some(true) {
+        // 瀏覽器已經開著時，參數要靠 -n 才送得進去；它會轉給原本那一個，不會多開一份
+        open.args(["-n", "-b", bundle, "--args", &format!("--app={url}{WINDOW_QUERY}")]);
+    } else {
+        open.args(["-b", bundle, &url]);
+    }
+    open.status().await.is_ok_and(|s| s.success())
 }
 
 /// 隱藏視窗只是 IPC 的入口，不能載入真正的介面 —— 那樣它會變成第二個前端。
@@ -393,6 +423,10 @@ async fn invoke(State(web): State<Shared>, UrlPath(cmd): UrlPath<String>, header
             });
             rx
         }
+        "web_window" => {
+            let InvokeBody::Json(v) = args else { return StatusCode::BAD_REQUEST.into_response() };
+            return if switch_window(&v, web.port).await { json_response(StatusCode::OK, "null".into()) } else { error_response("打不開瀏覽器視窗") };
+        }
         // 隱藏視窗不能被叫出來；其他外掛指令瀏覽器版用不到
         "show_main_window" => return StatusCode::FORBIDDEN.into_response(),
         c if c.starts_with("plugin:") => return StatusCode::FORBIDDEN.into_response(),
@@ -654,6 +688,14 @@ mod tests {
         assert_eq!(parse_range(Some("bytes=x-"), 100), Err(()));
         assert_eq!(parse_range(Some("bytes=0-"), 0), Err(()));
         assert_eq!(parse_range(Some("bytes=5-"), 1 << 40), Ok(Some((5, 5 + MAX_CHUNK - 1))));
+    }
+
+    #[test]
+    fn only_known_browsers_are_opened() {
+        assert_eq!(app_browser("edge"), Some("com.microsoft.edgemac"));
+        for id in ["", "safari", "com.apple.Terminal", "-a"] {
+            assert_eq!(app_browser(id), None, "{id}");
+        }
     }
 
     #[test]

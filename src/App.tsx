@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:42（台北時間）
+// 最後更新：2026-12-26 00:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：掛上全站共用的提示框
+// 修改摘要：切換視窗之後回到剛才的播放線
 import { useEffect } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { api, errMessage } from "./api";
@@ -27,6 +27,7 @@ import { TooltipHost } from "./ui/index";
 import { installWebDrop } from "./web/drop";
 import { isWeb } from "./web/env";
 import { installWebSession, lastSession } from "./web/session";
+import { restorePlayhead } from "./web/window";
 import WebStatus from "./web/WebStatus";
 
 let devAutoOpened = false;
@@ -70,7 +71,10 @@ export default function App() {
       webSessionResumed = true;
       // 分頁重新整理之後回到剛才剪的地方
       const last = await lastSession().catch(() => null);
-      if (last && !useProject.getState().media.length) await A.loadProject(last).catch((e) => toast.error(errMessage(e)));
+      if (last && !useProject.getState().media.length) {
+        await A.loadProject(last).catch((e) => toast.error(errMessage(e)));
+        void restorePlayhead(last).catch(() => {});
+      }
     });
     // React 已掛載 → 撤掉 index.html 的開場畫面。
     // 直接 remove() 的話，開場動畫在快的機器上只會閃一下就不見（等於白做），
