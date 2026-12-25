@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 03:20（台北時間）
+// 最後更新：2026-12-26 04:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補上片段時間軸的字串
+// 修改摘要：復原、分割、吸附、縮放搬到時間軸上方的工具列；S 也能分割
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2058,6 +2058,8 @@ const en: Catalog = {
   "看全長": "Fit all",
   "移除「{name}」": "Remove “{name}”",
   "{n} 段": "{n} clips",
+  "符合畫面": "Fit to view",
+  "時間軸縮放": "Timeline zoom",
 };
 
 

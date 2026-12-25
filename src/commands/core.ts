@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 03:20（台北時間）
+// 最後更新：2026-12-26 04:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：選取的可以是片段，也可以是一段範圍
+// 修改摘要：復原、分割、吸附、縮放搬到時間軸上方的工具列；S 也能分割
 import {
   ArchiveRestore,
   ArrowLeftToLine,
@@ -264,7 +264,7 @@ export const CORE_COMMANDS: Command[] = [
     enabled: needsClipsOrRange,
     run: () => withUndoToast(t("只留下選的這段"), () => void (useTimeline.getState().clips.length ? keepOnlyClips() : keepOnlySelection())),
   },
-  { id: "edit.blade", title: "在播放線切一刀", group: "edit", section: "剪輯", icon: Slice, shortcuts: ["B", "Ctrl+B"], enabled: needsMedia, run: () => A.bladeWithToast() },
+  { id: "edit.blade", title: "在播放線切一刀", group: "edit", section: "剪輯", icon: Slice, shortcuts: ["Ctrl+B", "B", "S"], enabled: needsMedia, run: () => A.bladeWithToast() },
   { id: "edit.trimStart", title: "剪掉播放線前面（到上一刀）", group: "edit", section: "剪輯", icon: ArrowLeftToLine, shortcuts: ["Ctrl+[", "Q", "Ctrl+Shift+["], keywords: ["trim start", "ripple"], enabled: needsMedia, run: () => A.cutToEditPointWithToast("before") },
   { id: "edit.trimEnd", title: "剪掉播放線後面（到下一刀）", group: "edit", section: "剪輯", icon: ArrowRightToLine, shortcuts: ["Ctrl+]", "W", "Ctrl+Shift+]"], keywords: ["trim end", "ripple"], enabled: needsMedia, run: () => A.cutToEditPointWithToast("after") },
   { id: "edit.cutClipboard", title: "剪下選取", group: "edit", section: "剪貼簿", icon: Clipboard, shortcuts: ["Ctrl+X"], enabled: needsSelection, run: () => A.cutToClipboard() },
@@ -359,7 +359,7 @@ export const CORE_COMMANDS: Command[] = [
   { id: "view.follow", title: "跟隨播放線：翻頁 / 置中 / 關", group: "view", section: "波形", icon: MoveHorizontal, enabled: () => OK, run: () => usePlayback.getState().cycleFollow() },
   { id: "view.zoomIn", title: "放大", group: "view", section: "縮放", icon: ZoomIn, shortcuts: ["Ctrl+=", "Ctrl+Shift+="], simple: true, enabled: needsMedia, run: () => useTimeline.getState().zoomBy(1.25) },
   { id: "view.zoomOut", title: "縮小", group: "view", section: "縮放", icon: ZoomOut, shortcuts: ["Ctrl+-"], simple: true, enabled: needsMedia, run: () => useTimeline.getState().zoomBy(0.8) },
-  { id: "view.zoomFit", title: "整段適配", group: "view", section: "縮放", icon: ZoomOut, shortcuts: ["Ctrl+0", "Shift+Z"], simple: true, enabled: needsMedia, run: () => useTimeline.getState().fit() },
+  { id: "view.zoomFit", title: "符合畫面", group: "view", section: "縮放", icon: ZoomOut, shortcuts: ["Ctrl+0", "Shift+Z"], simple: true, enabled: needsMedia, run: () => useTimeline.getState().fit() },
   ...(canSwitchWindow()
     ? [
         {

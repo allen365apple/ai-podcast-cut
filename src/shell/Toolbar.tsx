@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 01:21（台北時間）
+// 最後更新：2026-12-26 04:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：AI 選單不再另外開設定
+// 修改摘要：復原、重做搬到時間軸上方
 import { commandLabel } from "../commands/menuModel";
 import { command, runCommand, useCommandTick } from "../commands/registry";
 import { formatShortcut } from "../commands/shortcut";
@@ -14,10 +14,7 @@ import ModelMenu from "./ModelMenu";
 import { useProbeLoop } from "./StatusBar";
 
 /** 每一組中間畫一條線。輸出是唯一的主要動作，單獨放最右邊。 */
-const GROUPS = [
-  ["file.open", "file.save"],
-  ["edit.undo", "edit.redo"],
-];
+const GROUPS = [["file.open", "file.save"]];
 
 const BOX = "relative grid h-9 w-9 shrink-0 place-items-center rounded transition-colors focus-visible:outline-2 focus-visible:outline-accent/60";
 
