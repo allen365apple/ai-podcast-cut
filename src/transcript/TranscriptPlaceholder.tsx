@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:12（台北時間）
+// 最後更新：2026-12-25 22:42（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：電腦裡已有逐字稿時直接說可以載入，不再顯示要重新辨識
+// 修改摘要：按鈕與標題縮短，說明放提示框
 import { useEffect, useState } from "react";
 import { FileText } from "lucide-react";
 import { api } from "../api";
@@ -74,7 +74,6 @@ export default function TranscriptPlaceholder({ mediaId, onAnalyze, onImport, on
               <div className="h-full bg-accent transition-[width]" style={{ width: `${Math.max(2, Math.min(100, job.pct))}%` }} />
             )}
           </div>
-          {job?.message && <div className="text-fg/45 truncate">{job.message}</div>}
           <ol className="space-y-1">
             {PHASES.map((ph, i) => (
               <li key={ph} className={`flex items-center gap-2 ${i === cur ? "text-fg/90" : i < cur ? "text-fg/45" : "text-fg/30"}`}>
@@ -83,7 +82,6 @@ export default function TranscriptPlaceholder({ mediaId, onAnalyze, onImport, on
               </li>
             ))}
           </ol>
-          <div className="text-fg/40">{t("波形已可先聽、先手動剪；逐字稿好了會自動填進來")}</div>
           {job && (
             <div className="flex justify-end">
               <Button size="sm" variant="ghost" onClick={() => cancelJob(job.id)}>
@@ -132,7 +130,7 @@ export default function TranscriptPlaceholder({ mediaId, onAnalyze, onImport, on
               {t("載入逐字稿")}
             </Button>
             <Button size="sm" variant="ghost" onClick={onImport}>
-              {t("換一份（SRT / VTT）…")}
+              {t("換一份")}
             </Button>
           </>
         }
@@ -146,16 +144,16 @@ export default function TranscriptPlaceholder({ mediaId, onAnalyze, onImport, on
     <EmptyState
       compact
       icon={FileText}
-      title={t("逐字稿會在分析後出現")}
+      title={t("還沒有逐字稿")}
       hint={t("在你電腦上辨識{est}，不上傳、不需要金鑰；波形已可先聽、先手動剪。", { est })}
       className="flex-1"
       action={
         <>
           <Button size="sm" variant="primary" onClick={onAnalyze}>
-            {t("開始分析")}
+            {t("語音辨識")}
           </Button>
           <Button size="sm" variant="ghost" onClick={onImport}>
-            {t("匯入逐字稿（SRT / VTT）…")}
+            {t("匯入 SRT")}
           </Button>
         </>
       }

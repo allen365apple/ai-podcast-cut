@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
 import { useMemo, useState } from "react";
 import { Check, Layers, Play } from "lucide-react";
 import { savedMsOf } from "../analysis/takes";
@@ -6,7 +9,7 @@ import { keepTake, takesFor } from "../pipeline/takes";
 import { playRange, stopRange } from "../preview/playerRef";
 import { useDecisions } from "../store/decisions";
 import { usePlayback } from "../store/playback";
-import { Button, EmptyState, Modal } from "../ui/index";
+import { Button, EmptyState, Modal, Hint } from "../ui/index";
 import { toast } from "../ui";
 import { formatMs } from "../time";
 
@@ -87,9 +90,7 @@ export default function TakesDialog({ mediaId, onClose }: { mediaId: string | nu
         <EmptyState compact icon={Check} title={t("都處理完了")} hint={t("這一集的 {n} 組重錄都已經挑過了。", { n: groups.length })} />
       ) : (
         <div className="space-y-3 text-sm">
-          <div className="text-[11px] text-fg/50 leading-snug">
-            {t("每一組都是同一句話的幾次嘗試。**先聽再決定** —— 剪掉的是一整句真正的內容，不是贅字。預設建議留最後一次（會再講一遍就是因為前面不滿意），但有時候第一次最自然。")}
-          </div>
+          <Hint inTitle text={t("每一組都是同一句話的幾次嘗試。**先聽再決定** —— 剪掉的是一整句真正的內容，不是贅字。預設建議留最後一次（會再講一遍就是因為前面不滿意），但有時候第一次最自然。")} />
           {open.map((g) => (
             <div key={g.id} className="rounded-md border border-fg/10 px-3 py-2 space-y-1.5">
               <div className="flex items-center gap-2 text-[11px] text-fg/45">

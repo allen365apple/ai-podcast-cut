@@ -1,7 +1,7 @@
-// 最後更新：2026-12-25 22:19（台北時間）
+// 最後更新：2026-12-25 22:48（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：播放鈕改成從播放線開始播
-import { Pause, Play, Repeat, Scissors } from "lucide-react";
+// 修改摘要：剪刀與縮放改用圖示
+import { Pause, Play, Repeat, Scissors, ZoomIn } from "lucide-react";
 import { useT } from "../i18n";
 import { usePlayback } from "../store/playback";
 import { useTimeline } from "../store/timeline";
@@ -48,12 +48,13 @@ export default function SimpleTransport({ durationMs, cuts }: { durationMs: numb
         {formatMs(currentMs)} <span className="text-fg/30">/ {formatMs(durationMs)}</span>
       </span>
       {cuts.length > 0 && (
-        <span className="mono text-[11px] text-accent/80 tabular-nums whitespace-nowrap" title={t("剪後時間 / 剪後總長")}>
-          ✂ {formatMs(editedNow, { millis: false })} / {formatMs(durationMs - removedMs, { millis: false })}
+        <span className="mono text-[11px] text-fg/55 tabular-nums whitespace-nowrap" title={t("剪後時間 / 剪後總長")}>
+          <Scissors size={12} className="mr-1 inline-block align-[-1px]" aria-hidden />
+          {formatMs(editedNow, { millis: false })} / {formatMs(durationMs - removedMs, { millis: false })}
         </span>
       )}
-      <label className="ml-auto flex items-center gap-2 text-[11px] text-fg/50">
-        {t("縮放")}
+      <label className="ml-auto flex items-center gap-2 text-fg/50" title={t("縮放")}>
+        <ZoomIn size={16} aria-hidden />
         <input type="range" min={0} max={ZOOM_STEPS} value={Math.max(0, Math.min(ZOOM_STEPS, zoomValue))} onChange={(e) => onZoom(Number(e.target.value))} className="w-28" aria-label={t("縮放")} />
       </label>
       <IconButton icon={Repeat} label={t("循環播放選取")} active={loop} onClick={toggleLoop} />

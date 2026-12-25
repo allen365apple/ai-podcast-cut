@@ -1,5 +1,8 @@
+// 最後更新：2026-12-25 22:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
 import { useRef, useState } from "react";
-import { Check, Sparkles, Wand2, Zap } from "lucide-react";
+import { Check, ScissorsLineDashed, Gauge, Zap } from "lucide-react";
 import { errMessage } from "../api";
 import { DEFAULT_STEPS, savedOf, type AutoCutReport, type AutoCutSteps } from "../analysis/autocut";
 import { Button, Modal } from "../ui/index";
@@ -69,7 +72,7 @@ export default function AutoCutDialog({ mediaId, onClose }: { mediaId: string; o
             <Button variant="ghost" onClick={onClose}>
               {t("關閉")}
             </Button>
-            <Button variant="primary" icon={Sparkles} onClick={() => void run()}>
+            <Button variant="primary" icon={ScissorsLineDashed} onClick={() => void run()}>
               {report ? t("再跑一次") : t("開始")}
             </Button>
           </>
@@ -139,7 +142,7 @@ export default function AutoCutDialog({ mediaId, onClose }: { mediaId: string; o
             )}
             {report.pendingCount > 0 && (
               <div className="rounded-md border border-fg/10 px-3 py-2 text-xs text-fg/70">
-                <Wand2 size={13} className="inline mr-1 text-fg/40" />
+                <Gauge size={13} className="inline mr-1 text-fg/40" />
                 {t("還有 {n} 筆需要你決定（含糊 / 離題 / 重講）—— 到「檢視決策」用審核模式一次過。")
                   .replace("{n}", String(report.pendingCount))}
               </div>

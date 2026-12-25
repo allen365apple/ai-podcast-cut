@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
 import { useMemo, useState } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
 import { Captions, ClipboardCopy, Save } from "lucide-react";
@@ -14,7 +17,7 @@ import { edlFor } from "../pipeline/rules";
 import { useDecisions } from "../store/decisions";
 import { useProject } from "../store/project";
 import { useTranscript } from "../store/transcript";
-import { Button, EmptyState, Modal, Segmented } from "../ui/index";
+import { Button, EmptyState, Modal, Segmented, Hint } from "../ui/index";
 import { toast } from "../ui";
 
 const FORMATS: { id: CaptionFormat; label: string; hint: string }[] = [
@@ -109,9 +112,7 @@ export default function CaptionsDialog({ mediaId, onClose }: { mediaId: string |
         <EmptyState icon={Captions} title={t("沒有可以匯出的內容")} hint={t("整份逐字稿都落在被剪掉的區間裡。")} />
       ) : (
         <div className="space-y-3 text-sm">
-          <p className="text-[11px] leading-relaxed text-fg/50">
-            {t("時間戳是**成品**時間，不是逐字稿的時間 —— 被剪掉的字整個不會出現，後面的字幕跟著往前挪。所以字幕不會愈到後面愈飄。")}
-          </p>
+          <Hint inTitle text={t("時間戳是**成品**時間，不是逐字稿的時間 —— 被剪掉的字整個不會出現，後面的字幕跟著往前挪。所以字幕不會愈到後面愈飄。")} />
           <div className="flex flex-wrap items-center gap-3">
             <Segmented
               value={format}

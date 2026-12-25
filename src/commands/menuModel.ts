@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:41（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：選單只顯示名稱，括號裡的說明改到提示框
 import { t } from "../i18n";
 import type { MenuItem } from "../ui/MenuPanel";
 import { command, commandsIn, runCommandObject } from "./registry";
@@ -42,7 +45,8 @@ export function commandLabel(c: Command, simple = false): string {
 export function commandToMenuItem(c: Command, opts: ToMenuOpts = {}): MenuItem | null {
   const en = c.enabled();
   if (!en.ok && opts.hideWhy && en.why === opts.hideWhy) return null;
-  const label = opts.label ?? commandLabel(c, opts.simpleLabel);
+  const full = opts.label ?? commandLabel(c, opts.simpleLabel);
+  const label = shortLabel(full);
   const kids = c.children?.();
   return {
     label,
@@ -50,11 +54,16 @@ export function commandToMenuItem(c: Command, opts: ToMenuOpts = {}): MenuItem |
     shortcut: opts.noShortcut || !c.shortcuts?.length ? undefined : formatShortcut(c.shortcuts[0]),
     checked: c.checked?.(),
     muted: !en.ok,
-    title: en.ok ? (opts.simpleLabel && c.simpleHint ? t(c.simpleHint) : undefined) : t(en.why),
+    title: en.ok ? (opts.simpleLabel && c.simpleHint ? t(c.simpleHint) : label === full ? undefined : full) : t(en.why),
     dataId: c.id,
     children: kids ? () => kids.map((k) => commandToMenuItem(k, { noShortcut: true })).filter((x): x is MenuItem => !!x) : undefined,
     onClick: kids ? undefined : () => void runCommandObject(c, "menu"),
   };
+}
+
+/** 「贅字管理（依詞整群處理）」：選單只寫前面，括號裡的留給提示框。命令面板照樣搜得到全名。 */
+function shortLabel(s: string): string {
+  return s.replace(/（[^）]*）/g, "").trim() || s;
 }
 
 /** 一串指令 → 依 section 插分隔線的選單；頭尾與連續的分隔線會被收掉。 */

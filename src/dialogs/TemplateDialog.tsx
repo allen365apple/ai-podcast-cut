@@ -1,8 +1,11 @@
+// 最後更新：2026-12-25 22:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
 import { useMemo, useState } from "react";
 import { LayoutTemplate, Play, Trash2 } from "lucide-react";
 import { applyTemplate, buildTemplate, parseTemplates, type ProjectTemplate } from "../analysis/template";
 import { roleLabel, overlayRole } from "../analysis/roles";
-import { Button, EmptyState, Input, Modal } from "../ui/index";
+import { Button, EmptyState, Input, Modal, Hint } from "../ui/index";
 import { toast } from "../ui";
 import { useT } from "../i18n";
 import { useCleanup } from "../store/cleanup";
@@ -90,9 +93,7 @@ export default function TemplateDialog({ mediaId, onClose }: { mediaId: string |
       }
     >
       <div className="space-y-3 text-sm">
-        <p className="text-[11px] leading-relaxed text-fg/50">
-          {t("週更節目每一集的開場曲、片尾曲、目標響度、修聲設定都一樣。範本只存這些跨集重複的東西 —— 剪輯決策與逐字稿不存，那是這一集的內容。片尾曲會錨在結尾，換一集長度不同也會跟著移動。")}
-        </p>
+        <Hint inTitle text={t("週更節目每一集的開場曲、片尾曲、目標響度、修聲設定都一樣。範本只存這些跨集重複的東西 —— 剪輯決策與逐字稿不存，那是這一集的內容。片尾曲會錨在結尾，換一集長度不同也會跟著移動。")} />
 
         <div className="flex items-end gap-2">
           <label className="min-w-0 flex-1">

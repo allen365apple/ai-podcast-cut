@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:48（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：開著的開關改用中性底色，強調色留給主要動作
 import type { ButtonHTMLAttributes } from "react";
 import type { LucideIcon } from "lucide-react";
 import Icon from "./Icon";
@@ -33,7 +36,7 @@ export default function IconButton({
         `${box} grid place-items-center rounded shrink-0 transition-colors ` +
         `disabled:opacity-40 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-accent/60 ` +
         (active
-          ? "bg-accent/12 text-accent "
+          ? "bg-fg/12 text-fg "
           : "text-fg/55 hover:text-fg hover:bg-fg/10 active:bg-fg/[0.14] ") +
         className
       }

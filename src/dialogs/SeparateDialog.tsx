@@ -1,8 +1,11 @@
+// 最後更新：2026-12-25 22:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { Download, MicOff } from "lucide-react";
 import { api, errMessage, type LocalSeparateEvent, type LocalSeparateStatus } from "../api";
-import { Button, Field, Modal, Segmented, Spinner } from "../ui/index";
+import { Button, Field, Modal, Segmented, Spinner, Hint } from "../ui/index";
 import { copyToClipboard, pickDirectory } from "../ui";
 import { useT } from "../i18n";
 import { runSeparate, type SeparateStems } from "../pipeline/separate";
@@ -90,12 +93,10 @@ export default function SeparateDialog({ mediaId, onClose }: { mediaId: string; 
       }
     >
       <div className="space-y-4 text-sm">
-        <p className="text-xs text-fg/55 leading-relaxed">
-          {t("用你電腦上的 demucs（htdemucs）把「{name}」分成人聲與伴奏；伴奏軌就是去人聲版本。不上傳、不需要金鑰。{m} 分鐘的音檔在 CPU 上大約要幾分鐘，有顯示卡會快很多；期間可在工作列取消。", {
+        <Hint inTitle text={t("用你電腦上的 demucs（htdemucs）把「{name}」分成人聲與伴奏；伴奏軌就是去人聲版本。不上傳、不需要金鑰。{m} 分鐘的音檔在 CPU 上大約要幾分鐘，有顯示卡會快很多；期間可在工作列取消。", {
             name: media?.name ?? "",
             m: minutes,
-          })}
-        </p>
+          })} />
 
         {st && !ready && (
           <div className="rounded-md border border-fg/10 px-3 py-2 space-y-2 text-[11px]">

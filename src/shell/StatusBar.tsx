@@ -1,67 +1,41 @@
-// 最後更新：2026-12-25 22:07（台北時間）
+// 最後更新：2026-12-25 22:40（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：瀏覽器版的暫存檔顯示「已自動暫存」
+// 修改摘要：只留時間與存檔圖示；專業模式的狀態併進工具列
 import { useEffect } from "react";
-import { APP_NAME } from "../brand";
+import { Check, CircleDot } from "lucide-react";
 import { useT } from "../i18n";
-import ModelMenu from "./ModelMenu";
 import { usePlayback } from "../store/playback";
 import { useProject } from "../store/project";
-import { ffmpegSourceLabel, shortFfmpegVersion } from "../ffmpegSource";
 import { useSettings } from "../store/settings";
 import { formatMs } from "../time";
-import { openSettings } from "../commands/appActions";
-import type { UiMode } from "../store/ui";
+import Icon from "../ui/Icon";
 import { isDraftPath } from "../web/session";
 
-function Dot({ ok, warn }: { ok: boolean; warn?: boolean }) {
-  return <span className={`inline-block w-1.5 h-1.5 rounded-full ${ok ? (warn ? "bg-warning" : "bg-success") : "bg-danger"}`} aria-hidden />;
-}
-
-export default function StatusBar({ variant = "pro" }: { variant?: UiMode }) {
-  const t = useT();
-  const simple = variant === "simple";
-  const onOpenSettings = (focus?: "ffmpeg") => openSettings(focus ?? null);
-  const ffmpeg = useSettings((s) => s.ffmpeg);
+/** 視窗聚焦時每 30 秒重探一次（ffmpeg / claude）。兩個殼各掛一份。 */
+export function useProbeLoop(): void {
   const probeAll = useSettings((s) => s.probeAll);
-  const currentMs = usePlayback((s) => s.currentMs);
-  const dirty = useProject((s) => s.dirty);
-  const path = useProject((s) => s.path);
-
-  // 視窗聚焦時每 30 秒重探一次（ffmpeg / claude）。
   useEffect(() => {
     const id = window.setInterval(() => {
       if (document.hasFocus()) void probeAll();
     }, 30_000);
     return () => window.clearInterval(id);
   }, [probeAll]);
+}
 
+/** 簡易模式的狀態列：時間與存檔狀態。專業模式併進工具列。 */
+export default function StatusBar() {
+  const t = useT();
+  useProbeLoop();
+  const currentMs = usePlayback((s) => s.currentMs);
+  const dirty = useProject((s) => s.dirty);
+  const path = useProject((s) => s.path);
+  const state = dirty ? t("未儲存") : isDraftPath(path) ? t("已自動暫存") : t("已儲存");
 
   return (
-    <div className="h-7 bg-panel border-t border-fg/10 px-3 flex items-center text-xs text-fg/40 gap-4 min-w-0">
-      <span className="shrink-0">
-        {APP_NAME} v{__APP_VERSION__}
-      </span>
-      <button
-        type="button"
-        onClick={() => onOpenSettings("ffmpeg")}
-        className="flex items-center gap-1.5 shrink-0 hover:text-fg/70"
-        title={ffmpeg?.found ? `ffmpeg ${ffmpeg.version}
-${ffmpegSourceLabel(ffmpeg.source)}：${ffmpeg.ffmpeg_path}` : t("找不到 ffmpeg，點擊到設定指定路徑")}
-      >
-        <Dot ok={!!ffmpeg?.found} />
-        {ffmpeg?.found ? `ffmpeg ${shortFfmpegVersion(ffmpeg.version)} · ${ffmpegSourceLabel(ffmpeg.source)}` : t("找不到 ffmpeg")}
-      </button>
-      {!simple && <ModelMenu onOpenSettings={() => onOpenSettings()} />}
-      <span className="mono shrink-0 text-fg/60">{formatMs(currentMs)}</span>
-      <span className="ml-auto flex items-center gap-1.5 min-w-0">
-        <Dot ok={!dirty} warn={false} />
-        <span className="shrink-0">{dirty ? t("未儲存") : isDraftPath(path) ? t("已自動暫存（按 Ctrl+S 存成專案檔）") : t("已儲存")}</span>
-        {path && !isDraftPath(path) && (
-          <span className="truncate text-fg/30" title={path}>
-            {path}
-          </span>
-        )}
+    <div className="flex h-7 min-w-0 items-center border-t border-fg/10 bg-panel px-3 text-xs text-fg/50">
+      <span className="mono">{formatMs(currentMs)}</span>
+      <span className={`ml-auto ${dirty ? "text-warning" : ""}`} title={path && !isDraftPath(path) ? `${state}\n${path}` : state}>
+        <Icon icon={dirty ? CircleDot : Check} size={14} />
       </span>
     </div>
   );

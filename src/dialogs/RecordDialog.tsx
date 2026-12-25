@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
 import { useEffect, useRef, useState } from "react";
 import { Circle, Mic, Square } from "lucide-react";
 import { api, errMessage } from "../api";
@@ -19,7 +22,7 @@ import { useProject } from "../store/project";
 import { useTranscript } from "../store/transcript";
 import { useUi } from "../store/ui";
 import { formatMs } from "../time";
-import { Button, Field, Modal, Select, Spinner } from "../ui/index";
+import { Button, Field, Modal, Select, Spinner, Hint } from "../ui/index";
 import { pickDirectory, toast } from "../ui";
 
 type Phase = "idle" | "listen" | "count" | "rec" | "proc" | "tooLong";
@@ -290,7 +293,7 @@ export default function RecordDialog({ mode, range, onClose }: { mode: "new" | "
             {slot ? (
               <>
                 {t("要重錄的範圍")}：<span className="mono tabular-nums">{formatMs(slot.startMs, { millis: false })} – {formatMs(slot.endMs, { millis: false })}</span>（{(slotMs / 1000).toFixed(1)}s）
-                <span className="block text-[11px] text-fg/45">{t("先播一次原句給你聽，倒數三秒後開始錄；講完不出聲 1.5 秒會自動停。新錄的會自動對回原位、蓋掉原句。")}</span>
+                <Hint text={t("先播一次原句給你聽，倒數三秒後開始錄；講完不出聲 1.5 秒會自動停。新錄的會自動對回原位、蓋掉原句。")} />
               </>
             ) : (
               t("先在波形上選要重錄的那一段")
@@ -313,7 +316,7 @@ export default function RecordDialog({ mode, range, onClose }: { mode: "new" | "
         )}
         <div className="space-y-1" data-testid="record-meter">
           <div className="h-2 rounded bg-inset relative overflow-hidden">
-            <div className={`absolute inset-y-0 left-0 ${level.clipped ? "bg-rose-500" : "bg-emerald-500"}`} style={{ width: `${meter * 100}%` }} />
+            <div className={`absolute inset-y-0 left-0 ${level.clipped ? "bg-rose-500" : "bg-success"}`} style={{ width: `${meter * 100}%` }} />
             <div className="absolute inset-y-0 w-0.5 bg-fg/70" style={{ left: `${hold * 100}%` }} />
           </div>
           <div className="flex justify-between text-[11px] text-fg/50 mono tabular-nums">
@@ -328,7 +331,7 @@ export default function RecordDialog({ mode, range, onClose }: { mode: "new" | "
         {phase === "listen" && <div className="text-xs text-fg/60">{t("播原句給你聽…")}</div>}
         {phase === "count" && <div className="text-2xl text-center mono">{count}</div>}
         {phase === "tooLong" && lastTake && (
-          <div className="rounded-md border border-amber-500/40 px-3 py-2 text-xs text-amber-300">
+          <div className="rounded-md border border-warning/40 px-3 py-2 text-xs text-warning">
             {t("新錄的比原句長很多（{take}s vs {slot}s）：不會硬拉伸。直接放上去會蓋到下一句，或者再錄一次。", {
               take: ((lastTake.trim.endMs - lastTake.trim.startMs) / 1000).toFixed(1),
               slot: (slotMs / 1000).toFixed(1),

@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:48（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：波形還沒好時只放靜止骨架與進度線，不再閃爍
 import { AudioLines } from "lucide-react";
 import { Button, EmptyState } from "../ui/index";
 import { useT } from "../i18n";
@@ -54,7 +57,7 @@ export default function TimelinePlaceholder({ mediaId, height, onRetry, onOpenSe
     <div className="relative h-full px-2 py-2 overflow-hidden select-none" style={{ height }} aria-busy="true">
       <div className="absolute inset-x-2 top-2 bottom-2 flex items-center gap-[3px] opacity-60">
         {BARS.map((h, i) => (
-          <span key={i} className="flex-1 min-w-0 rounded-xs bg-fg/10 animate-pulse" style={{ height: `${h}%`, animationDelay: `${(i % 12) * 80}ms` }} />
+          <span key={i} className="flex-1 min-w-0 rounded-xs bg-fg/10" style={{ height: `${h}%` }} />
         ))}
       </div>
       <div className="absolute left-2 right-2 bottom-2 h-[2px] rounded bg-fg/10 overflow-hidden">
@@ -68,7 +71,7 @@ export default function TimelinePlaceholder({ mediaId, height, onRetry, onOpenSe
       </div>
       <div className="absolute inset-0 flex items-center justify-center">
         <span className="mono text-xs text-fg/55 bg-well/80 px-2 py-1 rounded">
-          {pct == null ? t("正在計算波形…") : t("正在計算波形… {pct}%", { pct })}
+          {pct == null ? t("計算波形") : `${Math.round(pct)}%`}
         </span>
       </div>
     </div>

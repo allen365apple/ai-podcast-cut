@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
 // 精準修剪器（Final Cut 的 Precision Editor）。
 //
 // 巡接縫只能告訴你「這一刀聽起來怪」，改不了。這個面板把一刀攤開來看：
@@ -163,17 +166,17 @@ export default function PrecisionTrim({
   return (
     <div className="shrink-0 border-b border-fg/10 bg-panel px-2 py-1.5">
       <div className="flex items-center gap-1 flex-wrap">
-        <span className="text-[11px] text-fg/50 mono tabular-nums whitespace-nowrap">
-          {t("精準修剪")} {index + 1}/{seams.length}
+        <span className="text-[11px] text-fg/50 mono tabular-nums whitespace-nowrap" title={t("精準修剪")}>
+          {index + 1}/{seams.length}
         </span>
         <IconButton icon={ChevronLeft} label={t("上一個接縫")} onClick={() => step(-1)} disabled={index <= 0} />
         <IconButton icon={ChevronRight} label={t("下一個接縫")} onClick={() => step(1)} disabled={index >= seams.length - 1} />
         <span className="mono text-[11px] text-fg/60 tabular-nums whitespace-nowrap ml-1">
           {formatMs(seam.srcBeforeMs, { millis: true })}
-          {removedMs > 0 && <span className="text-red-400/70"> −{Math.round(removedMs)} ms</span>}
+          {removedMs > 0 && <span className="text-danger/70"> −{Math.round(removedMs)} ms</span>}
           {seam.rearranged && <span className="text-accent/80"> · {t("編排接縫（不能修剪）")}</span>}
           {seam.splitId && !seam.gapMs && <span className="text-accent/70"> · {t("切點")}</span>}
-          {seam.gapMs > 0 && <span className="text-amber-400/80"> · {t("留白 {ms} ms", { ms: Math.round(seam.gapMs) })}</span>}
+          {seam.gapMs > 0 && <span className="text-warning/80"> · {t("留白 {ms} ms", { ms: Math.round(seam.gapMs) })}</span>}
         </span>
         <IconButton icon={Play} label={t("巡這個接縫（前後各 1.2 秒）")} onClick={around} />
         <IconButton icon={Repeat} label={t("循環播放")} active={loop} onClick={() => setLoop((v) => !v)} />
@@ -261,7 +264,7 @@ export default function PrecisionTrim({
                   title={ms === 0 ? t("不留白（直接對接）") : t("插入留白 {ms} ms", { ms })}
                   className={
                     "h-7 px-1.5 rounded-sm text-[11px] mono tabular-nums inline-flex items-center " +
-                    (Math.round(seam.gapMs) === ms ? "bg-amber-400/15 text-amber-400" : "text-fg/55 hover:bg-fg/5")
+                    (Math.round(seam.gapMs) === ms ? "bg-warning/15 text-warning" : "text-fg/55 hover:bg-fg/5")
                   }
                 >
                   {ms === 0 ? <Scissors size={12} /> : ms}
@@ -285,7 +288,7 @@ export default function PrecisionTrim({
               return (
                 <span
                   key={w.id}
-                  className={"absolute top-0 text-[10px] whitespace-nowrap " + (cut ? "text-red-400/70 line-through" : "text-fg/45")}
+                  className={"absolute top-0 text-[10px] whitespace-nowrap " + (cut ? "text-danger/70 line-through" : "text-fg/45")}
                   style={{ left: left + "%" }}
                 >
                   {w.text}

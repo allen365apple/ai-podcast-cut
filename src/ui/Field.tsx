@@ -1,4 +1,8 @@
+// 最後更新：2026-12-25 22:42（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：欄位說明收進標籤旁的小圖示
 import type { ReactNode } from "react";
+import Hint from "./Hint";
 
 export interface FieldProps {
   label?: ReactNode;
@@ -15,15 +19,18 @@ export default function Field({ label, hint, error, required, htmlFor, className
   return (
     <div className={`grid gap-1.5 ${className}`}>
       {label !== undefined && (
-        <label htmlFor={htmlFor} className="text-xs text-fg/60 select-none">
-          {label}
-          {required && <span className="text-danger ml-0.5">*</span>}
-        </label>
+        <div className="flex h-5 items-center gap-1">
+          <label htmlFor={htmlFor} className="text-xs text-fg/60 select-none">
+            {label}
+            {required && <span className="text-danger ml-0.5">*</span>}
+          </label>
+          {typeof hint === "string" && hint && <Hint text={hint} />}
+        </div>
       )}
       {children}
       {error ? (
         <div className="text-[11px] text-danger">{error}</div>
-      ) : hint ? (
+      ) : hint && (typeof hint !== "string" || label === undefined) ? (
         <div className="text-xs text-fg/40">{hint}</div>
       ) : null}
     </div>

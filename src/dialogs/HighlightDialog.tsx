@@ -1,8 +1,11 @@
+// 最後更新：2026-12-25 22:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
 import { useMemo, useState } from "react";
 import { Play, Scissors, SquareDashed, Zap } from "lucide-react";
 import { effectId } from "../analysis/effects";
 import { findHighlight, HIGHLIGHT_LENGTHS } from "../analysis/highlight";
-import { Badge, Button, EmptyState, Modal, Segmented } from "../ui/index";
+import { Badge, Button, EmptyState, Modal, Segmented, Hint } from "../ui/index";
 import { useT } from "../i18n";
 import { playRange } from "../preview/playerRef";
 import { useDecisions } from "../store/decisions";
@@ -97,9 +100,7 @@ export default function HighlightDialog({ mediaId, onClose }: { mediaId: string;
           ) : (
             <div className="text-xs text-fg/45">{t("音檔太短，挑不出這個長度的片段。")}</div>
           )}
-          <p className="text-[11px] text-fg/35 leading-relaxed">
-            {t("挑法：掃描全曲的能量平均，並加權「段內有起伏」（副歌通常有律動）；有拍網格時起訖會貼到小節線。挑完可以在波形上自己微調。")}
-          </p>
+          <Hint inTitle text={t("挑法：掃描全曲的能量平均，並加權「段內有起伏」（副歌通常有律動）；有拍網格時起訖會貼到小節線。挑完可以在波形上自己微調。")} />
         </div>
       )}
     </Modal>

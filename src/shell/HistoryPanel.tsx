@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:42（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：標題列只留步數與還原圖示
 import { useEffect, useState } from "react";
 import { ChevronDown, ChevronRight, History, RotateCcw, Undo2 } from "lucide-react";
 import { currentIndex, historyRows, relativeTime } from "../analysis/history";
@@ -7,7 +10,7 @@ import { KIND_LABEL } from "../analysis/types";
 const EMPTY_CANDS: Candidate[] = [];
 import { useProject } from "../store/project";
 import { formatMs } from "../time";
-import { Button, EmptyState } from "../ui/index";
+import { Button, EmptyState, IconButton } from "../ui/index";
 import { useT } from "../i18n";
 import { useDecisions, type Patch } from "../store/decisions";
 import type { Candidate } from "../analysis/types";
@@ -67,19 +70,10 @@ export default function HistoryPanel() {
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-2 border-b border-fg/8 px-2 py-1.5 text-[11px] text-fg/45">
-        <span>{t("{n} 步", { n: rows.length - 1 })}</span>
-        {future.length > 0 && <span className="text-fg/35">{t("（{n} 步可重做）", { n: future.length })}</span>}
-        <Button
-          size="sm"
-          variant="ghost"
-          icon={RotateCcw}
-          className="ml-auto"
-          disabled={cur === 0}
-          onClick={() => jumpTo(0)}
-          title={t("回到最初（可以再點回來）")}
-        >
-          {t("回到最初")}
-        </Button>
+        <span className="mono" title={future.length > 0 ? t("（{n} 步可重做）", { n: future.length }) : t("步數")}>
+          {cur}/{rows.length - 1}
+        </span>
+        <IconButton icon={RotateCcw} label={t("回到最初（可以再點回來）")} className="ml-auto" disabled={cur === 0} onClick={() => jumpTo(0)} />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {/* 最新的排在最上面：想退回的通常是剛剛做的那幾步 */}
@@ -157,7 +151,7 @@ function StepDetail({
   if (!patch) return null;
   const changes = audibleChanges(diffDecisions(patch.before.decisions, patch.after.decisions, candidates));
   if (changes.length === 0) {
-    return <div className="px-8 py-1 text-[11px] text-fg/35">{t("這一步沒有改到「剪不剪」（可能只動了效果或標記）。")}</div>;
+    return <div className="px-8 py-1 text-[11px] text-fg/35">{t("剪輯沒有變動")}</div>;
   }
   const byId = new Map(candidates.map((c) => [c.id, c]));
   return (

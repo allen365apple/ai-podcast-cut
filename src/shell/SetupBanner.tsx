@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
 import { useState } from "react";
 import { AlertTriangle, Bot } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -55,7 +58,7 @@ export default function SetupBanner() {
   if (ffmpeg && !ffmpeg.found) {
     tone = "danger";
     icon = AlertTriangle;
-    text = t("找不到 ffmpeg：無法讀取音檔、計算波形或輸出。");
+    text = t("找不到 ffmpeg，不能讀音檔也不能輸出");
     action = (
       <Button size="sm" variant="primary" onClick={() => onOpenSettings("ffmpeg")}>
         {t("指定 ffmpeg 路徑")}
@@ -65,7 +68,7 @@ export default function SetupBanner() {
     if (readFlag(typeof localStorage !== "undefined" ? localStorage : null, "aicut:banner.claude")) return null;
     tone = "info";
     icon = Bot;
-    text = t("未安裝 Claude Code CLI：規則層的候選仍可用；裝好並登入後才有 AI 判讀與 AI 助手。");
+    text = t("還沒裝 Claude Code，AI 判讀與助手不能用");
     action = (
       <Button
         size="sm"

@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
 // 標記圖釘：畫在時間尺上，點一下跳過去、拖曳可以移動、右鍵有選單。
 //
 // 與拍線 / 播放線不同，這一層要吃滑鼠事件，所以用 DOM 而不是 canvas。
@@ -14,7 +17,7 @@ import { formatMs } from "../time";
 const COLORS: Record<Marker["kind"], string> = {
   standard: "bg-fg/60",
   chapter: "bg-accent",
-  todo: "bg-amber-400",
+  todo: "bg-warning",
 };
 
 export default function MarkerOverlay({

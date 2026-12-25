@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
 import { useEffect, useRef, useState } from "react";
 import { useDialogs } from "../store/dialogs";
 import { BookMarked, Cog, ScrollText } from "lucide-react";
@@ -17,7 +20,7 @@ import AiBackendSettings from "./AiBackendSettings";
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="space-y-2">
-      <div className="text-[11px] text-fg/45 uppercase tracking-wide">{title}</div>
+      <div className="text-[11px] text-fg/45">{title}</div>
       <div className="min-w-0 overflow-x-hidden rounded-md border border-fg/10 p-3 space-y-3">{children}</div>
     </div>
   );

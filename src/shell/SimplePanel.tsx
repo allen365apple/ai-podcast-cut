@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:48（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：主要按鈕的文字顏色跟著主題
 import { Undo2 } from "lucide-react";
 import { commandLabel } from "../commands/menuModel";
 import { command, runCommand, simplePanelCommands, useCommandTick } from "../commands/registry";
@@ -32,7 +35,7 @@ export default function SimplePanel() {
         title={hint ?? undefined}
         className={`w-full text-left rounded-md border px-3 py-2 transition-colors focus-visible:outline-2 focus-visible:outline-accent/60 ${
           primary
-            ? "h-12 flex items-center justify-center bg-accent text-white border-accent shadow-e1 hover:bg-accent/90 text-sm font-medium"
+            ? "h-12 flex items-center justify-center bg-accent text-on-accent border-accent shadow-e1 hover:bg-accent/90 text-sm font-medium"
             : en.ok
               ? "border-fg/10 bg-elevated hover:bg-fg/5"
               : "border-fg/8 bg-elevated/60"
@@ -67,7 +70,7 @@ export default function SimplePanel() {
         </button>
       </div>
       <div className="flex-1 min-h-0 overflow-auto p-3 space-y-2">
-        <div className="text-[11px] text-fg/40 uppercase tracking-wide">{t("你可以做的事")}</div>
+        <div className="text-[11px] text-fg/40">{t("你可以做的事")}</div>
         {rest.map((c) => (
           <Big key={c.id} c={c} />
         ))}

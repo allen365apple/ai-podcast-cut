@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:07（台北時間）
+// 最後更新：2026-12-25 22:48（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：瀏覽器版的連線要最先載入
+// 修改摘要：錯誤畫面的按鈕文字顏色跟著主題
 import "./web/bridge"; // 必須是第一個 import：瀏覽器裡的 invoke 靠它
 import React from "react";
 import ReactDOM from "react-dom/client";
@@ -56,7 +56,7 @@ class ErrorBoundary extends React.Component<
               <button
                 type="button"
                 onClick={() => location.reload()}
-                className="px-3 py-1.5 text-sm rounded bg-accent text-white hover:bg-accent/90"
+                className="px-3 py-1.5 text-sm rounded bg-accent text-on-accent hover:bg-accent/90"
               >
                 {t("重新載入")}
               </button>

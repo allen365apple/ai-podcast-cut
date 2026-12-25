@@ -153,7 +153,7 @@ export default function CommandPalette({ onClose, query: initial = "" }: { onClo
               <span className="flex-1 truncate">
                 <Highlight text={label} ranges={r.ranges} />
               </span>
-              <span className="text-[10px] text-fg/35 uppercase tracking-wide shrink-0">{t(GROUP_LABEL[r.e.cmd.group])}</span>
+              <span className="text-[10px] text-fg/35 shrink-0">{t(GROUP_LABEL[r.e.cmd.group])}</span>
               {en.ok ? (
                 r.e.cmd.shortcuts?.length ? <span className="mono text-[11px] text-fg/35 shrink-0 w-24 text-right">{formatShortcut(r.e.cmd.shortcuts[0])}</span> : <span className="w-24 shrink-0" />
               ) : (

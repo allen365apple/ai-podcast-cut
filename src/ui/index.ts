@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:42（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：匯出提示框與說明圖示
 // 共用 UI 元件單一進入點：import { Button, Modal, Input, Field, … } from "./ui";
 export { default as Icon } from "./Icon";
 export type { IconProps } from "./Icon";
@@ -9,6 +12,8 @@ export { default as Modal } from "./Modal";
 export type { ModalProps, ModalSize } from "./Modal";
 export { Input, Textarea } from "./Input";
 export type { InputProps, TextareaProps, ControlSize } from "./Input";
+export { default as Hint } from "./Hint";
+export { default as TooltipHost } from "./TooltipHost";
 export { default as Field, FormGrid } from "./Field";
 export type { FieldProps } from "./Field";
 export { default as Select } from "./Select";

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 21:45（台北時間）
+// 最後更新：2026-12-25 22:44（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：接上匯入逐字稿
+// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Pencil } from "lucide-react";
 import { correctAll, correctWord, occurrences } from "../analysis/correct";
@@ -147,12 +147,11 @@ export default function TranscriptArea({ variant }: { variant: UiMode }) {
         <TranscriptSearch mediaId={mediaId} transcript={transcript} onHits={onSearchHits} onClose={() => setSearchOpen(false)} />
       )}
       {!simple && transcript && speakers.list.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5 border-b border-fg/8 px-4 py-1.5">
-          <span className="text-[11px] text-fg/40">{t("只看")}</span>
+        <div title={t("只看這個人說的話")} className="flex flex-wrap items-center gap-1 border-b border-fg/8 px-4 py-1.5">
           <button
             type="button"
             onClick={() => setOnlySpeaker(null)}
-            className={`rounded-full border px-2 py-0.5 text-[11px] ${onlySpeaker === null ? "border-accent bg-accent/12 text-accent" : "border-fg/15 text-fg/50 hover:bg-fg/5"}`}
+            className={`rounded-xs border px-2 py-0.5 text-[11px] ${onlySpeaker === null ? "border-accent bg-accent/12 text-accent" : "border-fg/15 text-fg/50 hover:bg-fg/5"}`}
           >
             {t("全部人")}
           </button>
@@ -163,14 +162,13 @@ export default function TranscriptArea({ variant }: { variant: UiMode }) {
                 key={sp.id}
                 type="button"
                 onClick={() => setOnlySpeaker(on ? null : sp.id)}
-                className={`rounded-full border px-2 py-0.5 text-[11px] ${on ? "" : "border-fg/15 text-fg/50 hover:bg-fg/5"}`}
+                className={`rounded-xs border px-2 py-0.5 text-[11px] ${on ? "" : "border-fg/15 text-fg/50 hover:bg-fg/5"}`}
                 style={on ? { borderColor: speakerColor(sp.colorIndex), color: speakerColor(sp.colorIndex), background: `${speakerColor(sp.colorIndex)}1f` } : undefined}
               >
                 {sp.label}
               </button>
             );
           })}
-          {onlySpeaker && <span className="text-[11px] text-fg/35">{t("（只是換一個看法，沒有動到剪輯）")}</span>}
         </div>
       )}
       {transcript ? (

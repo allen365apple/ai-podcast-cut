@@ -1,4 +1,7 @@
-import { ChevronRight, History, ListChecks, ListTree, ShieldCheck, Sparkles } from "lucide-react";
+// 最後更新：2026-12-25 22:48（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：分頁鈕只留圖示與小點，數量放提示框
+import { ChevronRight, History, ListChecks, ListTree, MessageSquare, ShieldCheck } from "lucide-react";
 import HistoryPanel from "./HistoryPanel";
 import AssistantPanel from "../assistant/AssistantPanel";
 import DecisionPanel from "../decisions/DecisionPanel";
@@ -12,7 +15,7 @@ import type { AnalysisState } from "../store/project";
 import type { AudioEffect } from "../analysis/effects";
 import type { Marker } from "../analysis/types";
 import type { SeamInfo } from "../timeline/trimActions";
-import { Badge, IconButton } from "../ui/index";
+import { Badge, EmptyState, IconButton } from "../ui/index";
 import * as A from "../commands/appActions";
 
 /**
@@ -57,7 +60,7 @@ export default function RightRail({
     { id: "decisions", icon: ListChecks, label: t("決策"), badge: conflicts || pending, tone: conflicts ? "danger" : "warning" },
     { id: "index", icon: ListTree, label: t("索引"), badge: todoOpen, tone: "warning" },
     { id: "history", icon: History, label: t("歷史"), badge: 0, tone: "neutral" },
-    { id: "assistant", icon: Sparkles, label: t("AI 助手"), badge: 0, tone: "neutral" },
+    { id: "assistant", icon: MessageSquare, label: t("AI 助手"), badge: 0, tone: "neutral" },
     { id: "verify", icon: ShieldCheck, label: t("驗收"), badge: verifyBadge, tone: "danger" },
   ];
 
@@ -99,19 +102,14 @@ export default function RightRail({
           <button
             key={x.id}
             type="button"
-            title={x.label}
+            title={x.badge > 0 ? `${x.label}（${x.badge}）` : x.label}
+            aria-label={x.label}
             aria-pressed={open && tab === x.id}
             onClick={() => toggleTab(x.id)}
-            className={`relative w-7 h-7 rounded-sm grid place-items-center ${open && tab === x.id ? "bg-accent/20 text-accent" : "text-fg/50 hover:bg-fg/5"}`}
+            className={`relative w-7 h-7 rounded-sm grid place-items-center ${open && tab === x.id ? "bg-fg/12 text-fg" : "text-fg/50 hover:bg-fg/5"}`}
           >
             <x.icon size={15} />
-            {x.badge > 0 && (
-              <span
-                className={`absolute -top-0.5 -right-0.5 min-w-3.5 h-3.5 px-0.5 rounded-full text-[9px] leading-[14px] text-center ${x.tone === "danger" ? "bg-danger text-white" : "bg-warning text-black"}`}
-              >
-                {x.badge > 99 ? "99+" : x.badge}
-              </span>
-            )}
+            {x.badge > 0 && <span className={`absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full ${x.tone === "danger" ? "bg-danger" : "bg-warning"}`} aria-hidden />}
           </button>
         ))}
       </div>
@@ -128,10 +126,9 @@ function VerifyTab({ mediaId, onVerify }: { mediaId: string | null; onVerify: ()
 
   return (
     <div className="flex-1 min-h-0 overflow-auto p-3 space-y-3 text-sm">
-      <div className="text-xs text-fg/45 uppercase tracking-wide">{t("驗收")}</div>
-      {!last && <div className="text-xs text-fg/40 leading-relaxed">{t("輸出之後這裡會出現交付檢查、音訊比對與逐字比對的結果。")}</div>}
+      {!last && <EmptyState compact icon={ShieldCheck} title={t("還沒輸出")} hint={t("輸出之後這裡會出現交付檢查、音訊比對與逐字比對的結果。")} />}
       {last && (
-        <div className="text-[11px] text-fg/50 mono break-all">{last.path}</div>
+        <div className="truncate text-xs text-fg/60" title={last.path}>{last.path.split("/").pop()}</div>
       )}
       {splice && (
         <div className="rounded-sm border border-fg/10 p-2">

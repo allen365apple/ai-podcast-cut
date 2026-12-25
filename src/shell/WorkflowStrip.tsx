@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:48（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：目前步驟的文字顏色跟著主題
 import type { ReactNode } from "react";
 import { Check } from "lucide-react";
 import { Badge, Button } from "../ui/index";
@@ -197,7 +200,7 @@ export default function WorkflowStrip({ variant = "pro" }: { variant?: UiMode })
               {i > 0 && <span className="w-4 h-px bg-fg/15 mx-0.5" aria-hidden />}
               <span
                 className={`grid place-items-center w-4 h-4 rounded-full text-[10px] font-semibold ${
-                  state === "done" ? "bg-success/15 text-success" : state === "current" ? "bg-accent text-white" : "bg-fg/8 text-fg/40"
+                  state === "done" ? "bg-success/15 text-success" : state === "current" ? "bg-accent text-on-accent" : "bg-fg/8 text-fg/40"
                 }`}
               >
                 {state === "done" ? <Icon icon={Check} size={10} /> : n}

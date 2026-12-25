@@ -1,7 +1,10 @@
+// 最後更新：2026-12-25 22:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
 import { useMemo, useState } from "react";
 import { AlertTriangle, Copy, Download, RotateCcw, ScrollText, Upload } from "lucide-react";
 import { promptDefault, promptSpecs, type PromptId } from "../analysis/prompts";
-import { Button, Modal, Textarea } from "../ui/index";
+import { Button, Modal, Textarea, Hint } from "../ui/index";
 import { copyToClipboard, toast } from "../ui";
 import { useT } from "../i18n";
 import { useSettings } from "../store/settings";
@@ -155,9 +158,7 @@ export default function PromptsDialog({ onClose }: { onClose: () => void }) {
           </span>
         </div>
 
-        <p className="text-[11px] text-fg/45">
-          {t("輸出語言不用寫在提示詞裡 —— 那是依節目 / 介面語言在執行期自動接上去的。清空一條等於還原預設。")}
-        </p>
+        <Hint inTitle text={t("輸出語言不用寫在提示詞裡 —— 那是依節目 / 介面語言在執行期自動接上去的。清空一條等於還原預設。")} />
       </div>
     </Modal>
   );

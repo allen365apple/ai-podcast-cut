@@ -1,5 +1,8 @@
+// 最後更新：2026-12-25 22:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
 import { useMemo, useState } from "react";
-import { BookMarked, Copy, Plus, Sparkles, X } from "lucide-react";
+import { BookMarked, Copy, Plus, CircleHelp, X } from "lucide-react";
 import {
   addHotword,
   hotwordsStats,
@@ -9,7 +12,7 @@ import {
   serializeHotwords,
   suggestHotwords,
 } from "../analysis/hotwords";
-import { Button, EmptyState, Input, Modal, Textarea } from "../ui/index";
+import { Button, EmptyState, Input, Modal, Textarea, Hint } from "../ui/index";
 import { copyToClipboard, toast } from "../ui";
 import { useT } from "../i18n";
 import { useProject } from "../store/project";
@@ -80,9 +83,7 @@ export default function HotwordsDialog({ onClose }: { onClose: () => void }) {
       }
     >
       <div className="space-y-3 text-sm">
-        <p className="text-[11px] text-fg/50 leading-relaxed">
-          {t("人名、產品名、公司名、技術術語 —— 辨識器聽不出來的那些。這是餵給辨識器的提示，影響逐字稿的內容；跟「贅字管理」（決定哪些字要剪掉）是相反的兩件事。")}
-        </p>
+        <Hint inTitle text={t("人名、產品名、公司名、技術術語 —— 辨識器聽不出來的那些。這是餵給辨識器的提示，影響逐字稿的內容；跟「贅字管理」（決定哪些字要剪掉）是相反的兩件事。")} />
 
         {bulk != null ? (
           <>
@@ -159,7 +160,7 @@ export default function HotwordsDialog({ onClose }: { onClose: () => void }) {
             {/* 從這一集的低信心字推薦 —— 沒有人憑空想得起來要加哪些字 */}
             <div className="rounded-md border border-fg/10 px-3 py-2 space-y-1.5">
               <div className="flex items-center gap-1.5 text-[11px] text-fg/60">
-                <Sparkles size={12} className="text-accent" />
+                <CircleHelp size={12} className="text-accent" />
                 {t("從這一集挑（辨識信心低的字）")}
               </div>
               {!transcript ? (

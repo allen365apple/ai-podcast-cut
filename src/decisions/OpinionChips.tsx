@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:42（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：兩個 AI 的意見只留圖示與結論
 import { Scissors, ShieldQuestion } from "lucide-react";
 import type { Decision } from "../analysis/types";
 import { useT } from "../i18n";
@@ -20,19 +23,17 @@ export default function OpinionChips({ decision }: { decision: Decision | undefi
   return (
     <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px]">
       {o.editor && (
-        <span className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded-xs bg-fg/5" title={o.editor.reason}>
+        <span className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded-xs bg-fg/5" title={`${t("剪輯")}\n${o.editor.reason ?? ""}`}>
           <Scissors size={9} className="opacity-60" />
-          {t("剪輯")}：<span className={VERDICT_CLASS[o.editor.verdict]}>{t(VERDICT_LABEL[o.editor.verdict])}</span>
+          <span className={VERDICT_CLASS[o.editor.verdict]}>{t(VERDICT_LABEL[o.editor.verdict])}</span>
         </span>
       )}
       {o.reviewer && (
-        <span className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded-xs bg-fg/5" title={o.reviewer.reason}>
+        <span className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded-xs bg-fg/5" title={`${t("審核")}\n${o.reviewer.reason ?? ""}`}>
           <ShieldQuestion size={9} className="opacity-60" />
-          {t("審核")}：<span className={VERDICT_CLASS[o.reviewer.verdict]}>{t(VERDICT_LABEL[o.reviewer.verdict])}</span>
+          <span className={VERDICT_CLASS[o.reviewer.verdict]}>{t(VERDICT_LABEL[o.reviewer.verdict])}</span>
         </span>
       )}
-      {decision?.conflict && <span className="px-1 py-0.5 rounded-xs bg-warning/20 text-warning">{t("分歧")}</span>}
-      {decision?.conflict && o.reviewer?.reason && <span className="text-warning/80">{o.reviewer.reason}</span>}
     </div>
   );
 }

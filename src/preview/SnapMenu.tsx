@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:42（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：選單只列名稱，說明放提示框
 // 吸附控制：磁鐵鈕（總開關，N）+ 一個下拉決定要吸到哪些東西。
 //
 // 吸附以前只吸拍點，是剪音樂用的。剪 podcast 時真正想吸的是句界與既有接縫，
@@ -47,7 +50,7 @@ export default function SnapMenu({ hasGrid }: { hasGrid: boolean }) {
     <span ref={ref} className="relative flex items-center">
       <IconButton
         icon={Magnet}
-        label={snap.enabled ? t("吸附（開，N）：{list}", { list: summary }) : t("吸附（關，N）")}
+        label={`${t("吸附（N）")}${snap.enabled ? `\n${summary}` : ""}`}
         active={snap.enabled}
         onClick={toggleSnap}
       />
@@ -61,32 +64,27 @@ export default function SnapMenu({ hasGrid }: { hasGrid: boolean }) {
         ▾
       </button>
       {open && (
-        <div className="absolute top-8 right-0 z-30 w-60 rounded-md border border-fg/10 bg-elevated shadow-lg p-1.5 text-[12px]">
-          <div className="px-1.5 pb-1 text-[10px] uppercase tracking-wide text-fg/35">{t("吸附到")}</div>
+        <div className="absolute top-8 right-0 z-30 w-32 rounded-md border border-fg/10 bg-elevated shadow-e3 p-1.5 text-[12px]">
           {KINDS.map((k) => {
             const unavailable = k.key === "beats" && !hasGrid;
             return (
               <label
                 key={k.key}
-                title={t(k.hint)}
-                className={`flex items-start gap-2 px-1.5 py-1 rounded-sm ${unavailable ? "opacity-40" : "hover:bg-fg/5 cursor-pointer"}`}
+                title={unavailable ? t("未偵測到拍網格") : t(k.hint)}
+                className={`flex items-center gap-2 px-1.5 py-1 rounded-sm ${unavailable ? "opacity-40" : "hover:bg-fg/5 cursor-pointer"}`}
               >
                 <input
                   type="checkbox"
-                  className="mt-0.5"
                   checked={snap[k.key]}
                   disabled={unavailable}
                   onChange={(e) => setSnapKind(k.key, e.target.checked)}
                 />
                 <span className="min-w-0">
                   <span className="text-fg/85">{t(k.label)}</span>
-                  {unavailable && <span className="text-fg/35"> · {t("未偵測到拍網格")}</span>}
-                  <span className="block text-[10px] text-fg/40 leading-snug">{t(k.hint)}</span>
                 </span>
               </label>
             );
           })}
-          <div className="mt-1 border-t border-fg/8 px-1.5 pt-1 text-[10px] text-fg/35">{t("容差跟著縮放走：放得越大吸得越準。")}</div>
         </div>
       )}
     </span>

@@ -1,5 +1,8 @@
+// 最後更新：2026-12-25 22:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Pause, Play, Sparkles } from "lucide-react";
+import { Pause, Play, Gauge } from "lucide-react";
 import { renderAbPair, abWindow } from "../effects/preview";
 import { applyEffect, effectContext, effectSpec, rangeFor } from "../effects/registry";
 import { advancedParams, applyPresetKeepMeasured, mainParams, matchingPreset, resolveValues, type ParamSpec, type ParamValue, type ParamValues, type Suggestion } from "../effects/spec";
@@ -7,7 +10,7 @@ import { useT } from "../i18n";
 import { useAbPreview } from "../preview/useAbPreview";
 import { useUi } from "../store/ui";
 import { formatMs } from "../time";
-import { Button, Field, Modal, Select, Spinner } from "../ui/index";
+import { Button, Field, Modal, Select, Spinner, Hint } from "../ui/index";
 import { toast } from "../ui";
 
 /** 建議值裡真的有給值的 key（null / undefined 的 resolveValues 也不會吃）。 */
@@ -192,7 +195,7 @@ export default function EffectDialog({
           </div>
         )}
         {analyzeFailed && (
-          <div className="text-[11px] text-amber-300" data-testid="effect-analyze-failed">
+          <div className="text-[11px] text-warning" data-testid="effect-analyze-failed">
             {t("量測失敗，先用預設值")}
           </div>
         )}
@@ -208,7 +211,7 @@ export default function EffectDialog({
               </Button>
             ))}
             {suggestion && (
-              <Button size="sm" variant="ghost" icon={Sparkles} onClick={takeSuggestion}>
+              <Button size="sm" variant="ghost" icon={Gauge} onClick={takeSuggestion}>
                 {t("用建議值")}
               </Button>
             )}
@@ -236,7 +239,7 @@ export default function EffectDialog({
               </Button>
             </div>
           ) : (
-            <div className="text-[11px] text-fg/40">{t("按上面的按鈕算出同一段的兩個版本，來回聽比較準")}</div>
+            <Hint inTitle text={t("按上面的按鈕算出同一段的兩個版本，來回聽比較準")} />
           )}
         </div>
 

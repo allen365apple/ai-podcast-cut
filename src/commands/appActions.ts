@@ -12,7 +12,7 @@ import { enrichAnalysis } from "../pipeline/persist";
 import { runRulesFor } from "../pipeline/rules";
 import { runVerify } from "../pipeline/verify";
 import { playRange, seekTo } from "../preview/playerRef";
-import { isSilentDirection, nextShuttle, shuttleLabel } from "../preview/shuttle";
+import { nextShuttle } from "../preview/shuttle";
 import { defaultProjectFileName } from "../project/format";
 import { useDecisions } from "../store/decisions";
 import { openDialog, type SettingsFocus } from "../store/dialogs";
@@ -23,12 +23,10 @@ import { useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { useUi } from "../store/ui";
 import { useVerify } from "../store/verify";
-import { formatMs } from "../time";
 import { clipboard, copySelection, cutSelectionToClipboard, moveSelectionToPlayhead, pasteAtPlayhead } from "../timeline/clipboard";
 import { clearSelection, cutSelection } from "../timeline/selectionActions";
 import { bladeAtPlayhead, currentEdl, cutToEditPoint, liftSelection, seamsOfEdl, selectSegmentAt } from "../timeline/trimActions";
 import { pickOpenFile, pickSaveFile, toast, uiConfirm } from "../ui";
-import { withUndoToast } from "./undoToast";
 import { isWeb } from "../web/env";
 import { earlierProject, isDraftPath } from "../web/session";
 
@@ -56,7 +54,6 @@ export async function openMedia(path?: string): Promise<void> {
     if (p.endsWith(".aicut.json")) {
       await loadProject(p);
       rememberRecent(p);
-      toast.success(t("已載入專案"));
       return;
     }
     // 瀏覽器版會自動暫存：同一個音檔剪過就接著剪，不要從頭來
@@ -65,7 +62,6 @@ export async function openMedia(path?: string): Promise<void> {
       if (earlier) {
         await loadProject(earlier);
         rememberRecent(p);
-        toast.success(t("已接續上次的剪輯"));
         return;
       }
     }
@@ -263,8 +259,6 @@ export function shuttle(key: "J" | "K" | "L", opts: { slow: boolean }): void {
   const pb = usePlayback.getState();
   const next = nextShuttle(pb.shuttle, key, { slow: opts.slow });
   pb.setShuttle(next);
-  // 只在「剛進入倒退」時說一次，不然每點一下都跳一個 toast
-  if (isSilentDirection(next) && !isSilentDirection(pb.shuttle)) toast.info(t("{label}　倒退只移動播放線，沒有聲音", { label: shuttleLabel(next) }));
 }
 
 export function nudge(ms: number): void {
@@ -273,13 +267,12 @@ export function nudge(ms: number): void {
 
 export function markIn(): void {
   const ms = usePlayback.getState().currentMs;
-  // 只標了一端要說一聲，否則按了 I 畫面上什麼都沒有，看起來像壞掉
-  if (!useTimeline.getState().markIn(ms)) toast.info(t("入點 {at}　再按 O 標出點", { at: formatMs(ms, { millis: true }) }));
+  useTimeline.getState().markIn(ms);
 }
 
 export function markOut(): void {
   const ms = usePlayback.getState().currentMs;
-  if (!useTimeline.getState().markOut(ms)) toast.info(t("出點 {at}　再按 I 標入點", { at: formatMs(ms, { millis: true }) }));
+  useTimeline.getState().markOut(ms);
 }
 
 export function gotoIn(): void {
@@ -299,10 +292,6 @@ export function addMarkerAtPlayhead(kind: "standard" | "chapter" | "todo"): void
   useDecisions.getState().addMarker(id, ms, kind);
   // 章節與待辦都要取名字才有用，直接把索引分頁叫出來
   if (kind !== "standard") useUi.getState().setTab("index");
-  const at = formatMs(ms, { millis: false });
-  toast.info(
-    kind === "chapter" ? t("下了章節 {at}　到「索引」分頁取名字", { at }) : kind === "todo" ? t("下了待辦 {at}　到「索引」分頁寫要做什麼", { at }) : t("下了標記 {at}", { at }),
-  );
 }
 
 export function stepMarker(dir: 1 | -1): void {
@@ -335,25 +324,19 @@ export function stepSpeaker(dir: 1 | -1): void {
 
 export function bladeToggle(): void {
   const r = bladeAtPlayhead({ toggle: true });
-  if (r === null) toast.info(t("這裡切不了：太靠近既有的接縫，或落在已剪掉的區段裡"));
-  else toast.info(r ? t("切了一刀") : t("移除切點"));
+  if (r === null) toast.info(t("這裡切不了"));
 }
 
 export function cutToEditPointWithToast(side: "before" | "after"): void {
-  let done = false;
-  void withUndoToast(side === "before" ? t("剪掉了播放線前面那一段") : t("剪掉了播放線後面那一段"), () => {
-    done = cutToEditPoint(side) !== null;
-  });
-  if (!done) toast.info(t("播放線這一側沒有東西可以剪"));
+  if (cutToEditPoint(side) === null) toast.info(t("這一側沒有東西可以剪"));
 }
 
 export function selectSegmentAtPlayhead(): void {
-  if (!selectSegmentAt(usePlayback.getState().currentMs)) toast.info(t("還沒有切過，先按 ⌘B 切一刀"));
+  if (!selectSegmentAt(usePlayback.getState().currentMs)) toast.info(t("還沒有切過"));
 }
 
 export function toggleSnapWithToast(): void {
   useTimeline.getState().toggleSnap();
-  toast.info(useTimeline.getState().snap.enabled ? t("吸附：開") : t("吸附：關"));
 }
 
 export function liftWithToast(): void {
@@ -371,23 +354,20 @@ export { clearSelection };
 
 export function cutToClipboard(): void {
   if (!cutSelectionToClipboard()) toast.info(t("先在波形上拖一段"));
-  else toast.success(t("已剪下（Ctrl+V 貼到播放線）"));
 }
 
 export function copyToClipboardAction(): void {
   if (!copySelection()) toast.info(t("先在波形上拖一段"));
-  else toast.success(t("已複製（Ctrl+V 貼到播放線）"));
+  else toast.success(t("已複製"));
 }
 
 export function pasteAtPlayheadAction(): void {
   if (!clipboard()) return toast.info(t("剪貼簿是空的"));
-  if (!pasteAtPlayhead()) toast.error(t("貼不上去（剪貼簿是別的音檔，或那一段太短）"));
-  else toast.success(t("已貼上"));
+  if (!pasteAtPlayhead()) toast.error(t("貼不上去：別的音檔，或那一段太短"));
 }
 
 export function moveToPlayheadAction(): void {
-  if (!moveSelectionToPlayhead()) toast.info(t("搬不過去（沒有選取，或播放線就在選取範圍裡）"));
-  else toast.success(t("已搬移"));
+  if (!moveSelectionToPlayhead()) toast.info(t("播放線在選取範圍裡，搬不過去"));
 }
 
 export function openPath(path: string): void {

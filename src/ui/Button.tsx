@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:42（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：主要按鈕的文字改用主題的對比色
 import type { ButtonHTMLAttributes } from "react";
 import type { LucideIcon } from "lucide-react";
 import { Loader2 } from "lucide-react";
@@ -16,13 +19,13 @@ const sizes: Record<ButtonSize, string> = {
   md: "h-8 px-3.5 text-sm",
 };
 
-// primary 用 bg-accent + 明確白字（不依賴 fg 翻轉）；其餘用語意表面色，含 :active 按壓變深。
+// primary 用 bg-accent + on-accent（主題依對比度選深或淺）；其餘用語意表面色，含 :active 按壓變深。
 const variants: Record<ButtonVariant, string> = {
-  primary: "bg-accent text-white hover:bg-accent/90 active:bg-accent/80 shadow-e1",
+  primary: "bg-accent text-on-accent hover:bg-accent/90 active:bg-accent/80",
   secondary: "bg-fg/5 border border-fg/10 text-fg/90 hover:bg-fg/10 active:bg-fg/[0.14]",
   ghost: "text-fg/70 hover:bg-fg/10 active:bg-fg/[0.14]",
   danger: "bg-danger/15 text-danger hover:bg-danger/25 active:bg-danger/30",
-  dangerSolid: "bg-danger text-white hover:bg-danger/90 active:bg-danger/80 shadow-e1",
+  dangerSolid: "bg-danger text-white hover:bg-danger/90 active:bg-danger/80",
 };
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {

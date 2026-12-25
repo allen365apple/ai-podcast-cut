@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:42（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：拿掉壓在條上的字
 import { useMemo } from "react";
 import { arrangementBlocks, worthShowing, type ArrangementBlock } from "../analysis/arrangement";
 import { mapOutToSrc, mapSrcToOut } from "../analysis/edl/map";
@@ -48,6 +51,7 @@ export default function ArrangementStrip({ mediaId }: { mediaId: string | null }
 
   const tip = (b: ArrangementBlock) => {
     const lines = [
+      t("成品順序"),
       `${formatMs(b.outStartMs)} – ${formatMs(b.outEndMs)}（${t("成品")}）`,
       `${t("來源")} ${formatMs(b.srcStartMs)} – ${formatMs(b.srcEndMs)}`,
     ];
@@ -88,12 +92,6 @@ export default function ArrangementStrip({ mediaId }: { mediaId: string | null }
       </div>
       {/* 播放線：這裡是成品時間，跟上面的波形不是同一個座標系 */}
       <div className="pointer-events-none absolute inset-y-0 w-px bg-accent" style={{ left: `${Math.min(100, Math.max(0, playheadPct))}%` }} />
-      <span className="pointer-events-none absolute left-0.5 top-0.5 rounded-sm bg-app/70 px-1 text-[9px] leading-[11px] text-fg/40">
-        {t("成品順序")}
-      </span>
-      <span className="pointer-events-none absolute right-0.5 top-0.5 rounded-sm bg-app/70 px-1 text-[9px] leading-[11px] tabular-nums text-fg/40">
-        {formatMs(outMs)}
-      </span>
     </div>
   );
 }

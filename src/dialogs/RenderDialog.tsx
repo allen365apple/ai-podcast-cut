@@ -1,5 +1,8 @@
+// 最後更新：2026-12-25 22:49（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：摘要改成一行（細節放提示框），拿掉外框與小標
 import { useEffect, useMemo, useState } from "react";
-import { BadgeCheck, ClipboardCheck, FileMusic, FolderOpen } from "lucide-react";
+import { ArrowRight, BadgeCheck, FileMusic, FolderOpen, Play, Scissors } from "lucide-react";
 import { api, errMessage, type RenderDone, type RenderProgress } from "../api";
 import { KIND_LABEL, type CandidateKind } from "../analysis/types";
 import { Button, Field, FormGrid, Input, Modal, Select } from "../ui/index";
@@ -214,11 +217,14 @@ export default function RenderDialog({
 
   const STAGE: Record<RenderProgress["stage"], string> = { cut: t("剪接"), fx: t("範圍濾波"), measure: t("量測響度"), encode: t("響度正規化 + 編碼") };
 
+  // 量測響度要把整集聽一遍，ffmpeg 不回報進度：畫成跑動的條，不要停在 0% 像當掉
+  const waiting = busy && (!progress || (progress.stage === "measure" && progress.pct <= 0));
+
   return (
     <Modal
       open
       onClose={busy ? () => {} : onClose}
-      title={simple ? t("輸出 mp3") : t("輸出")}
+      title={t("輸出")}
       icon={FileMusic}
       size="md"
       footer={
@@ -239,65 +245,54 @@ export default function RenderDialog({
                 }}
                 title={t("把成品用本機辨識重新轉寫一次，檢查有沒有剪掉不該剪的字")}
               >
-                {t("用 ASR 驗收")}
+                {t("驗收")}
               </Button>
             </>
           )}
           <Button variant="primary" onClick={() => void start()} loading={busy} disabled={!built || !outPath.trim()} data-testid="render-go">
-            {simple ? t("輸出") : t("開始輸出")}
+            {t("輸出")}
           </Button>
         </>
       }
     >
       <div className="space-y-4 text-sm">
         {stats && media && (
-          <div className="rounded-md border border-fg/10 p-3 text-xs text-fg/70 space-y-1">
-            <div>
-              {/*
-                成品長度用 `built.expectedOutMs` —— 那是**輸出真的會產出**的長度
-                （`outputDurationWithOverlays`：接點扣重疊、gap 加 room tone、
-                片尾音樂拉長的部分也算進去）。這裡本來是手算的 `keptMs + gap`，
-                那是第二份公式：漏掉 crossfade 的重疊、漏掉配樂、而且貼上時
-                `keptMs` 會把同一段來源算兩次。畫面上先講的必須跟拿到的一樣。
-              */}
-              {t("來源")} {formatMs(media.probe?.duration_ms ?? 0, { millis: false })} → {t("剪後")} <b className="text-fg/90">{formatMs(built!.expectedOutMs, { millis: false })}</b>
-              {" · "}
-              {t("剪掉 {s} 秒、{n} 刀", { s: (stats.removedMs / 1000).toFixed(1), n: stats.cutCount })}
-            </div>
-            <div className="flex flex-wrap gap-x-3">
-              {Object.entries(stats.byKind).map(([k, v]) => (
-                <span key={k}>
-                  {t(KIND_LABEL[k as CandidateKind] ?? k)} {v.count}（{(v.ms / 1000).toFixed(1)}s）
-                </span>
-              ))}
-            </div>
-            {built!.edl.downgrades.length > 0 && <div className="text-warning/90">{t("{n} 個候選因單句剪除比例過高被降為建議", { n: built!.edl.downgrades.length })}</div>}
-            {leveling && gainRange && (
-              <div>
-                {t("響度平衡：{n} 段，增益 {a} ~ {b} dB", { n: built!.units, a: gainRange[0].toFixed(1), b: gainRange[1].toFixed(1) })}
-              </div>
-            )}
+          /*
+            成品長度用 `built.expectedOutMs`：那是輸出真的會產出的長度（接點扣重疊、gap 加
+            room tone、片尾音樂拉長都算進去）。不要改回手算的 `keptMs + gap`，那會漏掉
+            crossfade 與配樂，貼上時還會把同一段算兩次。
+          */
+          <div
+            className="flex items-center gap-2"
+            data-testid="render-summary"
+            title={[
+              t("剪掉 {s} 秒、{n} 刀", { s: (stats.removedMs / 1000).toFixed(1), n: stats.cutCount }),
+              ...Object.entries(stats.byKind).map(([k, v]) => `${t(KIND_LABEL[k as CandidateKind] ?? k)} ${v.count}・${(v.ms / 1000).toFixed(1)}s`),
+              ...(built!.edl.downgrades.length > 0 ? [t("{n} 個候選因單句剪除比例過高被降為建議", { n: built!.edl.downgrades.length })] : []),
+              ...(leveling && gainRange ? [t("響度平衡：{n} 段，增益 {a} ~ {b} dB", { n: built!.units, a: gainRange[0].toFixed(1), b: gainRange[1].toFixed(1) })] : []),
+            ].join("\n")}
+          >
+            <span className="mono tabular-nums text-fg/50">{formatMs(media.probe?.duration_ms ?? 0, { millis: false })}</span>
+            <ArrowRight size={14} className="text-fg/40" aria-label={t("剪後")} />
+            <span className="mono text-base font-medium tabular-nums text-fg">{formatMs(built!.expectedOutMs, { millis: false })}</span>
+            <span className="mono ml-auto flex items-center gap-1.5 text-xs tabular-nums text-fg/55">
+              <Scissors size={14} aria-hidden />
+              {stats.cutCount}
+            </span>
           </div>
         )}
         {findings.length > 0 && (!simple || blocked || counts.warnings > 0) && (
-          <div className="rounded-md border border-fg/10 px-3 py-2 space-y-1.5">
-            <div className="flex items-center gap-1.5 text-[11px]">
-              <ClipboardCheck size={12} className={blocked ? "text-danger" : counts.warnings ? "text-warning" : "text-fg/45"} />
-              <span className="text-fg/70">{t("輸出前檢查")}</span>
-              <span className="text-fg/40">
-                {t("{w} 個警告 · {n} 個提醒", { w: counts.blockers + counts.warnings, n: counts.notes })}
-              </span>
-            </div>
+          <div className="space-y-1.5" aria-label={t("輸出前檢查")}>
             {findings.filter((f) => !simple || f.severity !== "note").map((f) => (
-              <div key={f.id} className="flex items-start gap-1.5 text-[11px] leading-snug">
+              <div key={f.id} className="flex items-start gap-2 text-xs leading-5">
                 <span
                   aria-hidden
-                  className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-full ${
+                  className={`mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full ${
                     f.severity === "blocker" ? "bg-danger" : f.severity === "warning" ? "bg-warning" : "bg-fg/25"
                   }`}
                 />
                 <span className="min-w-0">
-                  <span className={f.severity === "note" ? "text-fg/60" : "text-fg/85"}>{t(f.title)}</span>
+                  <span title={f.detail ? `${t(f.title)}\n${t(f.detail)}` : undefined} className={f.severity === "note" ? "text-fg/60" : "text-fg/85"}>{t(f.title)}</span>
                   {/*
                     聲音的問題光看文字沒有用 —— 「3 處波形打到滿刻度」要能直接跳過去聽，
                     不然使用者只能關掉對話框、自己在波形上找。
@@ -305,25 +300,26 @@ export default function RenderDialog({
                   {f.action === "listen" && f.atMs != null && (
                     <button
                       type="button"
-                      className="ml-1.5 mono text-[10px] text-accent hover:underline tabular-nums"
+                      title={t("去聽")}
+                      className="mono ml-2 inline-flex items-center gap-1 text-[11px] tabular-nums text-fg/60 hover:text-fg"
                       onClick={() => {
                         seek(Math.max(0, f.atMs! - 500));
                         onClose();
                       }}
                     >
-                      {t("去聽 {at}", { at: formatMs(f.atMs, { millis: false }) })}
+                      <Play size={12} aria-hidden />
+                      {formatMs(f.atMs, { millis: false })}
                     </button>
                   )}
                   {(f.id === "qc-clipping" || f.id === "qc-dc") && repairFor(f.id) && (
                     alreadyRepaired(f.id === "qc-clipping" ? "clipping" : "dc_offset", repairFor(f.id), storedEffects) ? (
-                      <span className="ml-1.5 text-[10px] text-emerald-400">{t("已加修復")}</span>
+                      <span className="ml-1.5 text-[10px] text-success">{t("已加修復")}</span>
                     ) : (
                       <button type="button" className="ml-1.5 text-[10px] text-accent hover:underline" onClick={() => applyRepair(repairFor(f.id)!)} data-testid={`repair-${f.id}`}>
                         {t("一鍵修")}
                       </button>
                     )
                   )}
-                  {f.detail && <span className="block text-fg/40">{t(f.detail)}</span>}
                 </span>
               </div>
             ))}
@@ -333,7 +329,7 @@ export default function RenderDialog({
         <>
         <Field
           label={t("輸出預設")}
-          hint={active?.note ? t(active.note) : t("平台規範是別人訂的，不是每一集要重新想的東西。")}
+          hint={active?.note ? t(active.note) : undefined}
         >
           <div className="flex gap-2">
             <Select
@@ -419,14 +415,14 @@ export default function RenderDialog({
         </Field>
         {!!reel?.length && (
           <div className="rounded-md border border-fg/10 px-3 py-2 text-xs text-fg/70">
-            {t("精華合輯：{n} 段、素材共 {len} 秒，段落之間自動交越，頭尾自動淡進淡出。不寫章節。")
+            {t("精華合輯：{n} 段，共 {len} 秒")
               .replace("{n}", String(normalizeRanges(reel).length))
               .replace("{len}", (reelSourceMs(reel) / 1000).toFixed(1))}
           </div>
         )}
         {range && !reel?.length && (
           <div className="rounded border border-accent/30 bg-accent/5 px-2 py-1.5 text-[11px] leading-relaxed text-fg/70">
-            {t("只輸出 {a}–{b}（{len} 秒）。剪輯、配樂與閃避都照舊，專案不會被改到；章節與分軌只寫進完整成品。", {
+            {t("只輸出 {a}–{b}（{len} 秒）", {
               a: formatMs(range.startMs, { millis: false }),
               b: formatMs(range.endMs, { millis: false }),
               len: ((range.endMs - range.startMs) / 1000).toFixed(1),
@@ -435,26 +431,19 @@ export default function RenderDialog({
         )}
         {!simple && (
         <>
-        <label className="flex items-center gap-2">
+        <label className="flex items-center gap-2" title={t("把忽大忽小的段落拉齊，再整體調到目標響度")}>
           <input type="checkbox" checked={leveling} onChange={(e) => setLeveling(e.target.checked)} disabled={busy} />
-          {t("逐段音量平衡（把忽大忽小的段落拉齊，再整體正規化到目標響度）")}
+          {t("逐段音量平衡")}
         </label>
         <label className="flex items-center gap-2" title={t("目標拉不到時，ffmpeg 預設會改用動態壓縮把音量起伏壓平。勾這個就改成寧可小聲一點，但完全不壓。")}>
           <input type="checkbox" checked={preserveDynamics} onChange={(e) => setPreserveDynamics(e.target.checked)} disabled={busy} />
-          {t("保留動態（寧可小聲也不壓）")}
+          {t("不壓縮")}
         </label>
-        <label className={`flex items-center gap-2 ${hasOverlays && !range && !reel?.length ? "" : "opacity-45"}`} title={hasOverlays ? undefined : t("這一集沒有配樂 / 音效，沒有東西可以分軌")}>
+        <label className={`flex items-center gap-2 ${hasOverlays && !range && !reel?.length ? "" : "opacity-45"}`} title={!hasOverlays ? t("這一集沒有配樂 / 音效，沒有東西可以分軌") : roles.length > 1 ? [t("人聲"), ...roles.map((r) => t(roleLabel(r)))].join("、") : t("人聲一個檔，配樂與音效一個檔")}>
           <input type="checkbox" checked={stems && hasOverlays} onChange={(e) => setStems(e.target.checked)} disabled={busy || !hasOverlays || !!range || !!reel?.length} />
-          {roles.length > 1
-            ? t("同時輸出分軌（人聲一個檔，每個角色各一個檔：{list}）", { list: roles.map((r) => t(roleLabel(r))).join("、") })
-            : t("同時輸出分軌（人聲一個檔、配樂與音效一個檔）")}
+          {t("另存分軌")}
         </label>
         </>
-        )}
-        {stems && hasOverlays && !range && !reel?.length && (
-          <p className="text-[11px] text-fg/40 leading-relaxed -mt-1">
-            {t("所有檔共用同一組響度量測，所以各軌之間的相對音量跟完整混音一致（每一軌各自正規化的話，配樂會被拉到跟人聲一樣大聲）。真實峰值限制器仍然是逐檔套用，所以把各軌相加不會逐樣本等於完整混音 —— 影片剪接端本來也會重新做一次混音。")}
-          </p>
         )}
         {stemStep && (
           <div className="text-xs text-fg/60">
@@ -463,22 +452,22 @@ export default function RenderDialog({
         )}
         {(busy || progress) && (
           <div className="space-y-1">
-            <div className="text-xs text-fg/60">{progress ? `${STAGE[progress.stage]} ${Math.round(progress.pct)}%` : t("準備中…")}</div>
+            <div className="text-xs text-fg/60">{progress ? `${STAGE[progress.stage]}${waiting ? "" : ` ${Math.round(progress.pct)}%`}` : t("準備中…")}</div>
             <div className="h-1.5 rounded-full bg-fg/10 overflow-hidden">
-              <div className="h-full bg-accent transition-[width]" style={{ width: `${progress ? progress.pct : 2}%` }} />
+              {waiting ? (
+                <div className="progress-track h-full">
+                  <div className="progress-thumb" />
+                </div>
+              ) : (
+                <div className="h-full bg-accent" style={{ width: `${progress ? progress.pct : 2}%` }} />
+              )}
             </div>
           </div>
         )}
         {done && (
-          <div className={`rounded-md border p-3 text-xs ${done.ok ? "border-success/40 text-fg/80" : "border-danger/40 text-danger"}`}>
+          <div title={done.ok ? done.out_path ?? undefined : undefined} className={`rounded-md border p-3 text-xs ${done.ok ? "border-fg/15 text-fg/80" : "border-danger/40 text-danger"}`}>
             {done.ok
-              ? t("完成：{path}；輸入 {i} LUFS → 輸出 {o} LUFS，真峰值 {tp} dBTP，耗時 {s} 秒", {
-                  path: done.out_path ?? "",
-                  i: done.input_lufs?.toFixed(1) ?? "?",
-                  o: done.output_lufs?.toFixed(1) ?? "?",
-                  tp: done.output_tp?.toFixed(1) ?? "?",
-                  s: (done.elapsed_ms / 1000).toFixed(1),
-                })
+              ? `${t("完成")}　${done.output_lufs?.toFixed(1) ?? "?"} LUFS · ${done.output_tp?.toFixed(1) ?? "?"} dBTP`
               : done.error}
           </div>
         )}
@@ -495,9 +484,9 @@ export default function RenderDialog({
           >
             <div className="font-medium">{t(compliance.summary)}</div>
             <ul className="mt-1 space-y-0.5 text-fg/55">
-              {compliance.checks.map((c) => (
+              {compliance.checks.filter((c) => c.level !== "ok").map((c) => (
                 <li key={c.label}>
-                  {c.level === "ok" ? "・" : c.level === "warn" ? "！" : "×"} {t(c.label)}：{c.detail}
+                  {t(c.label)}：{c.detail}
                 </li>
               ))}
             </ul>

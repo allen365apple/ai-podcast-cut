@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
 import { useMemo, useState } from "react";
 import { Music } from "lucide-react";
 import { AUDIO_EXTENSIONS } from "../brand";
@@ -10,7 +13,7 @@ import { edlFor } from "../pipeline/rules";
 import { useDecisions } from "../store/decisions";
 import { useProject } from "../store/project";
 import { useTranscript } from "../store/transcript";
-import { Button, Field, Modal, Segmented } from "../ui/index";
+import { Button, Field, Modal, Segmented, Hint } from "../ui/index";
 import { pickOpenFile, toast } from "../ui";
 import { formatMs } from "../time";
 
@@ -161,7 +164,7 @@ export default function IntroOutroDialog({ mediaId, onClose }: { mediaId: string
           <input type="checkbox" className="mt-1" checked={duck} onChange={(e) => setDuck(e.target.checked)} />
           <span>
             {t("自動在講話時變小聲")}
-            <span className="block text-[11px] text-fg/45">{t("人聲開口前先壓下去、講完再回來；控制點畫在音樂條上，每一個都能拖")}</span>
+            <Hint text={t("人聲開口前先壓下去、講完再回來；控制點畫在音樂條上，每一個都能拖")} />
           </span>
         </label>
       </div>

@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
 import { useMemo, useState } from "react";
 import { Package, FolderOpen, Play } from "lucide-react";
 import { planBundle, bundleStem, type BundleItem } from "../analysis/bundle";
@@ -10,7 +13,7 @@ import { useProject } from "../store/project";
 import { useSettings } from "../store/settings";
 import { useShowNotes } from "../store/showNotes";
 import { useTranscript } from "../store/transcript";
-import { Button, EmptyState, Input, Modal, Select, Spinner } from "../ui/index";
+import { Button, EmptyState, Input, Modal, Select, Spinner, Hint } from "../ui/index";
 import { pickDirectory, toast } from "../ui";
 import type { RenderFormat } from "../pipeline/render";
 import { FORMATS, RENDER_FORMATS } from "../analysis/formats";
@@ -100,9 +103,7 @@ export default function BundleDialog({ mediaId, onClose }: { mediaId: string | n
         <EmptyState icon={Package} title={t("還沒有開啟音檔")} hint={t("先開啟一個音檔。")} />
       ) : (
         <div className="space-y-3 text-sm">
-          <p className="text-[11px] leading-relaxed text-fg/50">
-            {t("一次把上架要用的東西產齊，用同一個名字放進同一個資料夾：音檔、字幕、逐字稿、節目筆記、章節清單，外加一份說明這一包有什麼、少了什麼、能不能上架的清單。")}
-          </p>
+          <Hint inTitle text={t("一次把上架要用的東西產齊，用同一個名字放進同一個資料夾：音檔、字幕、逐字稿、節目筆記、章節清單，外加一份說明這一包有什麼、少了什麼、能不能上架的清單。")} />
 
           <div className="flex flex-wrap items-end gap-2">
             <label className="min-w-0 flex-1">

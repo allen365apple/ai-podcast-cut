@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlignHorizontalDistributeCenter } from "lucide-react";
 import { errMessage } from "../api";
@@ -6,7 +9,7 @@ import { useT } from "../i18n";
 import { analyzeAlignment, LOW_CONFIDENCE, MODE_PRESETS, renderAlignment, retighten, type AlignAnalysis, type AlignMode } from "../pipeline/align";
 import { useProject } from "../store/project";
 import { useTimeline } from "../store/timeline";
-import { Button, Field, Modal, Segmented, Select, Spinner } from "../ui/index";
+import { Button, Field, Modal, Segmented, Select, Spinner, Hint } from "../ui/index";
 import { toast } from "../ui";
 
 function cssRgb(varName: string, alpha = 1): string {
@@ -190,7 +193,7 @@ export default function AlignDialog({ onClose }: { onClose: () => void }) {
             <input type="checkbox" className="mt-1" checked={useSelection} onChange={(e) => setUseSelection(e.target.checked)} />
             <span>
               {t("Guide 只看目前選取的那一段")}
-              <span className="block text-[11px] text-fg/45">{t("補錄一句時選原句所在的位置，對得又快又準")}</span>
+              <Hint text={t("補錄一句時選原句所在的位置，對得又快又準")} />
             </span>
           </label>
         )}
@@ -199,10 +202,10 @@ export default function AlignDialog({ onClose }: { onClose: () => void }) {
         </Field>
         {result && (
           <div className="space-y-2">
-            <div className={`rounded-md border px-3 py-2 text-xs ${low ? "border-amber-500/40 text-amber-300" : "border-fg/10 text-fg/70"}`} data-testid="align-summary">
+            <div className={`rounded-md border px-3 py-2 text-xs ${low ? "border-warning/40 text-warning" : "border-fg/10 text-fg/70"}`} data-testid="align-summary">
               {low ? `${t("可能沒對上")}：` : ""}
               {summaryText}
-              {mode === "music" && <span className="block text-fg/45">{t("這一版疊錄對齊用能量包絡，長音裡的路徑可能較鬆；tightness 拉低一點會比較自然")}</span>}
+              {mode === "music" && <Hint text={t("這一版疊錄對齊用能量包絡，長音裡的路徑可能較鬆；tightness 拉低一點會比較自然")} />}
             </div>
             <canvas ref={canvasRef} className="w-full rounded-md bg-well" style={{ height: 120 }} data-testid="align-lanes" />
           </div>

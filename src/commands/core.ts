@@ -1,10 +1,12 @@
 // 最後更新：2026-12-25 22:19（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：播放與入出點快捷鍵比照 DaVinci Resolve
-import { ArrowLeftToLine, ArrowRightToLine,
+import {
+  ArrowLeftToLine,
+  ArrowRightToLine,
   AudioLines,
   BookMarked,
-  BrainCircuit,
+  ClipboardCheck,
   Captions,
   Check,
   ChevronsLeft,
@@ -44,6 +46,7 @@ import { ArrowLeftToLine, ArrowRightToLine,
   Repeat,
   Save,
   Scissors,
+  ScissorsLineDashed,
   ScrollText,
   Search,
   Share2,
@@ -51,14 +54,14 @@ import { ArrowLeftToLine, ArrowRightToLine,
   SkipBack,
   SkipForward,
   Slice,
-  Sparkles,
+  MessageSquare,
   SquareDashed,
   Star,
   Undo2,
   Users,
   Volume2,
   VolumeX,
-  WandSparkles,
+  ScanText,
   Zap,
   ZoomIn,
   ZoomOut,
@@ -111,7 +114,7 @@ const RAIL_TABS: { id: RailTab; title: string; icon: typeof ListChecks }[] = [
   { id: "decisions", title: "側欄：決策", icon: ListChecks },
   { id: "index", title: "側欄：索引", icon: ListTree },
   { id: "history", title: "側欄：歷史", icon: History },
-  { id: "assistant", title: "側欄：AI 助手", icon: Sparkles },
+  { id: "assistant", title: "側欄：AI 助手", icon: MessageSquare },
   { id: "verify", title: "側欄：驗收", icon: ShieldCheck },
 ];
 
@@ -226,7 +229,7 @@ export const CORE_COMMANDS: Command[] = [
     keywords: ["cut", "delete"],
     // 有選取剪選取；沒有選取但選了候選 → 拒絕候選（Delete 的舊語意）
     enabled: () => (useTimeline.getState().selection || useDecisions.getState().selectedIds.length ? needsMedia() : { ok: false, why: "先在波形上拖一段" }),
-    run: () => withUndoToast(t("已剪掉"), () => A.deleteKey()),
+    run: () => A.deleteKey(),
   },
   { id: "edit.lift", title: "提起（留白靜音，不關洞）", group: "edit", section: "剪輯", icon: VolumeX, shortcuts: ["Shift+Delete", "Shift+Backspace"], surfaces: ["menu", "palette", "context"], enabled: needsSelection, run: () => A.liftWithToast() },
   {
@@ -423,15 +426,15 @@ export const CORE_COMMANDS: Command[] = [
   { id: "tool.settings", title: "設定", group: "tool", section: "設定", icon: Cog, shortcuts: ["Ctrl+,"], keywords: ["settings", "preferences"], enabled: () => OK, run: () => A.openSettings() },
 
   // ---- AI ----
-  { id: "ai.assistant", title: "AI 助手", group: "ai", section: "AI", icon: Sparkles, checked: () => useAssistant.getState().open, enabled: () => OK, run: () => useAssistant.getState().toggle() },
-  { id: "ai.judge", title: "AI 判讀（剪輯＋審核）", group: "ai", section: "這一集", icon: BrainCircuit, enabled: both(needsAnalysis, needsClaude), run: () => A.judgeActive() },
-  { id: "ai.autoCut", title: "一鍵智慧剪輯", group: "ai", section: "這一集", icon: Zap, surfaces: ["menu", "palette", "toolbar"], enabled: needsMedia, run: () => openDialog("autoCut") },
+  { id: "ai.assistant", title: "AI 助手", group: "ai", section: "AI", icon: MessageSquare, checked: () => useAssistant.getState().open, enabled: () => OK, run: () => useAssistant.getState().toggle() },
+  { id: "ai.judge", title: "AI 判讀（剪輯＋審核）", group: "ai", section: "這一集", icon: ClipboardCheck, enabled: both(needsAnalysis, needsClaude), run: () => A.judgeActive() },
+  { id: "ai.autoCut", title: "自動剪", group: "ai", section: "這一集", icon: ScissorsLineDashed, surfaces: ["menu", "palette", "toolbar"], enabled: needsMedia, run: () => openDialog("autoCut") },
   {
     id: "ai.analyze",
     title: "分析",
     group: "ai",
     section: "這一集",
-    icon: WandSparkles,
+    icon: ScanText,
     surfaces: ["menu", "palette", "toolbar", "simple"],
     simple: true,
     simpleLabel: "自動剪掉贅字",

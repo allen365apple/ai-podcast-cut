@@ -1,8 +1,11 @@
+// 最後更新：2026-12-25 22:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
 import { useMemo, useState } from "react";
 import { UserRound, UserPlus, Users } from "lucide-react";
 import { speakerColor, speakerStats, type Speaker, type SpeakerTurn } from "../analysis/speakers";
 import { levelSpread, speakerLevels, spreadVerdict } from "../analysis/speakerLevel";
-import { Button, EmptyState, Input, Modal } from "../ui/index";
+import { Button, EmptyState, Input, Modal, Hint } from "../ui/index";
 import { toast } from "../ui";
 import { useT } from "../i18n";
 import { useDecisions } from "../store/decisions";
@@ -83,12 +86,8 @@ export default function SpeakersDialog({ mediaId, onClose }: { mediaId: string |
           />
         ) : (
           <>
-            <p className="text-[11px] leading-relaxed text-fg/50">
-              {t("佔比是「佔有人在講的時間」，不是佔整集長度 —— 靜音不屬於任何人。兩個人同時講的地方不指派給任何人（沒有答案好過錯誤答案），所以加起來會少於整集。")}
-            </p>
-            <p className="text-[11px] leading-relaxed text-fg/50">
-              {t("有講者標籤時，輸出的逐段平衡會知道哪裡是「換人」而不是「同一個人變大聲」——換人的地方一次補到位，不受相鄰段落的階差限制，也不會把前一個人的音量平滑進來。")}
-            </p>
+            <Hint inTitle text={t("佔比是「佔有人在講的時間」，不是佔整集長度 —— 靜音不屬於任何人。兩個人同時講的地方不指派給任何人（沒有答案好過錯誤答案），所以加起來會少於整集。")} />
+            <Hint inTitle text={t("有講者標籤時，輸出的逐段平衡會知道哪裡是「換人」而不是「同一個人變大聲」——換人的地方一次補到位，不受相鄰段落的階差限制，也不會把前一個人的音量平滑進來。")} />
             <div className="space-y-1">
               {stats.map((st) => {
                 const sp = list.find((x) => x.id === st.speakerId);

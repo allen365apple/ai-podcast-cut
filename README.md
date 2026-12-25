@@ -1,12 +1,15 @@
 <!--
-最後更新：2026-12-25 21:40（台北時間）
+最後更新：2026-12-25 22:53（台北時間）
 誰幫忙的：Claude Code（Claude Opus 5.6）
-修改摘要：說明這個 fork 新增的功能
+修改摘要：補上瀏覽器版與達芬奇式操作的說明
 -->
 # AI Podcast Cut
 
 > **這是 [markku636/ai-music-cut](https://github.com/markku636/ai-music-cut) 的 fork**，多了：
 > - **匯入現成的逐字稿（SRT / VTT）**：文字照用、不重新辨識，只把每個字對到音檔上。在「檔案 → 匯入逐字稿」或逐字稿區的按鈕。
+> - **瀏覽器版**：程式在自己的電腦上跑，畫面用瀏覽器開，音檔不上傳。`npm run web:build` 產生介面，再用 `AICUT_WEB=1` 啟動程式，網址是 `http://localhost:5480`。
+> - **達芬奇式操作**：點哪裡播放線就到哪裡、`I`／`O` 入出點、`⌘B` 切、`⌘⇧[`／`⌘⇧]`（或 `Q`／`W`）剪掉播放線前後那一段，後面自動遞補。
+> - 介面以圖示為主，說明放在滑過時的提示框；新專案的目標響度預設 −14 LUFS（YouTube）。
 > - macOS 從 Dock 開啟時也找得到 Homebrew 的 python 與 claude。
 >
 > 注意：faster-whisper 1.2.1 與 PyAV 19 不合，請裝 `av<17`。

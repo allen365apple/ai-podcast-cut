@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
 // 多麥克風同步對話框：選軌 → 看對齊結果 → 合併成一軌。
 //
 // 刻意分成兩步（先算再合併）：對齊是猜的，信心低的時候人要有機會先看一眼再決定，
@@ -8,7 +11,7 @@ import { useT } from "../i18n";
 import { analyzeMicSync, combineMics, type MicSyncRow } from "../pipeline/syncMics";
 import { suggestDrift } from "../pipeline/align";
 import { useProject } from "../store/project";
-import { Badge, Button, Modal, Spinner } from "../ui/index";
+import { Badge, Button, Modal, Spinner, Hint } from "../ui/index";
 import { toast } from "../ui";
 import { formatMs } from "../time";
 
@@ -84,9 +87,7 @@ export default function SyncDialog({ onClose }: { onClose: () => void }) {
         </>
       }
     >
-      <p className="text-[12px] text-fg/55 leading-relaxed mb-2">
-        {t("一人一軌的錄音各自按下錄影，起點會差好幾秒。這裡用兩軌都聽得到的講話節奏（能量包絡）自動對齊，再併成一軌繼續剪。第一個勾選的是基準軌。")}
-      </p>
+      <Hint inTitle text={t("一人一軌的錄音各自按下錄影，起點會差好幾秒。這裡用兩軌都聽得到的講話節奏（能量包絡）自動對齊，再併成一軌繼續剪。第一個勾選的是基準軌。")} />
 
       <div className="rounded border border-fg/10 divide-y divide-fg/5 max-h-56 overflow-auto">
         {media.length < 2 && <div className="p-3 text-[12px] text-fg/45">{t("媒體清單裡至少要有兩個檔案（把每一支麥的錄音都開起來）。")}</div>}
@@ -103,7 +104,7 @@ export default function SyncDialog({ onClose }: { onClose: () => void }) {
               {idx === 0 && <Badge tone="neutral">{t("基準")}</Badge>}
               {row && idx > 0 && (
                 <span className="text-[11px] mono tabular-nums whitespace-nowrap">
-                  <span className={row.confidence < LOW_CONFIDENCE ? "text-amber-400" : "text-fg/70"}>
+                  <span className={row.confidence < LOW_CONFIDENCE ? "text-warning" : "text-fg/70"}>
                     {row.offsetMs > 0 ? "+" : ""}
                     {(row.offsetMs / 1000).toFixed(2)} s
                   </span>
@@ -121,9 +122,7 @@ export default function SyncDialog({ onClose }: { onClose: () => void }) {
             <input type="checkbox" checked={crosstalkDb !== null} onChange={(e) => setCrosstalkDb(e.target.checked ? -12 : null)} />
             {t("降低串音（別人講話時漏進這支麥的聲音）")}
           </label>
-          <p className="mt-1 text-[10px] text-fg/40 leading-relaxed">
-            {t("每支麥都收得到別人講話，合起來同一句會聽到兩次 —— 一次清楚、一次糊的。門檻由每一軌自己的能量分布量出來，不是寫死的數字。")}
-          </p>
+          <Hint inTitle text={t("每支麥都收得到別人講話，合起來同一句會聽到兩次 —— 一次清楚、一次糊的。門檻由每一軌自己的能量分布量出來，不是寫死的數字。")} />
           {crosstalkDb !== null && (
             <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
               {[-6, -12, -18].map((db) => (
@@ -148,7 +147,7 @@ export default function SyncDialog({ onClose }: { onClose: () => void }) {
       {rows && (
         <div className="mt-2 text-[11px] leading-relaxed">
           {weak ? (
-            <span className="text-amber-400">
+            <span className="text-warning">
               {t("有軌道的信心偏低，可能沒對上（兩軌完全沒有共同的聲音時會這樣）。合併後先聽一下開頭與結尾。")}
             </span>
           ) : (

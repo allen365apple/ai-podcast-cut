@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:48（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：補上 6／8／12 三階透明度，原本寫了沒作用
 /** @type {import('tailwindcss').Config} */
 export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
@@ -5,6 +8,8 @@ export default {
   darkMode: ["selector", '[class~="light"] &'],
   theme: {
     extend: {
+      // 內建只有 5 的倍數；介面用到的這幾階要自己補，不然寫了等於沒寫（框線會變成白的）
+      opacity: { 6: "0.06", 8: "0.08", 12: "0.12" },
       colors: {
         // ---- 語意化表面 / 文字（CSS 變數驅動，明暗主題自動翻轉；rgb(var(--x) / <alpha-value>) 讓 text-fg/60 照常）----
         app: "rgb(var(--c-app) / <alpha-value>)",

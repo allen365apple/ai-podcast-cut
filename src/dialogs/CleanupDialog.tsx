@@ -1,9 +1,12 @@
+// 最後更新：2026-12-25 22:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
 import { useMemo, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { Pause, Play, Sparkles, Wand2 } from "lucide-react";
+import { Pause, Play, Gauge, AudioWaveform } from "lucide-react";
 import { api, errMessage } from "../api";
 import { CLEANUP_OFF, describeCleanup, estimateCleanup, isCleanupActive, type CleanupSpec } from "../analysis/cleanup";
-import { Button, Field, Modal, Spinner } from "../ui/index";
+import { Button, Field, Modal, Spinner, Hint } from "../ui/index";
 import { toast } from "../ui";
 import { useT } from "../i18n";
 import { runRender } from "../pipeline/render";
@@ -100,7 +103,7 @@ export default function CleanupDialog({ mediaId, onClose }: { mediaId: string; o
       open
       onClose={busy ? () => {} : onClose}
       title={t("修聲")}
-      icon={Wand2}
+      icon={AudioWaveform}
       size="md"
       footer={
         <>
@@ -122,7 +125,7 @@ export default function CleanupDialog({ mediaId, onClose }: { mediaId: string; o
           <input type="checkbox" className="mt-1" checked={spec.rumbleHz > 0} onChange={(e) => patch({ rumbleHz: e.target.checked ? 80 : 0 })} />
           <span>
             {t("去隆隆聲（80 Hz 高通）")}
-            <span className="block text-[11px] text-fg/45">{t("桌子撞擊、冷氣、腳步都在這之下；人聲基頻在這之上，幾乎沒有代價")}</span>
+            <Hint text={t("桌子撞擊、冷氣、腳步都在這之下；人聲基頻在這之上，幾乎沒有代價")} />
           </span>
         </label>
 
@@ -148,7 +151,7 @@ export default function CleanupDialog({ mediaId, onClose }: { mediaId: string; o
         </Field>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="ghost" icon={Sparkles} onClick={() => patch(est.suggested)} disabled={!local}>
+          <Button size="sm" variant="ghost" icon={Gauge} onClick={() => patch(est.suggested)} disabled={!local}>
             {t("用建議值")}
           </Button>
           <Button size="sm" variant="ghost" onClick={() => patch(CLEANUP_OFF)}>
@@ -183,7 +186,7 @@ export default function CleanupDialog({ mediaId, onClose }: { mediaId: string; o
           )}
         </div>
 
-        <div className="text-[11px] text-fg/45">{t("修聲在響度正規化之前套用，輸出與預覽都會生效。")}</div>
+        <Hint inTitle text={t("修聲在響度正規化之前套用，輸出與預覽都會生效。")} />
         <audio ref={audio} onEnded={() => setPlaying(null)} className="hidden" />
       </div>
     </Modal>

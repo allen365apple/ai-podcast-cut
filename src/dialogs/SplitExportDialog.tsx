@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
 import { useMemo, useState } from "react";
 import { Scissors, FolderOpen, Play } from "lucide-react";
 import { splitByChapters, totalOutMs, type SplitPart } from "../analysis/splitExport";
@@ -9,7 +12,7 @@ import { FORMATS, RENDER_FORMATS } from "../analysis/formats";
 import { useDecisions } from "../store/decisions";
 import { useProject } from "../store/project";
 import { useSettings } from "../store/settings";
-import { Button, EmptyState, Input, Modal, Select, Spinner } from "../ui/index";
+import { Button, EmptyState, Input, Modal, Select, Spinner, Hint } from "../ui/index";
 import { pickDirectory, toast } from "../ui";
 import { formatMs } from "../time";
 
@@ -110,9 +113,7 @@ export default function SplitExportDialog({ mediaId, onClose }: { mediaId: strin
         />
       ) : (
         <div className="space-y-3 text-sm">
-          <p className="text-[11px] leading-relaxed text-fg/50">
-            {t("每一段都各走一次完整的輸出管線（逐段平衡、修聲、配樂、響度正規化），不是把成品切開 —— 切成品的話每一段的響度都是照整集算的，單獨聽會偏掉。一次跑一段。")}
-          </p>
+          <Hint inTitle text={t("每一段都各走一次完整的輸出管線（逐段平衡、修聲、配樂、響度正規化），不是把成品切開 —— 切成品的話每一段的響度都是照整集算的，單獨聽會偏掉。一次跑一段。")} />
 
           <div className="flex flex-wrap items-end gap-2">
             <label className="min-w-0 flex-1">
@@ -144,7 +145,7 @@ export default function SplitExportDialog({ mediaId, onClose }: { mediaId: strin
 
           <div className="max-h-[42vh] overflow-y-auto rounded-md border border-fg/10">
             <table className="w-full text-[12px]">
-              <thead className="sticky top-0 bg-panel text-[10px] uppercase tracking-wide text-fg/35">
+              <thead className="sticky top-0 bg-panel text-[10px] text-fg/35">
                 <tr>
                   <th className="py-1 pl-2 text-left font-normal">{t("段")}</th>
                   <th className="py-1 text-left font-normal">{t("章節")}</th>

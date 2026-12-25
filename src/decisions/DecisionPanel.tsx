@@ -1,8 +1,8 @@
-// 最後更新：2026-12-25 22:31（台北時間）
+// 最後更新：2026-12-25 22:53（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：側欄變矮時整塊可以捲動，不蓋到播放列
+// 修改摘要：類型改成色點＋字，數量用等寬字；沒開檔時不顯示篩選
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronLeft, ChevronRight, ListChecks, Play, X } from "lucide-react";
+import { Check, CheckCheck, ChevronLeft, ChevronRight, CircleHelp, Gauge, GitCompare, List, ListChecks, ListVideo, Play, Scissors, X } from "lucide-react";
 import { candidateText } from "./group";
 import { useVirtual } from "../ui/useVirtual";
 import OpinionChips from "./OpinionChips";
@@ -14,7 +14,7 @@ import { decisionCounts, useDecisions } from "../store/decisions";
 import { usePlayback } from "../store/playback";
 import { useProject } from "../store/project";
 import { formatMs } from "../time";
-import { Badge, EmptyState, IconButton, Segmented, Spinner } from "../ui/index";
+import { EmptyState, Icon, IconButton, Segmented, Spinner } from "../ui/index";
 import type { AnalysisState } from "../store/project";
 
 const PANEL_KEY = "aicut:decisionsOpen";
@@ -24,17 +24,17 @@ const WIDTH_MAX = 560;
 const WIDTH_DEFAULT = 300;
 
 const KIND_ORDER: CandidateKind[] = ["filler", "stutter", "restart", "long_pause", "noise", "unclear", "rambling", "off_topic", "redo", "manual"];
-const KIND_CLASS: Record<CandidateKind, string> = {
-  filler: "bg-kind-filler/20 text-kind-filler",
-  stutter: "bg-kind-stutter/20 text-kind-stutter",
-  restart: "bg-kind-stutter/20 text-kind-stutter",
-  long_pause: "bg-kind-pause/20 text-kind-pause",
-  noise: "bg-kind-noise/20 text-kind-noise",
-  unclear: "bg-kind-unclear/20 text-kind-unclear",
-  rambling: "bg-kind-unclear/20 text-kind-unclear",
-  off_topic: "bg-kind-unclear/20 text-kind-unclear",
-  redo: "bg-kind-unclear/20 text-kind-unclear",
-  manual: "bg-kind-manual/20 text-kind-manual",
+const KIND_SWATCH: Record<CandidateKind, string> = {
+  filler: "bg-kind-filler",
+  stutter: "bg-kind-stutter",
+  restart: "bg-kind-stutter",
+  long_pause: "bg-kind-pause",
+  noise: "bg-kind-noise",
+  unclear: "bg-kind-unclear",
+  rambling: "bg-kind-unclear",
+  off_topic: "bg-kind-unclear",
+  redo: "bg-kind-unclear",
+  manual: "bg-kind-manual",
 };
 
 type StateFilter = "all" | "active" | "pending" | "rejected" | "conflict";
@@ -140,7 +140,7 @@ export default function DecisionPanel({
   // 4560 筆候選全部鋪進 DOM 是 91200 個節點（含 13723 個 svg 圖示），
   // 之後每一次決策 React 都得把它們重新對帳一遍。只畫看得到的那幾列。
   const visibleKeys = useMemo(() => visible.map((c) => c.id), [visible]);
-  const v = useVirtual(visibleKeys, 96);
+  const v = useVirtual(visibleKeys, 56);
   const rows = visible.slice(v.start, v.end);
 
   // 鍵盤在候選之間移動（[ / ]）時要把那一列捲進視野 ——
@@ -157,7 +157,6 @@ export default function DecisionPanel({
     return (
       <div className="w-7 shrink-0 bg-panel border-l border-fg/10 flex flex-col items-center pt-2">
         <IconButton icon={ChevronLeft} label={t("顯示決策面板")} iconSize={16} box="w-6 h-6" onClick={toggle} />
-        <div className="mt-3 text-[10px] text-fg/30 tracking-wide [writing-mode:vertical-rl]">{t("決策")}</div>
       </div>
     );
   }
@@ -179,25 +178,40 @@ export default function DecisionPanel({
     >
       {!embedded && <div onPointerDown={startResize} title={t("拖曳調整寬度")} className="absolute left-0 top-0 h-full w-1 cursor-col-resize hover:bg-accent/40 z-10" />}
       <div className="h-9 shrink-0 flex items-center gap-2 px-3 border-b border-fg/10">
-        <span className="text-xs text-fg/45 uppercase tracking-wide">{t("決策")}</span>
-        <span className="text-[11px] text-fg/40 mono">
-          {counts.total} · −{(removedMs / 1000).toFixed(1)}s
+        <span className="flex items-center gap-1.5 text-xs text-fg/60" title={t("候選數 / 目前剪掉的長度")}>
+          <Icon icon={ListChecks} size={16} />
+          <span className="mono">
+            {counts.total} · −{formatMs(removedMs, { millis: false })}
+          </span>
         </span>
-        {!embedded && <IconButton icon={ChevronRight} label={t("收合面板")} iconSize={16} box="w-6 h-6" onClick={toggle} className="ml-auto" />}
+        {/* 一次處理整批：放在標題列，跟下面「篩選」分開 */}
+        <span className="ml-auto flex items-center">
+          <IconButton icon={ListVideo} label={`${t("逐筆審核")}\n${t("待決")} ${counts.byState.pending}`} disabled={!mediaId || !counts.byState.pending} onClick={() => setReviewing(true)} />
+          <IconButton
+            icon={CheckCheck}
+            label={t("全部接受（{n}）", { n: visible.length })}
+            disabled={!mediaId || !visible.length}
+            onClick={() => mediaId && bulkIds(mediaId, visible.map((c) => c.id), "accepted", t("批次接受"))}
+          />
+          <IconButton
+            icon={X}
+            label={t("全部拒絕（{n}）", { n: visible.length })}
+            disabled={!mediaId || !visible.length}
+            onClick={() => mediaId && bulkIds(mediaId, visible.map((c) => c.id), "rejected", t("批次拒絕"))}
+          />
+        </span>
+        {!embedded && <IconButton icon={ChevronRight} label={t("收合面板")} iconSize={16} box="w-6 h-6" onClick={toggle} />}
       </div>
 
-      <div className="shrink-0 px-3 py-2 border-b border-fg/10 space-y-2">
-        <div className="flex items-center justify-between text-[11px] text-fg/50">
-          <span>{t("激進度")}</span>
-          <span className="mono">{aggrDraft}</span>
-        </div>
+      <div className="shrink-0 px-3 py-2 border-b border-fg/10 space-y-2" hidden={!mediaId}>
+        <div className="flex items-center gap-2 text-xs text-fg/60" title={analysisState !== "ready" ? `${t("激進度")}\n${t("分析後可調")}` : `${t("激進度")}\n${t("往右剪得多，往左剪得少")}`}>
+        <Icon icon={Gauge} size={16} className="shrink-0" />
         <input
           type="range"
           min={0}
           max={100}
           value={aggrDraft}
           disabled={!mediaId || analysisState !== "ready"}
-          title={analysisState !== "ready" ? t("分析後可調") : undefined}
           onChange={(e) => setAggrDraft(Number(e.target.value))}
           onPointerUp={() => {
             if (aggrDraft !== aggressiveness) {
@@ -211,20 +225,23 @@ export default function DecisionPanel({
               onRerunRules();
             }
           }}
-          className="w-full accent-[rgb(var(--c-accent))]"
+          className="min-w-0 flex-1 accent-[rgb(var(--c-fg)/0.7)]"
           aria-label={t("激進度")}
         />
+        <span className="mono w-6 text-right">{aggrDraft}</span>
+        </div>
         <Segmented<StateFilter>
           size="sm"
           full
+          tight
           value={stateFilter}
           onChange={setStateFilter}
           options={[
-            { value: "all", label: t("全部") },
-            { value: "active", label: `${t("剪")} ${counts.byState.auto + counts.byState.accepted}` },
-            { value: "pending", label: `${t("待決")} ${counts.byState.pending}` },
-            { value: "rejected", label: `${t("拒")} ${counts.byState.rejected}` },
-            ...(conflictCount ? [{ value: "conflict" as const, label: `${t("分歧")} ${conflictCount}` }] : []),
+            { value: "all", label: <span className="mono text-[11px]">{counts.total}</span>, icon: List, title: t("全部") },
+            { value: "active", label: <span className="mono text-[11px]">{counts.byState.auto + counts.byState.accepted}</span>, icon: Scissors, title: t("要剪的") },
+            { value: "pending", label: <span className="mono text-[11px]">{counts.byState.pending}</span>, icon: CircleHelp, title: t("待決") },
+            { value: "rejected", label: <span className="mono text-[11px]">{counts.byState.rejected}</span>, icon: X, title: t("不剪的") },
+            ...(conflictCount ? [{ value: "conflict" as const, label: <span className="mono text-[11px]">{conflictCount}</span>, icon: GitCompare, title: t("兩個 AI 意見相反") }] : []),
           ]}
         />
         <div className="flex flex-wrap gap-1">
@@ -240,63 +257,22 @@ export default function DecisionPanel({
                   return n;
                 })
               }
-              className={`text-[11px] px-1.5 py-0.5 rounded-xs border ${kindFilter.has(k) ? "border-accent " + KIND_CLASS[k] : "border-fg/10 text-fg/50 hover:bg-fg/5"}`}
+              aria-pressed={kindFilter.has(k)}
+              className={`flex h-6 items-center gap-1.5 rounded-sm px-1.5 text-[11px] ${kindFilter.has(k) ? "bg-fg/12 text-fg" : "text-fg/60 hover:bg-fg/6"}`}
             >
-              {t(KIND_LABEL[k])} {counts.byKind[k]}
+              <span className={`h-2 w-2 rounded-xs ${KIND_SWATCH[k]}`} aria-hidden />
+              {t(KIND_LABEL[k])} <span className="mono text-fg/40">{counts.byKind[k]}</span>
             </button>
           ))}
-        </div>
-        <button
-          type="button"
-          disabled={!mediaId || !counts.byState.pending}
-          onClick={() => setReviewing(true)}
-          title={t("一次一筆、鍵盤決定並自動前進（Esc 離開）")}
-          className="w-full h-7 text-xs rounded-sm bg-accent/15 border border-accent/40 text-accent hover:bg-accent/25 disabled:opacity-40 disabled:border-fg/10 disabled:text-fg/40 disabled:bg-transparent"
-        >
-          {t("開始審核（{n} 筆待決）", { n: counts.byState.pending })}
-        </button>
-        <div className="flex gap-1">
-          <button
-            type="button"
-            disabled={!mediaId || !visible.length}
-            onClick={() => mediaId && bulkIds(mediaId, visible.map((c) => c.id), "accepted", t("批次接受"))}
-            className="flex-1 h-7 text-xs rounded-sm border border-fg/10 hover:bg-success/10 text-fg/70 disabled:opacity-40"
-          >
-            {t("全部接受（{n}）", { n: visible.length })}
-          </button>
-          <button
-            type="button"
-            disabled={!mediaId || !visible.length}
-            onClick={() => mediaId && bulkIds(mediaId, visible.map((c) => c.id), "rejected", t("批次拒絕"))}
-            className="flex-1 h-7 text-xs rounded-sm border border-fg/10 hover:bg-danger/10 text-fg/70 disabled:opacity-40"
-          >
-            {t("全部拒絕（{n}）", { n: visible.length })}
-          </button>
         </div>
       </div>
 
       <div ref={v.scrollRef} className="flex-1 min-h-[180px] overflow-auto">
         {!mediaId || !candidates.length ? (
           analysisState === "analyzing" ? (
-            <EmptyState compact icon={ListChecks} title={<span className="inline-flex items-center gap-2"><Spinner size={12} />{t("分析中…")}</span>} hint={t("逐字稿與候選會在轉寫完成後出現")} />
-          ) : analysisState === "ready" ? (
-            <EmptyState compact icon={ListChecks} title={t("沒有找到可剪的段落")} hint={t("調高激進度會放寬門檻；也可以在波形上用「選取」工具拖選一段手動剪。")} />
+            <EmptyState compact icon={ListChecks} title={<Spinner size={16} />} />
           ) : (
-            <EmptyState
-              compact
-              icon={ListChecks}
-              title={t("分析後這裡列出候選")}
-              hint={
-                <span className="inline-flex flex-wrap justify-center gap-1">
-                  {(["filler", "stutter", "long_pause", "unclear", "noise", "manual"] as CandidateKind[]).map((k) => (
-                    <span key={k} className={`text-[10px] px-1.5 py-0.5 rounded-xs ${KIND_CLASS[k]}`}>
-                      {t(KIND_LABEL[k])}
-                    </span>
-                  ))}
-                  <span className="basis-full text-fg/35 mt-1">{t("逐一接受或拒絕；波形上拖選一段也能手動剪。")}</span>
-                </span>
-              }
-            />
+            <EmptyState compact icon={ListChecks} title={analysisState === "ready" ? t("沒有找到可剪的段落") : t("還沒分析")} hint={analysisState === "ready" ? t("把激進度往右調會放寬") : undefined} />
           )
         ) : (
           <>
@@ -311,52 +287,47 @@ export default function DecisionPanel({
                 ref={v.measure(c.id)}
                 data-cid={c.id}
                 onClick={() => onRow(c)}
-                className={`px-3 py-2 border-b border-fg/5 cursor-pointer ${selected ? "bg-accent/12" : "hover:bg-fg/5"} ${st === "rejected" ? "opacity-50" : ""} ${d?.conflict ? "border-l-2 border-l-warning" : ""}`}
+                title={[c.reason, d?.reason && d.origin === "llm" ? `AI：${d.reason}` : "", `${t("規則分數")} ${c.score.toFixed(2)}`].filter(Boolean).join("\n")}
+                className={`px-3 py-1.5 border-b border-fg/5 cursor-pointer ${selected ? "bg-accent/12" : "hover:bg-fg/5"} ${st === "rejected" ? "opacity-50" : ""} ${d?.conflict ? "border-l-2 border-l-warning" : ""}`}
               >
                 <div className="flex items-center gap-1.5">
-                  <span className={`text-[10px] px-1.5 py-0.5 rounded-xs ${KIND_CLASS[c.kind]}`}>{t(KIND_LABEL[c.kind])}</span>
+                  <span className={`h-2 w-2 shrink-0 rounded-xs ${KIND_SWATCH[c.kind]}`} aria-hidden />
+                  <span className="text-[11px] text-fg/60">{t(KIND_LABEL[c.kind])}</span>
                   <span className="mono text-[11px] text-fg/45">{formatMs(c.startMs, { millis: false })}</span>
                   <span className="mono text-[10px] text-fg/30">{((c.endMs - c.startMs) / 1000).toFixed(2)}s</span>
-                  <span className="mono text-[10px] text-fg/25" title={t("規則分數（越高越該剪）")}>
-                    {c.score.toFixed(2)}
+                  <span className="ml-auto flex items-center">
+                    <IconButton icon={Play} label={t("預聽（P）")} iconSize={14} box="w-6 h-6" onClick={(e) => { e.stopPropagation(); preview(c); }} />
+                    <IconButton
+                      icon={Check}
+                      label={st === "auto" ? `${t("接受（A）")}\n${t("規則自動接受")}` : t("接受（A）")}
+                      iconSize={14}
+                      box="w-6 h-6"
+                      className={isActiveState(st) ? "text-success" : ""}
+                      aria-pressed={isActiveState(st)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        decide(mediaId, [c.id], "accepted");
+                      }}
+                    />
+                    <IconButton
+                      icon={X}
+                      label={t("拒絕（R）")}
+                      iconSize={14}
+                      box="w-6 h-6"
+                      className={st === "rejected" ? "text-danger" : ""}
+                      aria-pressed={st === "rejected"}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        decide(mediaId, [c.id], "rejected");
+                      }}
+                    />
                   </span>
-                  <Badge tone={st === "auto" ? "accent" : st === "accepted" ? "success" : st === "rejected" ? "neutral" : "warning"} className="ml-auto">
-                    {t(st === "auto" ? "自動" : st === "accepted" ? "接受" : st === "rejected" ? "拒絕" : "待決")}
-                  </Badge>
                 </div>
                 {(() => {
                   const text = candidateText(c, words);
-                  return text ? <div className="mt-1 text-sm text-fg/90 leading-snug break-words line-clamp-1">「{text}」</div> : null;
+                  return text ? <div className="truncate text-sm leading-5 text-fg/90">{text}</div> : null;
                 })()}
-                <div className="mt-0.5 text-xs text-fg/60 leading-snug line-clamp-2">{c.reason}</div>
                 <OpinionChips decision={d} />
-                {d?.reason && d.origin === "llm" && <div className="mt-0.5 text-[11px] text-info/80">AI：{d.reason}</div>}
-                <div className="mt-1.5 flex items-center gap-1">
-                  <IconButton icon={Play} label={t("預聽")} iconSize={13} box="w-6 h-6" onClick={(e) => { e.stopPropagation(); preview(c); }} />
-                  <IconButton
-                    icon={Check}
-                    label={t("接受（A）")}
-                    iconSize={13}
-                    box="w-6 h-6"
-                    active={isActiveState(st)}
-                    className="ml-auto"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      decide(mediaId, [c.id], "accepted");
-                    }}
-                  />
-                  <IconButton
-                    icon={X}
-                    label={t("拒絕（R）")}
-                    iconSize={13}
-                    box="w-6 h-6"
-                    active={st === "rejected"}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      decide(mediaId, [c.id], "rejected");
-                    }}
-                  />
-                </div>
               </div>
             );
             })}

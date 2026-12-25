@@ -1,11 +1,14 @@
-// 最後更新：2026-12-25 22:12（台北時間）
+// 最後更新：2026-12-25 22:49（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：存檔途中做的修改不再被當成已存；loadFrom 可以先清掉記憶體裡的舊內容
+// 修改摘要：新專案的目標響度預設改成 −14 LUFS（YouTube）
 import { create } from "zustand";
 import { useSettings } from "./settings";
 import { api, type MediaProbe } from "../api";
 import { APP_NAME } from "../brand";
 import { buildProjectFile, parseProjectFile, type MediaAnalysisV1, type ProjectFileV1 } from "../project/format";
+
+/** 新專案的目標響度：節目上 YouTube，照它的 −14。 */
+const DEFAULT_TARGET_LUFS = -14;
 
 export type AnalysisState = "none" | "analyzing" | "ready" | "error";
 
@@ -76,7 +79,7 @@ export const useProject = create<ProjectStore>((set, get) => ({
   // 模組載入時設定還沒讀進來，所以這裡就是 50；真正套用預設值的地方是
   // App 啟動流程（設定載完之後）與 newProject()。
   aggressiveness: 50,
-  targetLufs: -16,
+  targetLufs: DEFAULT_TARGET_LUFS,
   leveling: true,
   analysis: {},
 
@@ -127,7 +130,7 @@ export const useProject = create<ProjectStore>((set, get) => ({
   newProject: () =>
     // 新專案要吃設定裡的「預設激進度」。這一條原本寫死 50，設定裡那個滑桿因此
     // **完全沒有作用** —— 使用者拉了它，每一個新專案還是 50。
-    set({ path: null, dirty: false, createdAt: null, media: [], activeMediaId: null, analysis: {}, aggressiveness: defaultAggressiveness(), targetLufs: -16, leveling: true }),
+    set({ path: null, dirty: false, createdAt: null, media: [], activeMediaId: null, analysis: {}, aggressiveness: defaultAggressiveness(), targetLufs: DEFAULT_TARGET_LUFS, leveling: true }),
 
   loadFrom: async (path, onParsed) => {
     const doc = await api.projectLoad(path);

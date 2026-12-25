@@ -20,8 +20,8 @@ const LANES: OverlayLane[] = ["music", "sfx"];
 export const LANE_H = 34;
 
 const LANE_STYLE: Record<OverlayLane, string> = {
-  music: "bg-sky-500/25 border-sky-400/50 hover:bg-sky-500/35",
-  sfx: "bg-emerald-500/25 border-emerald-400/50 hover:bg-emerald-500/35",
+  music: "bg-info/25 border-info/50 hover:bg-info/35",
+  sfx: "bg-success/25 border-success/50 hover:bg-success/35",
 };
 
 type DragKind = "move" | "in" | "out" | "point";
@@ -206,7 +206,7 @@ export default function OverlayLanes({
                           fill="none"
                           stroke="currentColor"
                           strokeWidth="1.5"
-                          className="text-amber-300/90"
+                          className="text-warning/90"
                         />
                       </svg>
                       {o.points.map((p, pi) => {
@@ -244,7 +244,7 @@ export default function OverlayLanes({
                               e.stopPropagation();
                               onChange(o.id, { points: o.points!.filter((_, i) => i !== pi) }, "移除音量控制點");
                             }}
-                            className={`absolute w-2 h-2 -ml-1 -mt-1 rounded-full border cursor-ns-resize ${dragging ? "bg-amber-300 border-amber-200" : "bg-amber-300/80 border-amber-200/70 hover:bg-amber-200"}`}
+                            className={`absolute w-2 h-2 -ml-1 -mt-1 rounded-full border cursor-ns-resize ${dragging ? "bg-warning border-warning" : "bg-warning/80 border-warning/70 hover:bg-warning"}`}
                             style={{ left: cx, top: envDbToY(pdb, LANE_H) }}
                           />
                         );

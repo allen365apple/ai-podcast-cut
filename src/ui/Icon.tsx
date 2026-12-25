@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:48（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：圖示線寬改 1.5，全站一致
 import type { LucideIcon, LucideProps } from "lucide-react";
 
 /**
@@ -14,7 +17,7 @@ export interface IconProps extends Omit<LucideProps, "ref"> {
   title?: string;
 }
 
-export default function Icon({ icon: Glyph, size = 16, strokeWidth = 1.75, title, ...rest }: IconProps) {
+export default function Icon({ icon: Glyph, size = 16, strokeWidth = 1.5, title, ...rest }: IconProps) {
   return (
     <Glyph
       size={size}

@@ -1,4 +1,7 @@
-import { Sparkles, TrendingDown, TrendingUp, VolumeX, Wand2 } from "lucide-react";
+// 最後更新：2026-12-25 22:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
+import { SlidersHorizontal, TrendingDown, TrendingUp, VolumeX, AudioWaveform } from "lucide-react";
 import { effectId, type AudioEffect } from "../analysis/effects";
 import { useDecisions } from "../store/decisions";
 import { useTimeline } from "../store/timeline";
@@ -89,7 +92,7 @@ export const EFFECT_COMMANDS: Command[] = [
     title: "降噪整集（建議值）",
     group: "repair",
     section: "噪音",
-    icon: Sparkles,
+    icon: SlidersHorizontal,
     pairId: "cleanup",
     variant: "quick",
     surfaces: ["menu", "palette", "context", "simple"],
@@ -152,7 +155,7 @@ export const EFFECT_COMMANDS: Command[] = [
     title: "修聲（降噪 / 去隆隆 / 齒音）…",
     group: "repair",
     section: "噪音",
-    icon: Wand2,
+    icon: AudioWaveform,
     pairId: "cleanup",
     variant: "dialog",
     surfaces: ["menu", "palette", "context"],

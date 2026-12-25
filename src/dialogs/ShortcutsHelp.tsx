@@ -6,7 +6,7 @@ import { GROUP_LABEL, commandLabel } from "../commands/menuModel";
 import { commandsWithShortcuts, useCommandTick } from "../commands/registry";
 import { formatShortcut } from "../commands/shortcut";
 import type { CommandGroup } from "../commands/types";
-import { Button, Modal } from "../ui/index";
+import { Button, Modal, Hint } from "../ui/index";
 import { useT } from "../i18n";
 
 /**
@@ -37,7 +37,7 @@ export default function ShortcutsHelp({ onClose }: { onClose: () => void }) {
   }
   return (
     <Modal open onClose={onClose} title={t("快捷鍵")} icon={Keyboard} size="md" footer={<Button variant="primary" onClick={onClose}>{t("關閉")}</Button>}>
-      <div className="text-[11px] text-fg/45 mb-3">{t("找不到功能在哪？按 Ctrl+K 直接搜。")}</div>
+      <Hint inTitle text={t("找不到功能在哪？按 Ctrl+K 直接搜。")} />
       <table className="w-full text-sm">
         <tbody>
           {GROUP_ORDER.map((g) => {
@@ -45,7 +45,7 @@ export default function ShortcutsHelp({ onClose }: { onClose: () => void }) {
             if (!cmds?.length) return null;
             return [
               <tr key={`g-${g}`}>
-                <td colSpan={2} className="pt-3 pb-1 text-[10px] uppercase tracking-wide text-fg/35">
+                <td colSpan={2} className="pt-3 pb-1 text-[10px] text-fg/35">
                   {t(GROUP_LABEL[g])}
                 </td>
               </tr>,
@@ -58,7 +58,7 @@ export default function ShortcutsHelp({ onClose }: { onClose: () => void }) {
             ];
           })}
           <tr>
-            <td colSpan={2} className="pt-3 pb-1 text-[10px] uppercase tracking-wide text-fg/35">
+            <td colSpan={2} className="pt-3 pb-1 text-[10px] text-fg/35">
               {t("滑鼠與手勢")}
             </td>
           </tr>

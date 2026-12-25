@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
 import { useMemo, useState } from "react";
 import { Check, Lightbulb, MessageSquareOff, Plus, RotateCw, Trash2, X } from "lucide-react";
 import { fillerTotals, groupFillers, type FillerGroup } from "../analysis/fillerStats";
@@ -7,7 +10,7 @@ import { hasSignal, observeEpisode, parseObservations, putObservation, serialize
 import { useProject } from "../store/project";
 import { speakerColor } from "../analysis/speakers";
 import { runRulesFor } from "../pipeline/rules";
-import { Button, EmptyState, Input, Modal, Select } from "../ui/index";
+import { Button, EmptyState, Input, Modal, Select, Hint } from "../ui/index";
 import { toast } from "../ui";
 import { useT } from "../i18n";
 import { useDecisions } from "../store/decisions";
@@ -281,7 +284,7 @@ export default function FillersDialog({ mediaId, onClose }: { mediaId: string | 
                 </button>
               );
             })}
-            {onlySpeaker && <span className="text-[11px] text-fg/35">{t("整群操作只會動到這個人的那幾筆")}</span>}
+            {onlySpeaker && <Hint text={t("整群操作只會動到這個人的那幾筆")} />}
           </div>
         )}
 
@@ -308,7 +311,7 @@ export default function FillersDialog({ mediaId, onClose }: { mediaId: string | 
               </div>
               <div className="max-h-[46vh] overflow-y-auto -mx-1 px-1">
                 <table className="w-full text-[12px] border-collapse">
-                  <thead className="sticky top-0 bg-panel text-[10px] uppercase tracking-wide text-fg/35">
+                  <thead className="sticky top-0 bg-panel text-[10px] text-fg/35">
                     <tr>
                       <th className="text-left font-normal py-1 pl-1">{t("詞")}</th>
                       <th className="text-right font-normal py-1">{t("次數")}</th>

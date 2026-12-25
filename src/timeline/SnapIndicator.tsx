@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:48（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：吸附標籤改成實色底
 import { useEffect, useRef, useState } from "react";
 import type WaveSurfer from "wavesurfer.js";
 import { SNAP_KIND_LABEL } from "../analysis/snap";
@@ -55,7 +58,7 @@ export default function SnapIndicator({ ws, height }: { ws: WaveSurfer | null; h
   return (
     <div className="pointer-events-none absolute top-0 z-20" style={{ left: x, height }}>
       <div className="h-full w-px bg-accent/70" />
-      <div className="mono absolute left-1 top-0 whitespace-nowrap rounded-sm bg-accent/85 px-1 text-[10px] leading-4 text-white">
+      <div className="mono absolute left-1 top-0 whitespace-nowrap rounded-sm bg-accent px-1 text-[10px] leading-4 text-on-accent">
         {t(SNAP_KIND_LABEL[hit.kind])}
       </div>
     </div>

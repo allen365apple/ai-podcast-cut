@@ -1,5 +1,8 @@
+// 最後更新：2026-12-25 22:42（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：拿掉標題與說明文字
 import { useEffect, useRef, useState } from "react";
-import { Headphones } from "lucide-react";
+import { Headphones, RotateCcw } from "lucide-react";
 import { roleLabel, rolesInUse } from "../analysis/roles";
 import { useT } from "../i18n";
 import { useDecisions } from "../store/decisions";
@@ -56,13 +59,12 @@ export default function RoleMixMenu() {
     <span ref={ref} className="relative flex items-center">
       <IconButton
         icon={Headphones}
-        label={summary ? t("角色監聽：{s}", { s: summary }) : t("角色監聽（獨奏 / 靜音，只影響試聽）")}
+        label={summary ? `${t("監聽")}\n${summary}` : t("監聽（只影響試聽）")}
         active={!isDefault(mix)}
         onClick={() => setOpen((v) => !v)}
       />
       {open && (
-        <div className="absolute bottom-8 right-0 z-30 w-56 rounded-md border border-fg/10 bg-elevated p-1.5 text-[12px] shadow-lg">
-          <div className="px-1.5 pb-1 text-[10px] uppercase tracking-wide text-fg/35">{t("角色監聽")}</div>
+        <div className="absolute bottom-8 right-0 z-30 w-44 rounded-md border border-fg/10 bg-elevated p-1.5 text-[12px] shadow-e3">
           {rows.map((r) => {
             const on = isAudible(r, mix);
             const soloed = mix.solo.includes(r);
@@ -75,7 +77,7 @@ export default function RoleMixMenu() {
                   title={t("獨奏")}
                   aria-pressed={soloed}
                   onClick={() => toggleSolo(r)}
-                  className={`h-5 w-5 rounded-sm text-[10px] font-bold ${soloed ? "bg-accent/25 text-accent" : "text-fg/40 hover:bg-fg/10"}`}
+                  className={`h-5 w-5 rounded-sm text-[10px] font-medium ${soloed ? "bg-accent/25 text-accent" : "text-fg/40 hover:bg-fg/10"}`}
                 >
                   S
                 </button>
@@ -84,21 +86,18 @@ export default function RoleMixMenu() {
                   title={t("靜音")}
                   aria-pressed={muted}
                   onClick={() => toggleMute(r)}
-                  className={`h-5 w-5 rounded-sm text-[10px] font-bold ${muted ? "bg-warning/25 text-warning" : "text-fg/40 hover:bg-fg/10"}`}
+                  className={`h-5 w-5 rounded-sm text-[10px] font-medium ${muted ? "bg-warning/25 text-warning" : "text-fg/40 hover:bg-fg/10"}`}
                 >
                   M
                 </button>
               </div>
             );
           })}
-          <div className="mt-1 flex items-center gap-2 border-t border-fg/8 px-1.5 pt-1.5">
-            <span className="text-[10px] leading-snug text-fg/40">{t("只影響試聽，輸出不受影響。")}</span>
-            {!isDefault(mix) && (
-              <button type="button" onClick={reset} className="ml-auto shrink-0 text-[11px] text-accent hover:underline">
-                {t("全部恢復")}
-              </button>
-            )}
-          </div>
+          {!isDefault(mix) && (
+            <div className="flex justify-end pt-1">
+              <IconButton icon={RotateCcw} label={t("全部恢復")} box="w-6 h-6" onClick={reset} />
+            </div>
+          )}
         </div>
       )}
     </span>

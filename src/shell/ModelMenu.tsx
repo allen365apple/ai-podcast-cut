@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:40（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：按鈕只留圖示與狀態點，名稱放提示框；可以往下開
 // 狀態列上的「AI 後端 / 模型」切換。
 //
 // 為什麼放在狀態列而不是只留在設定對話框裡：模型是**每次要跑判讀之前都可能想換**的東西
@@ -9,10 +12,11 @@
 // 那個 server 得改使用者自己的 config.toml，App 寫不進去。API 供應商沒有這個限制：
 // 助手的工具迴圈在 Rust 端自己跑，直接呼叫同一個 MCP bridge。
 import { useEffect, useRef, useState } from "react";
+import { Bot } from "lucide-react";
 import { useT } from "../i18n";
 import { useSettings } from "../store/settings";
 import { isApiBackendId } from "../llm/presets";
-import { Select } from "../ui/index";
+import { Icon, Select } from "../ui/index";
 
 const MODELS = ["opus", "sonnet", "haiku"] as const;
 const BACKENDS = ["claude", "codex", "anthropic-api", "openai-api"] as const;
@@ -43,7 +47,7 @@ function Dot({ ok, warn }: { ok: boolean; warn?: boolean }) {
   return <span className={`inline-block w-1.5 h-1.5 rounded-full ${ok ? (warn ? "bg-warning" : "bg-success") : "bg-danger"}`} aria-hidden />;
 }
 
-export default function ModelMenu({ onOpenSettings }: { onOpenSettings: () => void }) {
+export default function ModelMenu({ onOpenSettings, side = "top" }: { onOpenSettings: () => void; side?: "top" | "bottom" }) {
   const t = useT();
   const s = useSettings((x) => x.s);
   const save = useSettings((x) => x.save);
@@ -100,6 +104,10 @@ export default function ModelMenu({ onOpenSettings }: { onOpenSettings: () => vo
   const ok = isApi ? !!apiStatus?.base : !!active?.installed;
   const warn = isApi ? !!apiStatus?.base && !apiStatus?.ready : ok && !active?.logged_in;
 
+  const now = isApi
+    ? [apiStatus?.base ? hostOf(apiStatus.base) : t("未設定"), apiStatus?.model].filter(Boolean).join(" · ")
+    : [cliName, ok ? shortCliVersion(active?.version) : t("未安裝"), !isCodex && ok ? model : ""].filter(Boolean).join(" · ");
+
   return (
     <span ref={ref} className="relative flex items-center shrink-0">
       <button
@@ -107,27 +115,17 @@ export default function ModelMenu({ onOpenSettings }: { onOpenSettings: () => vo
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="menu"
         aria-expanded={open}
-        title={t("點擊切換 AI 後端與模型")}
-        className={`flex items-center gap-1.5 h-5 px-1 -mx-1 rounded-sm hover:text-fg/70 hover:bg-fg/5 ${open ? "text-fg/70 bg-fg/5" : ""}`}
+        aria-label={t("AI 模型")}
+        title={`${t("AI 模型")}\n${now}`}
+        className={`relative grid h-9 w-9 place-items-center rounded transition-colors focus-visible:outline-2 focus-visible:outline-accent/60 ${open ? "bg-fg/10 text-fg" : "text-fg/65 hover:bg-fg/10 hover:text-fg"}`}
       >
-        <Dot ok={ok} warn={warn} />
-        {isApi ? (
-          <>
-            {apiStatus?.base ? hostOf(apiStatus.base) : t("未設定")}
-            {apiStatus?.model && <span className="text-fg/55">· {apiStatus.model}</span>}
-          </>
-        ) : (
-          <>
-            {cliName} {ok ? shortCliVersion(active?.version) : t("未安裝")}
-            {!isCodex && ok && <span className="text-fg/55">· {model}</span>}
-          </>
-        )}
-        <span className="text-[9px] leading-none text-fg/30">▾</span>
+        <Icon icon={Bot} size={18} />
+        <span className="absolute right-1.5 top-1.5 grid"><Dot ok={ok} warn={warn} /></span>
       </button>
 
       {open && (
-        <div className="absolute bottom-7 left-0 z-40 w-72 rounded-md border border-fg/10 bg-elevated shadow-lg p-1.5 text-[12px]">
-          <div className="px-1.5 pb-1 text-[10px] uppercase tracking-wide text-fg/35">{t("AI 後端")}</div>
+        <div className={`absolute ${side === "top" ? "bottom-10 left-0" : "right-0 top-10"} z-40 w-72 rounded-md border border-fg/10 bg-elevated shadow-e3 p-1.5 text-[12px]`}>
+          <div className="px-1.5 pb-1 text-[10px] text-fg/35">{t("AI 後端")}</div>
           <div className="grid grid-cols-2 gap-1 px-0.5">
             {BACKENDS.map((b) => {
               const api = isApiBackendId(b) ? llm[b] : undefined;
@@ -140,7 +138,7 @@ export default function ModelMenu({ onOpenSettings }: { onOpenSettings: () => vo
                   type="button"
                   onClick={() => void save({ agent_backend: b })}
                   className={`h-7 px-1.5 rounded-sm inline-flex items-center justify-center gap-1.5 min-w-0 ${
-                    backend === b ? "bg-accent/15 text-accent" : "text-fg/60 hover:bg-fg/5"
+                    backend === b ? "bg-fg/12 text-fg" : "text-fg/60 hover:bg-fg/5"
                   }`}
                 >
                   <Dot ok={dotOk} warn={dotWarn} />
@@ -165,7 +163,7 @@ export default function ModelMenu({ onOpenSettings }: { onOpenSettings: () => vo
           ) : isCodex ? (
             // 灰掉一個下拉而不解釋，只會讓人以為壞了
             <div className="mt-1.5 rounded-sm border border-fg/10 px-2 py-1.5 text-[11px] text-fg/55 leading-snug">
-              {t("codex 的模型在它自己的設定裡指定（$CODEX_HOME/config.toml 的 model），App 寫不進去。")}
+              <span title={t("codex 的模型在它自己的設定裡指定（$CODEX_HOME/config.toml 的 model），App 寫不進去。")}>{t("模型在 codex 自己的設定裡改")}</span>
             </div>
           ) : (
             <div className="mt-1.5 space-y-1">
@@ -181,7 +179,7 @@ export default function ModelMenu({ onOpenSettings }: { onOpenSettings: () => vo
                   </Select>
                 </span>
               </label>
-              <label className="flex items-center gap-2 px-0.5">
+              <label className="flex items-center gap-2 px-0.5" title={withReviewer ? undefined : t("目前只跑剪輯一個 agent，審核模型用不到。")}>
                 <span className="w-16 shrink-0 text-fg/55">{t("審核")}</span>
                 <span className="flex-1 min-w-0">
                   <Select value={reviewModel} disabled={!withReviewer} onChange={(e) => void save({ claude_review_model: e.target.value })}>
@@ -193,23 +191,22 @@ export default function ModelMenu({ onOpenSettings }: { onOpenSettings: () => vo
                   </Select>
                 </span>
               </label>
-              {!withReviewer && <div className="px-0.5 text-[10px] text-fg/40">{t("目前只跑剪輯一個 agent，審核模型用不到。")}</div>}
             </div>
           )}
 
-          <div className="mt-1.5 border-t border-fg/8 px-1.5 pt-1.5 text-[10px] text-fg/40 leading-snug">
-            {isCodex
-              ? t("AI 助手不受這裡影響 —— 它要透過 App 的 MCP server 操作剪輯，一律走 claude。")
-              : isApi
-                ? t("判讀、審核、節目筆記與 AI 助手都走這個 API；助手的工具直接接 App 內建的 MCP。")
-                : t("判讀、審核、節目筆記與 AI 助手都吃這裡的設定。")}
-          </div>
           <button
             type="button"
             onClick={() => {
               setOpen(false);
               onOpenSettings();
             }}
+            title={
+              isCodex
+                ? t("AI 助手不受這裡影響 —— 它要透過 App 的 MCP server 操作剪輯，一律走 claude。")
+                : isApi
+                  ? t("判讀、審核、節目筆記與 AI 助手都走這個 API；助手的工具直接接 App 內建的 MCP。")
+                  : t("判讀、審核、節目筆記與 AI 助手都吃這裡的設定。")
+            }
             className="mt-1 w-full h-7 rounded-sm text-fg/60 hover:bg-fg/5 hover:text-fg/85"
           >
             {t("更多 AI 設定…")}

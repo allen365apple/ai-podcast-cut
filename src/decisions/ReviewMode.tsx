@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Layers, ListChecks, Play, Undo2, X } from "lucide-react";
 import { edlFor } from "../pipeline/rules";
@@ -142,17 +145,13 @@ export default function ReviewMode({ mediaId, onExit }: { mediaId: string; onExi
     <div className="shrink-0 border-t border-accent/30 bg-elevated/95">
       {showGroups && <GroupBoard mediaId={mediaId} groups={groups} onPick={(c) => { setShowGroups(false); goto(c); }} onClose={() => setShowGroups(false)} />}
       <div className="flex items-center gap-3 px-3 h-9 border-b border-fg/10 text-xs">
-        <span className="shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 text-accent">
-          <ListChecks size={14} />
-          {t("審核模式")}
+        <span className="shrink-0 text-fg/60" title={`${t("審核模式")}\n${t("A 接受 · R 拒絕 · Shift+A/R 整組 · Space 重播 · J/K 移動 · U 復原 · G 群組 · Esc 離開")}`}>
+          <ListChecks size={16} />
         </span>
         <span className="shrink-0 whitespace-nowrap mono text-fg/60 tabular-nums">
           {prog.done} / {prog.total}
-          {prog.rate != null && ` · ${prog.rate.toFixed(1)} ${t("筆/秒")}`}
         </span>
-        <span className="min-w-0 flex-1 truncate text-fg/35">
-          {t("A 接受 · R 拒絕 · Shift+A/R 整組 · Space 重播 · J/K 移動 · U 復原 · G 群組 · Esc 離開")}
-        </span>
+        <span className="flex-1" />
         <IconButton icon={Layers} label={t("群組總覽（G）")} active={showGroups} className="shrink-0" onClick={() => setShowGroups((v) => !v)} />
         <IconButton icon={Undo2} label={t("復原（U）")} className="shrink-0" onClick={() => undo()} />
         <IconButton icon={X} label={t("離開審核模式（Esc）")} className="shrink-0" onClick={onExit} />
@@ -160,7 +159,7 @@ export default function ReviewMode({ mediaId, onExit }: { mediaId: string; onExi
 
       {!cur ? (
         <div className="px-4 py-6 text-center text-sm text-fg/50">
-          {t("待決的候選都處理完了。")}
+          {t("都處理完了")}
           <Button size="sm" variant="ghost" className="ml-2" onClick={onExit}>
             {t("離開")}
           </Button>
@@ -172,7 +171,6 @@ export default function ReviewMode({ mediaId, onExit }: { mediaId: string; onExi
               <Badge tone="neutral">{t(KIND_LABEL[cur.kind])}</Badge>
               <span className="mono text-fg/45">{formatMs(cur.startMs, { millis: false })}</span>
               <span className="mono text-fg/30">{((cur.endMs - cur.startMs) / 1000).toFixed(2)}s</span>
-              <span className="mono text-fg/30">score {cur.score.toFixed(2)}</span>
               {curGroup && curGroup.members.length > 1 && (
                 <span className="text-fg/45">
                   {t("同組還有 {n} 筆", { n: curGroup.pending })}
@@ -182,7 +180,7 @@ export default function ReviewMode({ mediaId, onExit }: { mediaId: string; onExi
               {decisions[cur.id]?.conflict && <Badge tone="warning">{t("兩個 AI 意見相反")}</Badge>}
             </div>
             <div className="mt-1.5 text-lg leading-snug text-fg/90 break-words">
-              {sentence || <span className="text-fg/45">{text || cur.reason}</span>}
+              {sentence || <span className="text-fg/50">{text || cur.reason}</span>}
             </div>
             <div className="mt-1 text-xs text-fg/50">{cur.reason}</div>
             <OpinionChips decision={decisions[cur.id]} />

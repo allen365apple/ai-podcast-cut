@@ -1,4 +1,7 @@
-import { MoveVertical, Radio, Sparkles, Waves, Zap } from "lucide-react";
+// 最後更新：2026-12-25 22:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
+import { MoveVertical, Radio, AudioLines, Waves, Zap } from "lucide-react";
 import { effectId, type AudioEffect, type RangeEffectKind } from "../../analysis/effects";
 import { suggestDenoise } from "../../analysis/levels";
 import { findHum, suggestedHarmonics } from "../../analysis/spectrum";
@@ -41,7 +44,7 @@ export const denoiseSpec: EffectSpec = {
   title: "降噪（這一段）",
   simpleLabel: "去雜音",
   simpleHint: "壓掉選的這段裡的背景嘶聲；可復原",
-  icon: Sparkles,
+  icon: AudioLines,
   group: "repair",
   section: "噪音",
   blurb: "只處理選的這一段：把背景嘶聲壓掉。減太多會出現「水聲」，建議值通常剛好；有噪音樣本就以它為準。",

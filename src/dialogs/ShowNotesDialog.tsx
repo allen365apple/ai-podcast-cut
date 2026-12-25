@@ -1,9 +1,12 @@
+// 最後更新：2026-12-25 22:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
 import { useMemo, useState } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
-import { BookMarked, Copy, FileText, RefreshCw, Save, Sparkles } from "lucide-react";
+import { BookMarked, Copy, FileText, RefreshCw, Save } from "lucide-react";
 import { api, errMessage } from "../api";
 import { markersToChapters, stamp, toMarkdown } from "../analysis/shownotes";
-import { Button, EmptyState, Modal, Select, Spinner } from "../ui/index";
+import { Button, EmptyState, Modal, Select, Spinner, Hint } from "../ui/index";
 import { copyToClipboard, toast } from "../ui";
 import { useLang, useT } from "../i18n";
 import { isKnownLanguage, languageName, pickableLanguages, resolveOutputLang } from "../analysis/lang";
@@ -141,7 +144,7 @@ export default function ShowNotesDialog({ mediaId, onClose }: { mediaId: string;
         */}
         {!notes && !busy && existingChapters.length > 0 && (
           <div className="rounded-md border border-fg/10 p-3">
-            <div className="mb-1 text-[11px] uppercase tracking-wide text-fg/35">
+            <div className="mb-1 text-[11px] text-fg/35">
               {t("你已經標了 {n} 個章節", { n: existingChapters.length })}
             </div>
             <div className="space-y-0.5">
@@ -152,18 +155,16 @@ export default function ShowNotesDialog({ mediaId, onClose }: { mediaId: string;
                 </div>
               ))}
             </div>
-            <p className="mt-2 text-[11px] leading-relaxed text-fg/45">
-              {t("這些已經會寫進成品檔案與發布包的章節清單，不用再產一次。下面產節目筆記是為了摘要與節錄 —— 它會另外提一份章節建議。")}
-            </p>
+            <Hint inTitle text={t("這些已經會寫進成品檔案與發布包的章節清單，不用再產一次。下面產節目筆記是為了摘要與節錄 —— 它會另外提一份章節建議。")} />
           </div>
         )}
         {!notes && !busy && (
           <EmptyState
-            icon={Sparkles}
+            icon={FileText}
             title={t("讓地端 claude 讀這一集，寫出節目筆記")}
             hint={t("摘要、章節、值得引用的句子、關鍵字。時間戳是**成品**時間，剪掉的段落不會被算進去。")}
             action={
-              <Button variant="primary" icon={Sparkles} onClick={() => void run()}>
+              <Button variant="primary" icon={FileText} onClick={() => void run()}>
                 {t("產生")}
               </Button>
             }
@@ -185,7 +186,7 @@ export default function ShowNotesDialog({ mediaId, onClose }: { mediaId: string;
             {notes.summary && <p className="leading-7 text-fg/85 whitespace-pre-wrap">{notes.summary}</p>}
             {notes.chapters.length > 0 && (
               <div>
-                <div className="text-[11px] uppercase tracking-wide text-fg/35 mb-1">{t("章節")}</div>
+                <div className="text-[11px] text-fg/35 mb-1">{t("章節")}</div>
                 <div className="space-y-0.5">
                   {notes.chapters.map((c) => (
                     <button
@@ -207,7 +208,7 @@ export default function ShowNotesDialog({ mediaId, onClose }: { mediaId: string;
             )}
             {notes.quotes.length > 0 && (
               <div>
-                <div className="text-[11px] uppercase tracking-wide text-fg/35 mb-1">{t("節錄")}</div>
+                <div className="text-[11px] text-fg/35 mb-1">{t("節錄")}</div>
                 {notes.quotes.map((q) => (
                   <blockquote key={`${q.outMs}-${q.text}`} className="border-l-2 border-accent/40 pl-2 my-1 text-fg/75">
                     {q.text}

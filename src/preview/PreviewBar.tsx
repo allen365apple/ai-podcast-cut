@@ -1,6 +1,9 @@
+// 最後更新：2026-12-25 22:42（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：整排改成圖示，狀態說明放提示框
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { ChevronLeft, ChevronRight, Play, RotateCcw, Scissors, Square } from "lucide-react";
+import { AudioLines, ChevronLeft, ChevronRight, FileMusic, Loader2, Play, RotateCcw, Scissors, Square, TriangleAlert } from "lucide-react";
 import { seamNear, seamsOf, seamWindow, type Seam } from "../analysis/edl/map";
 import { useT } from "../i18n";
 import { edlFor } from "../pipeline/rules";
@@ -9,7 +12,7 @@ import { useDecisions } from "../store/decisions";
 import { usePlayback } from "../store/playback";
 import { useProject } from "../store/project";
 import { formatMs } from "../time";
-import { Badge, Button, IconButton, Segmented } from "../ui/index";
+import { IconButton, Segmented } from "../ui/index";
 import { toast } from "../ui";
 import { activeSource, resetToSource, setCutPlayer, switchTo } from "./cutPlayer";
 import { getPlayer, playRange, stopRange } from "./playerRef";
@@ -84,7 +87,6 @@ export default function PreviewBar({ mediaId }: { mediaId: string }) {
               return;
             }
             setRendered({ path: r.path, key: r.key, durationMs: r.durationMs });
-            if (!r.cached) toast.success(t("預覽已渲染（與成品同一套剪接）"));
           } catch (e) {
             toast.error(String(e));
             return;
@@ -141,7 +143,6 @@ export default function PreviewBar({ mediaId }: { mediaId: string }) {
   const keepThisSeam = () => {
     if (!cur?.candidateIds.length) return;
     decide(mediaId, cur.candidateIds, "rejected", { label: t("巡接縫時改判保留") });
-    toast.info(t("已改判保留（預覽需要重新渲染）"));
   };
 
   return (
@@ -151,44 +152,42 @@ export default function PreviewBar({ mediaId }: { mediaId: string }) {
         size="sm"
         value={mode}
         onChange={(m) => void goMode(m)}
+        ariaLabel={t("試聽")}
         options={[
-          { value: "src", label: t("原始") },
-          { value: "live", label: t("剪後（即時）") },
-          { value: "rendered", label: busy ? t("渲染中…") : t("剪後（成品）") },
+          { value: "src", label: "", icon: AudioLines, title: t("聽原始") },
+          { value: "live", label: "", icon: Scissors, title: t("聽剪後（即時，接點沒有淡化）") },
+          { value: "rendered", label: "", icon: busy ? Loader2 : FileMusic, title: busy ? t("渲染中…") : t("聽成品（先渲染，接點跟輸出一樣）") },
         ]}
       />
-      {mode === "live" &&
-        // 亂序（剪下貼上 / 搬移）時「即時」不只是近似，**順序是錯的** ——
-        // 它是在來源時間軸上跳過剪除區，貼上的那一份根本不在來源時間軸上，
-        // 搬走的那一段也還在原位。要聽真正的節目只能渲染。
-        (edl?.rearranged ? (
-          <Badge tone="danger">{t("這一集有貼上 / 搬移 · 即時放的不是成品順序，要聽真正的順序請渲染")}</Badge>
-        ) : (
-          <Badge tone="warning">{t("即時近似 · 沒有接點淡化")}</Badge>
-        ))}
-      {mode === "rendered" && !stale && <Badge tone="success">{t("已渲染 · 與成品同一套剪接")}</Badge>}
-      {stale && <Badge tone="warning">{t("決策已變，預覽過期")}</Badge>}
-
-      <span className="w-px h-4 bg-fg/10 mx-0.5" aria-hidden />
-      <span className="inline-flex items-center gap-1 text-fg/55 whitespace-nowrap">
-        <Scissors size={12} className="opacity-60" />
-        {seams.length ? t("接縫 {i} / {n}", { i: Math.min(seamIdx + 1, seams.length), n: seams.length }) : t("沒有接縫")}
-      </span>
-      <IconButton icon={ChevronLeft} label={t("上一個接縫")} disabled={!seams.length} onClick={() => step(-1)} />
-      <IconButton icon={Play} label={t("重播這個接縫")} disabled={!cur} onClick={() => cur && playSeam(cur)} />
-      <IconButton icon={ChevronRight} label={t("下一個接縫")} disabled={!seams.length} onClick={() => step(1)} />
-      {cur && (
-        <span className="text-fg/45 truncate max-w-[16rem]">
-          {formatMs(cur.outMs, { millis: false })} ·{" "}
-          {cur.rearranged ? t("編排接縫（貼上 / 搬移）") : t("剪掉 {s}s", { s: (cur.removedMs / 1000).toFixed(2) })}
-          {cur.kind === "gap" && ` · ${t("留白")}`}
+      {/* 亂序（剪下貼上 / 搬移）時「即時」的順序是錯的：貼上的那一份不在來源時間軸上，只有成品聽得到 */}
+      {mode === "live" && edl?.rearranged && (
+        <span title={t("有貼上或搬移：即時的順序跟成品不同，請聽成品")} className="text-danger">
+          <TriangleAlert size={16} />
         </span>
       )}
-      {cur && !!cur.candidateIds.length && (
-        <Button size="sm" variant="ghost" icon={RotateCcw} className="whitespace-nowrap" onClick={keepThisSeam}>
-          {t("這刀不要")}
-        </Button>
+      {stale && (
+        <span title={t("剪輯改過了，成品要重新渲染")} className="text-warning">
+          <TriangleAlert size={16} />
+        </span>
       )}
+
+      <span className="w-px h-4 bg-fg/10 mx-0.5" aria-hidden />
+      <IconButton icon={ChevronLeft} label={t("上一個接縫")} disabled={!seams.length} onClick={() => step(-1)} />
+      <IconButton icon={Play} label={t("重播這個接縫")} disabled={!cur} onClick={() => cur && playSeam(cur)} />
+      <span className="mono whitespace-nowrap text-fg/55" title={t("接縫")}>
+        {seams.length ? `${Math.min(seamIdx + 1, seams.length)}/${seams.length}` : "0"}
+      </span>
+      <IconButton icon={ChevronRight} label={t("下一個接縫")} disabled={!seams.length} onClick={() => step(1)} />
+      {cur && (
+        <span
+          className="mono truncate text-fg/50"
+          title={[cur.rearranged ? t("編排接縫（貼上 / 搬移）") : t("剪掉的長度"), cur.kind === "gap" ? t("留白") : ""].filter(Boolean).join("\n")}
+        >
+          {formatMs(cur.outMs, { millis: false })}
+          {!cur.rearranged && ` −${(cur.removedMs / 1000).toFixed(2)}s`}
+        </span>
+      )}
+      {cur && !!cur.candidateIds.length && <IconButton icon={RotateCcw} label={t("這刀不要")} onClick={keepThisSeam} />}
       <IconButton icon={Square} label={t("停止")} className="ml-auto" onClick={() => { stopRange(); cutRef.current?.pause(); }} />
     </div>
   );

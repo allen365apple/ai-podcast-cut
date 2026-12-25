@@ -1,5 +1,8 @@
+// 最後更新：2026-12-25 22:42（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：拿掉自我介紹與標題，提示語縮短
 import { useEffect, useRef, useState } from "react";
-import { ChevronRight, Eraser, Send, Sparkles, Square, Wrench } from "lucide-react";
+import { ChevronRight, Eraser, Send, MessageSquare, Square, Wrench } from "lucide-react";
 import Icon from "../ui/Icon";
 import { IconButton } from "../ui/index";
 import { useT } from "../i18n";
@@ -56,9 +59,8 @@ export default function AssistantPanel({ embedded = false }: { embedded?: boolea
       style={embedded ? undefined : { width: WIDTH }}
     >
       <div className="h-9 shrink-0 flex items-center gap-2 px-3 border-b border-fg/10">
-        <Icon icon={Sparkles} size={14} className="text-accent" />
-        <span className="text-xs text-fg/45 uppercase tracking-wide">{t("AI 助手")}</span>
-        <span className="text-[11px] text-fg/35 truncate">
+        <Icon icon={MessageSquare} size={16} className="text-fg/60" />
+        <span className="text-xs text-fg/50 truncate">
           {apiBackend ? llm[apiBackend]?.model || t("未指定模型") : claude?.version ? `claude ${claude.version.split(" ")[0]}` : ""}
         </span>
         <IconButton icon={Eraser} label={t("清除對話")} iconSize={14} box="w-6 h-6" className="ml-auto" onClick={clear} disabled={busy} />
@@ -80,8 +82,6 @@ export default function AssistantPanel({ embedded = false }: { embedded?: boolea
       <div ref={listRef} className="flex-1 min-h-0 overflow-auto px-3 py-2 space-y-3">
         {messages.length === 0 && (
           <div className="text-xs text-fg/40 leading-relaxed space-y-2">
-            <p>{t("我可以直接操作剪輯決策（接受 / 拒絕候選、新增剪除、調激進度），也能解釋為什麼某段建議剪或不剪。")}</p>
-            {!active && <p>{t("先開啟並分析一個音檔。")}</p>}
             <div className="flex flex-wrap gap-1 pt-1">
               {SUGGESTIONS.map((s) => (
                 <button key={s} type="button" onClick={() => void send(s)} disabled={!ready || !active || busy} className="text-[11px] px-2 py-1 rounded-sm border border-fg/10 hover:bg-fg/5 disabled:opacity-40 text-left">
@@ -95,14 +95,13 @@ export default function AssistantPanel({ embedded = false }: { embedded?: boolea
           <Message key={m.id} m={m} />
         ))}
         {busy && messages[messages.length - 1]?.text === "" && messages[messages.length - 1]?.tools.length === 0 && (
-          <div className="text-xs text-fg/40 animate-pulse">{t("思考中…")}</div>
+          <div className="text-xs text-fg/40">{t("思考中…")}</div>
         )}
       </div>
 
       <div className="shrink-0 border-t border-fg/10 p-2 space-y-1.5">
         {skills.length > 0 && (
           <div className="flex flex-wrap items-center gap-1">
-            <span className="text-[10px] text-fg/30 mr-0.5">{t("技能")}</span>
             {skills.map((sk) => {
               const on = skillsOn.has(sk.id);
               return (
@@ -111,7 +110,7 @@ export default function AssistantPanel({ embedded = false }: { embedded?: boolea
                   type="button"
                   onClick={() => void toggleSkill(sk.id)}
                   title={sk.body}
-                  className={`px-1.5 py-0.5 rounded-full border text-[10px] ${
+                  className={`px-1.5 py-0.5 rounded-xs border text-[11px] ${
                     on ? "border-accent/60 bg-accent/15 text-accent" : "border-fg/10 text-fg/45 hover:text-fg/70 hover:bg-fg/5"
                   }`}
                 >
@@ -131,7 +130,7 @@ export default function AssistantPanel({ embedded = false }: { embedded?: boolea
                 submit();
               }
             }}
-            placeholder={ready ? t("例：把 10 分鐘後的「就是」都剪掉，但句首的留著") : apiBackend ? t("需要先設定 API 後端") : t("需要 claude CLI")}
+            placeholder={ready ? t("要怎麼剪？") : apiBackend ? t("需要先設定 API 後端") : t("需要 claude CLI")}
             disabled={!ready}
             rows={2}
             className="flex-1 resize-none rounded-sm bg-inset border border-fg/10 px-2 py-1.5 text-sm outline-none focus:border-accent/60 disabled:opacity-50"

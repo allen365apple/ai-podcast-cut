@@ -1,7 +1,11 @@
+// 最後更新：2026-12-25 22:48（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：只留一條與一個數字；沒在播放時不上色
 import { useEffect, useState } from "react";
 import { meterAt, meterFraction, rangeLoudness, SILENCE_LUFS, verdict, type MeterReading } from "../analysis/meter";
 import { useT } from "../i18n";
 import { useProject } from "../store/project";
+import { usePlayback } from "../store/playback";
 import { useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { getPlayer } from "./playerRef";
@@ -26,6 +30,7 @@ export default function LoudnessMeter() {
   const local = useTranscript((s) => (mediaId ? s.local[mediaId] : undefined));
   const [r, setR] = useState<MeterReading | null>(null);
   const selection = useTimeline((s) => s.selection);
+  const playing = usePlayback((s) => s.playing);
 
   useEffect(() => {
     if (!local) {
@@ -49,7 +54,7 @@ export default function LoudnessMeter() {
 
   const v = verdict(r, targetLufs || -16);
   const tone =
-    v === "silent" ? "text-fg/25" : v === "ok" ? "text-success" : v === "quiet" ? "text-warning" : "text-danger";
+    v === "silent" ? "text-fg/25" : !playing ? "text-fg/45" : v === "ok" ? "text-success" : v === "quiet" ? "text-warning" : "text-danger";
   const label =
     v === "silent" ? t("靜音") : v === "ok" ? t("接近目標") : v === "quiet" ? t("偏小聲") : t("偏大聲");
   const fmt = (x: number) => (x <= SILENCE_LUFS ? "—" : x.toFixed(1));
@@ -57,14 +62,12 @@ export default function LoudnessMeter() {
   return (
     <span
       className="flex items-center gap-1.5 shrink-0"
-      title={t("來源響度（短期 3 秒 / 瞬間 400 毫秒）。目標 {tgt} LUFS。這是監看不是驗收 —— 成品還會經過逐段平衡與響度正規化。", {
-        tgt: String(targetLufs || -16),
-      })}
+      title={`${t("響度")}：${label}\n${t("目標")} ${targetLufs || -16} LUFS${sel && !sel.silent ? `\n${t("選取範圍")} ${sel.lufs.toFixed(1)}${sel.vsEpisodeLu != null ? `（${sel.vsEpisodeLu >= 0 ? "+" : ""}${sel.vsEpisodeLu.toFixed(1)}）` : ""}` : ""}`}
     >
-      <span className="h-3 w-16 overflow-hidden rounded-sm bg-fg/10">
+      <span className="h-1.5 w-16 overflow-hidden rounded-sm bg-fg/10">
         <span
           className={`block h-full transition-[width] duration-100 ${
-            v === "ok" ? "bg-success/70" : v === "quiet" ? "bg-warning/70" : v === "loud" ? "bg-danger/70" : "bg-fg/20"
+            !playing ? "bg-fg/25" : v === "ok" ? "bg-success/70" : v === "quiet" ? "bg-warning/70" : v === "loud" ? "bg-danger/70" : "bg-fg/20"
           }`}
           style={{ width: `${Math.round(meterFraction(r.shortTerm) * 100)}%` }}
         />
@@ -72,16 +75,6 @@ export default function LoudnessMeter() {
       <span className={`mono text-[11px] tabular-nums ${tone}`} aria-label={label}>
         {fmt(r.shortTerm)}
       </span>
-      <span className="mono text-[10px] tabular-nums text-fg/30">{fmt(r.momentary)}</span>
-      {sel && !sel.silent && (
-        <span
-          className="mono ml-1 shrink-0 rounded bg-fg/8 px-1 text-[10px] tabular-nums text-fg/55"
-          title={t("選取範圍的平均響度（能量平均，跳過靜音）。括號裡是跟整集比差幾 LU —— 正數代表這段比整集大聲。", {})}
-        >
-          {t("選取 {lufs}", { lufs: sel.lufs.toFixed(1) })}
-          {sel.vsEpisodeLu != null && ` (${sel.vsEpisodeLu >= 0 ? "+" : ""}${sel.vsEpisodeLu.toFixed(1)})`}
-        </span>
-      )}
     </span>
   );
 }

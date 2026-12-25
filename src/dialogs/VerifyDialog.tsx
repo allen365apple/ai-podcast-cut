@@ -1,8 +1,11 @@
+// 最後更新：2026-12-25 22:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
 import { useState } from "react";
 import { BadgeCheck, Play, Scissors, SquareDashed } from "lucide-react";
 import { errMessage } from "../api";
 import type { VerifyFinding } from "../analysis/verify";
-import { Badge, Button, EmptyState, Modal, Spinner } from "../ui/index";
+import { Badge, Button, EmptyState, Modal, Spinner, Hint } from "../ui/index";
 import { toast } from "../ui";
 import { useT } from "../i18n";
 import { runVerify } from "../pipeline/verify";
@@ -161,7 +164,7 @@ export default function VerifyDialog({ mediaId, outPath, outDurationMs, onClose 
             </div>
           ) : (
             <div className="space-y-1">
-              <div className="text-[11px] text-fg/45 uppercase tracking-wide">{t("需要人耳確認（{n}）", { n: hard.length })}</div>
+              <div className="text-[11px] text-fg/45">{t("需要人耳確認（{n}）", { n: hard.length })}</div>
               <div className="max-h-[240px] overflow-auto rounded-md border border-fg/10 divide-y divide-fg/5">
                 {hard.slice(0, 60).map((f, i) => (
                   <div key={i} className="flex items-center gap-2 px-2.5 py-1.5">
@@ -184,7 +187,7 @@ export default function VerifyDialog({ mediaId, outPath, outDurationMs, onClose 
 
           {report && (
           <div className="space-y-1">
-            <div className="text-[11px] text-fg/45 uppercase tracking-wide">
+            <div className="text-[11px] text-fg/45">
               {t("接縫（{ok} / {n} 乾淨）", { ok: report.seams.length - badSeams.length, n: report.seams.length })}
             </div>
             <div className="max-h-[160px] overflow-auto rounded-md border border-fg/10 divide-y divide-fg/5">
@@ -216,9 +219,7 @@ export default function VerifyDialog({ mediaId, outPath, outDurationMs, onClose 
           </div>
           )}
           {report && (
-          <p className="text-[11px] text-fg/35 leading-relaxed">
-            {t("提醒：驗證用的是重新辨識的結果，ASR 本身也會聽錯；「接縫附近」的漏字最值得先聽。")}
-          </p>
+          <Hint inTitle text={t("提醒：驗證用的是重新辨識的結果，ASR 本身也會聽錯；「接縫附近」的漏字最值得先聽。")} />
           )}
         </div>
       )}

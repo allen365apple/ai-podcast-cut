@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:42（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：拿掉壓在條上的字，偏小聲的比例放提示框
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cutSpansOf, overviewBars, scrollTargetMs, spansToRects, viewportOf, xFromMs } from "../analysis/overview";
 import { addLines, gainLine, loudnessFraction, loudnessLine, loudnormOffset, quietShare, shiftLine } from "../analysis/loudnessLine";
@@ -216,7 +219,16 @@ export default function OverviewStrip({ mediaId, durationMs }: { mediaId: string
       ref={attach}
       className="relative w-full cursor-pointer select-none border-t border-fg/8 bg-inset/40"
       style={{ height: HEIGHT }}
-      title={t("總覽：點一下跳過去，拖曳可以捲動")}
+      title={[
+        t("總覽"),
+        loud && quiet > 0.05
+          ? after
+            ? t("{p}% 偏小聲 → 平衡後 {q}%", { p: Math.round(quiet * 100), q: Math.round(quietShare(after, targetLufs) * 100) })
+            : t("{p}% 偏小聲", { p: Math.round(quiet * 100) })
+          : "",
+      ]
+        .filter(Boolean)
+        .join("\n")}
       onPointerDown={(e) => {
         e.currentTarget.setPointerCapture(e.pointerId);
         setDragging(true);
@@ -231,17 +243,6 @@ export default function OverviewStrip({ mediaId, durationMs }: { mediaId: string
       }}
     >
       <canvas ref={canvasRef} className="block h-full w-full" />
-      {/* 標籤壓在波形上會讀不出來，給一點底 */}
-      <span className="pointer-events-none absolute left-0.5 top-0.5 rounded-sm bg-app/70 px-1 text-[9px] leading-[11px] text-fg/40">
-        {t("總覽")}
-      </span>
-      <span className="pointer-events-none absolute right-0.5 top-0.5 rounded-sm bg-app/70 px-1 text-[9px] leading-[11px] tabular-nums text-fg/40">
-        {loud && quiet > 0.05
-          ? after
-            ? t("{p}% 偏小聲 → 平衡後 {q}%", { p: Math.round(quiet * 100), q: Math.round(quietShare(after, targetLufs) * 100) })
-            : t("{p}% 偏小聲", { p: Math.round(quiet * 100) })
-          : `${Math.round((vp.endMs - vp.startMs) / 1000)}s / ${Math.round(durationMs / 1000)}s`}
-      </span>
     </div>
   );
 }

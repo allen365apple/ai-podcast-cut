@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Filter, Scissors, Search, X } from "lucide-react";
 import { fillerCandidates, findText, totalMs, type TextHit } from "../analysis/textSearch";
@@ -100,7 +103,7 @@ export default function TranscriptSearch({
             if (e.key === "Enter") go(e.shiftKey ? at - 1 : at + 1);
             e.stopPropagation();
           }}
-          placeholder={t("在逐字稿裡找…（Enter 跳下一個）")}
+          placeholder={t("搜尋")}
           className="flex-1 min-w-0 bg-transparent text-[13px] outline-none placeholder:text-fg/30"
         />
         {query.trim() !== "" && (
@@ -110,8 +113,8 @@ export default function TranscriptSearch({
         )}
         <IconButton icon={ChevronUp} label={t("上一個（Shift+Enter）")} disabled={!hits.length} onClick={() => go(at - 1)} />
         <IconButton icon={ChevronDown} label={t("下一個（Enter）")} disabled={!hits.length} onClick={() => go(at + 1)} />
-        <Button size="sm" variant="danger" icon={Scissors} disabled={!hits.length} onClick={cutAll} title={t("把命中的全部剪掉，一次 undo 就能還原")}>
-          {t("全部剪掉（{n}）").replace("{n}", String(hits.length))}
+        <Button size="sm" variant="danger" icon={Scissors} disabled={!hits.length} onClick={cutAll} title={t("命中的全部剪掉")}>
+          {hits.length}
         </Button>
         <Button
           size="sm"
@@ -119,21 +122,20 @@ export default function TranscriptSearch({
           icon={Filter}
           disabled={!hits.length}
           onClick={keepOnly}
-          title={t("只留下含有命中的整個句子，其他全部剪掉（做精華版用）。一次 undo 就能還原。")}
+          title={t("只留有命中的句子（做精華用）")}
         >
-          {t("只保留（{n} 句）").replace("{n}", String(new Set(hits.map((h) => h.sentenceId)).size))}
+          {new Set(hits.map((h) => h.sentenceId)).size}
         </Button>
         <IconButton icon={X} label={t("關閉搜尋（Esc）")} onClick={onClose} />
       </div>
       {fillers.length > 0 && (
-        <div className="mt-1.5 flex flex-wrap items-center gap-1">
-          <span className="text-[11px] text-fg/35 mr-0.5">{t("這集的口頭禪：")}</span>
+        <div className="mt-1.5 flex flex-wrap items-center gap-1" title={t("這集的口頭禪")}>
           {fillers.slice(0, 8).map((f) => (
             <button
               key={f.query}
               type="button"
               onClick={() => setQuery(f.query)}
-              className={`rounded-full px-2 py-0.5 text-[11px] tabular-nums transition-colors ${
+              className={`rounded-xs px-1.5 py-0.5 text-[11px] tabular-nums transition-colors ${
                 query === f.query ? "bg-accent/20 text-accent" : "bg-fg/6 text-fg/60 hover:bg-fg/12"
               }`}
             >

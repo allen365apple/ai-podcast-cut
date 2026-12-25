@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
 // 修剪把手：在波形上抓接縫做漣漪 / 捲動修剪，以及顯示刀片切點。
 //
 // 用 DOM 疊層而不是 canvas —— 把手要吃滑鼠事件、要有游標形狀、要有 title。
@@ -94,13 +97,13 @@ export default function TrimHandles({ ws, height, seams, onOpenMenu }: { ws: Wav
             {(isSplit || s.rearranged || trimming) && (
               <div
                 title={s.rearranged ? label : undefined}
-                className={`absolute top-0 bottom-0 w-px ${isSplit ? (s.gapMs > 0 ? "bg-amber-400/70" : "bg-accent/60") : s.rearranged ? "bg-accent/70" : "bg-fg/25"}`}
+                className={`absolute top-0 bottom-0 w-px ${isSplit ? (s.gapMs > 0 ? "bg-warning/70" : "bg-accent/60") : s.rearranged ? "bg-accent/70" : "bg-fg/25"}`}
                 style={{ left: -0.5 }}
               />
             )}
             {isSplit && (
               <div
-                className={`absolute -top-px h-1.5 w-1.5 rotate-45 ${s.gapMs > 0 ? "bg-amber-400/80" : "bg-accent/70"}`}
+                className={`absolute -top-px h-1.5 w-1.5 rotate-45 ${s.gapMs > 0 ? "bg-warning/80" : "bg-accent/70"}`}
                 style={{ left: -3 }}
               />
             )}

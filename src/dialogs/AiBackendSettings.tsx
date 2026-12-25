@@ -1,11 +1,14 @@
+// 最後更新：2026-12-25 22:48（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：說明收進 ⓘ，勾選框顏色跟著主題
 // 設定對話框的「AI 後端」區塊：HTTP 供應商（Anthropic / OpenAI 相容）的連線設定 + 助手技能。
 //
 // 金鑰只寫進 OS keychain，前端拿不到明文 —— 所以輸入框永遠是空的，旁邊用「已設定 / 未設定」
 // 表示狀態，要換就直接覆寫、要刪就按清除。
 import { useEffect, useState } from "react";
-import { Check, Plus, Trash2, Wand2 } from "lucide-react";
+import { Check, Plus, Trash2 } from "lucide-react";
 import { api, type AppSettings } from "../api";
-import { Button, Field, Input, Select } from "../ui/index";
+import { Button, Field, Input, Select, Hint } from "../ui/index";
 import { toast } from "../ui";
 import Icon from "../ui/Icon";
 import { useT } from "../i18n";
@@ -115,7 +118,7 @@ export default function AiBackendSettings({
 
       <div className="rounded-md border border-fg/10 p-2.5 space-y-2.5">
         <div className="flex items-center gap-2">
-          <span className="text-[11px] text-fg/45 uppercase tracking-wide">{t("API 後端設定")}</span>
+          <span className="text-[11px] text-fg/45">{t("API 後端設定")}</span>
           <Select className="w-44" value={target} onChange={(e) => setTarget(e.target.value as LlmBackend)}>
             <option value="anthropic-api">{t("Anthropic 相容 API")}</option>
             <option value="openai-api">{t("OpenAI 相容 API")}</option>
@@ -204,15 +207,13 @@ export default function AiBackendSettings({
 
       <div className="rounded-md border border-fg/10 p-2.5 space-y-2">
         <div className="flex items-center gap-2">
-          <span className="text-[11px] text-fg/45 uppercase tracking-wide">{t("助手技能")}</span>
-          <span className="text-[11px] text-fg/35">{t("勾起來的會接在人設後面，可複選")}</span>
+          <span className="text-[11px] text-fg/45">{t("助手技能")}</span>
+          <Hint text={t("勾起來的會接在人設後面，可複選")} />
           <Button className="ml-auto" variant="ghost" icon={Plus} onClick={() => void addSkill(t("新技能"), "")}>
             {t("新增")}
           </Button>
         </div>
-        <div className="text-[11px] text-fg/40 leading-snug">
-          {t("人設（助手是誰）在「維護提示詞」裡改；技能是「這一集想怎麼剪」，可以隨時換。四種後端都吃同一份。")}
-        </div>
+        <Hint inTitle text={t("人設（助手是誰）在「維護提示詞」裡改；技能是「這一集想怎麼剪」，可以隨時換。四種後端都吃同一份。")} />
         <div className="space-y-1.5">
           {skills.map((sk) => (
             <div key={sk.id} className="rounded-sm border border-fg/10 bg-inset/40 p-2 space-y-1.5">
@@ -222,7 +223,7 @@ export default function AiBackendSettings({
                   onClick={() => void toggleSkill(sk.id)}
                   title={on.has(sk.id) ? t("停用") : t("啟用")}
                   className={`w-4 h-4 rounded-xs border flex items-center justify-center shrink-0 ${
-                    on.has(sk.id) ? "bg-accent border-accent text-white" : "border-fg/25 text-transparent"
+                    on.has(sk.id) ? "bg-accent border-accent text-on-accent" : "border-fg/25 text-transparent"
                   }`}
                 >
                   <Icon icon={Check} size={11} />
@@ -238,7 +239,7 @@ export default function AiBackendSettings({
                   />
                 )}
                 {sk.builtin ? (
-                  <Button className="ml-auto" variant="ghost" icon={Wand2} onClick={() => void addSkill(`${sk.name}（${t("自訂")}）`, sk.body)}>
+                  <Button className="ml-auto" variant="ghost" icon={Plus} onClick={() => void addSkill(`${sk.name}（${t("自訂")}）`, sk.body)}>
                     {t("複製為自訂")}
                   </Button>
                 ) : (

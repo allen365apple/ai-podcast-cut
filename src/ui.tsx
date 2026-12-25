@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:48（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：提示訊息與對話框改用實色底，按鈕文字顏色跟著主題
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { open, save } from "@tauri-apps/plugin-dialog";
@@ -229,10 +232,10 @@ export function UiHost() {
 
   const kindStyle = (k: Toast["kind"]) =>
     k === "success"
-      ? "border-green-500/40 bg-green-500/15 text-green-200"
+      ? "border-fg/15 bg-elevated text-fg"
       : k === "error"
-      ? "border-red-500/40 bg-red-500/15 text-red-200"
-      : "border-fg/15 bg-fg/10 text-fg/80";
+      ? "border-danger/50 bg-elevated text-danger"
+      : "border-fg/15 bg-elevated text-fg/80";
 
   return (
     <>
@@ -255,7 +258,7 @@ export function UiHost() {
                     n.action!.onClick();
                     dismissToast(n.id);
                   }}
-                  className="shrink-0 rounded border border-current/40 px-2 py-0.5 text-[11px] font-medium hover:bg-white/10"
+                  className="shrink-0 rounded border border-fg/25 px-2 py-0.5 text-[11px] font-medium hover:bg-fg/10"
                 >
                   {n.action.label}
                 </button>
@@ -277,7 +280,7 @@ export function UiHost() {
 
       {confirmReq && (
         <div
-          className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-[110]"
+          className="fixed inset-0 bg-black/50 flex items-center justify-center z-[110]"
           onClick={() => resolveConfirm(false)}
         >
           <div
@@ -301,8 +304,8 @@ export function UiHost() {
               <button
                 type="button"
                 onClick={() => resolveConfirm(true)}
-                className={`px-3 py-1.5 text-sm rounded text-white ${
-                  confirmReq.danger ? "bg-danger hover:bg-danger/90" : "bg-accent hover:bg-accent/90"
+                className={`px-3 py-1.5 text-sm rounded ${
+                  confirmReq.danger ? "bg-danger text-white hover:bg-danger/90" : "bg-accent text-on-accent hover:bg-accent/90"
                 }`}
               >
                 {confirmReq.confirmText ?? t("確定")}
@@ -327,7 +330,7 @@ function PromptDialog() {
   if (!promptReq) return null;
   return (
     <div
-      className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-[110]"
+      className="fixed inset-0 bg-black/50 flex items-center justify-center z-[110]"
       onClick={() => resolvePrompt(null)}
     >
       <div
@@ -364,7 +367,7 @@ function PromptDialog() {
           <button
             type="button"
             onClick={() => resolvePrompt(text)}
-            className="px-3 py-1.5 text-sm rounded bg-accent text-white hover:bg-accent/90"
+            className="px-3 py-1.5 text-sm rounded bg-accent text-on-accent hover:bg-accent/90"
           >
             {promptReq.confirmText ?? t("確定")}
           </button>

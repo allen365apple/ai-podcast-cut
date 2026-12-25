@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
 import { useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, FolderOpen, Layers, XCircle } from "lucide-react";
 import {
@@ -12,7 +15,7 @@ import {
 import type { RenderFormat } from "../pipeline/render";
 import { FORMATS, RENDER_FORMATS } from "../analysis/formats";
 import { api } from "../api";
-import { Button, Modal, Select } from "../ui/index";
+import { Button, Modal, Select, Hint } from "../ui/index";
 import { toast } from "../ui";
 import { useT } from "../i18n";
 import { useProject } from "../store/project";
@@ -134,7 +137,7 @@ export default function BatchDialog({ onClose }: { onClose: () => void }) {
           <>
             <div>
               <div className="flex items-center gap-2 mb-1">
-                <span className="text-[11px] uppercase tracking-wide text-fg/35">{t("要處理哪幾集")}</span>
+                <span className="text-[11px] text-fg/35">{t("要處理哪幾集")}</span>
                 <button
                   type="button"
                   className="text-[11px] text-fg/40 hover:text-fg/70"
@@ -162,7 +165,7 @@ export default function BatchDialog({ onClose }: { onClose: () => void }) {
             </div>
 
             <div>
-              <div className="text-[11px] uppercase tracking-wide text-fg/35 mb-1">{t("每一集要做什麼")}</div>
+              <div className="text-[11px] text-fg/35 mb-1">{t("每一集要做什麼")}</div>
               <div className="space-y-0.5">
                 {STEP_ROWS.map((r) => (
                   <label key={r.key} className="flex items-start gap-2 px-1.5 py-1 rounded-sm hover:bg-fg/5 cursor-pointer">
@@ -197,9 +200,7 @@ export default function BatchDialog({ onClose }: { onClose: () => void }) {
               </span>
             </div>
 
-            <p className="text-[11px] text-fg/45 leading-relaxed">
-              {t("一次只跑一集：轉寫伺服器有排隊上限、GPU 只有一張、響度正規化是兩趟 CPU 重活 —— 平行不會比較快，只會讓三個瓶頸互相踩。某一集失敗不會影響其他集。")}
-            </p>
+            <Hint inTitle text={t("一次只跑一集：轉寫伺服器有排隊上限、GPU 只有一張、響度正規化是兩趟 CPU 重活 —— 平行不會比較快，只會讓三個瓶頸互相踩。某一集失敗不會影響其他集。")} />
           </>
         )}
 

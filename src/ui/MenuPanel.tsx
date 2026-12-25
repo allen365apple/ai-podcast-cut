@@ -1,6 +1,9 @@
+// 最後更新：2026-12-25 22:53（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：滑過已打開的子選單再點不會關掉；再按一次選單鈕會收起來
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
-import { ChevronRight } from "lucide-react";
+import { Check, ChevronRight } from "lucide-react";
 import Icon from "./Icon";
 
 /**
@@ -95,7 +98,10 @@ function MenuRoot(props: MenuPanelProps) {
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
-      if (!ctx.current.contains(e.target as Node)) onClose();
+      if (ctx.current.contains(e.target as Node)) return;
+      // 按的是打開這張選單的那顆鈕：交給它自己的 onClick 收，這裡先關的話它會再打開一次
+      if (e.target instanceof Element && e.target.closest('[aria-haspopup="menu"][aria-expanded="true"]')) return;
+      onClose();
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -209,8 +215,8 @@ function Panel({ items, onClose, anchor, level = 0, onCloseSub, autoFocus = fals
     const it = items[i];
     if (!it || it.separator || it.disabled) return;
     if (it.children) {
-      if (openChild === i) setOpenChild(null);
-      else openSub(i, false);
+      // 滑過就會先打開；接著那一下點擊不能又把它關掉
+      if (openChild !== i) openSub(i, false);
       return;
     }
     onClose();
@@ -296,6 +302,8 @@ function Panel({ items, onClose, anchor, level = 0, onCloseSub, autoFocus = fals
     }
   };
 
+  // 整張選單都沒有圖示也沒有勾選：左邊那一欄就不要留
+  const gutter = items.some((it) => it.icon || it.checked != null);
   return (
     <>
       <div
@@ -339,12 +347,14 @@ function Panel({ items, onClose, anchor, level = 0, onCloseSub, autoFocus = fals
               }}
               onClick={() => activate(i)}
               className={`w-full flex items-center gap-2 px-3 h-7 text-left disabled:opacity-40 disabled:pointer-events-none ${
-                it.danger ? "text-danger hover:bg-danger/12" : "text-fg/85 hover:bg-accent/15"
-              } ${it.muted ? "opacity-45" : ""} ${hi === i && !it.disabled ? (it.danger ? "bg-danger/12" : "bg-accent/15") : ""}`}
+                it.danger ? "text-danger hover:bg-danger/12" : "text-fg/85 hover:bg-fg/10"
+              } ${it.muted ? "opacity-45" : ""} ${hi === i && !it.disabled ? (it.danger ? "bg-danger/12" : "bg-fg/10") : ""}`}
             >
-              <span className="w-4 grid place-items-center text-fg/60">
-                {it.checked ? <span className="text-accent">✓</span> : it.icon ? <Icon icon={it.icon} size={14} /> : null}
-              </span>
+              {gutter && (
+                <span className="w-4 grid place-items-center text-fg/60">
+                  {it.checked ? <Icon icon={Check} size={14} className="text-fg" /> : it.icon ? <Icon icon={it.icon} size={14} /> : null}
+                </span>
+              )}
               <span className="flex-1 truncate">{it.label}</span>
               {it.shortcut && !it.children && <span className="mono text-[11px] text-fg/35 ml-4">{it.shortcut}</span>}
               {it.children && <ChevronRight size={13} className="text-fg/40 ml-3" aria-hidden />}

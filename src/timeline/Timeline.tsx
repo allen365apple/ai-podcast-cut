@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:30（台北時間）
+// 最後更新：2026-12-25 22:44（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：比照 DaVinci Resolve：時間尺、字幕軌、綠色波形、軌道名稱；點哪裡播放線就到哪裡
+// 修改摘要：看整集時不畫比一個像素還窄的色塊，波形不再被蓋成黑的
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import WaveSurfer from "wavesurfer.js";
 import RegionsPlugin, { type Region } from "wavesurfer.js/dist/plugins/regions.esm.js";
@@ -68,7 +68,7 @@ function regionColor(c: Candidate, decisions: DecisionMap, selected: boolean): s
 }
 
 /** 狀態樣式直接寫在 region 元素上（regions 在 shadow DOM，CSS 進不去）：active 邊線、pending 虛框、rejected 淡出、選取內陰影。 */
-function styleRegion(r: Region, c: Candidate, decisions: DecisionMap, selected: boolean, interactive: boolean, dense: boolean) {
+function styleRegion(r: Region, c: Candidate, decisions: DecisionMap, selected: boolean, interactive: boolean, dense: boolean, minMs = 0) {
   const el = r.element;
   if (!el) return;
   const st = decisions[c.id]?.state ?? "pending";
@@ -79,6 +79,8 @@ function styleRegion(r: Region, c: Candidate, decisions: DecisionMap, selected: 
   el.style.outlineOffset = "";
   el.style.opacity = "";
   el.style.boxShadow = "";
+  // 比一個像素還窄的色塊仍會佔掉整個像素，上千個疊起來波形就全黑了
+  el.style.display = !selected && c.endMs - c.startMs < minMs ? "none" : "";
   // 縮到看整集時一個贅字不到 1px，框線卻至少 1px —— 上千個框會把波形整片蓋掉
   if (dense) el.style.opacity = st === "rejected" ? "0" : "";
   else if (isActiveState(st)) {
@@ -229,6 +231,11 @@ export default function Timeline(props: TimelineProps) {
   const tool = useTimeline((s) => s.tool);
   const skim = useTimeline((s) => s.skim);
   const dense = useTimeline((s) => (s.pxPerSec ?? s.fitPxPerSec) < DENSE_PX_PER_SEC);
+  // 取整到 2 的次方：縮放時不用每一格都重畫上千個色塊
+  const minMs = useTimeline((s) => {
+    const px = s.pxPerSec ?? s.fitPxPerSec;
+    return px < DENSE_PX_PER_SEC ? 750 / 2 ** Math.round(Math.log2(Math.max(0.01, px))) : 0;
+  });
   const playing = usePlayback((s) => s.playing);
   const selection = useTimeline((s) => s.selection);
   const viewMode = useTimeline((s) => s.viewMode);
@@ -420,7 +427,7 @@ export default function Timeline(props: TimelineProps) {
     box.style.cursor = tool === "select" ? "text" : "";
     for (const [id, r] of regionMap.current) {
       const c = candidates.find((x) => x.id === id);
-      if (c) styleRegion(r, c, decisions, selectedIds.includes(id), tool === "seek", dense);
+      if (c) styleRegion(r, c, decisions, selectedIds.includes(id), tool === "seek", dense, minMs);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tool, analysis, themeId]);
@@ -443,7 +450,7 @@ export default function Timeline(props: TimelineProps) {
         r = addRegion(regions, { id: c.id, start: c.startMs / 1000, end: c.endMs / 1000, color, drag: false, resize: true });
         map.set(c.id, r);
       }
-      styleRegion(r, c, decisions, selected, useTimeline.getState().tool === "seek", dense);
+      styleRegion(r, c, decisions, selected, useTimeline.getState().tool === "seek", dense, minMs);
     }
     for (const [id, r] of map) {
       if (!seen.has(id)) {
@@ -451,7 +458,7 @@ export default function Timeline(props: TimelineProps) {
         map.delete(id);
       }
     }
-  }, [analysis, candidates, decisions, selectedIds, themeId, dense]);
+  }, [analysis, candidates, decisions, selectedIds, themeId, dense, minMs]);
 
   // 效果 → regions（可拖曳 / 拉邊界，帶標籤）
   useEffect(() => {
@@ -566,7 +573,7 @@ export default function Timeline(props: TimelineProps) {
     styleSelection(r);
   }, [selection, analysis]);
 
-  const hint = tool === "select" && !selection && candidates.length === 0;
+  const hint = !props.tracks && tool === "select" && !selection && candidates.length === 0;
 
   if (!analysis) {
     return <TimelinePlaceholder mediaId={props.mediaId} height={height} onRetry={props.onRetry} onOpenSettings={props.onOpenSettings} />;
@@ -600,7 +607,7 @@ export default function Timeline(props: TimelineProps) {
       </div>
       {hint && (
         <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
-          <span className="text-[11px] text-fg/45 bg-well/85 px-2 py-1 rounded">{t("在波形上拖曳選一段 → 播放 / 剪掉 / 只保留（右鍵有更多）")}</span>
+          <span className="text-[11px] text-fg/45 bg-well/85 px-2 py-1 rounded">{t("拖曳選一段")}</span>
         </div>
       )}
     </div>

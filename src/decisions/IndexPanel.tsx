@@ -1,10 +1,13 @@
+// 最後更新：2026-12-25 22:42（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：新增與篩選改成圖示，名稱放提示框
 // 時間軸索引（Final Cut 的 Timeline Index）。
 //
 // 一集 podcast 剪完會有幾十個接縫、幾個章節、一堆待辦，散在 40 分鐘的波形上。
 // 波形只看得到「現在這一段」，找東西只能拖著捲軸掃 —— 索引把整條時間軸攤成一份
 // 可以搜尋、可以篩選的清單，點一下就跳過去。章節在這裡改標題，因為那是會寫進
 // 成品檔案的東西，不該只能在波形上用 tooltip 摸。
-import { BookMarked, Check, Flag, ListTree, Plus, Scissors, Search, SquareDashed, Trash, Volume2, X } from "lucide-react";
+import { BookMarked, Check, Flag, ListTree, Scissors, Search, SquareDashed, Trash, Volume2, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { AudioEffect } from "../analysis/effects";
 import { effectLabel } from "../analysis/effects";
@@ -17,7 +20,7 @@ import { useTimeline } from "../store/timeline";
 import { formatMs } from "../time";
 import { useVirtual } from "../ui/useVirtual";
 import type { SeamInfo } from "../timeline/trimActions";
-import { Input } from "../ui/index";
+import { EmptyState, IconButton, Input } from "../ui/index";
 
 type RowKind = "marker" | "chapter" | "todo" | "seam" | "candidate" | "effect";
 
@@ -143,7 +146,6 @@ export default function IndexPanel({
           待辦尤其埋得深：類型、勾選、篩選都做好了，卻沒有任何地方能直接新增一個。
         */}
         <div className="flex items-center gap-1">
-          <span className="text-[10px] uppercase tracking-wide text-fg/35 mr-0.5">{t("在播放線新增")}</span>
           {(
             [
               { kind: "standard" as MarkerKind, icon: Flag, label: t("標記"), sc: "M" },
@@ -151,23 +153,12 @@ export default function IndexPanel({
               { kind: "todo" as MarkerKind, icon: Check, label: t("待辦"), sc: "Alt+M" },
             ]
           ).map((b) => (
-            <button
-              key={b.kind}
-              type="button"
-              disabled={!mediaId}
-              onClick={() => mediaId && addMarker(mediaId, currentMs, b.kind)}
-              title={`${b.label}（${b.sc}）`}
-              className="inline-flex items-center gap-1 rounded-sm px-1.5 h-6 text-[11px] text-fg/65 hover:bg-fg/10 hover:text-fg disabled:opacity-40 disabled:pointer-events-none"
-            >
-              <Plus size={11} />
-              <b.icon size={12} />
-              {b.label}
-            </button>
+            <IconButton key={b.kind} icon={b.icon} label={`${t("新增")}${b.label}（${b.sc}）`} disabled={!mediaId} onClick={() => mediaId && addMarker(mediaId, currentMs, b.kind)} />
           ))}
         </div>
         <div className="relative">
           <Search size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-fg/35" />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("搜尋標記 / 章節 / 接縫…")} className="pl-7" />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("搜尋")} className="pl-7" />
           {q && (
             <button type="button" onClick={() => setQ("")} className="absolute right-1.5 top-1/2 -translate-y-1/2 text-fg/35 hover:text-fg/70" aria-label={t("清除")}>
               <X size={13} />
@@ -182,13 +173,15 @@ export default function IndexPanel({
                 key={f.id}
                 type="button"
                 onClick={() => setFilter(f.id)}
+                title={t(f.label)}
+                aria-label={t(f.label)}
+                aria-pressed={filter === f.id}
                 className={
                   "h-6 px-1.5 rounded-sm text-[11px] inline-flex items-center gap-1 " +
-                  (filter === f.id ? "bg-accent/15 text-accent" : n ? "text-fg/55 hover:bg-fg/5" : "text-fg/25")
+                  (filter === f.id ? "bg-fg/15 text-fg" : n ? "text-fg/60 hover:bg-fg/5" : "text-fg/25")
                 }
               >
-                <f.icon size={11} />
-                {t(f.label)}
+                <f.icon size={14} />
                 {n > 0 && <span className="mono tabular-nums text-[10px] opacity-70">{n}</span>}
               </button>
             );
@@ -198,9 +191,7 @@ export default function IndexPanel({
 
       <div ref={v.scrollRef} className="flex-1 min-h-0 overflow-auto">
         {shown.length === 0 ? (
-          <div className="p-4 text-[12px] text-fg/40 leading-relaxed">
-            {rows.length === 0 ? t("還沒有標記。按 M 下一個標記、Shift+M 下一個章節（章節會寫進成品檔案）。") : t("沒有符合的項目。")}
-          </div>
+          <EmptyState compact icon={ListTree} title={rows.length === 0 ? t("還沒有標記") : t("沒有符合的項目")} hint={rows.length === 0 ? t("按 M 下標記，⇧M 下章節") : undefined} />
         ) : (
           <ul>
             <li style={{ height: v.padTop }} />
@@ -219,7 +210,7 @@ export default function IndexPanel({
                         <Input
                           autoFocus
                           defaultValue={r.marker!.title}
-                          placeholder={t("標題（章節會寫進成品）")}
+                          placeholder={t("標題")}
                           onBlur={(e) => {
                             if (mediaId) updateMarker(mediaId, r.marker!.id, { title: e.target.value.trim() });
                             setEditing(null);
@@ -248,7 +239,7 @@ export default function IndexPanel({
                             type="button"
                             title={t("做完了")}
                             onClick={() => mediaId && updateMarker(mediaId, r.marker!.id, { done: !r.marker!.done })}
-                            className="p-1 rounded-sm text-fg/40 hover:text-emerald-400 hover:bg-fg/5"
+                            className="p-1 rounded-sm text-fg/40 hover:text-success hover:bg-fg/5"
                           >
                             <Check size={12} />
                           </button>
@@ -257,7 +248,7 @@ export default function IndexPanel({
                           type="button"
                           title={t("移除")}
                           onClick={() => mediaId && removeMarker(mediaId, r.marker!.id)}
-                          className="p-1 rounded-sm text-fg/40 hover:text-red-400 hover:bg-fg/5"
+                          className="p-1 rounded-sm text-fg/40 hover:text-danger hover:bg-fg/5"
                         >
                           <Trash size={12} />
                         </button>
@@ -280,11 +271,11 @@ function toneOf(k: RowKind): string {
     case "chapter":
       return "text-accent";
     case "todo":
-      return "text-amber-400";
+      return "text-warning";
     case "seam":
       return "text-fg/40";
     case "effect":
-      return "text-sky-400";
+      return "text-info";
     default:
       return "text-fg/55";
   }

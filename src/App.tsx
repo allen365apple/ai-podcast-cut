@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:07（台北時間）
+// 最後更新：2026-12-25 22:42（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：瀏覽器版：接續上次的專案、自動暫存、拖放找回本機檔案、連線提示
+// 修改摘要：掛上全站共用的提示框
 import { useEffect } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { api, errMessage } from "./api";
@@ -23,6 +23,7 @@ import { useSettings } from "./store/settings";
 import { useUi } from "./store/ui";
 import { applyAppTheme, useTheme } from "./theme";
 import { toast, UiHost } from "./ui";
+import { TooltipHost } from "./ui/index";
 import { installWebDrop } from "./web/drop";
 import { isWeb } from "./web/env";
 import { installWebSession, lastSession } from "./web/session";
@@ -31,8 +32,8 @@ import WebStatus from "./web/WebStatus";
 let devAutoOpened = false;
 let webSessionResumed = false;
 
-/** 開場畫面至少待這麼久（毫秒），動畫才看得完；淡出另外算。 */
-const SPLASH_MIN_MS = 780;
+/** 開場畫面至少待這麼久（毫秒）：能開始剪了就不要讓人等。 */
+const SPLASH_MIN_MS = 0;
 const SPLASH_FADE_MS = 300;
 
 function hideBootSplash(): void {
@@ -182,6 +183,7 @@ export default function App() {
       {mode === "simple" ? <SimpleShell /> : <ProShell />}
       <DialogHost />
       <UiHost />
+      <TooltipHost />
       <WebStatus />
     </div>
   );
