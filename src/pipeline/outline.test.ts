@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 00:58（台北時間）
+// 最後更新：2026-12-26 07:02（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：分析章節的流程測試
+// 修改摘要：測試：分析到一半換了逐字稿
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const claudeStructured = vi.fn();
@@ -60,12 +60,23 @@ describe("runOutline", () => {
     expect(outlineOf(M)).toBeNull();
     expect(last().status).toBe("canceled");
 
-    const b = runOutline(M);
+    expect(claudeStructured).toHaveBeenCalledTimes(1);
+  });
+
+  it("等的時候逐字稿被換掉：舊的那份不用，接著讀新的，中間再按也不會多問", async () => {
+    const done: ((v: unknown) => void)[] = [];
+    claudeStructured.mockImplementation(() => new Promise((r) => done.push(r)));
+    const a = runOutline(M, { auto: true });
     useTranscript.setState({ byMedia: { [M]: tr(9) } });
-    done(answer);
-    await b;
+    done[0](answer);
+    await vi.waitFor(() => expect(claudeStructured).toHaveBeenCalledTimes(2));
     expect(useOutline.getState().byMedia[M]).toBeUndefined();
-    expect(last().status).toBe("canceled");
+    await runOutline(M);
+    expect(claudeStructured).toHaveBeenCalledTimes(2);
+    done[1]({ parts: [{ title: "新", summary: "", from: 0, points: [] }] });
+    await a;
+    expect(outlineOf(M)?.parts.map((p) => p.title)).toEqual(["新"]);
+    expect(useJobs.getState().jobs.map((j) => j.status)).toEqual(["canceled", "done"]);
   });
 
   it("自己跑的那一次：同一份逐字稿已經分過就不再問", async () => {

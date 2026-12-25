@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 04:42（台北時間）
+// 最後更新：2026-12-26 07:02（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拿掉已經停用的功能
+// 修改摘要：拿掉安裝語音辨識的視窗
 import { beforeEach, describe, expect, it } from "vitest";
 import { useDialogs } from "./dialogs";
 
@@ -9,7 +9,7 @@ beforeEach(() => useDialogs.getState().closeAll());
 describe("dialogs store", () => {
   it("open 疊上去、close 拿掉、isOpen 反映", () => {
     const d = useDialogs.getState();
-    d.open("settings", { focus: "asr" });
+    d.open("settings", { focus: "ffmpeg" });
     d.open("shortcuts");
     expect(useDialogs.getState().stack.map((e) => e.id)).toEqual(["settings", "shortcuts"]);
     expect(useDialogs.getState().isOpen("settings")).toBe(true);

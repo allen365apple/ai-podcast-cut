@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 21:45（台北時間）
+// 最後更新：2026-12-26 06:39（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：匯入的字幕一則算一句
+// 修改摘要：辨識出來一路逗號的長句，在換氣的地方分開
 // 伺服器 /v1/transcribe 結果 → Transcript（ms、字 id、句子切分）。
 import type { Segment, Sentence, Transcript, VadRegion, Word } from "./types";
 
@@ -38,12 +38,18 @@ const QUESTION_TAIL = ["嗎", "呢", "對不對", "是不是", "好不好", "行
 
 export const SENTENCE_GAP_MS = 500;
 
+// 辨識出來的中文常常一路逗號到底，只靠句號一句會有上百字，沒辦法剪。逗號後面有換氣、或已經夠長，就在那裡分。
+const CLAUSE_END_RE = /[，,、；;：:]\s*$/;
+const CLAUSE_GAP_MS = 200;
+const CLAUSE_MIN_CHARS = 8;
+const CLAUSE_MAX_CHARS = 24;
+
 function msOf(sec: number): number {
   return Math.round(sec * 1000);
 }
 
 /**
- * 切句：句末標點、字間間隔 ≥ 500 ms、或跨 VAD 區段邊界。
+ * 切句：句末標點、字間間隔 ≥ 500 ms、逗號後有換氣或句子已經太長、或跨 VAD 區段邊界。
  * 幻覺段落的字仍保留（時間軸要用），但 segment.hallucination=true 讓規則層排除。
  */
 export function normalizeTranscript(src: ServerTranscript): Transcript {
@@ -109,6 +115,7 @@ function vadIndexAt(vad: VadRegion[], ms: number): number {
 export function splitSentences(words: Word[], vad: VadRegion[], bySegment = false): Sentence[] {
   const out: Sentence[] = [];
   let cur: number[] = [];
+  let chars = 0;
   const flush = () => {
     if (!cur.length) return;
     const first = words[cur[0]];
@@ -120,10 +127,12 @@ export function splitSentences(words: Word[], vad: VadRegion[], bySegment = fals
     const endsWithQuestion = QUESTION_END_RE.test(last.text) || QUESTION_TAIL.some((q) => tailNorm.endsWith(normText(q)));
     out.push({ id: out.length, wordIds: cur, startMs: first.startMs, endMs: last.endMs, endsWithQuestion });
     cur = [];
+    chars = 0;
   };
   for (let i = 0; i < words.length; i++) {
     const w = words[i];
     cur.push(w.id);
+    chars += w.norm.length;
     const next = words[i + 1];
     if (!next) break;
     const gap = next.startMs - w.endMs;
@@ -133,7 +142,8 @@ export function splitSentences(words: Word[], vad: VadRegion[], bySegment = fals
       if (next.segId !== w.segId) flush();
       continue;
     }
-    if (punct || gap >= SENTENCE_GAP_MS || crossVad) flush();
+    const clause = CLAUSE_END_RE.test(w.text) && (chars >= CLAUSE_MAX_CHARS || (gap >= CLAUSE_GAP_MS && chars >= CLAUSE_MIN_CHARS));
+    if (punct || gap >= SENTENCE_GAP_MS || clause || crossVad) flush();
   }
   flush();
   return out;

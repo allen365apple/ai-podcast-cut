@@ -1,3 +1,6 @@
+// 最後更新：2026-12-26 07:02（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：測試：長句在換氣的地方分開
 import { describe, expect, it } from "vitest";
 import { normText, normalizeTranscript, type ServerTranscript } from "./normalize";
 
@@ -50,5 +53,19 @@ describe("normalize", () => {
   it("keeps hallucination flag on segments", () => {
     const tr = normalizeTranscript({ duration_sec: 2, segments: [seg(0, 0, [["感謝觀看", 0.2]], { hallucination: true })] });
     expect(tr.segments[0].hallucination).toBe(true);
+  });
+
+  it("一路逗號的長句在換氣的地方分開，太短的不分", () => {
+    const split = (words: [string, number][], starts?: number[]) => {
+      const s = seg(0, 0, words);
+      if (starts) s.words.forEach((w, i) => ((w.end = starts[i] + (w.end - w.start)), (w.start = starts[i])));
+      const tr = normalizeTranscript({ duration_sec: 60, segments: [s], vad: [] });
+      return tr.sentences.map((x) => x.wordIds.map((id) => tr.words[id].text).join(""));
+    };
+    // 八個字以上、逗號後停 0.3 秒 → 分；兩個字的「對，」不分
+    expect(split([["對，", 0.3], ["我們今天要講的題目，", 2], ["其實很簡單", 1]], [0, 0.6, 2.9])).toEqual(["對，我們今天要講的題目，", "其實很簡單"]);
+    // 沒有換氣：累積到夠長才分
+    const run = split(Array.from({ length: 8 }, () => ["一二三四五六，", 1] as [string, number]));
+    expect(run).toEqual(["一二三四五六，".repeat(4), "一二三四五六，".repeat(4)]);
   });
 });

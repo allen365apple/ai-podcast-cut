@@ -1,25 +1,21 @@
 # -*- coding: utf-8 -*-
-# 最後更新：2026-12-25 21:40（台北時間）
+# 最後更新：2026-12-26 07:02（台北時間）
 # 誰幫忙的：Claude Code（Claude Opus 5.6）
-# 修改摘要：新增：匯入 SRT / VTT，文字照用，只把每個字對到音檔上
+# 修改摘要：跟語音辨識共用載入模型與字界修正
 #
 # 由 AI Podcast Cut 在執行期寫出（每次都會覆寫）。用法：
-#   align_transcript.py 音檔 字幕檔 模型 輸出.json
+#   align_transcript.py 音檔 字幕檔 模型資料夾 輸出.json
 # 不重新辨識：文字完全採用字幕檔，模型只用來算每個字的起訖時間。
 # 輸出格式與 local_asr.py 相同。
 import html, json, re, sys
 
+from asr_common import SR, emit, load_model, loudness, tidy
+
 TIME = r"(?:(\d+):)?(\d{1,2}):(\d{2})[,.](\d{1,3})"
 CUE_RE = re.compile(TIME + r"\s*-->\s*" + TIME)
-SR = 16000
 MAX_WINDOW = 24.0   # 模型一次看 30 秒，留一點給前後
 PAD = 0.6
 MAX_DRIFT = 1.5     # 對齊結果離字幕時間太遠就不採信
-
-
-def emit(**obj):
-    sys.stdout.write(json.dumps(obj, ensure_ascii=False) + "\n")
-    sys.stdout.flush()
 
 
 def _sec(g):
@@ -91,27 +87,6 @@ def split_by_cue(window, aligned, offset):
     return bad
 
 
-def tidy(cues, db, np):
-    """時間單調遞增，並把黏在字頭字尾的靜音修掉（不修的話長停頓會被藏在字裡，抓不到）。"""
-    last = 0.0
-    for c in cues:
-        for w in c["w"]:
-            s = max(w[1], last)
-            e = max(w[2], s + 0.02)
-            i, j = int(s * 100), min(len(db), int(np.ceil(e * 100)))
-            if j - i > 12:
-                near = db[max(0, i - 500):i + 500]
-                th = max(np.percentile(near, 95) - 32, np.percentile(near, 8) + 5)
-                v = np.flatnonzero(db[i:j] > th)
-                if len(v):
-                    s2 = max(s, (i + v[0]) / 100 - 0.03)
-                    e2 = min(e, (i + v[-1] + 1) / 100 + 0.05)
-                    if e2 - s2 >= 0.06:
-                        s, e = s2, e2
-            w[1], w[2] = float(s), float(e)
-            last = w[2]
-
-
 def to_doc(cues, duration):
     # 字幕是人給的，視為已確認：信心一律 1，才不會整集被標成「含糊」。
     return {
@@ -124,21 +99,8 @@ def to_doc(cues, duration):
     }
 
 
-def load_model(cls, name):
-    """Mac 的 GPU 實測比 CPU 快約 4 倍、結果一致；用不了就退回 CPU。"""
-    if sys.platform == "darwin":
-        try:
-            m = cls(name, device="mps", compute_type="float16")
-            import numpy as np
-            m.encode(np.zeros((m.feature_extractor.mel_filters.shape[0], 3000), dtype=np.float32))
-            return m
-        except Exception:
-            emit(event="status", message="GPU 不能用，改用 CPU")
-    return cls(name, device="cpu", compute_type="int8")
-
-
 def main():
-    audio_path, sub_path, model_name, out_path = sys.argv[1:5]
+    audio_path, sub_path, model_path, out_path = sys.argv[1:5]
     raw = open(sub_path, "rb").read()
     for enc in ("utf-8-sig", "utf-16", "cp950"):
         try:
@@ -153,7 +115,6 @@ def main():
         return 5
     try:
         import numpy as np
-        from faster_whisper import WhisperModel
         from faster_whisper.audio import decode_audio, pad_or_trim
         from faster_whisper.tokenizer import Tokenizer
     except Exception as e:
@@ -168,7 +129,7 @@ def main():
     cues = [c for c in cues if c["s"] < duration]
     emit(event="status", message="載入對齊模型")
     try:
-        model = load_model(WhisperModel, model_name)
+        model = load_model(model_path, gpu=sys.platform == "darwin")
     except Exception as e:
         emit(event="error", message="模型載入失敗：%s" % e)
         return 3
@@ -188,10 +149,7 @@ def main():
         bad += split_by_cue(w, aligned, a)
         emit(event="progress", pct=min(99, int((k + 1) / len(windows) * 100)))
 
-    hop = SR // 100
-    n = len(audio) // hop
-    db = 20 * np.log10(np.sqrt((audio[:n * hop].reshape(n, hop) ** 2).mean(1)) + 1e-7)
-    tidy(cues, db, np)
+    tidy([w for c in cues for w in c["w"]], loudness(audio, np), np)
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(to_doc(cues, duration), f, ensure_ascii=False)
     emit(event="done", segments=len(cues), estimated=bad)

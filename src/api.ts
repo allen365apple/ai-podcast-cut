@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 07:02（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：改用多軌時間軸的資料
+// 修改摘要：語音模型與新的辨識事件
 import { invoke } from "@tauri-apps/api/core";
 import type { RenderFxRegion, RenderRangeFx } from "./analysis/fx/regions";
 import type { RenderFormat } from "./analysis/formats";
@@ -55,7 +55,9 @@ export interface AppSettings {
   lang: string;
   judge_enabled: boolean;
   asr_language: string;
+  /** "auto"、清單裡的名字，或 "folder"（用 asr_model_dir）。 */
   asr_model: string;
+  asr_model_dir: string | null;
   hotwords: string;
   recent_projects: string[];
   /** 使用者改過的提示詞（id -> 內容）；只存被改過的那幾條。 */
@@ -227,50 +229,35 @@ export interface CleanupPlan {
   deess_amount: number;
 }
 
-/** 本機辨識的可用狀態。 */
-/** `local-asr-install` 事件：安裝過程逐行回報。 */
-export interface LocalAsrInstallEvent {
+/** 一個語音模型（Rust 的 asr_models::ModelRow）。 */
+export interface SpeechModel {
+  name: string;
+  /** 已經在電腦裡：資料夾；null = 要下載。 */
+  path: string | null;
+  /** 已經有的是佔多少，還沒有的是要下載多少。 */
+  size_mb: number;
+  /** 下載到一半的，已經有多少。 */
+  partial_mb: number;
+  /** 可以下載的那幾個之一；false = 使用者自己的。 */
+  known: boolean;
+}
+
+export interface SpeechModels {
+  rows: SpeechModel[];
+  /** 按下語音辨識會用哪一個（rows 裡的位置）。 */
+  active: number;
+  /** 別的程式的模型，格式不同用不到（完整路徑）。 */
+  foreign: string[];
+}
+
+/** `local-asr` 事件：裝程式 → 下載模型 → 辨識。 */
+export interface SpeechEvent {
   job_id: string;
-  /** "step"（換一個階段）| "line"（一行輸出）| "done" */
-  kind: "step" | "line" | "done";
-  /** kind==="step" 時："package" | "model" */
-  step?: string;
-  line?: string;
-  ok?: boolean;
-  code?: number;
-}
-
-/** 一個本機辨識模型的規格（Rust 的 local_asr::ModelSpec）。 */
-export interface AsrModelSpec {
-  name: string;
-  /** 下載大小（估計），例如 "~3 GB"。 */
-  download: string;
-  /** 參數量（百萬）。 */
-  params_m: number;
-  /** int8 跑在 GPU 上大約要多少顯存（MB，估計）。App 就是用 int8 跑的。 */
-  vram_int8_mb: number;
-  /** 退回 CPU 時大約要多少記憶體（MB，估計）。 */
-  ram_int8_mb: number;
-  /** 相對速度，以 large-v3 為 1（粗估）。 */
-  speed_x: number;
-}
-
-export interface AsrGpuInfo {
-  name: string;
-  vram_mb: number;
-}
-
-/** 這台機器的顯示卡。只問 nvidia-smi —— faster-whisper 走 CUDA。 */
-export interface AsrHardware {
-  nvidia: boolean;
-  gpus: AsrGpuInfo[];
-}
-
-export interface LocalAsrStatus {
-  python: boolean;
-  python_version: string | null;
-  faster_whisper: boolean;
-  install_hint: string;
+  event: "engine" | "download" | "status" | "progress" | "done" | "error";
+  message?: string;
+  pct?: number;
+  done_mb?: number;
+  total_mb?: number;
 }
 
 /** loudnorm 第一趟量到的數字。 */
@@ -536,20 +523,14 @@ export const api = {
   /** 打開瀏覽器登入，登入完才回來。 */
   aiLogin: (backend: string) => invoke<void>("ai_login", { backend }),
   aiSetupCancel: () => invoke<void>("ai_setup_cancel"),
-  localAsrDetect: () => invoke<LocalAsrStatus>("local_asr_detect"),
-  /** 可以選的模型與規格（下載大小、參數量、顯存 / 記憶體估計、相對速度）。 */
-  localAsrModels: () => invoke<AsrModelSpec[]>("local_asr_models"),
-  /** 這台機器的顯示卡與顯存（沒有 NVIDIA 卡時 nvidia = false）。 */
-  localAsrHardware: () => invoke<AsrHardware>("local_asr_hardware"),
-  /** 安裝套件那一步實際會執行的參數（畫面上先給人看過再按）。 */
-  localAsrInstallCommand: () => invoke<string[]>("local_asr_install_command"),
-  /** 依使用者勾的項目安裝；輸出走 `local-asr-install` 事件。 */
-  localAsrInstall: (jobId: string, pkg: boolean, model: string | null) =>
-    invoke<boolean>("local_asr_install", { jobId, package: pkg, model }),
-  /** 本機 faster-whisper 轉寫。 */
-  localAsrTranscribe: (jobId: string, audioPath: string, model: string, language: string) =>
-    invoke<unknown>("local_asr_transcribe", { jobId, audioPath, model, language }),
-  /** 匯入現成的 SRT / VTT：不重新辨識，只算每個字的時間。進度走 `local-asr` 事件。 */
+  speechReady: () => invoke<boolean>("local_asr_ready"),
+  /** 電腦裡有哪些語音模型、會用哪一個、可以下載哪些。 */
+  speechModels: () => invoke<SpeechModels>("local_asr_models"),
+  /** 選的資料夾能不能用；回真正放模型的那一層。 */
+  speechCheckFolder: (path: string) => invoke<string>("local_asr_check_folder", { path }),
+  /** 用本機模型辨識；缺程式或模型會先裝好。用哪個模型、什麼語言照設定。 */
+  localAsrTranscribe: (jobId: string, audioPath: string) => invoke<unknown>("local_asr_transcribe", { jobId, audioPath }),
+  /** 匯入現成的 SRT / VTT：文字照用，只算每個字的時間。 */
   localAsrAlign: (jobId: string, audioPath: string, subtitlePath: string) =>
     invoke<unknown>("local_asr_align", { jobId, audioPath, subtitlePath }),
   claudeSend: (reqId: string, prompt: string, sessionId: string | null, model: string | null, mode: "agent" | "advise", systemPrompt: string | null) =>

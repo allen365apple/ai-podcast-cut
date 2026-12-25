@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 04:40（台北時間）
+// 最後更新：2026-12-26 07:02（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：登記讀取聲音資料的指令
+// 修改摘要：登記語音模型的指令
 mod agent;
 mod agy;
 mod ai_setup;
@@ -8,6 +8,7 @@ mod align;
 mod cleanup;
 mod codex;
 mod convert;
+mod asr_models;
 mod local_asr;
 mod local_separate;
 mod commands;
@@ -159,15 +160,13 @@ pub fn run() {
             ai_setup::ai_install,
             ai_setup::ai_login,
             ai_setup::ai_setup_cancel,
-            commands::local_asr_detect,
-            commands::local_asr_install,
-            commands::local_asr_install_command,
+            commands::local_asr_ready,
             commands::local_asr_models,
+            commands::local_asr_check_folder,
             commands::local_separate_detect,
             commands::local_separate_install_command,
             commands::local_separate_install,
             commands::local_separate_run,
-            commands::local_asr_hardware,
             commands::local_asr_transcribe,
             commands::local_asr_align,
             agent::claude_send,

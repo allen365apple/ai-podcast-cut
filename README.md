@@ -1,7 +1,7 @@
 <!--
-最後更新：2026-12-26 06:24（台北時間）
+最後更新：2026-12-26 07:02（台北時間）
 誰幫忙的：Claude Code（Claude Opus 5.6）
-修改摘要：加上換顏色分章節的說明（package.json 先前拿掉命令列工具的指令與不再使用的 wavesurfer.js）
+修改摘要：加上語音模型的說明（package.json 先前拿掉命令列工具的指令與不再使用的 wavesurfer.js）
 -->
 # AI Podcast Cut
 
@@ -15,9 +15,10 @@
 > - **達芬奇式操作**：點哪裡播放線就到哪裡、`I`／`O` 入出點、`⌘B` 切、`⌘[`／`⌘]`（或 `Q`／`W`）剪掉播放線前後那一段，後面自動遞補。
 > - 介面以圖示為主，說明放在滑過時的提示框；新專案的目標響度預設 −14 LUFS（YouTube）。
 > - **平台響度**（2026-12-25 查核）：YouTube −14（外界實測，官方沒公布）、Podcast −16（Apple 官方 −16 ±1、峰值 ≤ −1；Spotify 沒有規定）。編碼前峰值壓到 −2，成品才守得住 −1。兩個版本的檔名會自動分開。
+> - **語音辨識不用自己準備**：按「語音辨識」時，缺程式就裝、缺模型就下載（會顯示大小與進度，斷了可以接著下載），好了自己接著辨識。模型在按鈕旁邊選，電腦裡已經有的（Hugging Face、Buzz 下載過的）會自動找到，也可以直接選一個 faster-whisper 格式的資料夾；`ggml` 格式用不到。Apple 晶片會用 GPU。下面原版關於安裝面板與顯存的說明不適用。
 > - macOS 從 Dock 開啟時也找得到 Homebrew 的 python 與 claude。
 >
-> 注意：faster-whisper 1.2.1 與 PyAV 19 不合，請裝 `av<17`。
+> 用自己的 Python（`AICUT_PYTHON`）時注意：faster-whisper 1.2.1 與 PyAV 17 以後不合，請裝 `av<17`。
 
 > v0.108 起改名 **AI Podcast Cut**（原名 AI Music Cut）。GitHub repo 網址、部落格工具頁、設定與 API key 的存放位置都沒變；Windows 安裝資料夾與安裝檔檔名跟著新名字走。
 

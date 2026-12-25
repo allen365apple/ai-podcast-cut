@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 07:02（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拿掉停用功能的視窗
+// 修改摘要：拿掉安裝語音辨識的視窗
 import { create } from "zustand";
 import type { CutRange } from "../analysis/cuts";
 
@@ -14,7 +14,7 @@ import type { CutRange } from "../analysis/cuts";
  */
 
 /** 開設定時要把焦點 / 高亮放在哪一段。`"key"` 在 v0.110 拿掉金鑰之後就沒有對應的欄位了。 */
-export type SettingsFocus = "asr" | "ffmpeg" | null;
+export type SettingsFocus = "ffmpeg" | null;
 
 export type DialogId =
   | "settings"

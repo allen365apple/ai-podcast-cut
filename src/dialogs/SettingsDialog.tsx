@@ -1,10 +1,10 @@
-// 最後更新：2026-12-26 01:52（台北時間）
+// 最後更新：2026-12-26 07:02（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：AI 區塊加外框
+// 修改摘要：辨識模型改用同一個小選單，拿掉安裝面板
 import { LOUDNESS_TARGETS } from "../analysis/exportPresets";
 import { useEffect, useRef, useState } from "react";
 import { BookMarked, ChevronRight, Cog } from "lucide-react";
-import { api, errMessage, type AppSettings, type AsrModelSpec } from "../api";
+import { api, errMessage, type AppSettings } from "../api";
 import { Button, Field, Icon, Input, Modal, Select } from "../ui/index";
 import { pickDirectory, pickOpenFile, toast } from "../ui";
 import { useT } from "../i18n";
@@ -12,9 +12,8 @@ import { ffmpegSourceLabel } from "../ffmpegSource";
 import { useUi, type Density } from "../store/ui";
 import { useSettings } from "../store/settings";
 import { parseHotwords } from "../analysis/hotwords";
-import { formatSpeed } from "../analysis/asrFit";
 import HotwordsDialog from "./HotwordsDialog";
-import LocalAsrSetup from "./LocalAsrSetup";
+import SpeechModelMenu from "../transcript/SpeechModelMenu";
 import AiBackendSettings from "./AiBackendSettings";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -26,7 +25,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-export type SettingsFocus = "asr" | "ffmpeg" | null;
+export type SettingsFocus = "ffmpeg" | null;
 
 export default function SettingsDialog({
   focus = null,
@@ -38,8 +37,6 @@ export default function SettingsDialog({
   // 由 DialogHost 掛載：掛著就是開著
   const open = true;
   const t = useT();
-  // v0.110 拿掉金鑰欄之後這裡改指本機辨識那一段（第一次用的人被導過來的地方）
-  const asrSectionRef = useRef<HTMLDivElement>(null);
   const ffmpegInputRef = useRef<HTMLInputElement>(null);
   const [hotwordsOpen, setHotwordsOpen] = useState(false);
   const [highlight, setHighlight] = useState<SettingsFocus>(null);
@@ -49,7 +46,7 @@ export default function SettingsDialog({
   // 從 banner / 流程列 / 狀態列進來：等 modal 進場後捲到該欄位、聚焦並高亮 1.5 秒
   useEffect(() => {
     if (!open || !focus) return;
-    const el = focus === "asr" ? asrSectionRef.current : ffmpegInputRef.current;
+    const el = ffmpegInputRef.current;
     const id = window.setTimeout(() => {
       el?.scrollIntoView({ block: "center" });
       el?.focus();
@@ -70,10 +67,6 @@ export default function SettingsDialog({
 
   const [draft, setDraft] = useState<AppSettings>(s);
   const [busy, setBusy] = useState<string | null>(null);
-  const [asrModels, setAsrModels] = useState<AsrModelSpec[]>([]);
-  useEffect(() => {
-    void api.localAsrModels().then(setAsrModels).catch(() => {});
-  }, []);
 
   useEffect(() => {
     if (open) setDraft(s);
@@ -156,6 +149,9 @@ export default function SettingsDialog({
         </Section>
 
         <Section title={t("逐字稿")}>
+          <Field label={t("辨識模型")}>
+            <SpeechModelMenu variant="secondary" />
+          </Field>
           <Field label={t("語言")}>
             <Select value={draft.asr_language} onChange={(e) => void commit({ asr_language: e.target.value })}>
               <option value="zh">{t("中文（可夾英文）")}</option>
@@ -182,21 +178,6 @@ export default function SettingsDialog({
             {t("進階")}
           </summary>
           <div className="mt-1 min-w-0 space-y-3 overflow-x-hidden rounded-md border border-fg/10 p-3">
-            <div ref={asrSectionRef} tabIndex={-1} className="min-w-0 outline-none">
-              <Field label={t("語音辨識")}>
-                <LocalAsrSetup />
-              </Field>
-            </div>
-            <Field label={t("辨識模型")}>
-              <Select value={draft.asr_model} onChange={(e) => void commit({ asr_model: e.target.value })}>
-                <option value="auto">{t("自動")}</option>
-                {asrModels.map((m) => (
-                  <option key={m.name} value={m.name}>
-                    {m.name}（{formatSpeed(m.speed_x)}）
-                  </option>
-                ))}
-              </Select>
-            </Field>
             <Field
               label="ffmpeg"
               hint={

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 00:04（台北時間）
+// 最後更新：2026-12-26 07:02（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：改用一般分頁開啟；可以切換成獨立視窗
+// 修改摘要：拿掉不再使用的安裝事件
 
 //! 瀏覽器版：同一個後端，介面改在使用者自己的瀏覽器裡開（`http://localhost:5480`）。
 //!
@@ -45,13 +45,12 @@ const MAX_BODY: usize = 128 * 1024 * 1024;
 const MAX_BACKLOG: usize = 4000;
 
 /// 要轉給瀏覽器的事件。`mcp-tool-call` 只能有一個分頁接到，否則同一個工具會做兩次。
-const EVENTS: [&str; 8] = [
+const EVENTS: [&str; 7] = [
     "media-progress",
     "render-progress",
     "render-done",
     "claude-stream",
     "local-asr",
-    "local-asr-install",
     "local-separate",
     "mcp-tool-call",
 ];

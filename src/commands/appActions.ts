@@ -1,10 +1,10 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 07:02（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：指令改接多軌時間軸
+// 修改摘要：語音辨識：第一次直接跑，重新辨識先確認
 import { api, errMessage } from "../api";
 import { MEDIA_EXTENSIONS } from "../brand";
 import { t } from "../i18n";
-import { runAnalyze } from "../pipeline/analyze";
+import { runAnalyze, type AnalyzeOptions } from "../pipeline/analyze";
 import { enrichAnalysis } from "../pipeline/persist";
 import { heardMs, seek, seekBy, setShuttle } from "../engine/player";
 import { nextShuttle } from "../preview/shuttle";
@@ -14,6 +14,7 @@ import { openDialog, type SettingsFocus } from "../store/dialogs";
 import { usePlayback } from "../store/playback";
 import { selectActiveMedia, useProject } from "../store/project";
 import { useSettings } from "../store/settings";
+import { activeModel, useSpeech } from "../store/speech";
 import { activeRange, useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { restoreSelected, splitAtPlayhead, trimToPlayhead } from "../timeline/actions";
@@ -127,7 +128,7 @@ export function openSettings(focus: SettingsFocus = null): void {
 }
 
 /** 所有「分析」入口共用的前置檢查：缺 ffmpeg 就不動手，直接帶到該設定欄位。 */
-export function analyzeWithPreflight(mediaId?: string, subtitlePath?: string): void {
+export function analyzeWithPreflight(mediaId?: string, opts: AnalyzeOptions = {}): void {
   const id = mediaId ?? useProject.getState().activeMediaId;
   if (!id) return;
   const st = useSettings.getState();
@@ -136,7 +137,18 @@ export function analyzeWithPreflight(mediaId?: string, subtitlePath?: string): v
     openSettings("ffmpeg");
     return;
   }
-  void runAnalyze(id, { subtitlePath }).catch(() => {});
+  void runAnalyze(id, opts).catch(() => {});
+}
+
+/** 選單的「語音辨識」。已經有逐字稿的話，問過才重來一次。 */
+export async function recognize(): Promise<void> {
+  const media = selectActiveMedia(useProject.getState());
+  if (!media) return;
+  if (media.analysis !== "ready") return analyzeWithPreflight(media.id);
+  await useSpeech.getState().refresh();
+  const model = activeModel(useSpeech.getState().models);
+  const ok = await uiConfirm(t("用 {model} 重新辨識？現在的逐字稿會換掉，剪好的地方不變。", { model: model?.name ?? "" }));
+  if (ok) analyzeWithPreflight(media.id, { forceTranscribe: true });
 }
 
 /** 匯入現成的逐字稿（SRT / VTT），取代「重新辨識」那一步。 */
@@ -146,7 +158,7 @@ export async function importTranscript(): Promise<void> {
   const p = await pickOpenFile([{ name: t("字幕檔（SRT / VTT）"), extensions: ["srt", "vtt"] }]);
   if (!p) return;
   if (media.analysis === "ready" && !(await uiConfirm(t("這一集已經有逐字稿，要換成匯入的這一份嗎？")))) return;
-  analyzeWithPreflight(media.id, p);
+  analyzeWithPreflight(media.id, { subtitlePath: p });
 }
 
 /** range：只輸出剪完之後的這一段。 */

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 07:02（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拿掉停用功能的設定
+// 修改摘要：模型資料夾的設定
 import { create } from "zustand";
 import { setFillerRules } from "../analysis/lexicon";
 import { api, errMessage, type AiModels, type AppPaths, type AppSettings, type ClaudeStatus, type FfmpegStatus, type LlmStatus } from "../api";
@@ -36,6 +36,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   judge_enabled: true,
   asr_language: "zh",
   asr_model: "auto",
+  asr_model_dir: null,
   hotwords: "",
   recent_projects: [],
 };

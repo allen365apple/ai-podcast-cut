@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 04:40（台北時間）
+// 最後更新：2026-12-26 07:02（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增讀取聲音資料的指令
+// 修改摘要：語音模型的列出、選資料夾、可取消的辨識與對齊
 //! Tauri command 薄層：`AppState` + 設定 / ffmpeg / 媒體 / 專案 / 開啟路徑。
 use std::path::PathBuf;
 use std::collections::HashMap;
@@ -515,39 +515,23 @@ pub async fn write_text_file(path: String, content: String) -> AppResult<()> {
     Ok(())
 }
 
-/// 本機辨識的可用狀態（設定畫面用）。
+/// 語音辨識的程式裝好了沒（沒有的話第一次辨識會自己裝）。
 #[tauri::command]
-pub async fn local_asr_detect() -> crate::local_asr::LocalAsrStatus {
-    crate::local_asr::detect().await
+pub async fn local_asr_ready(app: AppHandle) -> bool {
+    crate::local_asr::ready(&app).await
 }
 
-/// 一鍵安裝 faster-whisper（`python -m pip install`）；輸出逐行走 `local-asr-install` 事件。
+/// 電腦裡有哪些語音模型、會用哪一個、可以下載哪些。
 #[tauri::command]
-pub async fn local_asr_install(
-    app: tauri::AppHandle,
-    job_id: String,
-    package: bool,
-    model: Option<String>,
-) -> Result<bool, crate::error::AppError> {
-    crate::local_asr::install(app, job_id, package, model).await
+pub async fn local_asr_models(state: State<'_, AppState>, app: AppHandle) -> AppResult<crate::asr_models::ModelList> {
+    let s = state.settings.read().clone();
+    crate::local_asr::list_models(&app, &s).await
 }
 
-/// 安裝時實際會執行的參數 —— 畫面上要先給人看過再按。
+/// 使用者選的資料夾能不能用；回真正放模型的那一層。
 #[tauri::command]
-pub fn local_asr_install_command() -> Vec<String> {
-    crate::local_asr::install_args()
-}
-
-/// 可以選的模型與大小估計（給設定畫面畫下拉用）。
-#[tauri::command]
-pub fn local_asr_models() -> Vec<crate::local_asr::ModelSpec> {
-    crate::local_asr::MODELS.to_vec()
-}
-
-/// 這台機器的顯示卡與顯存，讓安裝面板可以說「這個模型你跑不跑得動」。
-#[tauri::command]
-pub fn local_asr_hardware() -> crate::local_asr::AsrHardware {
-    crate::local_asr::detect_hardware()
+pub async fn local_asr_check_folder(path: String) -> AppResult<String> {
+    crate::asr_models::find_in(std::path::Path::new(&path)).map(|p| p.to_string_lossy().into_owned())
 }
 
 /// 本機分離（demucs）：python 與套件就緒了嗎。
@@ -579,27 +563,24 @@ pub async fn local_separate_run(
     crate::local_separate::separate(app, job_id, path, stems, out_dir).await
 }
 
-/// 用本機 faster-whisper 轉寫。
+/// 用本機 faster-whisper 轉寫。缺程式或模型會先裝好；進度走 `local-asr`，`media_cancel` 會真的停。
 #[tauri::command]
-pub async fn local_asr_transcribe(
-    app: tauri::AppHandle,
-    job_id: String,
-    audio_path: String,
-    model: String,
-    language: String,
-) -> AppResult<serde_json::Value> {
-    crate::local_asr::transcribe(app, job_id, audio_path, model, language).await
+pub async fn local_asr_transcribe(state: State<'_, AppState>, app: AppHandle, job_id: String, audio_path: String) -> AppResult<serde_json::Value> {
+    let cancel = state.cancel_flag(&job_id);
+    let job = crate::local_asr::Job { app, id: job_id.clone(), settings: state.settings.read().clone(), cancel: &cancel };
+    let r = crate::local_asr::transcribe(job, audio_path).await;
+    state.clear_flag(&job_id);
+    r
 }
 
 /// 匯入現成的 SRT / VTT：文字照用，只把每個字對到音檔上。
 #[tauri::command]
-pub async fn local_asr_align(
-    app: tauri::AppHandle,
-    job_id: String,
-    audio_path: String,
-    subtitle_path: String,
-) -> AppResult<serde_json::Value> {
-    crate::local_asr::align(app, job_id, audio_path, subtitle_path).await
+pub async fn local_asr_align(state: State<'_, AppState>, app: AppHandle, job_id: String, audio_path: String, subtitle_path: String) -> AppResult<serde_json::Value> {
+    let cancel = state.cancel_flag(&job_id);
+    let job = crate::local_asr::Job { app, id: job_id.clone(), settings: state.settings.read().clone(), cancel: &cancel };
+    let r = crate::local_asr::align(job, audio_path, subtitle_path).await;
+    state.clear_flag(&job_id);
+    r
 }
 
 #[tauri::command]

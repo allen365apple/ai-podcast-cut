@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 06:24（台北時間）
+// 最後更新：2026-12-26 07:02（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補章節顏色的翻譯
+// 修改摘要：語音模型的字串
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2114,6 +2114,23 @@ const en: Catalog = {
   "先選一段，或播到這一段的結尾": "Select a range, or play to the end of this part first",
   "照顏色分析章節": "Analyse by colour",
   "改名字、換顏色": "Rename or recolour",
+  "用 {model} 重新辨識？現在的逐字稿會換掉，剪好的地方不變。": "Transcribe again with {model}? The current transcript is replaced; your cuts stay.",
+  "安裝語音辨識（只有第一次）": "Installing speech recognition (first time only)",
+  "下載模型 {done} / {total}": "Downloading model {done} / {total}",
+  "在這台電腦裡": "On this computer",
+  "按下辨識時才下載": "Downloads when you start transcribing",
+  "選擇資料夾…": "Choose folder…",
+  "已經有 faster-whisper 格式的模型，直接用那個資料夾": "Already have a faster-whisper model? Use its folder",
+  "另外 {n} 個格式不同，用不到": "{n} more in another format, not usable",
+  "還沒下載（{size}）": "Not downloaded ({size})",
+  "準備模型": "Get the model ready",
+  "第一次會先裝好語音辨識，不影響你電腦上的其他程式": "Speech recognition is installed first. Nothing else on your computer changes",
+  "下載並辨識（{size}）": "Download and transcribe ({size})",
+  "安裝並辨識": "Install and transcribe",
+  "最準": "Most accurate",
+  "快很多，準度接近 large-v3": "Much faster, close to large-v3",
+  "比 large 小一號": "One size below large",
+  "最快，中文比較容易聽錯": "Fastest, but mishears Chinese more often",
 };
 
 

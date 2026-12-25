@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 01:49（台北時間）
+// 最後更新：2026-12-26 07:03（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增推理強度 claude_effort 與 codex_effort
+// 修改摘要：記住使用者選的模型資料夾
 //! App 設定持久化 + OS keychain。
 //!
 //! - `settings.json` 放 `<app_config_dir>`（原子寫入：tmp + rename）。
@@ -112,7 +112,11 @@ pub struct AppSettings {
     pub judge_enabled: bool,
     /// 逐字稿來源："local"（預設，本機 faster-whisper）或 "ttls"（上傳到伺服器）。
     pub asr_language: String,
+    /// "auto"、下載清單裡的名字，或 "folder"（用 asr_model_dir 那個資料夾）。
     pub asr_model: String,
+    /// 使用者自己選的模型資料夾。
+    #[serde(default)]
+    pub asr_model_dir: Option<String>,
     pub hotwords: String,
     pub recent_projects: Vec<String>,
     /// 使用者改過的提示詞（id -> 內容）。**只存被改過的那幾條** ——
@@ -173,6 +177,7 @@ impl Default for AppSettings {
             judge_enabled: true,
             asr_language: "zh".to_string(),
             asr_model: "auto".to_string(),
+            asr_model_dir: None,
             hotwords: String::new(),
             recent_projects: Vec::new(),
             prompt_overrides: std::collections::HashMap::new(),
@@ -289,7 +294,7 @@ mod tests {
         // 新安裝（沒有設定檔）預設走本機辨識：ttls 是作者自架的伺服器，
         // 新使用者拿不到金鑰，預設指過去等於一打開就是死路。
         let dir = tmpdir();
-        let s: AppSettings = read_json_in(&dir, SETTINGS_FILE).await.unwrap();
+        let _: AppSettings = read_json_in(&dir, SETTINGS_FILE).await.unwrap();
     }
 
     

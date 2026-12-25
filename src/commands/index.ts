@@ -1,10 +1,7 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 07:02（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：指令改接多軌時間軸
+// 修改摘要：拿掉安裝語音辨識的指令，改成自動準備
 import { errMessage } from "../api";
-import { t } from "../i18n";
-import { setLocalAsrNotReadyHandler } from "../pipeline/localAsrReady";
-import { openSettings } from "./appActions";
 import { toast } from "../ui";
 import { installCommandReactivity } from "./guards";
 import { registerCommands, setCommandHost } from "./registry";
@@ -22,11 +19,6 @@ import { TONE_SPECS } from "../effects/specs/tone";
  */
 export function installCommands(): () => void {
   setCommandHost({ info: toast.info, error: toast.error, errMessage });
-  // 沒裝本機辨識時直接把安裝面板開起來，不要只丟一句錯誤讓人自己去設定裡找。
-  setLocalAsrNotReadyHandler((s) => {
-    toast.info(s.python ? t("還沒裝語音辨識 —— 幫你打開安裝的地方了") : t("需要 Python 3.9 以上；App 不會替你裝 Python"));
-    openSettings("asr");
-  });
   const all = [
     ...CORE_COMMANDS,
     ...EFFECT_COMMANDS,

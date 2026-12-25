@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 07:02（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：逐字稿改看多軌的剪輯
+// 修改摘要：語音辨識改用新的流程
 import { useCallback, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, Pencil, Scissors } from "lucide-react";
 import { coverage } from "../analysis/cuts";
@@ -8,7 +8,7 @@ import { correctAll, correctWord, occurrences } from "../analysis/correct";
 import { addHotword, parseHotwords, serializeHotwords } from "../analysis/hotwords";
 import type { TextHit } from "../analysis/textSearch";
 import type { Sentence } from "../analysis/types";
-import { analyzeWithPreflight, importTranscript, openSettings } from "../commands/appActions";
+import { analyzeWithPreflight, importTranscript } from "../commands/appActions";
 import { seekSrc } from "../engine/player";
 import { useT } from "../i18n";
 import { usePlayback } from "../store/playback";
@@ -179,7 +179,7 @@ export default function TranscriptArea() {
           activeHitWordIds={activeHitWordIds}
         />
       ) : (
-        <TranscriptPlaceholder mediaId={mediaId} onAnalyze={() => analyzeWithPreflight()} onImport={() => void importTranscript()} onOpenSettings={(focus) => openSettings(focus ?? null)} />
+        <TranscriptPlaceholder mediaId={mediaId} onAnalyze={() => analyzeWithPreflight()} onImport={() => void importTranscript()} />
       )}
       {wordMenu && <WaveContextMenu x={wordMenu.x} y={wordMenu.y} items={wordMenuItems(wordMenu.id)} onClose={() => setWordMenu(null)} />}
     </>

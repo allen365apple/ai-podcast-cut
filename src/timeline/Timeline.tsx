@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 06:24（台北時間）
+// 最後更新：2026-12-26 07:02（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：片段照章節上色，多一條章節名條
+// 修改摘要：語音辨識改用新的流程
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { CutRange } from "../analysis/cuts";
 import type { AudioEffect } from "../analysis/effects";
@@ -59,7 +59,7 @@ export interface TimelineProps {
   markers: Marker[];
   onContextMenu: (info: WaveMenuInfo) => void;
   onRetry: () => void;
-  onOpenSettings: (focus?: "asr" | "ffmpeg") => void;
+  onOpenSettings: (focus?: "ffmpeg") => void;
 }
 
 interface Point {

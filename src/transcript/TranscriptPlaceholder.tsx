@@ -1,37 +1,36 @@
-// 最後更新：2026-12-26 00:39（台北時間）
+// 最後更新：2026-12-26 07:02（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拿掉規則分析那一步
-import { useEffect, useState } from "react";
-import { FileText } from "lucide-react";
+// 修改摘要：語音辨識旁邊選模型；缺什麼先準備
+import { useEffect, useRef, useState } from "react";
+import { Download, FileText } from "lucide-react";
 import { api } from "../api";
 import { Button, EmptyState, Spinner } from "../ui/index";
 import { useT } from "../i18n";
 import { useJobs, type JobPhase } from "../store/jobs";
 import { useProject } from "../store/project";
+import { activeModel, estimateTranscribeMs, sizeText, useSpeech } from "../store/speech";
 import { formatDuration } from "../time";
+import SpeechModelMenu from "./SpeechModelMenu";
 
 export interface TranscriptPlaceholderProps {
   mediaId: string | null;
   onAnalyze: () => void;
   onImport: () => void;
-  onOpenSettings: (focus?: "asr" | "ffmpeg") => void;
-}
-
-const PHASES: JobPhase[] = ["prepare", "transcribe", "normalize"];
-
-/** 轉寫預估：約時長 / 6，取整到 30 秒，至少 30 秒。 */
-export function estimateTranscribeMs(durationMs: number): number {
-  return Math.max(30_000, Math.ceil(durationMs / 6 / 30_000) * 30_000);
 }
 
 /**
- * 逐字稿區在「還沒有逐字稿」時的內容：辨識中顯示三步小清單與進度；還沒辨識時給出唯一的下一步。
+ * 逐字稿區在「還沒有逐字稿」時的內容：辨識中顯示步驟與進度；還沒辨識時給出唯一的下一步。
  */
-export default function TranscriptPlaceholder({ mediaId, onAnalyze, onImport, onOpenSettings }: TranscriptPlaceholderProps) {
+export default function TranscriptPlaceholder({ mediaId, onAnalyze, onImport }: TranscriptPlaceholderProps) {
   const t = useT();
   const media = useProject((s) => s.media.find((m) => m.id === mediaId) ?? null);
   const job = useJobs((s) => s.jobs.find((j) => j.kind === "analyze" && j.mediaId === mediaId && (j.status === "running" || j.status === "queued")));
   const cancelJob = useJobs((s) => s.cancel);
+  const model = useSpeech((s) => activeModel(s.models));
+  const ready = useSpeech((s) => s.ready);
+  // 這一次有沒有經過「裝程式、下載模型」：有的話那一步從頭到尾都要看得到
+  const setup = useRef<string | null>(null);
+  if (job?.phase === "setup") setup.current = job.id;
   const fingerprint = media?.fingerprint;
   // 這個音檔以前就有逐字稿（辨識過或匯入過）：按下去只是載入，不會重新辨識
   const [cachedFor, setCachedFor] = useState<string | null>(null);
@@ -48,15 +47,16 @@ export default function TranscriptPlaceholder({ mediaId, onAnalyze, onImport, on
   }, [fingerprint, media?.analysis]);
   const phaseLabels: Record<JobPhase, string> = {
     prepare: t("轉檔"),
-    transcribe: t("本機辨識"),
+    setup: t("準備模型"),
+    transcribe: t("語音辨識"),
     normalize: t("整理逐字稿"),
-    rules: t("規則分析"),
   };
+  const phases: JobPhase[] = job && setup.current === job.id ? ["prepare", "setup", "transcribe", "normalize"] : ["prepare", "transcribe", "normalize"];
 
   if (!media) return null;
 
   if (media.analysis === "analyzing" || job) {
-    const cur = job?.phase ? PHASES.indexOf(job.phase) : -1;
+    const cur = job?.phase ? phases.indexOf(job.phase) : -1;
     return (
       <div className="flex-1 min-h-0 flex items-center justify-center p-6">
         <div className="w-[320px] max-w-full rounded-md border border-fg/10 bg-panel p-4 space-y-3 text-xs">
@@ -75,7 +75,7 @@ export default function TranscriptPlaceholder({ mediaId, onAnalyze, onImport, on
             )}
           </div>
           <ol className="space-y-1">
-            {PHASES.map((ph, i) => (
+            {phases.map((ph, i) => (
               <li key={ph} className={`flex items-center gap-2 ${i === cur ? "text-fg/90" : i < cur ? "text-fg/45" : "text-fg/30"}`}>
                 <span className={`w-1.5 h-1.5 rounded-full ${i === cur ? "bg-accent" : i < cur ? "bg-success" : "bg-fg/20"}`} />
                 {phaseLabels[ph]}
@@ -107,9 +107,7 @@ export default function TranscriptPlaceholder({ mediaId, onAnalyze, onImport, on
             <Button size="sm" variant="primary" onClick={onAnalyze}>
               {t("重試")}
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => onOpenSettings()}>
-              {t("設定")}
-            </Button>
+            <SpeechModelMenu />
           </>
         }
       />
@@ -139,7 +137,8 @@ export default function TranscriptPlaceholder({ mediaId, onAnalyze, onImport, on
   }
 
   const dur = media.probe?.duration_ms ?? 0;
-  const est = dur > 0 ? t("（{dur} 音檔約需 {est}）", { dur: formatDuration(dur), est: formatDuration(estimateTranscribeMs(dur)) }) : "";
+  const est = dur > 0 ? t("（{dur} 音檔約需 {est}）", { dur: formatDuration(dur), est: formatDuration(estimateTranscribeMs(dur, model?.name)) }) : "";
+  const missing = !!model && !model.path;
   return (
     <EmptyState
       compact
@@ -149,9 +148,10 @@ export default function TranscriptPlaceholder({ mediaId, onAnalyze, onImport, on
       className="flex-1"
       action={
         <>
-          <Button size="sm" variant="primary" onClick={onAnalyze}>
-            {t("語音辨識")}
+          <Button size="sm" variant="primary" icon={missing ? Download : undefined} title={ready === false ? t("第一次會先裝好語音辨識，不影響你電腦上的其他程式") : undefined} onClick={onAnalyze}>
+            {missing ? t("下載並辨識（{size}）", { size: sizeText(model.size_mb - model.partial_mb) }) : ready === false ? t("安裝並辨識") : t("語音辨識")}
           </Button>
+          <SpeechModelMenu />
           <Button size="sm" variant="ghost" onClick={onImport}>
             {t("匯入 SRT")}
           </Button>

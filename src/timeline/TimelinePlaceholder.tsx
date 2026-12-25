@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:48（台北時間）
+// 最後更新：2026-12-26 07:02（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：波形還沒好時只放靜止骨架與進度線，不再閃爍
+// 修改摘要：語音辨識改用新的流程
 import { AudioLines } from "lucide-react";
 import { Button, EmptyState } from "../ui/index";
 import { useT } from "../i18n";
@@ -12,7 +12,7 @@ export interface TimelinePlaceholderProps {
   mediaId: string | null;
   height: number;
   onRetry: () => void;
-  onOpenSettings: (focus?: "asr" | "ffmpeg") => void;
+  onOpenSettings: (focus?: "ffmpeg") => void;
 }
 
 /** 假波形骨架的高度（確定性偽隨機，避免每次 render 跳動）。 */

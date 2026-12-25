@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 06:24（台北時間）
+// 最後更新：2026-12-26 07:02（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上色分章節（C）
+// 修改摘要：語音辨識指令改用新的流程
 import {
   ArchiveRestore,
   ArrowLeftToLine,
@@ -360,14 +360,7 @@ export const CORE_COMMANDS: Command[] = [
     keywords: ["analyze", "transcribe"],
     enabled: needsNotAnalyzing,
     run: () => {
-      // 簡易模式再按一次不重跑：解釋劃線是什麼，別讓人以為壞了
-      const st = useProject.getState();
-      const m = st.media.find((x) => x.id === st.activeMediaId);
-      if (useUi.getState().mode === "simple" && m?.analysis === "ready") {
-        toast.info(t("已經剪過了：劃線的字就是剪掉的，雙擊可以還原"));
-        return;
-      }
-      A.analyzeWithPreflight();
+      void A.recognize();
     },
   },
   {

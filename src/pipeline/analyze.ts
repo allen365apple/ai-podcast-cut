@@ -1,16 +1,15 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 07:02（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：改用多軌時間軸的資料
+// 修改摘要：缺程式或模型就先準備好再辨識；可以取消
 // 分析流程狀態機：probe → [本機波形/響度（waveform.ts，開檔時多半已好）∥ prepare → 本機轉寫] → normalize → 存 store / 專案。
 import { listen } from "@tauri-apps/api/event";
-import { api, errMessage, errKind } from "../api";
-import { ensureLocalAsrReady, localAsrNotReadyJob, LocalAsrNotReady, notifyLocalAsrNotReady } from "./localAsrReady";
+import { api, errMessage, errKind, type SpeechEvent } from "../api";
 import { normalizeTranscript, type ServerTranscript } from "../analysis/normalize";
 import type { Transcript } from "../analysis/types";
 import { t } from "../i18n";
 import { newJobId, useJobs, type JobPhase } from "../store/jobs";
 import { useProject } from "../store/project";
-import { useSettings } from "../store/settings";
+import { sizeText, useSpeech } from "../store/speech";
 import { useEdits } from "../store/edits";
 import { useTranscript } from "../store/transcript";
 import { toast } from "../ui";
@@ -50,8 +49,9 @@ export async function runAnalyze(mediaId: string, opts: AnalyzeOptions = {}): Pr
   const proj = useProject.getState();
   const media = proj.media.find((m) => m.id === mediaId);
   if (!media) throw new Error("找不到媒體");
-  const settings = useSettings.getState().s;
   const jobs = useJobs.getState();
+  // 重新辨識時舊的逐字稿還在：取消或失敗就繼續用舊的
+  const had = !!useTranscript.getState().byMedia[mediaId];
   const jobId = newJobId();
   const ac = new AbortController();
 
@@ -80,43 +80,42 @@ export async function runAnalyze(mediaId: string, opts: AnalyzeOptions = {}): Pr
 
     // 1) 本機波形 + 響度（開檔時通常已算好；這裡只是確保）∥ 2) 轉成辨識用的 opus（快取）→ 3) 本機轉寫
     const localTask = ensureLocalAnalysis(mediaId);
-    step(t("轉檔（上傳用）"), null, "", "prepare");
+    step(t("轉檔"), null, "", "prepare");
     const prep = await api.mediaPrepare(media.path, fp);
     checkAbort(ac.signal);
 
-    const transcribeTask = (async (): Promise<ServerTranscript> => {
-      if (opts.subtitlePath) {
-        await ensureLocalAsrReady();
-        const label = t("把匯入的逐字稿對到音檔上…");
-        step(label, null, "", "transcribe");
-        const un = await listen<{ job_id: string; event: string; pct?: number }>("local-asr", (ev) => {
-          if (ev.payload.job_id === jobId && ev.payload.event === "progress" && !ac.signal.aborted) step(label, ev.payload.pct ?? null, "", "transcribe");
-        });
-        try {
-          const doc = (await api.localAsrAlign(jobId, prep.upload_path, opts.subtitlePath)) as ServerTranscript;
-          checkAbort(ac.signal);
-          await api.mediaCacheWriteTranscript(fp, doc).catch(() => {});
-          return doc;
-        } finally {
-          un();
-        }
+    /** 聽進度跑一件事：裝程式、下載模型、辨識都從這裡回報。 */
+    const speech = async (label: string, run: () => Promise<unknown>): Promise<ServerTranscript> => {
+      step(label, null, "", "transcribe");
+      const un = await listen<SpeechEvent>("local-asr", ({ payload: p }) => {
+        if (p.job_id !== jobId || ac.signal.aborted) return;
+        if (p.event === "engine") step(t("安裝語音辨識（只有第一次）"), null, "", "setup");
+        else if (p.event === "download") step(t("下載模型 {done} / {total}", { done: sizeText(p.done_mb ?? 0), total: sizeText(p.total_mb ?? 0) }), p.pct ?? null, "", "setup");
+        else if (p.event === "status") step(label, null, p.message ?? "", "transcribe");
+        else if (p.event === "progress") step(label, p.pct ?? null, "", "transcribe");
+      });
+      try {
+        const doc = (await run()) as ServerTranscript;
+        checkAbort(ac.signal);
+        await api.mediaCacheWriteTranscript(fp, doc).catch(() => {});
+        return doc;
+      } finally {
+        un();
+        void useSpeech.getState().refresh();
       }
+    };
+
+    const transcribeTask = (async (): Promise<ServerTranscript> => {
+      const { subtitlePath } = opts;
+      if (subtitlePath) return speech(t("把匯入的逐字稿對到音檔上…"), () => api.localAsrAlign(jobId, prep.upload_path, subtitlePath));
       if (!opts.forceTranscribe) {
         const cached = await api.mediaCacheReadTranscript(fp).catch(() => null);
         if (cached && typeof cached === "object" && Array.isArray((cached as ServerTranscript).segments)) {
           return cached as ServerTranscript;
         }
       }
-      // 轉寫一律在本機跑（faster-whisper）：不上傳、不需要金鑰、沒有伺服器要顧。
-      //
-      // **先問裝好了沒。** 沒裝的話 sidecar 會以結束碼 2 退出，使用者看到的是一則
-      // 錯誤訊息 —— 而這是簡易模式八顆按鈕裡的**第一顆**，第一次剪 Podcast 的人
-      // 按下去就撞牆，還得自己找到設定裡的安裝面板。與其報錯，不如直接把安裝面板打開。
-      await ensureLocalAsrReady();
-      step(t("本機辨識中…（第一次會先下載模型）"), null, "", "transcribe");
-      const doc = (await api.localAsrTranscribe(jobId, prep.upload_path, settings.asr_model, settings.asr_language)) as ServerTranscript;
-      await api.mediaCacheWriteTranscript(fp, doc).catch(() => {});
-      return doc;
+      // 在本機跑：不上傳、不需要金鑰。缺程式或模型就先裝好再接著辨識，不用再按一次。
+      return speech(t("辨識中…"), () => api.localAsrTranscribe(jobId, prep.upload_path));
     })();
 
     const [, server] = await Promise.all([localTask, transcribeTask]);
@@ -134,20 +133,15 @@ export async function runAnalyze(mediaId: string, opts: AnalyzeOptions = {}): Pr
     // 逐字稿好了就接著分章節；不等它，剪輯可以先開始
     void runOutline(mediaId, { auto: true });
   } catch (e) {
+    // 波形那一半先失敗時，辨識還在跑：一起停掉，不要沒人要了還在佔電腦
+    void api.mediaCancel(jobId).catch(() => {});
     if (e instanceof Canceled || isAbort(e) || errKind(e) === "canceled") {
-      useProject.getState().updateMedia(mediaId, { analysis: "none" });
+      useProject.getState().updateMedia(mediaId, { analysis: had ? "ready" : "none" });
       jobs.upsert({ id: jobId, status: "canceled", step: t("已取消"), endedAt: Date.now() });
       return;
     }
-    if (e instanceof LocalAsrNotReady) {
-      useProject.getState().updateMedia(mediaId, { analysis: "none" });
-      const j = localAsrNotReadyJob(e.status);
-      jobs.upsert({ id: jobId, status: "canceled", step: t(j.step), message: t(j.message), endedAt: Date.now() });
-      notifyLocalAsrNotReady(e.status);
-      return;
-    }
     const msg = errMessage(e);
-    useProject.getState().updateMedia(mediaId, { analysis: "error", error: msg });
+    useProject.getState().updateMedia(mediaId, had ? { analysis: "ready" } : { analysis: "error", error: msg });
     jobs.upsert({ id: jobId, status: "error", step: t("失敗"), error: msg, endedAt: Date.now() });
     if (errKind(e) === "auth") toast.error(t("ttls 金鑰缺少或錯誤，請到設定輸入"));
     else toast.error(msg);
