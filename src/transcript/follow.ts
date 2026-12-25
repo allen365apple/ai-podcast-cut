@@ -1,4 +1,4 @@
-// 最後更新：2026-12-26 04:21（台北時間）
+// 最後更新：2026-12-26 04:39（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：新增：播放時逐字稿什麼時候該捲、什麼時候放手的規則
 // 逐字稿跟著播放走的規則。純函式，不碰 DOM；事件與捲動在 useFollow.ts。
@@ -37,13 +37,13 @@ export function catchUp(h: Hold, seen: Seen, nowMs: number): Hold {
 /**
  * 播放中換到下一句（或使用者跳到別處）時，畫面要不要動。
  *
- * "page"（預設）：整列都還看得到就不動，讀到底才翻一頁。跳過來的那一列只要露出一部分就不動 ——
- * 通常是剛點了它，畫面一跳，雙擊的第二下會落在別的字上。
+ * 跳過來的那一列只要露出一部分就不動：通常是剛點了它，畫面一跳，雙擊的第二下會落在別的字上。
+ * "page"（預設）：整列都還看得到就不動，讀到底才翻一頁。
  * "center"：每一句都拉回正中間。
  */
 export function followMove(mode: FollowMode, seen: Seen, jumped: boolean): "none" | "center" | "page" {
   if (mode === "off") return "none";
-  if (mode === "center") return "center";
   if (jumped) return seen === "out" ? "center" : "none";
+  if (mode === "center") return "center";
   return seen === "full" ? "none" : "page";
 }

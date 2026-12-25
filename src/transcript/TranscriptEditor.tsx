@@ -1,4 +1,4 @@
-// 最後更新：2026-12-26 04:21（台北時間）
+// 最後更新：2026-12-26 04:39（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：播放中捲動或選字時畫面不跳，按一下回到正在播的地方
 import { memo, useMemo } from "react";
@@ -99,11 +99,13 @@ export default function TranscriptEditor({
   // 逐字稿是會跟著節目長度一起長的清單：57 分鐘就有 1140 句、將近一萬五千個 DOM 節點，
   // 三小時的錄音會是它的三倍。只畫看得到的那幾句。
   const rowKeys = useMemo(() => rows.map((s) => String(s.id)), [rows]);
+  const shown = useMemo(() => new Set(rowKeys), [rowKeys]);
   const v = useVirtual(rowKeys, 40);
   const win = rows.slice(v.start, v.end);
   const drag = useWordDrag(v.scrollRef, { extend: onWordDrag, done: onWordDragEnd });
 
-  const follow = useFollow(v, activeSentence >= 0 ? String(activeSentence) : null, {
+  // 被篩掉的講者正在講話：清單裡沒有那一列，當作沒有人在講
+  const follow = useFollow(v, shown.has(String(activeSentence)) ? String(activeSentence) : null, {
     rendered: win.some((s) => s.id === activeSentence),
     dragging: drag.dragging,
     // 停頓的時候沒有正在唸的字：回到剛唸完的那一句

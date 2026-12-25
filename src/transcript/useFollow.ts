@@ -1,10 +1,13 @@
-// 最後更新：2026-12-26 04:21（台北時間）
+// 最後更新：2026-12-26 04:40（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：新增：播放中一捲動或選字就不搶畫面，按一下回到正在播的地方
 import { useEffect, useRef, useState } from "react";
 import { usePlayback } from "../store/playback";
 import type { Virtual } from "../ui/useVirtual";
 import { catchUp, followMove, FREE, grab, type Hold, type Seen } from "./follow";
+
+/** 捲軸的寬度。macOS 的捲軸疊在內容上，不佔 clientWidth。 */
+const BAR_PX = 16;
 
 function seenIn(box: HTMLElement | null, key: string): Seen {
   const row = box?.querySelector(`[data-sid="${key}"]`)?.getBoundingClientRect();
@@ -37,7 +40,8 @@ export function useFollow(v: Virtual, active: string | null, opts: { rendered: b
   useEffect(() => {
     const was = last.current;
     const jumped = jumps !== was.jumps;
-    last.current = { key: active ?? was.key, playing, jumps };
+    // 關著的時候不記讀到哪一句，重新打開才會馬上帶過去
+    last.current = { key: mode === "off" ? null : (active ?? was.key), playing, jumps };
     if (jumped || playing !== was.playing) set(FREE);
     // 播放中跳到同一句、或跳到沒有人講話的地方也要帶過去：他可能已經捲到別處了
     const go = jumped && playing;
@@ -57,6 +61,17 @@ export function useFollow(v: Virtual, active: string | null, opts: { rendered: b
   const take = (how: "scroll" | "pick") => {
     if (playing && mode !== "off") set(grab(hold.current, how, performance.now()));
   };
+  const takeRef = useRef(take);
+  takeRef.current = take;
+  // 點過逐字稿之後按 PageUp / PageDown，捲的是逐字稿，按鍵事件卻發在 body 上
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "PageUp" && e.key !== "PageDown") return;
+      if (e.target === document.body || v.scrollRef.current?.contains(e.target as Node)) takeRef.current("scroll");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [v.scrollRef]);
   return {
     /** 畫面停在別處、聲音還在走：給一個回去的按鈕。 */
     away: away && playing && mode !== "off",
@@ -71,13 +86,11 @@ export function useFollow(v: Virtual, active: string | null, opts: { rendered: b
         if (e.deltaY && !e.ctrlKey) take("scroll");
       },
       onTouchMove: () => take("scroll"),
-      onKeyDown: (e: React.KeyboardEvent) => {
-        if (e.key === "PageUp" || e.key === "PageDown") take("scroll");
-      },
       onPointerDownCapture: (e: React.PointerEvent) => {
-        // 按在容器自己身上 = 捲軸。按在字上先放手，免得按下去到放開之間畫面剛好翻頁
-        if (e.target === e.currentTarget) take("scroll");
-        else if ((e.target as Element).closest("[data-wid]")) take("pick");
+        // 按在字上先放手，免得按下去到放開之間畫面剛好翻頁；留白不算，捲軸才算
+        if (e.target === e.currentTarget) {
+          if (e.nativeEvent.offsetX >= e.currentTarget.clientWidth - BAR_PX) take("scroll");
+        } else if ((e.target as Element).closest("[data-wid]")) take("pick");
       },
     },
   };

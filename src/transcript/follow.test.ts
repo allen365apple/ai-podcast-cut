@@ -1,4 +1,4 @@
-// 最後更新：2026-12-26 04:21（台北時間）
+// 最後更新：2026-12-26 04:39（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：新增：跟隨播放的規則測試
 import { describe, expect, it } from "vitest";
@@ -10,9 +10,10 @@ describe("followMove", () => {
     expect(followMove("page", "part", false)).toBe("page");
     expect(followMove("page", "out", false)).toBe("page");
   });
-  it("翻頁：點了只露一部分的那一列也不動，跳到看不到的地方才帶過去", () => {
-    expect(followMove("page", "part", true)).toBe("none");
-    expect(followMove("page", "out", true)).toBe("center");
+  it.each(["page", "center"] as const)("%s：點了看得到的那一列不動，跳到看不到的地方才帶過去", (mode) => {
+    expect(followMove(mode, "full", true)).toBe("none");
+    expect(followMove(mode, "part", true)).toBe("none");
+    expect(followMove(mode, "out", true)).toBe("center");
   });
   it("置中照舊每一句都置中；關掉就不動", () => {
     expect(followMove("center", "full", false)).toBe("center");
