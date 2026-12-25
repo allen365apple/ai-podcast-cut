@@ -1,9 +1,9 @@
-// 最後更新：2026-12-26 06:07（台北時間）
+// 最後更新：2026-12-26 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上剪掉之前的樣子的測試
+// 修改摘要：舊的修聲收掉，由聲音面板取代
 // 壞掉的專案檔不能讓時間軸靜靜地壞掉：每一條都對應一種進了 store 才發作、而且離原因很遠的資料。
 import { describe, expect, it } from "vitest";
-import { emptyReport, sanitizeCleanup, sanitizeEffects, sanitizeMarkers, sanitizeTimeline } from "./sanitize";
+import { emptyReport, sanitizeEffects, sanitizeMarkers, sanitizeTimeline } from "./sanitize";
 
 describe("sanitizeEffects", () => {
   it("kind 不在列舉裡的丟掉", () => {
@@ -83,15 +83,5 @@ describe("sanitizeTimeline", () => {
   it("小數的時間變整數，自動接合開著就接起來", () => {
     const out = sanitizeTimeline(tl([clip("b", 2000, 3000.2, 5000), clip("a", 0.4, 1000, 0)]), emptyReport())!;
     expect(out.tracks[0].clips.map((c) => [c.id, c.inMs, c.outMs, c.startMs])).toEqual([["a", 0, 1000, 0], ["b", 2000, 3000, 1000]]);
-  });
-});
-
-describe("sanitizeCleanup", () => {
-  it("沒有就是沒有；不是物件的丟掉並記一筆", () => {
-    const r = emptyReport();
-    expect(sanitizeCleanup(undefined, r)).toBeUndefined();
-    expect(r.total).toBe(0);
-    expect(sanitizeCleanup("loud", r)).toBeUndefined();
-    expect(r.dropped).toEqual({ cleanup: 1 });
   });
 });

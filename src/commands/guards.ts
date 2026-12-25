@@ -1,11 +1,12 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：指令改接多軌時間軸
+// 修改摘要：聲音面板開關時更新按鈕
 import { useEdits } from "../store/edits";
 import { useJobs } from "../store/jobs";
 import { useProject } from "../store/project";
 import { useSettings } from "../store/settings";
 import { activeRange, useTimeline } from "../store/timeline";
+import { useSoundPanel } from "../store/soundPanel";
 import { useUi } from "../store/ui";
 import { selectedSource } from "../timeline/actions";
 import { OK, bumpCommandTick } from "./registry";
@@ -108,6 +109,9 @@ export function installCommandReactivity(): () => void {
     }),
     useUi.subscribe((s, p) => {
       if (s.tab !== p.tab || s.railOpen !== p.railOpen || s.density !== p.density) bumpCommandTick();
+    }),
+    useSoundPanel.subscribe((s, p) => {
+      if (s.open !== p.open) bumpCommandTick();
     }),
   ];
   return () => {

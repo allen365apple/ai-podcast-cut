@@ -1,23 +1,19 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：指令改接多軌時間軸
-import { SlidersHorizontal, TrendingDown, TrendingUp, VolumeX, AudioWaveform } from "lucide-react";
-import { denoiseDbFor, describeCleanup, estimateCleanup } from "../analysis/cleanup";
+// 修改摘要：修聲的指令換成聲音面板
+import { Fingerprint, TrendingDown, TrendingUp, VolumeX } from "lucide-react";
 import { makeNoisePrint } from "../analysis/levels";
-import { Fingerprint } from "lucide-react";
 import { t } from "../i18n";
-import { useCleanup } from "../store/cleanup";
-import { openDialog } from "../store/dialogs";
-import { useProject } from "../store/project";
+import { useNoisePrint } from "../store/noisePrint";
 import { useTranscript } from "../store/transcript";
 import { fadeSelected, muteSelected, selectedSource } from "../timeline/actions";
 import { toast } from "../ui";
-import { activeId, needsMedia, needsSelection, needsVoice } from "./guards";
+import { activeId, needsSelection, needsVoice } from "./guards";
 import { OK } from "./registry";
 import type { Command } from "./types";
 
 /**
- * 沒有參數的效果 / 修復類指令（靜音、淡入淡出、整檔修聲）。
+ * 沒有參數的效果 / 修復類指令（靜音、淡入淡出）。
  * 有參數的（增益…）寫成 effects/specs 的 EffectSpec，由 registerEffectSpec 產生指令。
  */
 
@@ -67,42 +63,6 @@ export const EFFECT_COMMANDS: Command[] = [
     run: () => void fadeSelected("both"),
   },
   {
-    id: "repair.cleanup.quick",
-    title: "降噪整集（建議值）",
-    group: "repair",
-    section: "噪音",
-    icon: SlidersHorizontal,
-    pairId: "cleanup",
-    variant: "quick",
-    surfaces: ["menu", "palette", "context", "simple"],
-    simple: true,
-    simpleLabel: "去雜音",
-    simpleHint: "壓掉背景嘶聲跟低頻隆隆，整集一起；可復原",
-    simpleOrder: 2,
-    keywords: ["denoise", "noise", "clean"],
-    enabled: () => {
-      const m = needsMedia();
-      if (!m.ok) return m;
-      const id = activeId();
-      return id && useTranscript.getState().local[id] ? OK : { ok: false, why: "還沒有波形分析，量不到底噪" };
-    },
-    run: () => {
-      const id = activeId();
-      if (!id) return;
-      const prev = useCleanup.getState().byMedia[id] ?? null;
-      const est = estimateCleanup(useTranscript.getState().local[id] ?? null);
-      // 有噪音樣本就以它為準：使用者親手選的純底噪比整檔 5% 百分位可靠
-      const print = useCleanup.getState().noisePrint[id];
-      const spec = print ? { ...est.suggested, noiseFloorDb: Math.round(Math.max(-80, Math.min(-20, print.floorDb))), denoiseDb: denoiseDbFor(print.floorDb) } : est.suggested;
-      useCleanup.getState().set(id, spec);
-      useProject.getState().markDirty();
-      toast.undo(t("修聲已套用：{d}").replace("{d}", describeCleanup(spec)), () => {
-        useCleanup.getState().set(id, prev);
-        useProject.getState().markDirty();
-      });
-    },
-  },
-  {
     id: "repair.noisePrint",
     title: "把這段當噪音樣本",
     group: "repair",
@@ -125,21 +85,8 @@ export const EFFECT_COMMANDS: Command[] = [
         toast.info(t(r.error));
         return;
       }
-      useCleanup.getState().setNoisePrint(id, r.print);
+      useNoisePrint.getState().set(id, r.print);
       toast.success(t("噪音樣本：{db} dBFS（{len} 秒）。之後的降噪會以它為準。", { db: r.print.floorDb.toFixed(1), len: ((sel.endMs - sel.startMs) / 1000).toFixed(1) }));
     },
-  },
-  {
-    id: "repair.cleanup.dialog",
-    title: "修聲（降噪 / 去隆隆 / 齒音）…",
-    group: "repair",
-    section: "噪音",
-    icon: AudioWaveform,
-    pairId: "cleanup",
-    variant: "dialog",
-    surfaces: ["menu", "palette", "context"],
-    keywords: ["denoise", "noise", "cleanup", "deess"],
-    enabled: needsMedia,
-    run: () => openDialog("cleanup"),
   },
 ];

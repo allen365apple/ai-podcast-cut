@@ -1,7 +1,7 @@
-// 最後更新：2026-12-25 23:11（台北時間）
+// 最後更新：2026-12-26 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：真實峰值上限改 −2，編碼後才守得住 Apple 的 −1
-// 交付前的響度守門：輸出完成後用 ffmpeg 回報的實測值判斷這個檔能不能直接上架。
+// 修改摘要：手動調過增益時講清楚為什麼沒到目標
+// 交付前的響度守門：輸出完成後用實測值判斷這個檔能不能直接上架。
 // 平台會依 integrated loudness 自動調整增益，超標的 true peak 則會在轉檔時破音，所以兩個都要看。
 export interface ComplianceInput {
   /** 成品實測整合響度（LUFS）。 */
@@ -11,8 +11,8 @@ export interface ComplianceInput {
   targetLufs: number;
   /** 允許的 true peak 上限（dBTP，預設 TRUE_PEAK_DBTP）。 */
   truePeakDbtp?: number;
-  /** loudnorm 回報的模式：linear = 只做增益、dynamic = 動態壓縮（音樂通常不希望）。 */
-  normalizationType?: string | null;
+  /** 總音量是手動調的，沒有自動對準目標。 */
+  manual?: boolean;
 }
 
 export type ComplianceLevel = "ok" | "warn" | "fail";
@@ -45,7 +45,7 @@ export function checkCompliance(i: ComplianceInput): ComplianceReport {
   const checks: ComplianceCheck[] = [];
 
   if (i.outputLufs == null) {
-    checks.push({ level: "warn", label: "整合響度", detail: "沒有量到（ffmpeg 未回報）" });
+    checks.push({ level: "warn", label: "整合響度", detail: "沒有量到" });
   } else {
     const d = i.outputLufs - i.targetLufs;
     const ad = Math.abs(d);
@@ -66,14 +66,6 @@ export function checkCompliance(i: ComplianceInput): ComplianceReport {
     });
   }
 
-  if (i.normalizationType === "dynamic") {
-    checks.push({
-      level: "warn",
-      label: "正規化模式",
-      detail: "loudnorm 退回 dynamic（動態壓縮）：來源動態範圍超出設定，音樂可能被壓扁",
-    });
-  }
-
   const level: ComplianceLevel = checks.some((c) => c.level === "fail") ? "fail" : checks.some((c) => c.level === "warn") ? "warn" : "ok";
   const summary =
     level === "ok"
@@ -85,7 +77,7 @@ export function checkCompliance(i: ComplianceInput): ComplianceReport {
 }
 
 /** 沒打到目標時，真正的原因。 */
-export type MissCause = "headroom" | "too_loud" | "quiet" | null;
+export type MissCause = "manual" | "headroom" | "too_loud" | "quiet" | null;
 
 export interface MissExplanation {
   cause: MissCause;
@@ -113,12 +105,13 @@ export function explainMiss(i: ComplianceInput): MissExplanation | null {
   const delta = i.outputLufs - i.targetLufs;
   if (Math.abs(delta) <= LUFS_OK) return null;
 
+  if (i.manual) return { cause: "manual", deltaLu: delta, title: "增益是手動調的", detail: "想對準目標響度，就按「聲音」面板的「自動」。" };
   if (delta < 0 && i.outputTp != null && i.outputTp >= ceiling - AT_CEILING_DB) {
     return {
       cause: "headroom",
       deltaLu: delta,
       title: "被真實峰值上限擋住了，不是沒拉上去",
-      detail: `再往上拉就會超過 ${ceiling} dBTP（目前 ${i.outputTp.toFixed(1)}）。這通常代表來源整體很小聲但有幾個很尖的峰 —— 下次錄音時把輸入增益調高、離麥近一點會比在後製硬拉好。也可以先修聲把突發雜音壓掉，峰值降下來就拉得動了。`,
+      detail: `再往上拉就會超過 ${ceiling} dBTP（目前 ${i.outputTp.toFixed(1)}）。通常是整體很小聲、但有幾個很尖的峰。把「不壓縮」關掉，或打開「聲音」面板的壓縮器，就拉得上去。`,
     };
   }
   if (delta > 0) {

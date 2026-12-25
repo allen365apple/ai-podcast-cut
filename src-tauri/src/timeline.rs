@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 04:40（台北時間）
+// 最後更新：2026-12-26 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：照片段清單混音輸出
+// 修改摘要：混音可以從任何位置開始
 //! 時間軸輸出：每個片段讀自己的來源、乘上自己的音量曲線、疊到成品的位置。
 //!
 //! 前端 `src/engine/mix.ts` 把軌道編成這份清單，播放引擎（`src/engine/render.ts`）
@@ -12,10 +12,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use serde::Deserialize;
 
 use crate::error::{AppError, AppResult};
-use crate::mix::OverlayPoint;
 use crate::pcm::{Reader, SR};
 
 const BLOCK: usize = 8192;
+
+/// 音量控制點：離開頭幾毫秒、加減幾 dB。兩點之間在 dB 上拉直線。
+#[derive(Debug, Clone, Deserialize)]
+pub struct Point {
+    pub ms: f64,
+    pub db: f64,
+}
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct MixClip {
@@ -38,7 +44,7 @@ pub struct MixClip {
     pub linear_out: bool,
     /// 音量曲線：離片段開頭幾毫秒、加減幾 dB。
     #[serde(default)]
-    pub points: Vec<OverlayPoint>,
+    pub points: Vec<Point>,
     /// 配樂、音效：不經過修聲與範圍濾波。
     #[serde(default)]
     pub bed: bool,
@@ -84,76 +90,80 @@ pub fn total_frames(clips: &[MixClip]) -> u64 {
     clips.iter().map(|c| c.out + c.len).max().unwrap_or(0)
 }
 
-/// 把片段疊到 base（沒有就是靜音）上面，寫成 total 格的浮點 WAV。
-pub fn render(clips: &[&MixClip], files: &HashMap<String, PathBuf>, base: Option<&Path>, total: u64, ch: usize, out: &Path, cancel: &AtomicBool, mut progress: impl FnMut(f32)) -> AppResult<()> {
-    let io = |e: hound::Error| AppError::Io(format!("混音失敗：{e}"));
-    let mut order: Vec<&MixClip> = clips.iter().copied().filter(|c| c.len > 0).collect();
-    order.sort_by_key(|c| c.out);
-    let mut readers: HashMap<&str, Reader> = HashMap::new();
-    for c in &order {
-        if !readers.contains_key(c.path.as_str()) {
-            let p = files.get(&c.path).ok_or_else(|| AppError::Invalid(format!("沒有準備這個檔案：{}", c.path)))?;
-            readers.insert(&c.path, Reader::open(p)?.ok_or_else(|| AppError::Invalid(format!("讀不到聲音：{}", c.path)))?);
+/// 把片段疊在一起，可以從任何地方開始讀。
+pub struct Mixer<'a> {
+    clips: Vec<&'a MixClip>,
+    readers: HashMap<&'a str, Reader>,
+    buf: Vec<f32>,
+}
+
+impl<'a> Mixer<'a> {
+    pub fn open(clips: impl IntoIterator<Item = &'a MixClip>, files: &HashMap<String, PathBuf>) -> AppResult<Self> {
+        let mut clips: Vec<&MixClip> = clips.into_iter().filter(|c| c.len > 0).collect();
+        clips.sort_by_key(|c| c.out);
+        let mut readers = HashMap::new();
+        for c in &clips {
+            if !readers.contains_key(c.path.as_str()) {
+                let p = files.get(&c.path).ok_or_else(|| AppError::Invalid(format!("沒有準備這個檔案：{}", c.path)))?;
+                readers.insert(c.path.as_str(), Reader::open(p)?.ok_or_else(|| AppError::Invalid(format!("讀不到聲音：{}", c.path)))?);
+            }
         }
+        Ok(Mixer { clips, readers, buf: Vec::new() })
     }
-    let mut base = base.map(hound::WavReader::open).transpose().map_err(io)?;
-    let mut under = base.as_mut().map(|r| r.samples::<f32>());
+
+    /// 成品從第 from 格開始的 l.len() 格；沒有片段的地方是 0。
+    pub fn mix(&mut self, from: u64, l: &mut [f32], r: &mut [f32]) -> AppResult<()> {
+        l.fill(0.0);
+        r.fill(0.0);
+        let end = from + l.len() as u64;
+        for c in &self.clips {
+            if c.out >= end {
+                break;
+            }
+            let (a, b) = (c.out.max(from), (c.out + c.len).min(end));
+            if b <= a {
+                continue;
+            }
+            self.buf.resize((b - a) as usize * 2, 0.0);
+            self.readers.get_mut(c.path.as_str()).expect("opened above").read(c.src + (a - c.out) as i64, &mut self.buf)?;
+            let at = (a - from) as usize;
+            let (k, mut seg) = (a - c.out, 0);
+            // 大部分時候音量都一樣，不用每格算
+            let same = (c.points.is_empty() && k >= c.fade_in && c.len - (b - c.out) >= c.fade_out).then(|| gain(c, k, &mut seg) as f32);
+            for (i, f) in self.buf.chunks_exact(2).enumerate() {
+                let g = same.unwrap_or_else(|| gain(c, k + i as u64, &mut seg) as f32);
+                l[at + i] += f[0] * g;
+                r[at + i] += f[1] * g;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// 混成一個浮點 WAV。只有範圍濾波要用到檔案，平常直接用 [`Mixer`]。
+pub fn render(clips: &[&MixClip], files: &HashMap<String, PathBuf>, total: u64, ch: usize, out: &Path, cancel: &AtomicBool, mut progress: impl FnMut(f32)) -> AppResult<()> {
+    let io = |e: hound::Error| AppError::Io(format!("混音失敗：{e}"));
+    let mut mixer = Mixer::open(clips.iter().copied(), files)?;
     let spec = hound::WavSpec { channels: ch as u16, sample_rate: SR, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
     let mut w = hound::WavWriter::new(std::io::BufWriter::with_capacity(1 << 20, std::fs::File::create(out)?), spec).map_err(io)?;
-
-    let mut sum = vec![0f64; BLOCK * 2];
-    let mut buf = vec![0f32; BLOCK * 2];
-    let mut active: Vec<(&MixClip, usize)> = Vec::new();
-    let mut next = 0;
+    let (mut l, mut r) = (vec![0f32; BLOCK], vec![0f32; BLOCK]);
     let mut t = 0u64;
-    let mut shown = -1.0;
     while t < total {
         if cancel.load(Ordering::Relaxed) {
             return Err(AppError::Canceled);
         }
-        let n = (total - t).min(BLOCK as u64);
-        sum.fill(0.0);
-        while next < order.len() && order[next].out < t + n {
-            active.push((order[next], 0));
-            next += 1;
-        }
-        for (c, seg) in active.iter_mut() {
-            let from = c.out.max(t);
-            let to = (c.out + c.len).min(t + n);
-            if to <= from {
-                continue;
-            }
-            let part = &mut buf[..(to - from) as usize * 2];
-            readers.get_mut(c.path.as_str()).expect("opened above").read(c.src + (from - c.out) as i64, part)?;
-            let at = (from - t) as usize * 2;
-            for (i, f) in part.chunks_exact(2).enumerate() {
-                let g = gain(c, from - c.out + i as u64, seg);
-                sum[at + i * 2] += f[0] as f64 * g;
-                sum[at + i * 2 + 1] += f[1] as f64 * g;
-            }
-        }
-        active.retain(|(c, _)| c.out + c.len > t + n);
-        for f in sum[..n as usize * 2].chunks_exact(2) {
-            let mut put = |v: f64| -> AppResult<()> {
-                let b = match under.as_mut().and_then(|s| s.next()) {
-                    Some(r) => r.map_err(io)?,
-                    None => 0.0,
-                };
-                w.write_sample(b + v as f32).map_err(io)
-            };
+        let n = (total - t).min(BLOCK as u64) as usize;
+        mixer.mix(t, &mut l[..n], &mut r[..n])?;
+        for (a, b) in l[..n].iter().zip(&r[..n]) {
             if ch == 1 {
-                put((f[0] + f[1]) / 2.0)?;
+                w.write_sample((a + b) / 2.0).map_err(io)?;
             } else {
-                put(f[0])?;
-                put(f[1])?;
+                w.write_sample(*a).map_err(io)?;
+                w.write_sample(*b).map_err(io)?;
             }
         }
-        t += n;
-        let pct = t as f32 / total as f32 * 100.0;
-        if pct - shown >= 1.0 {
-            shown = pct;
-            progress(pct);
-        }
+        t += n as u64;
+        progress(t as f32 / total as f32 * 100.0);
     }
     w.finalize().map_err(io)
 }
@@ -179,7 +189,7 @@ mod tests {
         }
         w.finalize().unwrap();
         let files = HashMap::from([("a".to_string(), src.clone())]);
-        render(&clips.iter().collect::<Vec<_>>(), &files, None, total, ch, &out, &AtomicBool::new(false), |_| {}).unwrap();
+        render(&clips.iter().collect::<Vec<_>>(), &files, total, ch, &out, &AtomicBool::new(false), |_| {}).unwrap();
         let v = hound::WavReader::open(&out).unwrap().samples::<f32>().map(|s| s.unwrap()).collect();
         std::fs::remove_file(&src).unwrap();
         std::fs::remove_file(&out).unwrap();
@@ -219,7 +229,7 @@ mod tests {
         c.fade_in = 4800;
         c.fade_out = 9600;
         c.linear_out = true;
-        c.points = vec![OverlayPoint { ms: 200.0, db: 0.0 }, OverlayPoint { ms: 450.0, db: -9.0 }, OverlayPoint { ms: 700.0, db: -90.0 }];
+        c.points = vec![Point { ms: 200.0, db: 0.0 }, Point { ms: 450.0, db: -9.0 }, Point { ms: 700.0, db: -90.0 }];
         for (k, want) in [(0, 0.0000820083), (2400, 0.3544509), (9600, 0.5011872), (15_600, 0.2985383), (21_600, 0.1778279), (40_000, 0.0)] {
             let g = gain(&c, k, &mut 0);
             assert!((g - want).abs() < 1e-6, "k={k} got {g}");

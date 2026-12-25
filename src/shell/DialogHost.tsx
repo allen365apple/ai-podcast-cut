@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 04:42（台北時間）
+// 最後更新：2026-12-26 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拿掉已經停用的功能
+// 修改摘要：舊的修聲收掉，由聲音面板取代
 import { useEffect, type ComponentType } from "react";
 import { selectActiveMedia, useProject } from "../store/project";
 import { useDialogs, type DialogId } from "../store/dialogs";
@@ -29,7 +29,6 @@ const REG: Record<DialogId, { comp: AnyComp; needs: Needs }> = {
   palette: { comp: dlg(() => import("./CommandPalette")), needs: "none" },
   render: { comp: dlg(() => import("../dialogs/RenderDialog")), needs: "media" },
   captions: { comp: dlg(() => import("../dialogs/CaptionsDialog")), needs: "none" },
-  cleanup: { comp: dlg(() => import("../dialogs/CleanupDialog")), needs: "media" },
   effect: { comp: dlg(() => import("../dialogs/EffectDialog")), needs: "media" },
   introOutro: { comp: dlg(() => import("../dialogs/IntroOutroDialog")), needs: "media" },
   convert: { comp: dlg(() => import("../dialogs/ConvertDialog")), needs: "none" },

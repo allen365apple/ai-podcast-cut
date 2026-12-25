@@ -1,6 +1,7 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拿掉停用功能的入口
+// 修改摘要：最右邊放聲音面板
+import SoundPanel from "../sound/panel/SoundPanel";
 import { useProject } from "../store/project";
 import { useUi } from "../store/ui";
 import ChaptersPanel from "./ChaptersPanel";
@@ -12,7 +13,7 @@ import Toolbar from "./Toolbar";
 import Workspace from "./Workspace";
 import { useResizable } from "./useResizable";
 
-/** 整個介面：工具列 · [媒體 | 逐字稿 | 章節] · 播放列與時間軸。 */
+/** 整個介面：工具列 · [媒體 | 逐字稿 | 章節] · 播放列與時間軸，聲音面板在最右邊佔滿高度。 */
 export default function ProShell() {
   const hasMedia = useProject((s) => !!s.activeMediaId);
   const sidebar = useResizable({ storageKey: "aicut:sidebarW", initial: 240, min: 180, max: () => window.innerWidth * 0.4, axis: "x" });
@@ -23,18 +24,25 @@ export default function ProShell() {
     <>
       <Toolbar />
       <SetupBanner />
-      <div className="flex-1 flex min-h-0 overflow-hidden">
-        <Sidebar width={sidebar.size} />
-        <Splitter axis="x" onPointerDown={sidebar.onPointerDown} />
-        <MainArea />
-        {showChapters && (
-          <>
-            <Splitter axis="x" onPointerDown={chapters.onPointerDown} />
-            <ChaptersPanel width={chapters.size} />
-          </>
-        )}
+      <div className="flex min-h-0 flex-1">
+        <SoundPanel at="left" />
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div className="flex min-h-0 flex-1 overflow-hidden">
+            <Sidebar width={sidebar.size} />
+            <Splitter axis="x" onPointerDown={sidebar.onPointerDown} />
+            <MainArea />
+            {showChapters && (
+              <>
+                <Splitter axis="x" onPointerDown={chapters.onPointerDown} />
+                <ChaptersPanel width={chapters.size} />
+              </>
+            )}
+          </div>
+          <Workspace />
+        </div>
+        <SoundPanel at="right" />
       </div>
-      <Workspace />
+      <SoundPanel at="float" />
     </>
   );
 }

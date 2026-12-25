@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拿掉停用功能的檢查
+// 修改摘要：說明改指向聲音面板
 // 輸出前的檢查：按下輸出之前就看得出來的問題。只講看得到的事實，除了整集是空的以外都不擋。
 import type { QcSummary } from "./audioQc";
 
@@ -71,7 +71,7 @@ export function preflight(ctx: PreflightContext): PreflightFinding[] {
         severity: "warning",
         title: `${qc.clipping} 處波形打到滿刻度（共 ${Math.round(qc.clippingMs)} ms）`,
         // 只講量到的事實：桶化過的峰值資料證明不了「確定削波」，但打到頂就是打到頂。
-        detail: "前級或錄音介面開太大時會這樣，聽起來是破音。修聲救不回來，通常要請對方重錄那一段或接受它。",
+        detail: "前級或錄音介面開太大時會這樣，聽起來是破音。降噪救不回來，通常要請對方重錄那一段或接受它。",
         action: "listen",
         atMs: ctx.qcAt?.clipping,
       });
@@ -91,7 +91,7 @@ export function preflight(ctx: PreflightContext): PreflightFinding[] {
         id: "qc-dc",
         severity: "note",
         title: `直流偏移約 ${Math.abs(qc.dcPercent).toFixed(1)}%`,
-        detail: "波形的中線不在零。聽不出來，但會吃掉動態餘裕、讓剪接點容易爆音。修聲的高通濾波（去隆隆聲）順便會把它處理掉。",
+        detail: "波形的中線不在零。聽不出來，但會吃掉動態餘裕、讓剪接點容易爆音。打開「聲音」面板的降噪就會一起處理掉。",
       });
     }
     if (qc.deadAir > 0) {

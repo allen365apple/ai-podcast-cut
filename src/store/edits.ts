@@ -1,10 +1,11 @@
-// 最後更新：2026-12-26 06:24（台北時間）
+// 最後更新：2026-12-26 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：存章節顏色，可以復原
+// 修改摘要：聲音設定也可以復原
 // 每個錄音的剪輯：軌道與片段、範圍效果（降噪…）、標記。每次修改是一筆可復原的動作。
 import { create } from "zustand";
 import type { AudioEffect } from "../analysis/effects";
 import { markerId, type Marker } from "../analysis/types";
+import type { SoundSpec } from "../sound/spec";
 import type { Timeline } from "../tracks/model";
 import type { Section } from "../tracks/sections";
 import { useProject } from "./project";
@@ -17,6 +18,8 @@ interface Snapshot {
   markers: Marker[];
   /** 塗了顏色的章節，依時間排、互不重疊。 */
   sections: Section[];
+  /** 降噪、壓縮器、EQ。null = 沒動過聲音。 */
+  sound: SoundSpec | null;
 }
 
 interface Patch {
@@ -37,6 +40,7 @@ interface EditsStore {
   effects: Record<string, AudioEffect[]>;
   markers: Record<string, Marker[]>;
   sections: Record<string, Section[]>;
+  sounds: Record<string, SoundSpec>;
   past: Patch[];
   future: Patch[];
   /** 最近一次修改的 follow，播放引擎看這個決定播放線放哪。 */
@@ -61,14 +65,19 @@ const byMs = (a: Marker, b: Marker) => a.ms - b.ms;
 const byStart = (a: AudioEffect, b: AudioEffect) => a.startMs - b.startMs;
 
 export const useEdits = create<EditsStore>((set, get) => {
-  const snapshot = (id: string): Snapshot => ({ timeline: get().timelines[id] ?? null, effects: get().effects[id] ?? NONE, markers: get().markers[id] ?? NONE, sections: get().sections[id] ?? NONE });
+  const snapshot = (id: string): Snapshot => ({ timeline: get().timelines[id] ?? null, effects: get().effects[id] ?? NONE, markers: get().markers[id] ?? NONE, sections: get().sections[id] ?? NONE, sound: get().sounds[id] ?? null });
   const put = (s: EditsStore, id: string, x: Snapshot) => {
-    const timelines = { ...s.timelines };
-    if (x.timeline) timelines[id] = x.timeline;
-    else delete timelines[id];
+    const swap = <T,>(all: Record<string, T>, v: T | null): Record<string, T> => {
+      if (all[id] === (v ?? undefined)) return all;
+      const next = { ...all };
+      if (v) next[id] = v;
+      else delete next[id];
+      return next;
+    };
     // 沒換的那一份保留原本的物件，只看其中一份的畫面才不會跟著重畫
     return {
-      timelines: s.timelines[id] === (x.timeline ?? undefined) ? s.timelines : timelines,
+      timelines: swap(s.timelines, x.timeline),
+      sounds: swap(s.sounds, x.sound),
       effects: s.effects[id] === x.effects ? s.effects : { ...s.effects, [id]: x.effects },
       markers: s.markers[id] === x.markers ? s.markers : { ...s.markers, [id]: x.markers },
       sections: s.sections[id] === x.sections ? s.sections : { ...s.sections, [id]: x.sections },
@@ -100,6 +109,7 @@ export const useEdits = create<EditsStore>((set, get) => {
     effects: {},
     markers: {},
     sections: {},
+    sounds: {},
     past: [],
     future: [],
     follow: true,
@@ -135,7 +145,7 @@ export const useEdits = create<EditsStore>((set, get) => {
 
     undo: () => step("past"),
     redo: () => step("future"),
-    load: (id, next) => set((s) => put(s, id, { timeline: null, effects: NONE, markers: NONE, sections: NONE, ...next })),
+    load: (id, next) => set((s) => put(s, id, { timeline: null, effects: NONE, markers: NONE, sections: NONE, sound: null, ...next })),
     clear: (id) =>
       set((s) => {
         const drop = <T,>(r: Record<string, T>) => {
@@ -143,7 +153,7 @@ export const useEdits = create<EditsStore>((set, get) => {
           delete next[id];
           return next;
         };
-        return { timelines: drop(s.timelines), effects: drop(s.effects), markers: drop(s.markers), sections: drop(s.sections), past: s.past.filter((p) => p.mediaId !== id), future: s.future.filter((p) => p.mediaId !== id) };
+        return { timelines: drop(s.timelines), effects: drop(s.effects), markers: drop(s.markers), sections: drop(s.sections), sounds: drop(s.sounds), past: s.past.filter((p) => p.mediaId !== id), future: s.future.filter((p) => p.mediaId !== id) };
       }),
   };
 });

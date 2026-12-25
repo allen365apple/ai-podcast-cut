@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:02（台北時間）
+// 最後更新：2026-12-26 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拿掉不再使用的安裝事件
+// 修改摘要：允許網頁執行聲音處理的 WASM
 
 //! 瀏覽器版：同一個後端，介面改在使用者自己的瀏覽器裡開（`http://localhost:5480`）。
 //!
@@ -585,6 +585,7 @@ fn page_mime(path: &str) -> &'static str {
     match path.rsplit('.').next().unwrap_or("") {
         "html" => "text/html; charset=utf-8",
         "js" | "mjs" => "text/javascript",
+        "wasm" => "application/wasm",
         "css" => "text/css",
         "json" => "application/json",
         "svg" => "image/svg+xml",
@@ -629,7 +630,7 @@ fn index(web: &Web, html: &str) -> Response {
     let html = html.replace("<script>", &format!("<script nonce=\"{nonce}\">"));
     // 跟 tauri.conf.json 的 csp 同一套限制，少了 Tauri 專用的協定
     let csp = format!(
-        "default-src 'self'; script-src 'self' 'nonce-{nonce}'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; \
+        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'nonce-{nonce}'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; \
          img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
     );
     let cookie = format!("{COOKIE}={}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000", web.secret);

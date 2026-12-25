@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:02（台北時間）
+// 最後更新：2026-12-26 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拿掉安裝語音辨識的指令，改成自動準備
+// 修改摘要：登記聲音面板的指令
 import { errMessage } from "../api";
 import { toast } from "../ui";
 import { installCommandReactivity } from "./guards";
@@ -8,6 +8,7 @@ import { registerCommands, setCommandHost } from "./registry";
 import { CORE_COMMANDS } from "./core";
 import { EFFECT_COMMANDS } from "./effectCommands";
 import { CLIP_COMMANDS } from "./clipCommands";
+import { SOUND_COMMANDS } from "./soundCommands";
 import { registerEffectSpec } from "../effects/registry";
 import { gainSpec } from "../effects/specs/gain";
 import { matchLoudnessSpec, peakNormalizeSpec } from "../effects/specs/normalize";
@@ -24,6 +25,7 @@ export function installCommands(): () => void {
     ...EFFECT_COMMANDS,
     // 選取區間單獨匯入（把音檔放進選的這一段）
     ...CLIP_COMMANDS,
+    ...SOUND_COMMANDS,
     ...registerEffectSpec(gainSpec),
     ...registerEffectSpec(peakNormalizeSpec),
     ...registerEffectSpec(matchLoudnessSpec),

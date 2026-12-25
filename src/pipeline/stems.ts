@@ -1,9 +1,9 @@
-// 最後更新：2026-12-26 06:07（台北時間）
+// 最後更新：2026-12-26 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：回報完整混音的響度；取消不再當成錯誤
+// 修改摘要：分軌輸出也套聲音處理
 // 分軌輸出：完整混音一個檔，每條軌各一個檔。
 //
-// 各軌要沿用完整混音那一趟的響度量測。每一軌各自量的話，配樂會被拉到跟人聲一樣大聲，
+// 各軌的總音量要沿用完整混音的。每一軌各自對齊的話，配樂會被拉到跟人聲一樣大聲，
 // 軌跟軌之間的大小聲就跟剪輯時聽到的不一樣了。
 import type { RenderDone } from "../api";
 import { t } from "../i18n";
@@ -49,7 +49,7 @@ export async function renderStems(mediaId: string, tl: Timeline, opts: RenderOpt
   let mix: RenderDone | null = null;
   for (const [index, s] of stems.entries()) {
     onStep?.({ label: s.label, index, total: stems.length });
-    const done = await runRender(mediaId, { ...opts, outPath: withSuffix(opts.outPath, s.suffix), only: s.only, loudnormMeasured: mix?.measured ?? null });
+    const done = await runRender(mediaId, { ...opts, outPath: withSuffix(opts.outPath, s.suffix), only: s.only, gainDb: mix?.gain_db ?? opts.gainDb });
     if (!done.ok) return { done, labels: [] };
     mix ??= done;
   }

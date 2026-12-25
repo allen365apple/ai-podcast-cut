@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：效果改套在片段上
+// 修改摘要：舊的修聲收掉，由聲音面板取代
 import { api } from "../api";
 import { t } from "../i18n";
 import { runRender } from "../pipeline/render";
@@ -40,9 +40,9 @@ export async function renderAbPair(mediaId: string, range: CutRange, app: Effect
   const out = app.kind === "gain" ? activeRange() : { startMs: toOut(d, range.startMs), endMs: toOut(d, range.endMs, "prev") };
   if (!out) throw new Error(t("沒有可以試聽的內容"));
   const base = { format: "mp3" as const, leveling: false, targetLufs: -16, preview: true, rangeMs: abWindow(out) };
-  const a = await runRender(mediaId, app.kind === "cleanup" ? { ...base, outPath: dry, cleanup: null } : { ...base, outPath: dry });
+  const a = await runRender(mediaId, { ...base, outPath: dry });
   if (!a.ok) throw new Error(a.error ?? t("原始試聽渲染失敗"));
-  const change = app.kind === "cleanup" ? { cleanup: app.spec } : app.kind === "gain" ? { timeline: previewGain(mediaId, app.db) } : { extraEffects: app.effects };
+  const change = app.kind === "gain" ? { timeline: previewGain(mediaId, app.db) } : { extraEffects: app.effects };
   const b = await runRender(mediaId, { ...base, outPath: wet, ...change });
   if (!b.ok) throw new Error(b.error ?? t("處理後試聽渲染失敗"));
   return { dry, wet };

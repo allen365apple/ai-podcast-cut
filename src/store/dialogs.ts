@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:02（台北時間）
+// 最後更新：2026-12-26 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拿掉安裝語音辨識的視窗
+// 修改摘要：舊的修聲收掉，由聲音面板取代
 import { create } from "zustand";
 import type { CutRange } from "../analysis/cuts";
 
@@ -9,7 +9,7 @@ import type { CutRange } from "../analysis/cuts";
  *
  * 以前是 App.tsx 裡 22 個 useState boolean 加上 Toolbar 的 41 個 props：
  * 每個對話框都要在三個地方登記（state、開啟 callback、JSX）。
- * 這裡改成「id + props 的堆疊」，開對話框的人（指令、按鈕、別的對話框）只要 `open("cleanup")`，
+ * 這裡改成「id + props 的堆疊」，開對話框的人（指令、按鈕、別的對話框）只要 `open("render")`，
  * 掛載交給 DialogHost。
  */
 
@@ -23,7 +23,6 @@ export type DialogId =
   | "palette"
   | "render"
   | "captions"
-  | "cleanup"
   | "effect"
   | "introOutro"
   | "convert"

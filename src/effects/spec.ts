@@ -1,8 +1,7 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：效果改套在片段上
+// 修改摘要：舊的修聲收掉，由聲音面板取代
 import type { LucideIcon } from "lucide-react";
-import type { CleanupSpec } from "../analysis/cleanup";
 import type { AudioEffect } from "../analysis/effects";
 import type { LocalAnalysis } from "../analysis/peaks";
 import type { Transcript } from "../analysis/types";
@@ -70,8 +69,7 @@ export interface Suggestion {
 export type EffectApplication =
   | { kind: "effects"; effects: AudioEffect[]; label: string }
   /** 調選到的片段的音量。 */
-  | { kind: "gain"; db: number; label: string }
-  | { kind: "cleanup"; spec: CleanupSpec; label: string };
+  | { kind: "gain"; db: number; label: string };
 
 export interface EffectSpec {
   /** "effect.gain" | "repair.denoise"… 也是指令 id 的前綴。 */

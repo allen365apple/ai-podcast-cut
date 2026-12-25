@@ -1,6 +1,6 @@
-# 最後更新：2026-12-25 23:59（台北時間）
+# 最後更新：2026-12-26 07:54（台北時間）
 # 誰幫忙的：Claude Code（Claude Opus 5.6）
-# 修改摘要：拿掉不再需要的 NSWorkspace 與 NSBundle
+# 修改摘要：加入聲音處理的程式庫
 [package]
 name = "ai-podcast-cut"
 version = "0.136.1"
@@ -44,8 +44,10 @@ axum = "0.8"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 # EBU R128 響度（純 Rust）：本機分析 momentary/short-term LUFS 視窗。
 ebur128 = "0.1"
-# 串流剪接輸出 concat.wav。
+# 浮點 WAV：範圍濾波的暫存檔。
 hound = "3"
+# 聲音面板的運算，瀏覽器裡（WASM）跟輸出共用。
+sound-dsp = { path = "sound-dsp" }
 
 # API 金鑰存 OS 原生金鑰庫（Windows 認證管理員 / macOS Keychain / Linux Secret Service）：
 # 設定檔一律不得出現金鑰（store.rs 有測試把這條釘住）。三平台各自的原生後端分開宣告，
@@ -62,6 +64,10 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 keyring = { version = "3", features = ["sync-secret-service"] }
+
+# 開發時也要全速，不然聲音運算慢幾十倍
+[profile.dev.package.sound-dsp]
+opt-level = 3
 
 [features]
 default = ["custom-protocol"]

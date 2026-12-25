@@ -1,12 +1,11 @@
-// 最後更新：2026-12-26 06:24（台北時間）
+// 最後更新：2026-12-26 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：存章節顏色，可以復原
+// 修改摘要：舊的修聲收掉，由聲音面板取代
 // 專案檔裡 `analysis` 那一段的防禦性解析。
 //
 // 專案檔會在機器之間複製、被手改、被不同版本寫過。壞掉的時間進了 store，會變成 NaN 一路傳到
 // 時間軸和輸出，看起來像波形壞了。這裡把壞掉的條目丟掉並記下數量，不因為一筆壞資料就打不開整個專案。
 
-import { CLEANUP_OFF, normalizeCleanup, type CleanupSpec } from "../analysis/cleanup";
 import { ALL_EFFECT_KINDS, FADE_SHAPES, type AudioEffect, type EffectKind, type FadeShape } from "../analysis/effects";
 import type { NoisePrint } from "../analysis/levels";
 import type { Marker } from "../analysis/types";
@@ -181,17 +180,6 @@ export function sanitizeTimeline(v: unknown, r: SanitizeReport): Timeline | unde
     return clips.length ? [{ startMs: e.startMs as number, endMs: e.endMs as number, clips, splits }] : [];
   });
   return tidy({ autoJoin: o.autoJoin !== false, tracks, ...(removed.length ? { removed } : {}) });
-}
-
-export function sanitizeCleanup(v: unknown, r: SanitizeReport): CleanupSpec | undefined {
-  if (v == null) return undefined;
-  const o = rec(v);
-  if (!o) {
-    drop(r, "cleanup");
-    return undefined;
-  }
-  // normalizeCleanup 本來就會夾住範圍；這裡只擋掉「根本不是物件」的情況
-  return normalizeCleanup({ ...CLEANUP_OFF, ...(o as Partial<CleanupSpec>) });
 }
 
 export function sanitizeNoisePrint(v: unknown, r: SanitizeReport): NoisePrint | undefined {

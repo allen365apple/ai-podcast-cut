@@ -1,7 +1,8 @@
-// 最後更新：2026-12-26 07:02（台北時間）
+// 最後更新：2026-12-26 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：語音模型與新的辨識事件
+// 修改摘要：加上聲音面板用的指令
 import { invoke } from "@tauri-apps/api/core";
+import type { Heard } from "./sound/spec";
 import type { RenderFxRegion, RenderRangeFx } from "./analysis/fx/regions";
 import type { RenderFormat } from "./analysis/formats";
 import type { MixClip } from "./engine/mix";
@@ -211,22 +212,36 @@ export interface RenderPlan {
   channels: number;
   /** 範圍濾波（降噪、去爆音…）：剪完之後的時間，由 analysis/fx/regions.ts 換算。 */
   fx_regions?: RenderFxRegion[];
-  /** 試聽：跳過響度的兩趟，只做限幅與低位元率編碼。 */
+  /** 試聽：不對齊目標響度，編碼用小檔。 */
   preview?: boolean;
-  /** 已量好的響度；有值就跳過量測那一趟。 */
-  loudnorm_measured?: LoudnormStats | null;
-  /** 修聲（去隆隆、降噪、齒音），濾鏡在 Rust 端組（cleanup.rs）。 */
-  cleanup?: CleanupPlan | null;
-  /** 把目標降到「只加減音量」拉得到的地方，不讓 ffmpeg 壓縮動態。 */
+  /** 降噪、壓縮器、EQ、逐段音量。 */
+  sound: SoundPlan;
+  /** 總音量；不給就算到剛好是目標響度。 */
+  gain_db?: number;
+  /** 寧可小聲，也不要碰到限幅器。 */
   preserve_dynamics?: boolean;
 }
 
-/** 與 `analysis/cleanup.ts` 的 CleanupSpec 同一組數字，欄名用 Rust 的 snake_case。 */
-export interface CleanupPlan {
-  rumble_hz: number;
-  denoise_db: number;
-  noise_floor_db: number;
-  deess_amount: number;
+/** 聲音面板的處理，播放與輸出用同一組數字。 */
+export interface SoundPlan {
+  /** sound/spec.ts 的 packSound；空的 = 全部關掉。 */
+  params: number[];
+  level: { ms: number; db: number }[];
+}
+
+/** 要量的這一集。 */
+export interface SoundJob {
+  clips: MixClip[];
+  channels: number;
+  sound: SoundPlan;
+}
+
+/** 總音量要開多少，以及開了之後多大聲。 */
+export interface SoundFit {
+  gain_db: number;
+  lufs: number;
+  true_peak: number;
+  limited_db: number;
 }
 
 /** 一個語音模型（Rust 的 asr_models::ModelRow）。 */
@@ -260,22 +275,6 @@ export interface SpeechEvent {
   total_mb?: number;
 }
 
-/** loudnorm 第一趟量到的數字。 */
-export interface LoudnormStats {
-  input_i: number;
-  input_tp: number;
-  input_lra: number;
-  input_thresh: number;
-  target_offset: number;
-  output_i: number | null;
-  output_tp: number | null;
-  /**
-   * `linear` 或 `dynamic`。我們送 linear=true 只是請求 —— 需要的增益會讓峰值超過上限時
-   * ffmpeg 會自己退回 dynamic（動態壓縮），成品的動態會被壓掉。
-   */
-  normalization_type?: string | null;
-}
-
 /** 串音衰減（ffmpeg agate 的參數；門檻由該軌自己的能量分布量出來）。 */
 export interface RenderGate {
   threshold: number;
@@ -294,11 +293,12 @@ export interface RenderDone {
   ok: boolean;
   out_path: string | null;
   error: string | null;
-  /** 這一趟量到的響度（分軌輸出要沿用同一組）。 */
-  measured?: LoudnormStats | null;
-  input_lufs: number | null;
   output_lufs: number | null;
   output_tp: number | null;
+  /** 總音量開了多少（分軌輸出要沿用）。 */
+  gain_db: number | null;
+  /** 限幅器壓最多的一次（0 或負值）。 */
+  limited_db: number | null;
   elapsed_ms: number;
   /** 沒帶進成品的東西（flac 不能寫章節…）。 */
   dropped?: string[];
@@ -484,7 +484,13 @@ export const api = {
   pcmPrepare: (path: string) => invoke<void>("pcm_prepare", { path }),
   /** 從第 start 格讀 frames 格：48 kHz、左右交錯的 f32。檔案以外是 0。 */
   pcmRead: (path: string, start: number, frames: number) => invoke<ArrayBuffer>("pcm_read", { path, start, frames }),
-  renderStart: (jobId: string, src: string, plan: RenderPlan) => invoke<void>("render_start", { jobId, src, plan }),
+  renderStart: (jobId: string, plan: RenderPlan) => invoke<void>("render_start", { jobId, plan }),
+  /** 錄音安靜時的頻譜；整份都沒有安靜的地方回空的。 */
+  soundNoise: (path: string, channels: number) => invoke<number[]>("sound_noise", { path, channels }),
+  /** 要開多大聲才到目標（抽樣量，約一秒）。給了 gainDb 就只回會是多大聲。 */
+  soundMeasure: (job: SoundJob, targetLufs: number, truePeakDbtp: number, gainDb: number | null) => invoke<SoundFit>("sound_measure", { job, targetLufs, truePeakDbtp, gainDb }),
+  /** 自動調整前先聽一遍。沒有聲音回 null。 */
+  soundListen: (job: SoundJob) => invoke<Heard | null>("sound_listen", { job }),
   /** 範圍濾波的 A/B 試聽：對來源檔切一段，dry / wet 各一份 mp3（快取在媒體目錄的 fx/）。 */
   fxPreview: (path: string, fingerprint: string, startMs: number, endMs: number, chain: RenderRangeFx[], key: string) =>
     invoke<{ dry: string; wet: string }>("fx_preview", { path, fingerprint, startMs, endMs, chain, key }),

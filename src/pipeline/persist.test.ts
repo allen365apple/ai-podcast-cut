@@ -1,10 +1,11 @@
-// 最後更新：2026-12-26 06:24（台北時間）
+// 最後更新：2026-12-26 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：存章節顏色，可以復原
+// 修改摘要：測舊的修聲設定搬移
 // 專案檔的往返最怕安靜地掉東西：存檔看起來成功、下次開起來少了配樂或標記，而且沒有任何錯誤。
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { normalizeOutline } from "../analysis/outline";
 import type { Transcript } from "../analysis/types";
+import { START } from "../sound/spec";
 import { useEdits } from "../store/edits";
 import { useOutline } from "../store/outline";
 import { useProject } from "../store/project";
@@ -27,7 +28,7 @@ const TL: Timeline = {
 const save = () => JSON.parse(JSON.stringify(enrichAnalysis({})[M])) as StoredAnalysis;
 
 beforeEach(() => {
-  useEdits.setState({ timelines: {}, effects: {}, markers: {}, sections: {}, past: [], future: [] });
+  useEdits.setState({ timelines: {}, effects: {}, markers: {}, sections: {}, sounds: {}, past: [], future: [] });
   useProject.setState({ media: [{ id: M, name: "a.wav", path: "/a.wav", probe: { duration_ms: 10_000 } }] as never, activeMediaId: null, analysis: {} });
   useTranscript.setState({ byMedia: {} });
   useOutline.setState({ byMedia: {} });
@@ -141,4 +142,27 @@ it("塗的章節存得進去也讀得回來；壞掉的略過、重疊的排開"
   warn.mockRestore();
   useEdits.setState({ sections: { [M]: [] } });
   expect(enrichAnalysis({})[M]).toBeUndefined();
+});
+
+describe("聲音設定", () => {
+  it("存得進去也讀得回來，也能復原", () => {
+    const sound = { ...START, comp: { ...START.comp, on: true, threshold: -20 }, gainDb: 2.5 };
+    restoreEdits(M, undefined);
+    useEdits.getState().commit(M, "聲音", { sound }, false);
+    const rec = save();
+    useEdits.getState().undo();
+    expect(useEdits.getState().sounds[M]).toBeUndefined();
+    useEdits.getState().clear(M);
+    restoreEdits(M, rec);
+    expect(useEdits.getState().sounds[M]).toEqual(sound);
+  });
+
+  it("舊版的修聲搬進來；存檔後只剩新的那一份", () => {
+    restoreEdits(M, { cleanup: { rumbleHz: 80, denoiseDb: 12, noiseFloorDb: -50, deessAmount: 0 } });
+    expect(useEdits.getState().sounds[M]).toMatchObject({ denoise: { on: true, db: 12, rumbleHz: 80, deess: 0 }, comp: { on: false }, eq: { on: false }, gainDb: null });
+    expect(Object.keys(save())).toEqual(["sound"]);
+    useEdits.getState().clear(M);
+    restoreEdits(M, { cleanup: { rumbleHz: 0, denoiseDb: 0, noiseFloorDb: -60, deessAmount: 0 } });
+    expect(useEdits.getState().sounds[M]).toBeUndefined();
+  });
 });

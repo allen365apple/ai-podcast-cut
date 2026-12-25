@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 04:20（台北時間）
+// 最後更新：2026-12-26 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：復原、重做搬到時間軸上方
+// 修改摘要：加上聲音面板的按鈕
 import { commandLabel } from "../commands/menuModel";
 import { command, runCommand, useCommandTick } from "../commands/registry";
 import { formatShortcut } from "../commands/shortcut";
@@ -67,6 +67,7 @@ export default function Toolbar() {
         </span>
       ))}
       <span className="ml-auto flex items-center gap-1.5">
+        {button("view.sound")}
         {button("view.railToggle")}
         {button("view.webWindow")}
         <ModelMenu />

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：片段變成混音清單；修正切在淡化中間時的音量
+// 修改摘要：逐段音量移到聲音處理裡做
 // 軌道與片段 → 混音清單。播放（render.ts）與輸出（src-tauri/src/timeline.rs）吃同一份清單，
 // 所以剪接點、淡化、音量在兩邊是同一個樣子。
 import { endOf, lenOf, type Clip, type Timeline, type Track } from "../tracks/model";
@@ -21,7 +21,7 @@ export interface MixClip {
   linear_in: boolean;
   linear_out: boolean;
   points: GainPoint[];
-  /** 配樂、音效：不經過修聲與範圍濾波。 */
+  /** 配樂、音效：不經過降噪、壓縮這些處理。 */
   bed: boolean;
 }
 
@@ -31,8 +31,6 @@ export interface MixInput {
   source: (mediaId: string) => { path: string; durationMs: number } | null;
   /** 成品時間裡有人說話的區間；要自動壓低的軌道用。 */
   voice?: readonly Region[];
-  /** 額外的音量曲線（逐段音量平衡），時間從片段開頭算。 */
-  level?: (clip: Clip) => GainPoint[];
 }
 
 /** 剪掉一大塊的接點，兩邊各借這麼長做交叉淡化。 */
@@ -109,7 +107,7 @@ function mixTrack(t: Track, input: MixInput): MixClip[] {
         fade_out: Math.min(fadeOut, len) * FRAMES_PER_MS,
         linear_in: head ? head.linear || (c.fadeInMs ?? 0) > head.fadeMs : true,
         linear_out: tail ? tail.linear || (c.fadeOutMs ?? 0) > tail.fadeMs : true,
-        points: shift(add(duck, input.level?.(c) ?? [])),
+        points: shift(duck),
         bed: c.mediaId !== input.mediaId,
       },
     ];

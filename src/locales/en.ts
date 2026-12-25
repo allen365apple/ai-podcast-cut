@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:02（台北時間）
+// 最後更新：2026-12-26 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：語音模型的字串
+// 修改摘要：加上聲音面板的文字
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -1272,9 +1272,9 @@ const en: Catalog = {
   "設成永不剪": "Never cut it",
   "略過": "Skip",
   "還有 {n} 個建議": "{n} more suggestions",
-  "前級或錄音介面開太大時會這樣，聽起來是破音。修聲救不回來，通常要請對方重錄那一段或接受它。": "Usually a preamp or interface driven too hot; it sounds like distortion. Cleanup cannot undo it — you normally re-record that part or live with it.",
+  "前級或錄音介面開太大時會這樣，聽起來是破音。降噪救不回來，通常要請對方重錄那一段或接受它。": "Usually a preamp or interface driven too hot; it sounds like distortion. Noise reduction cannot undo it — you normally re-record that part or live with it.",
   "麥克風被撞到、有人換了位置，或某一段被單獨調過。輸出的響度正規化是整集一個增益，救不了段落之間的落差。": "A bumped mic, someone shifting position, or a section that was adjusted on its own. Loudness normalisation applies one gain to the whole episode, so it cannot fix differences between sections.",
-  "波形的中線不在零。聽不出來，但會吃掉動態餘裕、讓剪接點容易爆音。修聲的高通濾波（去隆隆聲）順便會把它處理掉。": "The waveform is not centred on zero. You cannot hear it, but it eats headroom and makes edit points pop. The cleanup high-pass (rumble removal) takes care of it.",
+  "波形的中線不在零。聽不出來，但會吃掉動態餘裕、讓剪接點容易爆音。打開「聲音」面板的降噪就會一起處理掉。": "The waveform is not centred on zero. You cannot hear it, but it eats headroom and makes edit points pop. Turning on noise reduction in the Sound panel takes care of it.",
   "剪完之後還留著的無聲段落。有時候是刻意的停頓，有時候是漏剪。": "Silent stretches still present after the cut. Sometimes a deliberate pause, sometimes something you missed.",
   "去聽 {at}": "Listen at {at}",
   "找不到 NVIDIA 顯示卡（或沒裝驅動）：會用 CPU 跑，慢很多，而且要 {ram} 記憶體。": "No NVIDIA GPU found (or no driver): it will run on the CPU — much slower, and it needs {ram} of RAM.",
@@ -2132,6 +2132,50 @@ const en: Catalog = {
   "比 large 小一號": "One size below large",
   "最快，中文比較容易聽錯": "Fastest, but mishears Chinese more often",
   "章節會重新分析。": " Chapters will be analyzed again.",
+  "增益是手動調的": "The gain was set by hand",
+  "想對準目標響度，就按「聲音」面板的「自動」。": "To hit the target loudness, press Auto in the Sound panel.",
+  "壓縮器": "Compressor",
+  "均衡器": "Equalizer",
+  "自動調整聲音": "Auto-adjust sound",
+  "拿掉聲音處理": "Remove sound processing",
+  "整集": "Whole episode",
+  "混音": "Mixing",
+  "編碼": "Encoding",
+  "到不了目標時寧可小聲一點，也不把尖峰壓下來": "If the target can't be reached, stay quieter instead of squashing peaks",
+  "壓縮曲線": "Compression curve",
+  "現在壓了幾 dB": "How many dB it is reducing now",
+  "圖上的點可以直接拖\n點兩下歸零，滾輪調寬窄": "Drag the points on the graph\nDouble-click to zero, scroll to change width",
+  "整集的響度": "Loudness of the whole episode",
+  "跟目標差": "Off target by",
+  "整體": "Overall",
+  "現在的響度（最近 3 秒）\n直線是目標": "Loudness now (last 3 seconds)\nThe line is the target",
+  "整集一起變大聲或小聲": "Make the whole episode louder or quieter",
+  "自動開到目標響度\n動一下拉桿就改成手動": "Follows the target loudness\nMove the slider to set it by hand",
+  "自動開到目標響度": "Follow the target loudness",
+  "逐段平衡": "Leveling",
+  "拖曳可以移動\n拖到左右兩邊就停在那裡": "Drag to move\nDrop at the left or right edge to dock",
+  "全部拿掉，回到原本的聲音": "Remove everything, back to the original sound",
+  "聽一遍整集，自動設好降噪、壓縮器、EQ 和響度": "Listens to the episode and sets noise reduction, compressor, EQ and loudness",
+  "自動調整": "Auto-adjust",
+  "比較": "Compare",
+  "處理前": "Before",
+  "聲音處理載不進來，請重新整理頁面": "Sound processing failed to load. Reload the page.",
+  "冷氣、電扇、底噪壓低多少": "How much to lower air conditioning, fans and hiss",
+  "這個頻率以下的隆隆聲切掉\n0 是不切": "Cuts rumble below this frequency\n0 turns it off",
+  "齒音": "Sibilance",
+  "刺耳的「嘶」「此」壓低多少": "How much to soften harsh “s” sounds",
+  "臨界值": "Threshold",
+  "超過這個音量才開始壓\n抓比平穩的段落低 2 dB": "Reduces only what is louder than this\nAim 2 dB below the steady parts",
+  "比率": "Ratio",
+  "忽大忽小用 4，平穩用 2": "4 for uneven speech, 2 for steady speech",
+  "啟動": "Attack",
+  "變大聲之後多久壓下來\n8 到 20 毫秒": "How fast it reacts when the sound gets loud\n8 to 20 ms",
+  "變小聲之後多久放開\n300 到 1000 毫秒": "How long it takes to let go when the sound gets quiet\n300 to 1000 ms",
+  "聽不到人聲，沒辦法自動調整": "No voice found, so nothing to adjust",
+  "低音": "Bass",
+  "中低": "Low mid",
+  "中高": "High mid",
+  "高音": "Treble",
 };
 
 

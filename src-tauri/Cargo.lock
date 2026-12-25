@@ -39,6 +39,7 @@ dependencies = [
  "reqwest 0.12.28",
  "serde",
  "serde_json",
+ "sound-dsp",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
@@ -3464,6 +3465,10 @@ dependencies = [
  "web-sys",
  "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "sound-dsp"
+version = "0.1.0"
 
 [[package]]
 name = "soup3"

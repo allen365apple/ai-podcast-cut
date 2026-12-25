@@ -1,24 +1,25 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：輸出改成照片段清單混音
-// 輸出：時間軸 → 混音清單 → Rust（混音、修聲、響度、編碼）；進度與完成由事件回報。
+// 修改摘要：輸出帶上聲音設定
+// 輸出：時間軸 → 混音清單 → Rust（混音、聲音處理、響度、編碼）；進度與完成由事件回報。
 import { listen } from "@tauri-apps/api/event";
-import { isCleanupActive, type CleanupSpec } from "../analysis/cleanup";
 import type { CutRange } from "../analysis/cuts";
 import type { AudioEffect } from "../analysis/effects";
 import type { BitDepth, RenderFormat } from "../analysis/formats";
 import { fxRegionsToOut, type FxRegion } from "../analysis/fx/regions";
 import { TRUE_PEAK_DBTP } from "../analysis/loudness/compliance";
-import { levelPoints, planLevels, type UnitGain } from "../analysis/loudness/plan";
-import { api, type LoudnormStats, type RenderDone, type RenderPlan, type RenderProgress } from "../api";
+import { levelCurve, planLevels, type UnitGain } from "../analysis/loudness/plan";
+import { api, type RenderDone, type RenderPlan, type RenderProgress } from "../api";
 import { mixInputOf } from "../engine/input";
 import { FRAMES_PER_MS, mixOf, sliceMix } from "../engine/mix";
 import { t } from "../i18n";
-import { useCleanup } from "../store/cleanup";
 import { useEdits } from "../store/edits";
 import { newJobId, useJobs } from "../store/jobs";
 import { useProject, type MediaItem } from "../store/project";
+import { useSound } from "../store/sound";
 import { useTranscript } from "../store/transcript";
+import { channelsOf } from "../sound/live";
+import { packSound } from "../sound/spec";
 import { sourceMs, timelineOf } from "../tracks/current";
 import { derive, type Keep } from "../tracks/derive";
 import type { Timeline, Track } from "../tracks/model";
@@ -32,14 +33,12 @@ export interface RenderOptions {
   /** 逐段音量平衡。 */
   leveling: boolean;
   targetLufs: number;
-  /** 試聽用：跳過響度的兩趟，其他一樣。 */
+  /** 試聽用：總音量照現在播放的，不重新對齊。 */
   preview?: boolean;
   /** 只要這幾條軌（分軌輸出）。 */
   only?: (t: Track) => boolean;
-  /** 沿用完整混音那一趟的響度量測；分軌要帶，各軌之間的大小聲才不會變。 */
-  loudnormMeasured?: LoudnormStats | null;
-  /** 修聲；不給就用這個媒體存的設定，null = 這一趟不修。 */
-  cleanup?: CleanupSpec | null;
+  /** 總音量直接用這個。分軌要沿用完整混音的，各軌之間的大小聲才不會變。 */
+  gainDb?: number | null;
   /** 只輸出剪完之後的這一段。 */
   rangeMs?: CutRange | null;
   /** 寧可小聲也不壓縮。 */
@@ -101,16 +100,17 @@ export function buildRenderPlan(mediaId: string, opts: RenderOptions): BuiltPlan
   if (to <= from) return null;
 
   const local = analyses[mediaId];
-  const levels = opts.leveling && local ? planLevels(d.keeps, byMedia[mediaId]?.vad ?? [], local, opts.targetLufs) : [];
-  const input = mixInputOf(mediaId, d);
-  const mix = mixOf(tl, levels.length ? { ...input, level: levelPoints(levels) } : input, opts.only);
+  const levels = opts.leveling && local ? planLevels(d.keeps, byMedia[mediaId]?.vad ?? [], local) : [];
+  const mix = mixOf(tl, mixInputOf(mediaId, d), opts.only);
   const clips = from > 0 || to < d.outMs ? sliceMix(mix, from * FRAMES_PER_MS, to * FRAMES_PER_MS) : mix;
-  // 這一趟沒有主錄音的聲音（只輸出配樂軌）就不用修聲
+  // 這一趟沒有主錄音的聲音（只輸出配樂軌）就不用處理
   const voice = clips.some((c) => !c.bed);
 
   const effects = voice ? [...(useEdits.getState().effects[mediaId] ?? []), ...(opts.extraEffects ?? [])] : [];
   const fx = fxRegionsToOut(effects, sliceKeeps(d.keeps, from, to));
-  const spec = opts.cleanup !== undefined ? opts.cleanup : useCleanup.getState().get(mediaId);
+  const spec = useEdits.getState().sounds[mediaId] ?? null;
+  // 手動調過總音量就照他的；試聽要跟現在聽到的一樣大聲
+  const gain = opts.gainDb ?? spec?.gainDb ?? (opts.preview && spec ? useSound.getState().fits[mediaId]?.gain_db : null);
 
   return {
     plan: {
@@ -121,9 +121,9 @@ export function buildRenderPlan(mediaId: string, opts: RenderOptions): BuiltPlan
       format: opts.format,
       ...(opts.bitDepth && opts.bitDepth !== 16 ? { bit_depth: opts.bitDepth } : {}),
       out_path: opts.outPath,
-      channels: Math.max(1, Math.min(2, media.probe.audio?.channels ?? 1)),
-      ...(opts.loudnormMeasured ? { loudnorm_measured: opts.loudnormMeasured } : {}),
-      ...(voice && spec && isCleanupActive(spec) ? { cleanup: { rumble_hz: spec.rumbleHz, denoise_db: spec.denoiseDb, noise_floor_db: spec.noiseFloorDb, deess_amount: spec.deessAmount } } : {}),
+      channels: channelsOf(mediaId),
+      sound: { params: voice && spec ? packSound(spec) : [], level: voice && levels.length ? levelCurve(levels, d.keeps).map((p) => ({ ms: p.ms - from, db: p.db })) : [] },
+      ...(gain != null ? { gain_db: gain } : {}),
       ...(opts.preserveDynamics ? { preserve_dynamics: true } : {}),
       ...(fx.regions.length ? { fx_regions: fx.regions.map(({ out_start_ms, out_end_ms, chain }) => ({ out_start_ms, out_end_ms, chain })) } : {}),
     },
@@ -143,8 +143,8 @@ export async function runRender(mediaId: string, opts: RenderOptions, onProgress
   const jobs = useJobs.getState();
   const jobId = newJobId();
   jobs.upsert({ id: jobId, kind: "render", mediaId, step: t("剪接"), pct: 0, status: "running", message: opts.outPath, cancel: () => void api.renderCancel(jobId) });
-  const STAGE: Record<RenderProgress["stage"], string> = { cut: t("剪接"), fx: t("範圍濾波"), measure: t("量測響度"), encode: t("響度正規化 + 編碼") };
-  const WEIGHT: Record<RenderProgress["stage"], [number, number]> = { cut: [0, 40], fx: [40, 50], measure: [50, 58], encode: [58, 100] };
+  const STAGE: Record<RenderProgress["stage"], string> = { cut: t("混音"), fx: t("範圍濾波"), measure: t("量測響度"), encode: t("編碼") };
+  const WEIGHT: Record<RenderProgress["stage"], [number, number]> = { cut: [0, 30], fx: [30, 40], measure: [40, 55], encode: [55, 100] };
   // 監聽器必須先掛好再啟動（失敗很快時 render-done 會早於監聽器註冊）
   let resolveDone: (r: RenderDone) => void = () => {};
   const done = new Promise<RenderDone>((resolve) => (resolveDone = resolve));
@@ -159,7 +159,7 @@ export async function runRender(mediaId: string, opts: RenderOptions, onProgress
   });
   void api.clientLog(`[render] start job=${jobId} clips=${built.plan.clips.length} out=${opts.outPath}`).catch(() => {});
   try {
-    await api.renderStart(jobId, media.path, built.plan);
+    await api.renderStart(jobId, built.plan);
   } catch (e) {
     unProg();
     unDone();

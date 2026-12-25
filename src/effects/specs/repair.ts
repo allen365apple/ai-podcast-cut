@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：效果改套在片段上
+// 修改摘要：舊的修聲收掉，由聲音面板取代
 import { MoveVertical, Radio, AudioLines, Waves, Zap } from "lucide-react";
 import { effectId, type AudioEffect, type RangeEffectKind } from "../../analysis/effects";
 import { suggestDenoise } from "../../analysis/levels";
@@ -8,7 +8,7 @@ import { findHum, suggestedHarmonics } from "../../analysis/spectrum";
 import { api } from "../../api";
 import { useProject } from "../../store/project";
 import { previewRangeEffects } from "../../pipeline/fxPreview";
-import { useCleanup } from "../../store/cleanup";
+import { useNoisePrint } from "../../store/noisePrint";
 import type { CutRange } from "../../analysis/cuts";
 import type { EffectApplication, EffectSpec, ParamValues } from "../spec";
 
@@ -71,7 +71,7 @@ export const denoiseSpec: EffectSpec = {
   scope: "selection",
   keywords: ["denoise", "noise", "hiss", "clean"],
   suggest: (ctx, range) => {
-    const print = useCleanup.getState().noisePrint[ctx.mediaId] ?? null;
+    const print = useNoisePrint.getState().byMedia[ctx.mediaId] ?? null;
     const s = suggestDenoise(ctx.local, range, print);
     // 量到 0（夠安靜）就照實給 0：summary 會說不建議降噪；以前硬改成 6 dB 是把「不用降」翻成「降一點」
     return { values: { nrDb: s.nrDb, nfDb: s.nfDb }, summary: s.summary, confidence: s.confidence };

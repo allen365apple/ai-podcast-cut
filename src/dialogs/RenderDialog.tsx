@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 06:07（台北時間）
+// 最後更新：2026-12-26 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：分軌輸出完也顯示響度與峰值
+// 修改摘要：手動調過增益時講清楚為什麼沒到目標
 import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, FileMusic, FolderOpen, Play, Scissors } from "lucide-react";
 import { api, errMessage, type RenderDone, type RenderProgress } from "../api";
@@ -115,6 +115,7 @@ export default function RenderDialog({
   const findings = useMemo(() => preflight({ srcMs: d.srcMs, outMs: d.outMs, loudMusic: loudMusic(d.tl, mediaId), qc: qc?.summary, qcAt: qc?.at }), [d, mediaId, qc]);
   const blocked = hasBlocker(findings);
   // 聲音體檢的一鍵修：削波 → 去削波效果、DC → 整檔 DC 修正（輸出時才套，可 undo）
+  const manual = useEdits((s) => s.sounds[mediaId]?.gainDb != null);
   const storedEffects = useEdits((s) => s.effects[mediaId] ?? NO_EFFECTS);
   const repairPlans = useMemo(() => (qc ? repairsForQc(qc.findings, media?.probe?.duration_ms ?? 0) : []), [qc, media]);
   const repairFor = (id: string): RepairPlan | undefined => repairPlans.find((p) => (id === "qc-clipping" ? p.kind === "clipping" : id === "qc-dc" ? p.kind === "dc_offset" : false));
@@ -157,20 +158,16 @@ export default function RenderDialog({
             outputLufs: done.output_lufs,
             outputTp: done.output_tp,
             targetLufs: target,
-            // 我們送的是 linear=true，但那只是請求 —— ffmpeg 拉不動時會自己退回 dynamic
-            // （動態壓縮）。它只在 JSON 裡講一次，不帶進來就永遠不知道成品被壓過。
-            // 開了逐段平衡就是要把音量拉平，壓動態是預期中的事，不用警告。
-            normalizationType: leveling ? null : (done.measured?.normalization_type ?? null),
           })
         : null,
-    [done, target, leveling],
-  );
-  const miss = useMemo(
-    () => (done?.ok ? explainMiss({ outputLufs: done.output_lufs, outputTp: done.output_tp, targetLufs: target }) : null),
     [done, target],
   );
+  const miss = useMemo(
+    () => (done?.ok ? explainMiss({ outputLufs: done.output_lufs, outputTp: done.output_tp, targetLufs: target, manual }) : null),
+    [done, target, manual],
+  );
 
-  const STAGE: Record<RenderProgress["stage"], string> = { cut: t("剪接"), fx: t("範圍濾波"), measure: t("量測響度"), encode: t("響度正規化 + 編碼") };
+  const STAGE: Record<RenderProgress["stage"], string> = { cut: t("混音"), fx: t("範圍濾波"), measure: t("量測響度"), encode: t("編碼") };
 
   // 量測響度要把整集聽一遍，ffmpeg 不回報進度：畫成跑動的條，不要停在 0% 像當掉
   const waiting = busy && (!progress || (progress.stage === "measure" && progress.pct <= 0));
@@ -364,7 +361,7 @@ export default function RenderDialog({
           <input type="checkbox" checked={leveling} onChange={(e) => setLeveling(e.target.checked)} disabled={busy} />
           {t("逐段音量平衡")}
         </label>
-        <label className="flex items-center gap-2" title={t("目標拉不到時，ffmpeg 預設會改用動態壓縮把音量起伏壓平。勾這個就改成寧可小聲一點，但完全不壓。")}>
+        <label className="flex items-center gap-2" title={t("到不了目標時寧可小聲一點，也不把尖峰壓下來")}>
           <input type="checkbox" checked={preserveDynamics} onChange={(e) => setPreserveDynamics(e.target.checked)} disabled={busy} />
           {t("不壓縮")}
         </label>

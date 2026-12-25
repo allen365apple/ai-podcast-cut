@@ -1,7 +1,7 @@
 <!--
-最後更新：2026-12-26 07:10（台北時間）
+最後更新：2026-12-26 07:54（台北時間）
 誰幫忙的：Claude Code（Claude Opus 5.6）
-修改摘要：加上語音模型的說明（package.json：web:build 會把介面另放一份到程式資料夾）
+修改摘要：加上聲音面板的說明（package.json 多了 sound:build；tauri.conf.json 允許執行 WASM；src/sound/sound.wasm 與 .json 是 sound:build 產生的）
 -->
 # AI Podcast Cut
 
@@ -16,6 +16,7 @@
 > - 介面以圖示為主，說明放在滑過時的提示框；新專案的目標響度預設 −14 LUFS（YouTube）。
 > - **平台響度**（2026-12-25 查核）：YouTube −14（外界實測，官方沒公布）、Podcast −16（Apple 官方 −16 ±1、峰值 ≤ −1；Spotify 沒有規定）。編碼前峰值壓到 −2，成品才守得住 −1。兩個版本的檔名會自動分開。
 > - **語音辨識不用自己準備**：按「語音辨識」時，缺程式就裝、缺模型就下載（會顯示大小與進度，斷了可以接著下載），好了自己接著辨識。模型在按鈕旁邊選，電腦裡已經有的（Hugging Face、Buzz 下載過的）會自動找到，也可以直接選一個 faster-whisper 格式的資料夾；`ggml` 格式用不到。Apple 晶片會用 GPU。下面原版關於安裝面板與顯存的說明不適用。
+> - **聲音面板**：降噪（含低頻、齒音）、壓縮器、四段 EQ、響度，放在最右邊，可以拖成浮動或停到左邊。「自動調整」會聽一遍整集再給一組設定；每個設定邊播邊改，立刻聽得到。「整體」是整集的響度，增益預設自動對準目標。播放和輸出跑的是同一份程式（`src-tauri/sound-dsp`，瀏覽器用 WASM），所以聽到的就是輸出的。改了它要跑 `npm run sound:build`。原版的「修聲」由這裡取代，舊專案的設定會自動搬過來。
 > - macOS 從 Dock 開啟時也找得到 Homebrew 的 python 與 claude。
 >
 > 用自己的 Python（`AICUT_PYTHON`）時注意：faster-whisper 1.2.1 與 PyAV 17 以後不合，請裝 `av<17`。

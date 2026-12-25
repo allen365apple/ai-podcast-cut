@@ -1,11 +1,10 @@
-// 最後更新：2026-12-26 07:02（台北時間）
+// 最後更新：2026-12-26 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：登記語音模型的指令
+// 修改摘要：換成新的聲音處理
 mod agent;
 mod agy;
 mod ai_setup;
 mod align;
-mod cleanup;
 mod codex;
 mod convert;
 mod asr_models;
@@ -19,13 +18,13 @@ mod fx;
 mod llm;
 mod mcp;
 mod merge;
-mod mix;
 mod media;
 mod pcm;
 mod proc;
 mod project;
 mod record;
 mod render;
+mod sound;
 mod spectrum;
 mod store;
 mod timeline;
@@ -136,6 +135,9 @@ pub fn run() {
             commands::pcm_prepare,
             commands::pcm_read,
             commands::render_start,
+            commands::sound_noise,
+            commands::sound_measure,
+            commands::sound_listen,
             commands::render_cancel,
             commands::fx_preview,
             commands::media_spectrogram,

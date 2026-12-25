@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:02（台北時間）
+// 最後更新：2026-12-26 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拿掉安裝語音辨識的視窗
+// 修改摘要：舊的修聲收掉，由聲音面板取代
 import { beforeEach, describe, expect, it } from "vitest";
 import { useDialogs } from "./dialogs";
 
@@ -33,10 +33,10 @@ describe("dialogs store", () => {
   });
   it("關掉再開：key 遞增 = 重新掛載", () => {
     const d = useDialogs.getState();
-    d.open("cleanup");
+    d.open("palette");
     const k1 = useDialogs.getState().stack[0].key;
-    d.close("cleanup");
-    d.open("cleanup");
+    d.close("palette");
+    d.open("palette");
     expect(useDialogs.getState().stack[0].key).toBeGreaterThan(k1);
   });
   it("closeTop 只關最上層", () => {

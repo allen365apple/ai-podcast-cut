@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:48（台北時間）
+// 最後更新：2026-12-26 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：提示訊息與對話框改用實色底，按鈕文字顏色跟著主題
+// 修改摘要：通知讓開右邊的面板
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { open, save } from "@tauri-apps/plugin-dialog";
@@ -240,7 +240,8 @@ export function UiHost() {
   return (
     <>
       <div
-        className="fixed bottom-4 right-4 z-[100] flex flex-col gap-2 w-80 max-w-[90vw]"
+        // 右邊停著面板時往左讓，不然會蓋住面板最下面的按鈕
+        className="fixed bottom-4 right-[calc(1rem+var(--dock-right,0px))] z-[100] flex flex-col gap-2 w-80 max-w-[90vw]"
         role="region"
         aria-label={t("通知")}
       >

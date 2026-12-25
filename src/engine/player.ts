@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：直接播片段的播放器
+// 修改摘要：播放時即時處理聲音，換設定不中斷
 // 播放器：直接播時間軸上的片段，剪完馬上聽得到。畫面、快捷鍵都從這裡控制播放。
 //
 // 主執行緒把接下來半秒混好送給音訊執行緒（worklet.ts），它照順序放、回報放到哪裡。
@@ -18,19 +18,25 @@ import { derivedOf, timelineOf } from "../tracks/current";
 import { toOut } from "../tracks/derive";
 import { durationOf, type Timeline } from "../tracks/model";
 import { remap } from "../tracks/ops";
+import { installSound, rackFor } from "../sound/live";
+import { Rack, WARM, type RackSettings, type Reading } from "../sound/rack";
 import { toast } from "../ui";
-import { Feeder } from "./feed";
+import { BLOCK, Feeder } from "./feed";
 import { mixFor } from "./input";
 import { FRAMES_PER_MS, SR, type MixClip } from "./mix";
 import { onPcm, preload, preparePcm, readPcm } from "./pcm";
 import { renderMix } from "./render";
 import workletUrl from "./worklet?worker&url";
-import type { FromWorklet, ToWorklet } from "./worklet";
+import type { Block, FromWorklet, ToWorklet } from "./worklet";
 
 /** 先送這麼多聲音在前面：主執行緒忙一下也不會斷音。 */
 const AHEAD = SR / 2;
 /** 先把後面幾秒讀進記憶體。 */
 const PRELOAD_MS = 8000;
+/** 換聲音設定時，從這麼久之後開始換：剛好夠把新的算好送過去。 */
+const SWAP_AHEAD = SR * 0.12;
+/** 拖滑桿時最多多久換一次。 */
+const TUNE_MS = 90;
 /** 停這麼久沒播就讓聲音裝置休息。 */
 const IDLE_MS = 10_000;
 
@@ -39,6 +45,7 @@ const active = () => useProject.getState().activeMediaId;
 
 let ctx: AudioContext | null = null;
 let node: AudioWorkletNode | null = null;
+let ear: AnalyserNode | null = null;
 let idle: ReturnType<typeof setTimeout> | undefined;
 
 let tl: Timeline | null = null;
@@ -47,6 +54,10 @@ let clips: MixClip[] = [];
 /** 第幾輪。重新送就加一，舊的回報不理。 */
 let gen = 0;
 let feeder: Feeder | null = null;
+/** 上一個處理器：換過去之前的讀數還要看它。 */
+let before: Rack | null = null;
+/** 這一輪從成品的第幾格開始。 */
+let origin = 0;
 let sent = 0;
 let played = 0;
 /** 最近一次回報：那一刻放到成品的第幾格。time null = 停在那裡等聲音。 */
@@ -71,6 +82,9 @@ async function open(): Promise<void> {
   node = new AudioWorkletNode(c, "aicut-player", { numberOfInputs: 0, outputChannelCount: [2] });
   node.port.onmessage = (e: MessageEvent<FromWorklet>) => heard(e.data);
   node.connect(c.destination);
+  ear = c.createAnalyser();
+  ear.fftSize = 4096;
+  node.connect(ear);
 }
 
 let opening: Promise<void> | null = null;
@@ -124,7 +138,7 @@ export function heardMs(): number {
 function pump(type: "push" | "restart"): void {
   const f = feeder;
   if (!f) return;
-  const blocks = [];
+  const blocks: Block[] = [];
   while (sent - played < AHEAD) {
     const b = f.next();
     if (!b) break;
@@ -135,9 +149,10 @@ function pump(type: "push" | "restart"): void {
   if (f.dir > 0 && loadedTo - f.pos < (PRELOAD_MS / 2) * FRAMES_PER_MS) warm(f.pos, f.rate);
 }
 
-/** 把成品 from 之後幾秒會用到的聲音先讀進來。 */
-function warm(from: number, rate = 1): void {
-  const to = from + PRELOAD_MS * FRAMES_PER_MS * Math.max(1, rate);
+/** 把成品 from 之後幾秒會用到的聲音先讀進來；聲音處理要暖身，前面也要一點。 */
+function warm(at: number, rate = 1): void {
+  const from = Math.max(0, at - WARM);
+  const to = at + PRELOAD_MS * FRAMES_PER_MS * Math.max(1, rate);
   for (const c of clips) {
     if (c.out >= to) break;
     if (c.out + c.len <= from) continue;
@@ -147,6 +162,70 @@ function warm(from: number, rate = 1): void {
 }
 
 const endFrame = () => (tl ? durationOf(tl) * FRAMES_PER_MS : 0);
+
+/** 換一個來源；舊的處理器收掉。 */
+function feed(next: Feeder | null): void {
+  before = feeder?.rack ?? null;
+  before?.close();
+  feeder = next;
+}
+
+function rack(from: number): Rack | null {
+  const id = active();
+  const s: RackSettings | null = id ? rackFor(id) : null;
+  return s && new Rack(s, from);
+}
+
+let tuning: ReturnType<typeof setTimeout> | undefined;
+let tuned = -Infinity;
+/** 聲音設定變了：位置不動，從前面一點點的地方換成新的，聽不出接縫。 */
+function retune(): void {
+  clearTimeout(tuning);
+  const wait = tuned + TUNE_MS - performance.now();
+  if (wait > 0) {
+    tuning = setTimeout(retune, wait);
+    return;
+  }
+  const old = feeder;
+  if (!state().playing || !old || old.dir < 0) return;
+  tuned = performance.now();
+  const at = Math.ceil((played + SWAP_AHEAD) / BLOCK) * BLOCK;
+  // 還沒送出那麼多（剛開始播、或聲音還在讀）：整輪重來
+  if (at >= sent) return start(heardMs());
+  const from = Math.round(origin + at * old.rate);
+  const next = new Feeder(clips, from, old.stop, old.rate, 1, readPcm, rack(from));
+  const first = next.next();
+  if (!first) {
+    // 要用到的聲音還沒讀進來，舊的先繼續播
+    next.rack?.close();
+    if (!next.done) tuning = setTimeout(retune, TUNE_MS);
+    return;
+  }
+  feed(next);
+  const blocks = [first];
+  sent = at + first.l.length;
+  while (sent - played < AHEAD) {
+    const b = next.next();
+    if (!b) break;
+    blocks.push(b);
+    sent += b.l.length;
+  }
+  post({ type: "swap", gen, from: at, blocks, last: next.done });
+}
+
+/** 現在聽到的聲音的讀數（響度、壓縮量）。沒在播、或沒有處理就 null。 */
+export function heardLevels(): Reading | null {
+  if (!state().playing) return null;
+  const at = heardMs() * FRAMES_PER_MS;
+  return feeder?.rack?.at(at) ?? before?.at(at) ?? null;
+}
+
+/** 現在聽到的聲音的頻譜（dB），每格 SR / 4096 Hz。沒在播回 false。 */
+export function heardSpectrum(out: Float32Array<ArrayBuffer>): boolean {
+  if (!state().playing || !ear) return false;
+  ear.getFloatFrequencyData(out);
+  return true;
+}
 
 /** 從成品的 fromMs 開始播（正在播就直接換過去）。 */
 function start(fromMs: number): void {
@@ -160,7 +239,8 @@ function start(fromMs: number): void {
   sent = 0;
   played = 0;
   loadedTo = 0;
-  feeder = new Feeder(clips, from, stop, speed, dir, readPcm);
+  origin = from;
+  feed(new Feeder(clips, from, stop, speed, dir, readPcm, dir > 0 ? rack(from) : null));
   anchor = { at: from, time: null, step: speed * dir };
   usePlayback.setState({ playing: true });
   state().setAt(fromMs);
@@ -178,7 +258,8 @@ function start(fromMs: number): void {
 /** 停在現在聽到的地方。 */
 function halt(at = heardMs()): void {
   onEnd = null;
-  feeder = null;
+  clearTimeout(tuning);
+  feed(null);
   unTick?.();
   unTick = null;
   if (!state().playing) return;
@@ -340,6 +421,7 @@ export function installPlayer(): () => void {
   );
   load();
   const uns = [
+    installSound(retune),
     useProject.subscribe((s, p) => {
       if (s.activeMediaId !== p.activeMediaId) load();
       else if (s.media !== p.media && s.media.some((m) => m.path !== p.media.find((x) => x.id === m.id)?.path || m.probe !== p.media.find((x) => x.id === m.id)?.probe)) refresh();

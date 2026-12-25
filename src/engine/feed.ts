@@ -1,7 +1,8 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：把混音切成一塊一塊送去播
+// 修改摘要：混音後面接上聲音處理
 // 播放時一塊一塊生聲音：從某一格開始，往前或往後，照速度把混音切成 100 毫秒的塊。
+import type { Rack } from "../sound/rack";
 import { SR, type MixClip } from "./mix";
 import { renderMix, type Mixed, type ReadPcm } from "./render";
 import { Stretch } from "./stretch";
@@ -18,16 +19,21 @@ export class Feeder {
   private readonly stretch: Stretch | null;
   /** 已經餵給變速的位置。 */
   private fed: number;
+  private readonly voice: readonly MixClip[];
+  private readonly beds: readonly MixClip[];
 
-  /** dir -1 = 倒著播。stop 是播到哪一格為止（不含）。 */
+  /** dir -1 = 倒著播。stop 是播到哪一格為止（不含）。rack 是聲音面板的處理，只有往前播才用。 */
   constructor(
     private readonly clips: readonly MixClip[],
     start: number,
-    private readonly stop: number,
+    readonly stop: number,
     readonly rate: number,
     readonly dir: 1 | -1,
     private readonly read: ReadPcm,
+    readonly rack: Rack | null = null,
   ) {
+    this.voice = rack ? clips.filter((c) => !c.bed) : [];
+    this.beds = rack ? clips.filter((c) => c.bed) : [];
     this.pos = start;
     this.fed = start;
     this.stretch = rate === 1 ? null : new Stretch(rate);
@@ -40,6 +46,13 @@ export class Feeder {
 
   /** 從 at 往播放方向拿 n 格。 */
   private grab(at: number, n: number): Mixed | null {
+    if (this.rack) {
+      return this.rack.take(n, (from, m) => {
+        const voice = renderMix(this.voice, from, m, this.read);
+        const beds = this.beds.length ? renderMix(this.beds, from, m, this.read) : null;
+        return voice && (beds || !this.beds.length) ? { voice, beds } : null;
+      });
+    }
     if (this.dir > 0) return renderMix(this.clips, at, n, this.read);
     const m = renderMix(this.clips, at - n, n, this.read);
     if (m) {

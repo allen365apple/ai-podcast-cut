@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增測試
+// 修改摘要：跟著逐段音量的新做法改
 import { describe, expect, it } from "vitest";
 import type { Clip, Timeline, Track } from "../tracks/model";
 import { mixOf, seamOf, sliceMix, type MixInput } from "./mix";
@@ -43,12 +43,11 @@ describe("mixOf", () => {
     const list = mixOf(tl([c("a", 0, 5000, 0, { gainDb: 2 })], { muted: true, clips: [c("x", 0, 10, 0)] }, { gainDb: -6, clips: [c("y", 0, 100, 0, { mediaId: "bgm", gainDb: -3 }), c("z", 0, 100, 200, { mediaId: "gone" }), c("w", 0, 100, 400, { muted: true })] }), input);
     expect(list.map((x) => [x.path, x.gain_db, x.bed])).toEqual([["/m", 2, false], ["/bgm", -9, true]]);
   });
-  it("自動變小聲只動那一條軌；逐段音量跟壓低的量相加", () => {
+  it("自動變小聲只動那一條軌", () => {
     const t = tl([c("a", 0, 5000, 0)], { duck: true, clips: [c("b", 0, 5000, 0, { mediaId: "bgm" })] });
-    const [a, b] = mixOf(t, { ...input, voice: [{ startMs: 2000, endMs: 3000 }], level: () => [{ ms: 0, db: 1 }] });
-    expect(a.points).toEqual([{ ms: 0, db: 1 }]);
-    expect(b.points).toContainEqual({ ms: 2000, db: -8 });
-    expect(b.points[0]).toEqual({ ms: 0, db: 1 });
+    const [a, b] = mixOf(t, { ...input, voice: [{ startMs: 2000, endMs: 3000 }] });
+    expect(a.points).toEqual([]);
+    expect(b.points).toContainEqual({ ms: 2000, db: -9 });
   });
   it("only：只留某幾條軌", () => {
     expect(mixOf(tl([c("a", 0, 10, 0)], { clips: [c("b", 0, 10, 0)] }), input, (t) => t.kind === "main")).toHaveLength(1);

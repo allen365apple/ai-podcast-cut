@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 06:24（台北時間）
+// 最後更新：2026-12-26 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：總覽畫出章節顏色
+// 修改摘要：跟著逐段平衡的新做法改
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { editedBars, editedLine, scrollTargetMs, viewportOf, xFromMs } from "../analysis/overview";
 import { addLines, gainLine, loudnessFraction, loudnessLine, loudnormOffset, quietShare, shiftLine } from "../analysis/loudnessLine";
@@ -78,7 +78,7 @@ export default function OverviewStrip({ mediaId }: { mediaId: string | null }) {
   // 用的是輸出時真的會套的那一組增益，不是另外估一次。
   const after = useMemo(() => {
     if (!srcLoud || !leveling || !local || !mediaId || w <= 0) return null;
-    const levels = planLevels(d.keeps, useTranscript.getState().byMedia[mediaId]?.vad ?? [], local, targetLufs);
+    const levels = planLevels(d.keeps, useTranscript.getState().byMedia[mediaId]?.vad ?? [], local);
     if (!levels.length) return null;
     const leveled = addLines(srcLoud, gainLine(levels, levels.map((x) => x.gainDb), d.srcMs, w));
 

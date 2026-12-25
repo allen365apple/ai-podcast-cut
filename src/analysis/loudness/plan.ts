@@ -1,10 +1,9 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：逐段音量改成片段的音量曲線
+// 修改摘要：逐段平衡改成一條音量曲線，播放也聽得到
 // 逐段音量平衡：量每一小段多大聲、算該補多少，輸出時整體再由 ffmpeg 調到目標響度。
 import type { GainPoint } from "../../engine/duck";
 import type { Keep } from "../../tracks/derive";
-import type { Clip } from "../../tracks/model";
 import type { LocalAnalysis } from "../peaks";
 import type { VadRegion } from "../types";
 import { integratedLufs } from "./gating";
@@ -63,25 +62,24 @@ export function planGains(units: MeasuredUnit[], opts: GainPlanOptions = DEFAULT
   });
 }
 
-export interface Level extends UnitGain {
-  clipId: string;
-}
+/** 逐段音量拉到這裡（LUFS）：壓縮器的臨界值才會落在 −12 到 −18。整體多大聲由總音量決定。 */
+const LEVEL_LUFS = -20;
 
-/** 每一段該補多少。 */
-export function planLevels(keeps: readonly Keep[], vad: readonly VadRegion[], a: LocalAnalysis, targetLufs: number): Level[] {
-  return planGains(measureUnits(splitUnits(keeps, vad), a), { ...DEFAULT_GAIN_OPTIONS, targetLufs }).map((g) => ({ ...g, clipId: keeps[g.keepId].clipId }));
+/** 每一小段該補多少。 */
+export function planLevels(keeps: readonly Keep[], vad: readonly VadRegion[], a: LocalAnalysis): UnitGain[] {
+  return planGains(measureUnits(splitUnits(keeps, vad), a), { ...DEFAULT_GAIN_OPTIONS, targetLufs: LEVEL_LUFS, peakCeilingDb: 0 });
 }
 
 /** 兩段之間花這麼久換過去，音量才不會跳。 */
 const RAMP_MS = 20;
 
-/** 補的量 → 每個片段的音量曲線（時間從片段開頭算）。 */
-export function levelPoints(levels: readonly Level[]): (clip: Clip) => GainPoint[] {
-  const by = new Map<string, Level[]>();
-  for (const l of levels) by.set(l.clipId, [...(by.get(l.clipId) ?? []), l]);
-  return (c) =>
-    (by.get(c.id) ?? []).flatMap((u, i, all): GainPoint[] => {
-      const at = u.startMs - c.inMs;
-      return i ? [{ ms: at - RAMP_MS / 2, db: all[i - 1].gainDb }, { ms: at + RAMP_MS / 2, db: u.gainDb }] : [{ ms: at, db: u.gainDb }];
-    });
+/** 補的量 → 整集的音量曲線（成品時間）。播放與輸出都吃這一條。 */
+export function levelCurve(gains: readonly UnitGain[], keeps: readonly Keep[]): GainPoint[] {
+  const by = new Map(keeps.map((k) => [k.id, k]));
+  const list = gains.map((g) => ({ ms: by.get(g.keepId)!.outStartMs + g.startMs - by.get(g.keepId)!.srcStartMs, db: g.gainDb })).sort((a, b) => a.ms - b.ms);
+  return list.flatMap((p, i): GainPoint[] => {
+    if (!i) return [p];
+    const from = Math.max(p.ms - RAMP_MS / 2, i > 1 ? list[i - 1].ms + RAMP_MS / 2 : list[0].ms);
+    return list[i - 1].db === p.db ? [] : [{ ms: from, db: list[i - 1].db }, { ms: Math.max(from, p.ms + RAMP_MS / 2), db: p.db }];
+  });
 }

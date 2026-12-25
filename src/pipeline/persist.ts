@@ -1,20 +1,20 @@
-// 最後更新：2026-12-26 06:24（台北時間）
+// 最後更新：2026-12-26 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：存章節顏色，可以復原
+// 修改摘要：存聲音設定；舊的修聲設定搬進來
 // 專案檔 ↔ 執行期 store 的橋：存檔時把剪輯寫進 analysis[mediaId]；載入時還原。
-import type { CleanupSpec } from "../analysis/cleanup";
 import type { AudioEffect } from "../analysis/effects";
 import type { NoisePrint } from "../analysis/levels";
 import { normalizeOutline, transcriptKey, type Outline } from "../analysis/outline";
 import type { Marker, Transcript } from "../analysis/types";
 import type { MediaAnalysisV1 } from "../project/format";
 import { hasLegacyEdits, isRangeEffect, migrate, type Legacy } from "../project/legacy";
-import { emptyReport, sanitizeCleanup, sanitizeEffects, sanitizeMarkers, sanitizeNoisePrint, sanitizeSections, sanitizeTimeline } from "../project/sanitize";
-import { useCleanup } from "../store/cleanup";
+import { emptyReport, sanitizeEffects, sanitizeMarkers, sanitizeNoisePrint, sanitizeSections, sanitizeTimeline } from "../project/sanitize";
 import { useEdits } from "../store/edits";
+import { useNoisePrint } from "../store/noisePrint";
 import { outlineOf, useOutline } from "../store/outline";
 import { useProject } from "../store/project";
 import { useTranscript } from "../store/transcript";
+import { savedSound, type SoundSpec } from "../sound/spec";
 import type { Timeline } from "../tracks/model";
 import type { Section } from "../tracks/sections";
 
@@ -26,8 +26,10 @@ export interface StoredAnalysis extends MediaAnalysisV1, Legacy {
   markers?: Marker[];
   /** 塗了顏色的章節。 */
   sections?: Section[];
-  /** 修聲設定（輸出設定，不進 undo）。 */
-  cleanup?: CleanupSpec;
+  /** 聲音面板的設定。 */
+  sound?: SoundSpec;
+  /** 舊版的修聲設定；讀檔時搬進 sound。 */
+  cleanup?: unknown;
   /** 噪音樣本（量測值，不進 undo）。 */
   noisePrint?: NoisePrint;
   /** AI 分好的章節（不進 undo）。 */
@@ -43,9 +45,9 @@ const LEGACY_KEYS = ["candidates", "decisions", "splits", "pastes", "overlays", 
 export function enrichAnalysis(analysis: Record<string, MediaAnalysisV1>): Record<string, MediaAnalysisV1> {
   const ts = useTranscript.getState();
   const d = useEdits.getState();
-  const cl = useCleanup.getState();
+  const prints = useNoisePrint.getState().byMedia;
   const out: Record<string, MediaAnalysisV1> = { ...analysis };
-  const ids = new Set([analysis, ts.byMedia, d.timelines, d.effects, d.markers, d.sections, cl.byMedia, cl.noisePrint].flatMap((x) => Object.keys(x)));
+  const ids = new Set([analysis, ts.byMedia, d.timelines, d.effects, d.markers, d.sections, d.sounds, prints].flatMap((x) => Object.keys(x)));
   for (const id of ids) {
     const rec: StoredAnalysis = { ...(analysis[id] as StoredAnalysis | undefined) };
     // 還沒開過的檔案 store 裡什麼都沒有：檔案裡原有的照留，不能當成「被清空了」
@@ -66,8 +68,9 @@ export function enrichAnalysis(analysis: Record<string, MediaAnalysisV1>): Recor
     }
     put("markers", d.markers[id]);
     put("sections", d.sections[id]);
-    put("cleanup", cl.byMedia[id]);
-    put("noisePrint", cl.noisePrint[id]);
+    put("sound", d.sounds[id]);
+    if (loaded) delete rec.cleanup;
+    put("noisePrint", prints[id]);
     put("outline", outlineOf(id));
     if (Object.keys(rec).length) out[id] = rec;
     else delete out[id];
@@ -78,15 +81,14 @@ export function enrichAnalysis(analysis: Record<string, MediaAnalysisV1>): Recor
 /** 載入後：analysis 記錄 → store（不記復原）。每一類都先驗過，壞掉的條目略過。 */
 export function restoreEdits(mediaId: string, rec: StoredAnalysis | undefined): void {
   const r = emptyReport();
-  useCleanup.getState().load(mediaId, sanitizeCleanup(rec?.cleanup, r) ?? null);
-  useCleanup.getState().loadNoisePrint(mediaId, sanitizeNoisePrint(rec?.noisePrint, r) ?? null);
+  useNoisePrint.getState().load(mediaId, sanitizeNoisePrint(rec?.noisePrint, r) ?? null);
   useOutline.getState().load(mediaId, storedOutline(rec));
   const effects = sanitizeEffects(rec?.effects, r);
   const legacy = rec?.v1 ?? rec;
   const durationMs = useProject.getState().media.find((m) => m.id === mediaId)?.probe?.duration_ms ?? rec?.transcript?.durationMs ?? 0;
   const timeline =
     sanitizeTimeline(rec?.timeline, r) ?? (legacy && durationMs && hasLegacyEdits(legacy) ? migrate({ ...legacy, effects: sanitizeEffects(legacy.effects, r) }, mediaId, durationMs, rec?.transcript?.words ?? []) : null);
-  useEdits.getState().load(mediaId, { timeline, effects: effects.filter(isRangeEffect), markers: sanitizeMarkers(rec?.markers, r), sections: sanitizeSections(rec?.sections, r) });
+  useEdits.getState().load(mediaId, { timeline, effects: effects.filter(isRangeEffect), markers: sanitizeMarkers(rec?.markers, r), sections: sanitizeSections(rec?.sections, r), sound: savedSound(rec?.sound, rec?.cleanup) });
   // 靜靜地少東西比壞掉更難查，所以要留下痕跡
   if (r.total > 0) console.warn("[project] 專案檔有壞掉的欄位，已略過：", r.dropped);
 }

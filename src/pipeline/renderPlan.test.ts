@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 06:24（台北時間）
+// 最後更新：2026-12-26 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：測試跟著多了章節顏色
+// 修改摘要：跟著新的輸出計畫改
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../api", () => ({ api: {}, errMessage: String }));
@@ -9,7 +9,7 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
 vi.mock("../engine/player", () => ({ heardMs: () => 0, seek: vi.fn(), seekSrc: vi.fn() }));
 
 import type { Transcript } from "../analysis/types";
-import { useCleanup } from "../store/cleanup";
+import { START } from "../sound/spec";
 import { useEdits } from "../store/edits";
 import { useProject } from "../store/project";
 import { useTranscript } from "../store/transcript";
@@ -27,8 +27,7 @@ const ms = (c: { src: number; out: number; len: number }) => [c.src / 48, c.out 
 const media = (id: string, duration_ms: number) => ({ id, name: `${id}.wav`, path: `/${id}.wav`, probe: { duration_ms, audio: { channels: 2 } }, analysis: "ready" });
 
 beforeEach(() => {
-  useEdits.setState({ timelines: {}, effects: {}, markers: {}, sections: {}, past: [], future: [] });
-  useCleanup.setState({ byMedia: {} });
+  useEdits.setState({ timelines: {}, effects: {}, markers: {}, sections: {}, sounds: {}, past: [], future: [] });
   useProject.setState({ activeMediaId: M, media: [media(M, 60_000), media("bgm", 30_000)] as never });
   useTranscript.setState({ byMedia: { [M]: T }, local: {} });
 });
@@ -38,7 +37,8 @@ describe("輸出的混音清單", () => {
     const b = planOf();
     expect(b.plan.clips.map(ms)).toEqual([[0, 0, 60_000]]);
     expect(b.plan).toMatchObject({ channels: 2, target_lufs: -14, format: "wav", out_path: "/o.wav" });
-    expect(b.plan).not.toHaveProperty("cleanup");
+    expect(b.plan.sound).toEqual({ params: [], level: [] });
+    expect(b.plan).not.toHaveProperty("gain_db");
     expect(b.plan).not.toHaveProperty("fx_regions");
   });
 
@@ -64,17 +64,19 @@ describe("輸出的混音清單", () => {
     expect(planOf({ rangeMs: { startMs: 5000, endMs: 5000 } } as never)).toBeNull();
   });
 
-  it("配樂：壓在說話底下、不算主錄音；只輸出配樂那幾條就不修聲", () => {
+  it("配樂：壓在說話底下、不算主錄音；只輸出配樂那幾條就不處理", () => {
     placeMedia("bgm", 0, null);
-    useCleanup.getState().set(M, { rumbleHz: 80, denoiseDb: 0, noiseFloorDb: -50, deessAmount: 0 } as never);
-    const { clips, cleanup } = planOf().plan;
+    useEdits.getState().commit(M, "x", { sound: { ...START, comp: { ...START.comp, on: true }, gainDb: 3 } });
+    const { clips, sound, gain_db } = planOf().plan;
     const bed = clips.find((c) => c.bed)!;
     expect(bed).toMatchObject({ path: "/bgm.wav", gain_db: -18 });
     expect(bed.points).toContainEqual({ ms: 5000, db: -9 });
-    expect(cleanup).toMatchObject({ rumble_hz: 80 });
+    expect([sound.params[3], gain_db]).toEqual([1, 3]);
     const only = planOf({ only: (t) => t.kind !== "main" });
     expect(only.plan.clips).toHaveLength(1);
-    expect(only.plan).not.toHaveProperty("cleanup");
+    expect(only.plan.sound).toEqual({ params: [], level: [] });
+    // 分軌沿用完整混音的總音量
+    expect(planOf({ gainDb: 5 }).plan.gain_db).toBe(5);
   });
 
   it("範圍效果跟著剪完的位置走；太短的列出來", () => {

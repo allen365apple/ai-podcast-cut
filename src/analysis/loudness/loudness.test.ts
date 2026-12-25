@@ -1,10 +1,10 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：測試改用多軌時間軸
+// 修改摘要：跟著逐段平衡的新做法改
 import { describe, expect, it } from "vitest";
 import type { Keep } from "../../tracks/derive";
 import { integratedFromBlocks, integratedLufs } from "./gating";
-import { levelPoints, planGains, type MeasuredUnit } from "./plan";
+import { levelCurve, planGains, type MeasuredUnit } from "./plan";
 import { splitUnits } from "./units";
 
 describe("gating", () => {
@@ -62,13 +62,11 @@ it("跨保留段斷開：前一段的音量不影響下一段", () => {
   expect(planGains([mk(0, 0, -16), mk(1, 1, -24)])[1].gainDb).toBeCloseTo(8, 1);
 });
 
-it("補的量變成片段的音量曲線：從片段開頭算，兩段之間 20 毫秒換過去", () => {
-  const at = levelPoints([
-    { id: 0, keepId: 0, clipId: "a", startMs: 5000, endMs: 8000, gainDb: 2 },
-    { id: 1, keepId: 0, clipId: "a", startMs: 8000, endMs: 9000, gainDb: -1 },
-    { id: 2, keepId: 1, clipId: "b", startMs: 20_000, endMs: 21_000, gainDb: 4 },
-  ]);
-  expect(at({ id: "a", mediaId: "m", inMs: 5000, outMs: 9000, startMs: 0 })).toEqual([{ ms: 0, db: 2 }, { ms: 2990, db: 2 }, { ms: 3010, db: -1 }]);
-  expect(at({ id: "b", mediaId: "m", inMs: 20_000, outMs: 21_000, startMs: 4000 })).toEqual([{ ms: 0, db: 4 }]);
-  expect(at({ id: "z", mediaId: "m", inMs: 0, outMs: 1, startMs: 0 })).toEqual([]);
+it("補的量變成整集的音量曲線：照成品時間排，兩段之間 20 毫秒換過去，一樣大的不用換", () => {
+  const keep = (id: number, src: number, out: number, len: number): Keep => ({ id, clipId: `c${id}`, srcStartMs: src, srcEndMs: src + len, outStartMs: out, outEndMs: out + len });
+  const gain = (id: number, keepId: number, startMs: number, gainDb: number) => ({ id, keepId, startMs, endMs: startMs + 1000, gainDb });
+  // 第二段在錄音裡比較前面
+  const curve = levelCurve([gain(0, 0, 5000, 2), gain(1, 0, 8000, -1), gain(2, 1, 1000, -1), gain(3, 1, 2000, 4)], [keep(0, 5000, 0, 4000), keep(1, 1000, 4000, 2000)]);
+  expect(curve).toEqual([{ ms: 0, db: 2 }, { ms: 2990, db: 2 }, { ms: 3010, db: -1 }, { ms: 4990, db: -1 }, { ms: 5010, db: 4 }]);
+  expect(levelCurve([], [])).toEqual([]);
 });

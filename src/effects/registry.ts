@@ -1,12 +1,10 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-26 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：效果改套在片段上
-import { isCleanupActive } from "../analysis/cleanup";
+// 修改摘要：舊的修聲收掉，由聲音面板取代
 import { needsMedia, needsSelection, needsVoice } from "../commands/guards";
 import type { Command, Enabled } from "../commands/types";
 import { withUndoToast } from "../commands/undoToast";
 import { t } from "../i18n";
-import { useCleanup } from "../store/cleanup";
 import { openDialog } from "../store/dialogs";
 import { useEdits } from "../store/edits";
 import { useProject } from "../store/project";
@@ -57,7 +55,7 @@ export function rangesFor(spec: EffectSpec, ctx: EffectContext): CutRange[] {
 /** 最長的那一段：量測、試聽用它代表。 */
 export const longest = (ranges: readonly CutRange[]): CutRange => ranges.reduce((a, r) => (r.endMs - r.startMs > a.endMs - a.startMs ? r : a));
 
-/** 每一段各做一次，合成一筆。音量是調選到的片段，整檔修聲只有一份，都不用分段。 */
+/** 每一段各做一次，合成一筆。音量是調選到的片段，不用分段。 */
 export function buildFor(spec: EffectSpec, values: ParamValues, ranges: readonly CutRange[], ctx: EffectContext): EffectApplication {
   const first = spec.build(values, longest(ranges), ctx);
   if (first.kind !== "effects" || ranges.length < 2) return first;
@@ -78,22 +76,12 @@ function enabledFor(spec: EffectSpec): () => Enabled {
 export async function applyEffect(app: EffectApplication, mediaId: string, note?: string): Promise<void> {
   const applied = t("已套用：{label}", { label: app.label });
   const text = note ? `${applied} · ${note}` : applied;
-  if (app.kind !== "cleanup") {
-    // 沒有東西要套（例如降噪建議 0 dB）就直說，不要假裝套了
-    if (app.kind === "gain" ? !app.db : !app.effects.length) {
-      toast.info(t("量起來不需要處理"));
-      return;
-    }
-    await withUndoToast(text, () => (app.kind === "gain" ? void gainSelected(app.db) : useEdits.getState().addEffects(mediaId, app.effects, app.label)));
-  } else {
-    const prev = useCleanup.getState().byMedia[mediaId] ?? null;
-    useCleanup.getState().set(mediaId, isCleanupActive(app.spec) ? app.spec : null);
-    useProject.getState().markDirty();
-    toast.undo(text, () => {
-      useCleanup.getState().set(mediaId, prev);
-      useProject.getState().markDirty();
-    });
+  // 沒有東西要套（例如降噪建議 0 dB）就直說，不要假裝套了
+  if (app.kind === "gain" ? !app.db : !app.effects.length) {
+    toast.info(t("量起來不需要處理"));
+    return;
   }
+  await withUndoToast(text, () => (app.kind === "gain" ? void gainSelected(app.db) : useEdits.getState().addEffects(mediaId, app.effects, app.label)));
 }
 
 function applyNow(spec: EffectSpec, values: ReturnType<typeof resolveValues>, note?: string): void {
@@ -126,7 +114,7 @@ function suggestionIsNoop(spec: EffectSpec, sug: Suggestion, values: ReturnType<
   const raw = { ...values };
   for (const [k, v] of Object.entries(sug.values)) if (v != null) raw[k] = v;
   const probe = spec.build(raw, range, ctx);
-  return probe.kind === "effects" ? !probe.effects.length : probe.kind === "gain" && !probe.db;
+  return probe.kind === "effects" ? !probe.effects.length : !probe.db;
 }
 
 export function commandsForSpec(spec: EffectSpec): Command[] {

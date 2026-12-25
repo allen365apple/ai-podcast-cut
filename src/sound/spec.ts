@@ -1,0 +1,139 @@
+// 最後更新：2026-12-26 07:54（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：新增：聲音面板
+// 聲音面板的設定：降噪、壓縮器、EQ、總音量。運算在 src-tauri/sound-dsp，這裡只決定數字。
+
+export interface Band {
+  hz: number;
+  db: number;
+  q: number;
+}
+
+export interface SoundSpec {
+  denoise: {
+    on: boolean;
+    /** 雜音減幾 dB。 */
+    db: number;
+    /** 這以下的低頻切掉（Hz），0 = 不切。 */
+    rumbleHz: number;
+    /** 齒音 0–1。 */
+    deess: number;
+  };
+  comp: {
+    on: boolean;
+    threshold: number;
+    ratio: number;
+    attackMs: number;
+    releaseMs: number;
+  };
+  eq: {
+    on: boolean;
+    /** 低音、中低、中高、高音。頭尾是整片一起抬，中間兩個是鐘形。 */
+    bands: Band[];
+  };
+  /** 總音量；null = 自動開到剛好是目標響度。 */
+  gainDb: number | null;
+}
+
+/** [最小, 最大, 一格]。滑桿、讀檔都照這張表。 */
+export const LIMITS = {
+  denoise: [0, 24, 1],
+  rumble: [0, 160, 5],
+  deess: [0, 1, 0.05],
+  threshold: [-50, 0, 0.5],
+  ratio: [1, 10, 0.5],
+  attack: [1, 50, 1],
+  release: [50, 1000, 10],
+  gain: [-24, 36, 0.1],
+  hz: [20, 20_000, 1],
+  db: [-12, 12, 0.5],
+  q: [0.3, 4, 0.1],
+} as const;
+
+/** 人聲 EQ 的起點：清掉一點悶、加一點清楚。 */
+export const BANDS: readonly Band[] = [
+  { hz: 120, db: 0, q: 0.7 },
+  { hz: 300, db: 0, q: 1 },
+  { hz: 3500, db: 0, q: 0.8 },
+  { hz: 10_000, db: 0, q: 0.7 },
+];
+const VOICE_DB = [0, -2, 2, 1.5];
+
+/** 全部關著；打開哪一塊就從這些數字開始。 */
+export const START: SoundSpec = {
+  denoise: { on: false, db: 10, rumbleHz: 80, deess: 0 },
+  comp: { on: false, threshold: -18, ratio: 3, attackMs: 10, releaseMs: 300 },
+  eq: { on: false, bands: BANDS.map((b, i) => ({ ...b, db: VOICE_DB[i] })) },
+  gainDb: null,
+};
+
+/** 後端聽過一遍的結果（Rust 的 sound::Heard）。 */
+export interface Heard {
+  floor_db: number;
+  voice_db: number;
+  steady_db: number;
+  spread_db: number;
+}
+
+const clamp = (v: number, [lo, hi]: readonly [number, number, number]) => Math.max(lo, Math.min(hi, v));
+const round = (v: number, step: number) => Math.round(v / step) * step;
+
+/** 說話跟底噪差這麼多就聽不到雜音了。 */
+const CLEAN_DB = 50;
+/** 段跟段之間差超過這樣，算忽大忽小。 */
+const UNEVEN_DB = 7;
+
+/** 照錄音的狀況給一組設定。 */
+export function suggest(h: Heard): SoundSpec {
+  const short = CLEAN_DB - (h.voice_db - h.floor_db);
+  return {
+    denoise: { on: true, db: clamp(Math.round(short), [6, 18, 1]), rumbleHz: 80, deess: 0.3 },
+    // 臨界值比平穩的段落低 2 dB；忽大忽小 4:1，平穩 2:1
+    comp: { on: true, threshold: clamp(round(h.steady_db - 2, 0.5), LIMITS.threshold), ratio: h.spread_db > UNEVEN_DB ? 4 : 2, attackMs: 10, releaseMs: 300 },
+    eq: { on: true, bands: START.eq.bands.map((b) => ({ ...b })) },
+    gainDb: null,
+  };
+}
+
+/** 給運算核心的一串數字，順序要跟 src-tauri/sound-dsp/src/params.rs 一樣。 */
+export function packSound(s: SoundSpec): number[] {
+  const { denoise: d, comp: c, eq } = s;
+  return [d.on ? d.rumbleHz : 0, d.on ? d.db : 0, d.on ? d.deess : 0, c.on ? 1 : 0, c.threshold, c.ratio, c.attackMs, c.releaseMs, eq.on ? 1 : 0, ...eq.bands.flatMap((b) => [b.hz, b.db, b.q])];
+}
+
+/** 運算核心的參數個數。 */
+export const PARAM_LEN = 21;
+
+type Loose = { [k: string]: unknown };
+const obj = (v: unknown): Loose => (v && typeof v === "object" && !Array.isArray(v) ? (v as Loose) : {});
+
+/** 專案檔裡的設定：缺的補預設、離譜的夾回範圍。 */
+export function readSound(v: unknown): SoundSpec | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const [d, c, e] = [obj(obj(v).denoise), obj(obj(v).comp), obj(obj(v).eq)];
+  const num = (x: unknown, def: number, range: readonly [number, number, number]) => (typeof x === "number" && Number.isFinite(x) ? clamp(x, range) : def);
+  const bands = Array.isArray(e.bands) ? e.bands : [];
+  const gain = obj(v).gainDb;
+  return {
+    denoise: { on: d.on === true, db: num(d.db, START.denoise.db, LIMITS.denoise), rumbleHz: num(d.rumbleHz, START.denoise.rumbleHz, LIMITS.rumble), deess: num(d.deess, START.denoise.deess, LIMITS.deess) },
+    comp: {
+      on: c.on === true,
+      threshold: num(c.threshold, START.comp.threshold, LIMITS.threshold),
+      ratio: num(c.ratio, START.comp.ratio, LIMITS.ratio),
+      attackMs: num(c.attackMs, START.comp.attackMs, LIMITS.attack),
+      releaseMs: num(c.releaseMs, START.comp.releaseMs, LIMITS.release),
+    },
+    eq: { on: e.on === true, bands: START.eq.bands.map((b, i) => ({ hz: num(obj(bands[i]).hz, b.hz, LIMITS.hz), db: num(obj(bands[i]).db, b.db, LIMITS.db), q: num(obj(bands[i]).q, b.q, LIMITS.q) })) },
+    gainDb: typeof gain === "number" && Number.isFinite(gain) ? clamp(gain, LIMITS.gain) : null,
+  };
+}
+
+/** 專案檔裡的聲音設定；只有舊版「修聲」的，搬過來。 */
+export function savedSound(sound: unknown, cleanup: unknown): SoundSpec | null {
+  const now = readSound(sound);
+  if (now) return now;
+  const c = obj(cleanup);
+  const at = (k: string) => (typeof c[k] === "number" && (c[k] as number) > 0 ? (c[k] as number) : 0);
+  const denoise = { on: true, db: at("denoiseDb"), rumbleHz: at("rumbleHz"), deess: at("deessAmount") };
+  return denoise.db || denoise.rumbleHz || denoise.deess ? readSound({ denoise }) : null;
+}

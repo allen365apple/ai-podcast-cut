@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:02（台北時間）
+// 最後更新：2026-12-26 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：語音模型的列出、選資料夾、可取消的辨識與對齊
+// 修改摘要：加上量響度、聽整集的指令
 //! Tauri command 薄層：`AppState` + 設定 / ffmpeg / 媒體 / 專案 / 開啟路徑。
 use std::path::PathBuf;
 use std::collections::HashMap;
@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use parking_lot::{Mutex, RwLock};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 
 use crate::error::{AppError, AppResult};
@@ -357,7 +357,7 @@ pub async fn pcm_read(app: AppHandle, state: State<'_, AppState>, path: String, 
 // ---------------- 輸出 ----------------
 
 #[tauri::command]
-pub async fn render_start(app: AppHandle, state: State<'_, AppState>, job_id: String, src: String, plan: crate::render::RenderPlan) -> AppResult<()> {
+pub async fn render_start(app: AppHandle, state: State<'_, AppState>, job_id: String, plan: crate::render::RenderPlan) -> AppResult<()> {
     let bins = state.ffmpeg_bins().await?;
     let work_dir = store::app_cache_dir(&app)?.join("render");
     tokio::fs::create_dir_all(&work_dir).await?;
@@ -365,11 +365,51 @@ pub async fn render_start(app: AppHandle, state: State<'_, AppState>, job_id: St
     let flags = state.cancel_flags.clone();
     let app2 = app.clone();
     tauri::async_runtime::spawn(async move {
-        let done = crate::render::run(app2.clone(), bins, src, plan, work_dir, job_id.clone(), flag).await;
+        let done = crate::render::run(app2.clone(), bins, plan, work_dir, job_id.clone(), flag).await;
         flags.lock().remove(&job_id);
         let _ = app2.emit("render-done", done);
     });
     Ok(())
+}
+
+/// 這份錄音安靜時的頻譜，播放時降噪要用；輸出用的是同一份。
+#[tauri::command]
+pub async fn sound_noise(app: AppHandle, state: State<'_, AppState>, path: String, channels: u32) -> AppResult<Vec<f32>> {
+    let file = crate::pcm::ready(&app, state.ffmpeg_bins(), &path).await?;
+    tokio::task::spawn_blocking(move || crate::sound::noise_of(&file, channels.clamp(1, 2) as usize)).await.map_err(|e| AppError::Io(e.to_string()))?
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SoundJob {
+    clips: Vec<crate::timeline::MixClip>,
+    channels: u32,
+    #[serde(default)]
+    sound: crate::sound::SoundPlan,
+}
+
+/// 準備好來源檔，在背景算。
+async fn with_show<T: Send + 'static>(app: &AppHandle, state: &State<'_, AppState>, job: SoundJob, f: impl FnOnce(&crate::sound::Show) -> AppResult<T> + Send + 'static) -> AppResult<T> {
+    let bins = state.ffmpeg_bins().await?;
+    let files = crate::render::prepare(app, &bins, &job.clips).await?;
+    tokio::task::spawn_blocking(move || {
+        let ch = job.channels.clamp(1, 2) as usize;
+        let noise = crate::render::noise_for(&job.clips, &files, ch)?;
+        f(&crate::sound::Show { clips: &job.clips, files: &files, ch, total: crate::timeline::total_frames(&job.clips), sound: &job.sound, noise, voice: None })
+    })
+    .await
+    .map_err(|e| AppError::Io(e.to_string()))?
+}
+
+/// 這組設定要開多大聲才到目標（給了 gain_db 就只回會是多大聲）。
+#[tauri::command]
+pub async fn sound_measure(app: AppHandle, state: State<'_, AppState>, job: SoundJob, target_lufs: f64, true_peak_dbtp: f64, gain_db: Option<f64>) -> AppResult<crate::sound::Fit> {
+    with_show(&app, &state, job, move |s| crate::sound::measure(s, target_lufs, true_peak_dbtp, gain_db)).await
+}
+
+/// 自動調整前先聽一遍：底噪、說話多大聲、忽大忽小的程度。
+#[tauri::command]
+pub async fn sound_listen(app: AppHandle, state: State<'_, AppState>, job: SoundJob) -> AppResult<Option<crate::sound::Heard>> {
+    with_show(&app, &state, job, crate::sound::listen).await
 }
 
 /// 範圍濾波的 A/B 試聽：對來源檔直接切一段，dry / wet 各一份 mp3 放在媒體快取的 fx/ 下。
