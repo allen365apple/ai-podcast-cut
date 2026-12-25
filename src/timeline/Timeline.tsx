@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:44（台北時間）
+// 最後更新：2026-12-26 00:50（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：看整集時不畫比一個像素還窄的色塊，波形不再被蓋成黑的
+// 修改摘要：選取工具下雙擊剪掉的空格也能放回來
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import WaveSurfer from "wavesurfer.js";
 import RegionsPlugin, { type Region } from "wavesurfer.js/dist/plugins/regions.esm.js";
@@ -14,6 +14,7 @@ import { getPlayer, jumpTo } from "../preview/playerRef";
 import { setSkimSource, skimTo, stopSkim } from "../preview/skimPlayer";
 import { usePlayback } from "../store/playback";
 import { useProject } from "../store/project";
+import { cutsOf } from "./selectionActions";
 import { selectSegmentAt } from "./trimActions";
 import { useTimeline } from "../store/timeline";
 import { useT } from "../i18n";
@@ -341,8 +342,15 @@ export default function Timeline(props: TimelineProps) {
       if (regionMap.current.has(r.id)) cb.current.onToggle(r.id);
     });
 
-    // 雙擊空白處：選取兩刀之間那一段（色塊的雙擊由上面的 region 事件處理，不會傳到這裡）
-    ws.on("dblclick", (relX) => void selectSegmentAt(relX * durSec * 1000));
+    // 雙擊：剪掉的空格放回來，其他地方選取兩刀之間那一段。
+    // 選取工具下色塊不接滑鼠（不然拖不出範圍），上面的 region 事件收不到，所以這裡自己找
+    ws.on("dblclick", (relX) => {
+      const ms = relX * durSec * 1000;
+      const id = useProject.getState().activeMediaId;
+      const cut = id ? cutsOf(id).find((c) => c.startMs <= ms && ms < c.endMs) : undefined;
+      if (cut) cb.current.onToggle(cut.id);
+      else selectSegmentAt(ms);
+    });
 
     // store → wavesurfer：縮放（同步套用，wheel 錨定才算得準）與捲動請求
     const safeZoom = (px: number) => {

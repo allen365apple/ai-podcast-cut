@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 00:38（台北時間）
+// 最後更新：2026-12-26 00:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拿掉驗收按鈕
+// 修改摘要：不再提醒沒有章節標記
 import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, FileMusic, FolderOpen, Play, Scissors } from "lucide-react";
 import { api, errMessage, type RenderDone, type RenderProgress } from "../api";
@@ -142,7 +142,8 @@ export default function RenderDialog({
         hasTranscript,
         qc: qc?.summary,
         qcAt: qc?.at,
-      }),
+        // 章節標記已經從介面拿掉，提醒「沒有章節」也沒有地方可以加
+      }).filter((f) => f.id !== "chapters"),
     [candidates, decisions, markers, built, overlays, stems, hasOverlays, hasTranscript, qc],
   );
   const blocked = hasBlocker(findings);

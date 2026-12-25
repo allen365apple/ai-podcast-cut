@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:48（台北時間）
+// 最後更新：2026-12-26 00:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：只留一條與一個數字；沒在播放時不上色
+// 修改摘要：數字沒變就不重繪，暫停時不再空轉
 import { useEffect, useState } from "react";
 import { meterAt, meterFraction, rangeLoudness, SILENCE_LUFS, verdict, type MeterReading } from "../analysis/meter";
 import { useT } from "../i18n";
@@ -11,6 +11,9 @@ import { useTranscript } from "../store/transcript";
 import { getPlayer } from "./playerRef";
 import { subscribeTick, TICK_PRIORITY } from "./ticker";
 
+/** 讀數裡會顯示的部分（小數一位）。 */
+const shown = (r: MeterReading): string => Object.values(r).map((v) => (typeof v === "number" ? v.toFixed(1) : String(v))).join("|");
+
 /**
  * 即時響度表（Audition / Reaper 那條一直在跳的 LUFS 表）。
  *
@@ -20,8 +23,7 @@ import { subscribeTick, TICK_PRIORITY } from "./ticker";
  * **讀的是來源的響度，不是成品的。** 成品還會經過逐段平衡、loudnorm 兩趟與限幅器，
  * 那個數字要等輸出後的驗收 —— 所以標題寫「來源」，不要讓人拿這個去對交件規範。
  *
- * 跟著共用 ticker 走，而且**只在播放時訂閱**：ticker 沒有訂閱者才會停，
- * 長期掛著等於暫停時也一直跑 rAF。
+ * 跟著共用 ticker 走，暫停時移動播放線也會跟著變。
  */
 export default function LoudnessMeter() {
   const t = useT();
@@ -41,7 +43,10 @@ export default function LoudnessMeter() {
     const un = subscribeTick(() => {
       const el = getPlayer();
       if (!el) return;
-      setR(meterAt(local, el.currentTime * 1000));
+      const next = meterAt(local, el.currentTime * 1000);
+      // 畫面上看得到的沒變就不更新。每一幀都給新物件的話，暫停時也一直在重繪，
+      // React 會把「載入好的對話框」這種低優先的工作一直往後推，按了輸出卻永遠不出現。
+      setR((prev) => (prev && shown(prev) === shown(next) ? prev : next));
     }, TICK_PRIORITY.effects + 2);
     return un;
   }, [local]);
