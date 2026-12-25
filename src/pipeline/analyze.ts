@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 00:38（台北時間）
+// 最後更新：2026-12-26 00:49（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：辨識完不再找贅字
+// 修改摘要：逐字稿好了就自動分析章節
 // 分析流程狀態機：probe → [本機波形/響度（waveform.ts，開檔時多半已好）∥ prepare → 本機轉寫] → normalize → 存 store / 專案。
 import { listen } from "@tauri-apps/api/event";
 import { api, errMessage, errKind } from "../api";
@@ -17,6 +17,7 @@ import { toast } from "../ui";
 import { restoreDecisions, type StoredAnalysis } from "./persist";
 import { ensureLocalAnalysis } from "./waveform";
 import { isAbort } from "./retry";
+import { runOutline } from "./outline";
 
 export interface AnalyzeOptions {
   /** 忽略逐字稿快取，重新轉寫。 */
@@ -130,6 +131,8 @@ export async function runAnalyze(mediaId: string, opts: AnalyzeOptions = {}): Pr
 
     useProject.getState().updateMedia(mediaId, { analysis: "ready", error: undefined });
     jobs.upsert({ id: jobId, status: "done", step: t("完成"), pct: 100, message: t("{n} 字", { n: transcript.words.length }), endedAt: Date.now() });
+    // 逐字稿好了就接著分章節；不等它，剪輯可以先開始
+    void runOutline(mediaId, { auto: true });
   } catch (e) {
     if (e instanceof Canceled || isAbort(e) || errKind(e) === "canceled") {
       useProject.getState().updateMedia(mediaId, { analysis: "none" });

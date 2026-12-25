@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 00:38（台北時間）
+// 最後更新：2026-12-26 00:49（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上文字剪輯的翻譯
+// 修改摘要：新增：章節與接順的文字
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -1965,6 +1965,26 @@ const en: Catalog = {
   "選這一句": "Select this sentence",
   "辨識中…": "Transcribing…",
   "人名、產品名、公司名、術語：辨識器聽不出來的那些。下一次辨識才會用到。": "Names, products, companies and terms that speech recognition misses. Used the next time you transcribe.",
+  "AI 正在讀逐字稿": "AI is reading the transcript",
+  "AI 沒有分出章節，再試一次": "The AI returned no chapters. Try again",
+  "重新分析章節": "Analyze chapters again",
+  "還沒有章節": "No chapters yet",
+  "一集大約一分鐘": "About a minute per episode",
+  "分析章節": "Analyze chapters",
+  "收合": "Collapse",
+  "展開": "Expand",
+  "剪掉「{title}」": "Cut “{title}”",
+  "閒聊或試音": "Small talk or mic check",
+  "剪掉整段": "Cut the whole part",
+  "AI 在找接點": "AI is finding the best join",
+  "AI 找不到更好的接點": "The AI found no better join",
+  "這一段剛剛改過，沒有套用": "This cut changed while waiting, so nothing was applied",
+  "原本的接法就很順": "The current join already sounds smooth",
+  "接順了": "Join smoothed",
+  "接順": "Smooth join",
+  "讓 AI 接順": "Let AI smooth this join",
+  "還原接點": "Restore original join",
+  "按一下還原": "Click to restore",
 };
 
 

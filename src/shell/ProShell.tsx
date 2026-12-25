@@ -1,6 +1,9 @@
-// 最後更新：2026-12-26 00:39（台北時間）
+// 最後更新：2026-12-26 00:49（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拿掉右側五個分頁
+// 修改摘要：右側放章節面板
+import { useProject } from "../store/project";
+import { useUi } from "../store/ui";
+import ChaptersPanel from "./ChaptersPanel";
 import MainArea from "./MainArea";
 import SetupBanner from "./SetupBanner";
 import Sidebar from "./Sidebar";
@@ -9,9 +12,12 @@ import Toolbar from "./Toolbar";
 import Workspace from "./Workspace";
 import { useResizable } from "./useResizable";
 
-/** 整個介面：工具列 · [媒體 | 逐字稿] · 播放列與時間軸。 */
+/** 整個介面：工具列 · [媒體 | 逐字稿 | 章節] · 播放列與時間軸。 */
 export default function ProShell() {
+  const hasMedia = useProject((s) => !!s.activeMediaId);
   const sidebar = useResizable({ storageKey: "aicut:sidebarW", initial: 240, min: 180, max: () => window.innerWidth * 0.4, axis: "x" });
+  const chapters = useResizable({ storageKey: "aicut:chaptersW", initial: 340, min: 240, max: () => window.innerWidth * 0.45, axis: "x", invert: true });
+  const showChapters = useUi((s) => s.railOpen) && hasMedia;
 
   return (
     <>
@@ -21,6 +27,12 @@ export default function ProShell() {
         <Sidebar width={sidebar.size} />
         <Splitter axis="x" onPointerDown={sidebar.onPointerDown} />
         <MainArea />
+        {showChapters && (
+          <>
+            <Splitter axis="x" onPointerDown={chapters.onPointerDown} />
+            <ChaptersPanel width={chapters.size} />
+          </>
+        )}
       </div>
       <Workspace variant="pro" />
     </>

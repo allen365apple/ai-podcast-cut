@@ -1,10 +1,11 @@
-// 最後更新：2026-12-26 00:39（台北時間）
+// 最後更新：2026-12-26 00:49（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：剪掉、放回來、雙擊切換都走同一套區間運算
+// 修改摘要：新增：套用與還原接點
 // 時間選取（拖選波形 / 逐字稿 Shift+點）的動作：剪掉、只保留、預聽、清除。
 // 不經 React 樹直接操作 store，讓快捷鍵、浮動動作列、MCP 工具都能共用同一套語意。
 import { effectId, type EffectKind, type FadeShape } from "../analysis/effects";
-import { activeCuts, closeGap, coverage, cutWordIds, planCuts, planRestore, type CutRange, type NewCut } from "../analysis/cuts";
+import { activeCuts, baseOf, closeGap, coverage, cutWordIds, planCuts, planRestore, type CutRange, type NewCut } from "../analysis/cuts";
+import { joinedCut, type JoinPlan } from "../analysis/join";
 import type { Candidate, Transcript } from "../analysis/types";
 import { playRange } from "../preview/playerRef";
 import { useDecisions } from "../store/decisions";
@@ -62,6 +63,18 @@ export function restoreRange(mediaId: string, range: CutRange): boolean {
   const transcript = useTranscript.getState().byMedia[mediaId] ?? null;
   useDecisions.getState().editCuts(mediaId, p.removeIds, p.add.map((r) => toCut(transcript, r)), "放回來");
   return true;
+}
+
+/** 套用 AI 找到的接點（一筆 undo）。旁邊零星刪掉的字不動。 */
+export function applyJoin(mediaId: string, cut: Candidate, plan: JoinPlan): void {
+  const transcript = useTranscript.getState().byMedia[mediaId] ?? null;
+  useDecisions.getState().editCuts(mediaId, [cut.id], [toCut(transcript, joinedCut(cut, plan))], "接順");
+}
+
+/** 回到接順之前的範圍。 */
+export function revertJoin(mediaId: string, cut: Candidate): void {
+  const transcript = useTranscript.getState().byMedia[mediaId] ?? null;
+  useDecisions.getState().editCuts(mediaId, [cut.id], [toCut(transcript, baseOf(cut))], "還原接點");
 }
 
 /** 把目前選取剪掉。沒有選取、或整段都已經剪掉了回 false。 */

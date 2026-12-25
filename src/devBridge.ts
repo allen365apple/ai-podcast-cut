@@ -1,3 +1,6 @@
+// 最後更新：2026-12-26 00:49（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：開放章節大綱給自動化驗收
 // 開發用的自動化橋接：把幾個 store 與播放 API 掛到 window.__aicut，
 // 讓 CDP（WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222）能無視窗驅動與量測 UI 行為。
 //
@@ -34,6 +37,7 @@ import { chunkedSource, setDevStubSource, startCapture } from "./recording/captu
 import { importIntoSelection } from "./commands/clipCommands";
 import { useHighlights } from "./store/highlights";
 import { useShowNotes } from "./store/showNotes";
+import { useOutline } from "./store/outline";
 import { useTranscript } from "./store/transcript";
 import { useProject } from "./store/project";
 import { useTimeline } from "./store/timeline";
@@ -86,6 +90,7 @@ export interface DevBridge {
   importIntoSelection: typeof importIntoSelection;
   highlights: typeof useHighlights;
   showNotes: typeof useShowNotes;
+  outline: typeof useOutline;
   lang: typeof useLang;
   batch: typeof batch;
   lexicon: typeof lexicon;
@@ -181,6 +186,7 @@ export function installDevBridge() {
     importIntoSelection,
     highlights: useHighlights,
     showNotes: useShowNotes,
+    outline: useOutline,
     lang: useLang,
     batch,
     lexicon,

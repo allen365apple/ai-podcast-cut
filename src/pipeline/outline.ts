@@ -1,0 +1,62 @@
+// 最後更新：2026-12-26 00:49（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：新增：請 AI 分析章節
+// 分析章節：把整份逐字稿交給 AI，要回大段與小重點。
+import { api, errMessage } from "../api";
+import { outputLanguageLine } from "../analysis/lang";
+import { normalizeOutline, OUTLINE_SCHEMA, OUTLINE_SYSTEM, outlinePrompt, transcriptKey } from "../analysis/outline";
+import { aiOutputLanguage, t } from "../i18n";
+import { newJobId, useJobs } from "../store/jobs";
+import { useOutline } from "../store/outline";
+import { agentBackend, primaryModel, useSettings } from "../store/settings";
+import { useTranscript } from "../store/transcript";
+import { toast } from "../ui";
+
+/** 一集 90 分鐘實測約一分鐘；慢的模型給足時間，不要讀到一半被砍掉。 */
+const TIMEOUT_MS = 600_000;
+
+const running = new Set<string>();
+
+/** 確定沒有 AI 可以用（沒裝 CLI）。還沒偵測完不算。 */
+function noAi(): boolean {
+  const s = useSettings.getState();
+  const b = agentBackend();
+  if (b === "claude") return s.claude?.installed === false;
+  if (b === "codex") return s.codex?.installed === false;
+  return false;
+}
+
+/**
+ * 分析一次。同一個檔案同時只跑一份；失敗不自動重試，讀完整集是要花使用者額度的。
+ *
+ * `auto` = 逐字稿剛準備好時自己跑的那一次：沒有 AI 就安靜跳過，失敗也只留在面板上。
+ */
+export async function runOutline(mediaId: string, opts: { auto?: boolean } = {}): Promise<void> {
+  const tr = useTranscript.getState().byMedia[mediaId];
+  if (!tr?.sentences.length || running.has(mediaId)) return;
+  if (opts.auto && noAi()) return;
+  running.add(mediaId);
+  const id = newJobId();
+  const { upsert } = useJobs.getState();
+  let canceled = false;
+  upsert({ id, kind: "outline", mediaId, step: t("AI 正在讀逐字稿"), pct: null, status: "running", cancel: () => void ((canceled = true), running.delete(mediaId)) });
+  try {
+    const lang = outputLanguageLine(aiOutputLanguage(tr.language));
+    const raw = await api.claudeStructured(outlinePrompt(tr, lang), OUTLINE_SCHEMA, primaryModel(), OUTLINE_SYSTEM, TIMEOUT_MS, agentBackend());
+    if (canceled) return;
+    const now = useTranscript.getState().byMedia[mediaId];
+    // 等的時候逐字稿被換掉了：句子編號對不上，這份不能用
+    if (!now || transcriptKey(now) !== transcriptKey(tr)) return void upsert({ id, status: "canceled", endedAt: Date.now() });
+    const outline = normalizeOutline(raw, now);
+    if (!outline) throw new Error(t("AI 沒有分出章節，再試一次"));
+    useOutline.getState().set(mediaId, outline);
+    upsert({ id, status: "done", step: t("完成"), pct: 100, endedAt: Date.now() });
+  } catch (e) {
+    if (canceled) return;
+    const error = errMessage(e);
+    upsert({ id, status: "error", step: t("失敗"), error, endedAt: Date.now() });
+    if (!opts.auto) toast.error(error);
+  } finally {
+    if (!canceled) running.delete(mediaId);
+  }
+}

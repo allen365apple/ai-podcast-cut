@@ -1,9 +1,11 @@
-// 最後更新：2026-12-26 00:39（台北時間）
+// 最後更新：2026-12-26 00:49（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拿掉精準修剪與審核選單，雙擊剪除區放回來
+// 修改摘要：剪除區右鍵可以讓 AI 接順；沒有搬移過就不畫成品順序
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArchiveRestore, Flag, Music, Pencil, Play, Scissors, Slice, SquareDashed, Tags, Trash, TrendingDown, TrendingUp, Volume2, Wind, ZoomIn } from "lucide-react";
+import { ArchiveRestore, Flag, Music, Pencil, Play, Scissors, Slice, SquareDashed, Tags, Trash, TrendingDown, TrendingUp, Undo2, Volume2, WandSparkles, Wind, ZoomIn } from "lucide-react";
 import type { AudioEffect } from "../analysis/effects";
+import { joinMeta } from "../analysis/cuts";
+import { joinSpot } from "../analysis/join";
 import { detectBeats, MIN_BEAT_CONFIDENCE } from "../analysis/beats";
 import { activeRanges } from "../analysis/edl/build";
 import { mapSrcToOut } from "../analysis/edl/map";
@@ -16,6 +18,7 @@ import { openSettings } from "../commands/appActions";
 import { selectionMenuItems } from "../commands/menuModel";
 import { useT } from "../i18n";
 import { restoreAnalysis } from "../pipeline/analyze";
+import { runJoin } from "../pipeline/join";
 import { edlFor } from "../pipeline/rules";
 import { ensureLocalAnalysis } from "../pipeline/waveform";
 import { playRange } from "../preview/playerRef";
@@ -37,7 +40,7 @@ import OverviewStrip from "../timeline/OverviewStrip";
 import SelectionBar from "../timeline/SelectionBar";
 import Timeline, { type WaveMenuInfo } from "../timeline/Timeline";
 import WaveContextMenu, { type MenuItem } from "../timeline/WaveContextMenu";
-import { applyCandidateRange, removeEffect, updateEffectRange } from "../timeline/selectionActions";
+import { applyCandidateRange, cutsOf, removeEffect, revertJoin, updateEffectRange } from "../timeline/selectionActions";
 import { bladeAt, removeSeamSplit, seamsOfEdl, setSeamPause, type SeamInfo } from "../timeline/trimActions";
 import { toast, uiPrompt } from "../ui";
 import Splitter from "./Splitter";
@@ -181,6 +184,12 @@ export default function Workspace({ variant }: { variant: UiMode }) {
     }
   }, [active?.id, active?.analysis]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /** 這段剪除有沒有「怎麼接」的問題：只刪幾個字、剪在頭尾的沒有。 */
+  const joinable = (c: Candidate) => {
+    const tr = mediaId ? useTranscript.getState().byMedia[mediaId] : null;
+    return !!tr && !!mediaId && !!joinSpot(tr, cutsOf(mediaId), c);
+  };
+
   /** 右鍵選單內容：依游標下是候選 / 效果 / 有無選取決定。 */
   const menuItems = (info: WaveMenuInfo): MenuItem[] => {
     const dur = active?.probe?.duration_ms ?? 0;
@@ -188,6 +197,11 @@ export default function Workspace({ variant }: { variant: UiMode }) {
     if (c && mediaId) {
       return [
         { label: t("聽接起來的樣子"), icon: Play, onClick: () => playRange(c.startMs - 2000, c.endMs + 2000, { skip: true }) },
+        ...(joinMeta(c)
+          ? [{ label: t("還原接點"), icon: Undo2, onClick: () => revertJoin(mediaId, c) }]
+          : joinable(c)
+            ? [{ label: t("讓 AI 接順"), icon: WandSparkles, onClick: () => void runJoin(mediaId, c.id) }]
+            : []),
         { label: t("放回來"), icon: ArchiveRestore, shortcut: "R", onClick: () => putBack(c.id) },
         { label: t("選取這段範圍"), icon: SquareDashed, onClick: () => setSelection({ startMs: c.startMs, endMs: c.endMs }) },
       ];
@@ -410,7 +424,8 @@ export default function Workspace({ variant }: { variant: UiMode }) {
         {markerMenu && <WaveContextMenu x={markerMenu.x} y={markerMenu.y} items={markerMenuItems(markerMenu.marker)} onClose={() => setMarkerMenu(null)} />}
         {overlayMenu && <WaveContextMenu x={overlayMenu.x} y={overlayMenu.y} items={overlayMenuItems(overlayMenu.o)} onClose={() => setOverlayMenu(null)} />}
       </div>
-      <ArrangementStrip mediaId={mediaId} />
+      {/* 只有貼上或搬過段落才需要看成品順序；單純剪掉的，波形上的空格就看得到 */}
+      {pastes.length > 0 && <ArrangementStrip mediaId={mediaId} />}
       <OverviewStrip mediaId={mediaId} durationMs={durationMs} />
       {simple && <Splitter axis="y" onPointerDown={timeline.onPointerDown} />}
     </>

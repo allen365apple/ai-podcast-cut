@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 00:39（台北時間）
+// 最後更新：2026-12-26 00:49（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：「分析」改叫語音辨識
+// 修改摘要：多了分析章節與接順兩種工作的名稱
 import { AudioLines, Check, ListX, Music, Plus, ScanText, Trash, TriangleAlert, X } from "lucide-react";
 import Icon from "../ui/Icon";
 import { IconButton, Spinner } from "../ui/index";
@@ -53,6 +53,8 @@ const KIND_LABEL: Record<JobKind, string> = {
   merge: "合併",
   align: "對齊",
   record: "錄音",
+  outline: "分析章節",
+  join: "接順",
 };
 
 export default function Sidebar({ width }: { width: number }) {

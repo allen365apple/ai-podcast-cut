@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 00:38（台北時間）
+// 最後更新：2026-12-26 00:49（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增「放回來」，語音辨識與片頭片尾換到合適的選單
+// 修改摘要：側欄開關改成章節面板
 import {
   ArchiveRestore,
   ArrowLeftToLine,
@@ -389,7 +389,7 @@ export const CORE_COMMANDS: Command[] = [
     enabled: () => OK,
     run: () => useUi.getState().toggleTab(x.id),
   })),
-  { id: "view.railToggle", title: "收合側欄", group: "view", section: "側欄", icon: ChevronsRight, checked: () => !useUi.getState().railOpen, enabled: () => OK, run: () => useUi.getState().setRailOpen(!useUi.getState().railOpen) },
+  { id: "view.railToggle", title: "章節", group: "view", section: "側欄", icon: ListTree, checked: () => useUi.getState().railOpen, enabled: () => OK, run: () => useUi.getState().setRailOpen(!useUi.getState().railOpen) },
   {
     id: "view.mode.toggle",
     title: "切換簡易 / 專業模式",

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 00:39（台北時間）
+// 最後更新：2026-12-26 00:49（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拿掉分析、判讀、自動剪
+// 修改摘要：加上章節面板的開關
 import { commandLabel } from "../commands/menuModel";
 import { command, runCommand, useCommandTick } from "../commands/registry";
 import { formatShortcut } from "../commands/shortcut";
@@ -53,7 +53,7 @@ export default function Toolbar() {
         title={tipOf(c)}
         data-cmd={id}
         onClick={() => void runCommand(id, "toolbar")}
-        className={`${BOX} ${ok ? "" : "opacity-35"} ${primary ? "bg-accent text-on-accent hover:bg-accent/90" : "text-fg/65 hover:bg-fg/10 hover:text-fg"}`}
+        className={`${BOX} ${ok ? "" : "opacity-35"} ${primary ? "bg-accent text-on-accent hover:bg-accent/90" : "text-fg/65 hover:bg-fg/10 hover:text-fg"} ${ok && c.checked?.() ? "bg-fg/10" : ""}`}
       >
         <Icon icon={c.icon} size={18} />
         {c.badge?.() && <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-warning" aria-hidden />}
@@ -71,6 +71,7 @@ export default function Toolbar() {
         </span>
       ))}
       <span className="ml-auto flex items-center gap-1.5">
+        {button("view.railToggle")}
         {button("view.webWindow")}
         <ModelMenu side="bottom" onOpenSettings={() => openSettings(null)} />
         {button("file.export", true)}

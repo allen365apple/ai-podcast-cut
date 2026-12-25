@@ -1,6 +1,9 @@
+// 最後更新：2026-12-26 00:49（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：多了分析章節與接順兩種工作
 import { create } from "zustand";
 
-export type JobKind = "prepare" | "waveform" | "analyze" | "judge" | "render" | "separate" | "verify" | "music" | "convert" | "merge" | "align" | "record";
+export type JobKind = "prepare" | "waveform" | "analyze" | "judge" | "render" | "separate" | "verify" | "music" | "convert" | "merge" | "align" | "record" | "outline" | "join";
 /** 分析 job 的穩定階段（UI 的 4 步小清單靠它，不比對 step 字串）。 */
 export type JobPhase = "prepare" | "transcribe" | "normalize" | "rules";
 export type JobStatus = "queued" | "running" | "done" | "error" | "canceled";
