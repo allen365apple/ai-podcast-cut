@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:54（台北時間）
+// 最後更新：2026-12-26 08:01（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上聲音面板的文字
+// 修改摘要：沒調過聲音的節目，播放也跟輸出一樣大聲；響度固定在面板最下面
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -1927,7 +1927,7 @@ const en: Catalog = {
   "這一側沒有東西可以剪": "Nothing to cut on this side",
   "這裡切不了": "Cannot split here",
   "這集的口頭禪": "Filler words in this episode",
-  "選取範圍": "Selection",
+  "選取範圍原本跟整集差": "Selection vs. the whole recording, before leveling",
   "選取（S）—— 拖曳選一段": "Select (S) — drag a range",
   "選單": "Menu",
   "還沒分析": "Not analyzed yet",
@@ -2154,7 +2154,7 @@ const en: Catalog = {
   "自動開到目標響度": "Follow the target loudness",
   "逐段平衡": "Leveling",
   "拖曳可以移動\n拖到左右兩邊就停在那裡": "Drag to move\nDrop at the left or right edge to dock",
-  "全部拿掉，回到原本的聲音": "Remove everything, back to the original sound",
+  "全部關掉，增益回到自動": "Turn everything off, gain back to automatic",
   "聽一遍整集，自動設好降噪、壓縮器、EQ 和響度": "Listens to the episode and sets noise reduction, compressor, EQ and loudness",
   "自動調整": "Auto-adjust",
   "比較": "Compare",

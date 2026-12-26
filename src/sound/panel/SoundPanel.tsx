@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:54（台北時間）
+// 最後更新：2026-12-26 08:01（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：聲音面板
+// 修改摘要：沒調過聲音的節目，播放也跟輸出一樣大聲；響度固定在面板最下面
 import { useEffect, type PointerEvent } from "react";
 import { GripVertical, RotateCcw, WandSparkles, X } from "lucide-react";
 import { useT } from "../../i18n";
@@ -58,13 +58,15 @@ function drag(e: PointerEvent<HTMLElement>): void {
   window.addEventListener("pointercancel", up);
 }
 
+/** 面板的寬度，停在哪一邊都一樣寬。 */
+export const useSoundWidth = () => useResizable({ storageKey: "aicut:soundW", initial: 320, min: 288, max: 460, axis: "x", invert: useSoundPanel((s) => s.dock) !== "left" });
+
 /** 聲音面板。放在畫面最右邊，也可以拖成浮動的、或停到左邊。 */
-export default function SoundPanel({ at }: { at: Dock }) {
+export default function SoundPanel({ at, size }: { at: Dock; size: ReturnType<typeof useResizable> }) {
   const t = useT();
   const open = useSoundPanel((s) => s.open && s.dock === at);
   const { x, y, drop } = useSoundPanel();
   const mediaId = useProject((s) => s.activeMediaId);
-  const size = useResizable({ storageKey: "aicut:soundW", initial: 320, min: 288, max: 460, axis: "x", invert: at === "right" });
   const room = at === "right" && open && mediaId ? size.size : 0;
   useEffect(() => {
     if (!room) return;
@@ -121,7 +123,7 @@ function Panel({ mediaId }: { mediaId: string }) {
           <Icon icon={GripVertical} size={14} className="text-fg/35" />
           <span className="text-[13px] font-medium text-fg/80">{t("聲音")}</span>
         </span>
-        <IconButton icon={RotateCcw} label={t("全部拿掉，回到原本的聲音")} iconSize={14} disabled={!saved} onClick={clearSound} />
+        <IconButton icon={RotateCcw} label={t("全部關掉，增益回到自動")} iconSize={14} disabled={!saved} onClick={clearSound} />
         <IconButton icon={X} label={t("關閉")} iconSize={15} onClick={() => useSoundPanel.getState().toggle()} />
       </header>
       <div className="flex shrink-0 items-center gap-2 px-3 pb-2.5">
@@ -146,7 +148,7 @@ function Panel({ mediaId }: { mediaId: string }) {
           {t("聲音處理載不進來，請重新整理頁面")}
         </p>
       )}
-      <div className={`min-h-0 flex-1 overflow-y-auto pb-2 transition-opacity ${dry ? "opacity-50" : ""}`}>
+      <div className={`min-h-0 overflow-y-auto transition-opacity ${dry ? "opacity-50" : ""}`}>
         <Module id="denoise" title={t("降噪")} on={denoise.on} onToggle={toggle("denoise", "降噪")}>
           <Row label={t("雜音")} tip={t("冷氣、電扇、底噪壓低多少")} value={denoise.db} range={LIMITS.denoise} unit="dB" home={START.denoise.db} onChange={(db) => tuneDenoise("雜音", { db })} />
           <Row label={t("低頻")} tip={t("這個頻率以下的隆隆聲切掉\n0 是不切")} value={denoise.rumbleHz} range={LIMITS.rumble} unit="Hz" home={START.denoise.rumbleHz} onChange={(rumbleHz) => tuneDenoise("低頻", { rumbleHz })} />
@@ -166,6 +168,9 @@ function Panel({ mediaId }: { mediaId: string }) {
         <Module id="eq" title="EQ" on={eq.on} onToggle={toggle("eq", "EQ")}>
           <EqGraph spec={spec} />
         </Module>
+      </div>
+      {/* 輸出前一定要看的就是這塊：視窗矮的時候捲上面的，它留在原地 */}
+      <div className={`shrink-0 pb-1.5 transition-opacity ${dry ? "opacity-50" : ""}`}>
         <Module id="loudness" title={t("響度")} on side={<Leveling />}>
           <Loudness mediaId={mediaId} />
         </Module>

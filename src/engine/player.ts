@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:54（台北時間）
+// 最後更新：2026-12-26 08:09（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：播放時即時處理聲音，換設定不中斷
+// 修改摘要：從中間開始播也跟整集輸出一樣
 // 播放器：直接播時間軸上的片段，剪完馬上聽得到。畫面、快捷鍵都從這裡控制播放。
 //
 // 主執行緒把接下來半秒混好送給音訊執行緒（worklet.ts），它照順序放、回報放到哪裡。
@@ -19,7 +19,7 @@ import { toOut } from "../tracks/derive";
 import { durationOf, type Timeline } from "../tracks/model";
 import { remap } from "../tracks/ops";
 import { installSound, rackFor } from "../sound/live";
-import { Rack, WARM, type RackSettings, type Reading } from "../sound/rack";
+import { feedFrom, Rack, type RackSettings, type Reading } from "../sound/rack";
 import { toast } from "../ui";
 import { BLOCK, Feeder } from "./feed";
 import { mixFor } from "./input";
@@ -151,7 +151,7 @@ function pump(type: "push" | "restart"): void {
 
 /** 把成品 from 之後幾秒會用到的聲音先讀進來；聲音處理要暖身，前面也要一點。 */
 function warm(at: number, rate = 1): void {
-  const from = Math.max(0, at - WARM);
+  const from = feedFrom(at);
   const to = at + PRELOAD_MS * FRAMES_PER_MS * Math.max(1, rate);
   for (const c of clips) {
     if (c.out >= to) break;

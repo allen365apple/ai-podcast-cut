@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:54（台北時間）
+// 最後更新：2026-12-26 08:09（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：聲音面板
+// 修改摘要：從中間開始播也跟整集輸出一樣
 // 用的是真的 sound.wasm，也順便確認它是從現在的原始碼編的。
 // @ts-expect-error 沒有裝 node 的型別，只有這個測試要讀檔
 import { readFileSync } from "node:fs";
@@ -66,8 +66,9 @@ describe("播放時的聲音處理", () => {
   });
 
   it("從中間開始播，跟從頭播到那裡是同一個聲音", () => {
-    const [all, mid] = [play([clip("m"), clip("bgm", true)], full, 0), play([clip("m"), clip("bgm", true)], full, SR * 3)];
-    expect(db(mid.l.length, (i) => mid.l[i] - all.l[SR * 3 + i])).toBeLessThan(db(mid.l.length, (i) => mid.l[i]) - 40);
+    const from = SR * 3 + 7;
+    const [all, mid] = [play([clip("m"), clip("bgm", true)], full, 0), play([clip("m"), clip("bgm", true)], full, from)];
+    expect(db(mid.l.length, (i) => mid.l[i] - all.l[from + i])).toBeLessThan(db(mid.l.length, (i) => mid.l[i]) - 90);
     // 逐段音量、壓縮器真的有作用，峰值也守住
     expect(all.l.reduce((a, v) => Math.max(a, Math.abs(v)), 0)).toBeLessThan(0.8);
     expect(db(SR, (i) => all.l[SR + i] - at("m", SR + i))).toBeGreaterThan(-40);

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:54（台北時間）
+// 最後更新：2026-12-26 08:01（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：聲音面板
+// 修改摘要：沒調過聲音的節目，播放也跟輸出一樣大聲；響度固定在面板最下面
 // 聲音設定 → 播放器與後端要的數字。設定變了就重量一次響度，總音量才會一直對著目標。
 import { api, errMessage, type SoundJob, type SoundPlan } from "../api";
 import { TRUE_PEAK_DBTP } from "../analysis/loudness/compliance";
@@ -14,11 +14,12 @@ import { useTranscript } from "../store/transcript";
 import { derivedOf } from "../tracks/current";
 import type { Derived } from "../tracks/derive";
 import { coreReady, loadCore, type LevelPoint, type RackSettings } from "./rack";
-import { packSound, type SoundSpec } from "./spec";
+import { packSound, START, type SoundSpec } from "./spec";
 
 const active = () => useProject.getState().activeMediaId;
-const specOf = (id: string): SoundSpec | null => useEdits.getState().sounds[id] ?? null;
-/** 沒動過聲音的節目不限幅：聽到什麼就是什麼。 */
+/** 沒動過聲音的節目也照輸出的樣子播：逐段平衡、對準目標響度。 */
+const specOf = (id: string): SoundSpec => useEdits.getState().sounds[id] ?? START;
+/** 聽原音時不限幅。 */
 const OPEN = 60;
 export const defaultTarget = -16;
 export const targetOf = () => useProject.getState().targetLufs || defaultTarget;
@@ -42,8 +43,7 @@ export function levelOf(mediaId: string): LevelPoint[] {
 }
 
 function planOf(mediaId: string): SoundPlan {
-  const spec = specOf(mediaId);
-  return { params: spec ? packSound(spec) : [], level: spec && useProject.getState().leveling ? levelOf(mediaId) : [] };
+  return { params: packSound(specOf(mediaId)), level: useProject.getState().leveling ? levelOf(mediaId) : [] };
 }
 
 export const jobOf = (mediaId: string, sound: SoundPlan = planOf(mediaId)): SoundJob => ({ clips: mixFor(mediaId), channels: channelsOf(mediaId), sound });
@@ -72,10 +72,10 @@ function noiseOf(mediaId: string): readonly number[] {
   return [];
 }
 
-/** 播放器該怎麼處理聲音；照原音播回 null。 */
+/** 播放器該怎麼處理聲音；處理程式還沒載好回 null，先照原音播。 */
 export function rackFor(mediaId: string): RackSettings | null {
+  if (!coreReady()) return null;
   const spec = specOf(mediaId);
-  if (!spec || !coreReady()) return null;
   const channels = channelsOf(mediaId);
   // 處理前：還是走同一條路，切換的時候才接得起來，響度計也看得到
   if (useSound.getState().dry) return { params: [], noise: [], gainDb: 0, ceilingDb: OPEN, channels, level: [] };
@@ -99,15 +99,14 @@ export function measureSoon(wait: number): void {
 async function measureNow(): Promise<void> {
   const id = active();
   if (!id || !useProject.getState().media.find((m) => m.id === id)?.probe) return;
-  const spec = specOf(id);
   const job = jobOf(id);
-  const ask = [job, targetOf(), spec ? spec.gainDb : 0] as const;
+  const ask = [job, targetOf(), specOf(id).gainDb] as const;
   const key = `${id}${JSON.stringify(ask)}`;
   if (key === measured) return;
   const mine = ++round;
   useSound.setState({ measuring: true });
   try {
-    const fit = job.clips.length ? await api.soundMeasure(job, ask[1], spec ? TRUE_PEAK_DBTP : OPEN, ask[2]) : null;
+    const fit = job.clips.length ? await api.soundMeasure(job, ask[1], TRUE_PEAK_DBTP, ask[2]) : null;
     if (mine !== round) return;
     measured = key;
     useSound.setState((s) => {
@@ -143,6 +142,7 @@ export function installSound(retune: () => void): () => void {
       if (s.timelines[id] !== p.timelines[id]) measureSoon(1500);
     }),
     useProject.subscribe((s, p) => {
+      if (s.activeMediaId !== p.activeMediaId) useSound.setState({ dry: false });
       if (s.activeMediaId !== p.activeMediaId || s.media !== p.media) measureSoon(300);
       if (s.leveling !== p.leveling) retune();
       if (s.leveling !== p.leveling || s.targetLufs !== p.targetLufs) measureSoon(100);

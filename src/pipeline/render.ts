@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:54（台北時間）
+// 最後更新：2026-12-26 08:01（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：輸出帶上聲音設定
+// 修改摘要：沒調過聲音的節目，播放也跟輸出一樣大聲；響度固定在面板最下面
 // 輸出：時間軸 → 混音清單 → Rust（混音、聲音處理、響度、編碼）；進度與完成由事件回報。
 import { listen } from "@tauri-apps/api/event";
 import type { CutRange } from "../analysis/cuts";
@@ -110,7 +110,7 @@ export function buildRenderPlan(mediaId: string, opts: RenderOptions): BuiltPlan
   const fx = fxRegionsToOut(effects, sliceKeeps(d.keeps, from, to));
   const spec = useEdits.getState().sounds[mediaId] ?? null;
   // 手動調過總音量就照他的；試聽要跟現在聽到的一樣大聲
-  const gain = opts.gainDb ?? spec?.gainDb ?? (opts.preview && spec ? useSound.getState().fits[mediaId]?.gain_db : null);
+  const gain = opts.gainDb ?? spec?.gainDb ?? (opts.preview ? useSound.getState().fits[mediaId]?.gain_db : null);
 
   return {
     plan: {

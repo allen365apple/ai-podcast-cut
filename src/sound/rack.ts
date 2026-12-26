@@ -1,10 +1,10 @@
-// 最後更新：2026-12-26 07:54（台北時間）
+// 最後更新：2026-12-26 08:09（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：聲音面板
+// 修改摘要：從中間開始播也跟整集輸出一樣
 // 播放時的聲音處理：把 sound.wasm（跟輸出同一份程式）接在混音後面、變速前面。
 //
 // 處理過的聲音會晚一點點出來，而且壓縮器要先聽一小段才穩。所以每次開始都從前面
-// WARM 開始餵，丟掉那一段；拿到的第一格就是要播的那一格。
+// 一點五秒開始餵，丟掉那一段；拿到的第一格就是要播的那一格。
 import type { Mixed } from "../engine/render";
 import { PARAM_LEN } from "./spec";
 import wasmUrl from "./sound.wasm?url";
@@ -23,8 +23,10 @@ interface Core {
 }
 
 const SR = 48_000;
-/** 開始前先餵多久。 */
-export const WARM = SR * 1.5;
+/** 降噪一段一段地看，一段這麼長。 */
+const FRAME = 1024;
+/** 要從第 start 格播，得從哪裡開始餵。切在同樣的地方，從哪裡播都跟整集輸出的一樣。 */
+export const feedFrom = (start: number): number => Math.max(0, Math.floor((start - SR * 1.5) / FRAME) * FRAME);
 /** 一次處理多少；讀數也是這麼密（10 毫秒一筆）。 */
 const PIECE = 480;
 const BINS = 513;
@@ -119,7 +121,7 @@ export class Rack {
       c.snd_level(this.h, at.pts, s.level.length);
     }
     this.late = c.snd_latency(this.h);
-    this.fed = Math.max(0, start - WARM);
+    this.fed = feedFrom(start);
     this.skip = start - this.fed + this.late;
   }
 

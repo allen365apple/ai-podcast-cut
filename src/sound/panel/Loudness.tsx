@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:54（台北時間）
+// 最後更新：2026-12-26 08:01（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：聲音面板
+// 修改摘要：沒調過聲音的節目，播放也跟輸出一樣大聲；響度固定在面板最下面
 import { useRef } from "react";
 import { LOUDNESS_TARGETS } from "../../analysis/exportPresets";
 import { SILENCE_LUFS } from "../../analysis/meter";
@@ -11,7 +11,7 @@ import { useProject } from "../../store/project";
 import { useSound } from "../../store/sound";
 import { Select, Slider, Spinner, Switch } from "../../ui/index";
 import { targetOf } from "../live";
-import { LIMITS } from "../spec";
+import { LIMITS, START } from "../spec";
 import { regrab, tune } from "../tune";
 import { NumberBox, signed, useFrame } from "./controls";
 
@@ -23,7 +23,7 @@ const CLOSE = 1;
 /** 整集多大聲、現在多大聲，跟目標差多少。 */
 export default function Loudness({ mediaId }: { mediaId: string }) {
   const t = useT();
-  const spec = useEdits((s) => s.sounds[mediaId] ?? null);
+  const spec = useEdits((s) => s.sounds[mediaId] ?? START);
   const fit = useSound((s) => s.fits[mediaId]);
   const measuring = useSound((s) => s.measuring);
   const setTargetLufs = useProject((s) => s.setTargetLufs);
@@ -50,8 +50,8 @@ export default function Loudness({ mediaId }: { mediaId: string }) {
 
   const known = fit && fit.lufs > SILENCE_LUFS;
   const off = known ? fit.lufs - target : 0;
-  const gain = spec?.gainDb ?? (spec ? fit?.gain_db ?? 0 : 0);
-  const auto = !!spec && spec.gainDb === null;
+  const gain = spec.gainDb ?? fit?.gain_db ?? 0;
+  const auto = spec.gainDb === null;
   const setGain = (gainDb: number | null) => tune("增益", (s) => ({ ...s, gainDb }));
 
   return (
