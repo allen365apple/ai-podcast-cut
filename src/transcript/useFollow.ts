@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 04:19（台北時間）
+// 最後更新：2026-12-28 04:41（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：看的是正在唸的那一句，不是整段；停著時跳到看不到的地方也會帶過去
+// 修改摘要：點完字半秒內畫面不動，連點的第二下才不會落在別的字上
 import { useEffect, useRef, useState } from "react";
 import { usePlayback } from "../store/playback";
 import { catchUp, followMove, FREE, grab, type Hold, type Seen } from "./follow";
@@ -13,6 +13,9 @@ function seenIn(box: HTMLElement | null, key: string): Seen {
   if (row.bottom <= b.top || row.top >= b.bottom) return "out";
   return row.top >= b.top && row.bottom <= b.bottom ? "full" : "part";
 }
+
+/** 點完字之後多久內畫面不動：夠按下連點的第二下。 */
+const QUIET_MS = 500;
 
 /**
  * 逐字稿跟著播放走。
@@ -41,6 +44,7 @@ export function useFollow(
   const jumps = usePlayback((s) => s.jumps);
   const hold = useRef<Hold>(FREE);
   const last = useRef({ key: null as string | null, playing, jumps });
+  const quietAt = useRef(-Infinity);
   const [away, setAway] = useState(false);
   const set = (h: Hold) => {
     hold.current = h;
@@ -55,8 +59,12 @@ export function useFollow(
     if (jumped || playing !== was.playing) set(FREE);
     // 跳到同一句、或跳到沒有人講話的地方也要帶過去：他可能已經捲到別處了
     const key = active ?? (jumped ? opts.nowKey() : null);
-    if (!key || (key === was.key && !jumped) || mode === "off" || opts.dragging() || (jumped && opts.quietJump.current === jumps)) return;
+    if (!key || (key === was.key && !jumped) || mode === "off" || opts.dragging()) return;
+    if (jumped) quietAt.current = opts.quietJump.current === jumps ? performance.now() : -Infinity;
+    if (jumped && opts.quietJump.current === jumps) return;
     const seen = seenIn(v.scrollRef.current, key);
+    // 點在一句的開頭，聲音馬上就跨進那一句；連點的第二下還沒按，畫面不能在這時候跑掉
+    if (!jumped && seen !== "out" && performance.now() - quietAt.current < QUIET_MS) return;
     if (!playing) {
       // 停著的時候已經看得到就不要動 —— 點一個字整頁就跳走的話，連點的第二下會落在別的字上。
       if (seen === "out") v.scrollTo(key, { block: "center" });

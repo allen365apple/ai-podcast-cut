@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 04:19（台北時間）
+// 最後更新：2026-12-28 04:41（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：跳到還沒量過高度的地方，到了之後再對準一次
+// 修改摘要：要帶過去的那一段已經在畫面附近時，照真正的位置走，不會閃一下
 // windowFor 的 React 外殼：量視窗、量列高、跟著捲動更新。
 //
 // 列高用 key（不是索引）記，篩選讓清單重排時量過的高度才不會錯位。
@@ -92,20 +92,23 @@ export function useVirtual(keys: string[], estimate: number, overscan = 6): Virt
 
   // 沒量過的列是用平均高度估的，跳得遠會差上幾百 px：到了那裡、量到真的高度之後再對準。
   const aim = useRef(0);
+  const aimAt = useCallback((key: string, part: number) => {
+    const box = scrollRef.current;
+    const el = els.current.get(key);
+    if (!box || !el) return false;
+    const off = el.getBoundingClientRect().top - box.getBoundingClientRect().top - (box.clientHeight - el.offsetHeight) / part;
+    if (Math.abs(off) > 1) box.scrollTop += off;
+    return true;
+  }, []);
   const settle = useCallback((key: string, part: number) => {
     cancelAnimationFrame(aim.current);
     let left = 6;
     const step = () => {
-      const box = scrollRef.current;
-      const el = els.current.get(key);
-      if (box && el) {
-        const off = el.getBoundingClientRect().top - box.getBoundingClientRect().top - (box.clientHeight - el.offsetHeight) / part;
-        if (Math.abs(off) > 1) box.scrollTop += off;
-      }
+      aimAt(key, part);
       if (--left > 0) aim.current = requestAnimationFrame(step);
     };
     aim.current = requestAnimationFrame(step);
-  }, []);
+  }, [aimAt]);
   useEffect(() => () => cancelAnimationFrame(aim.current), []);
 
   const scrollToKey = useCallback(
@@ -120,7 +123,8 @@ export function useVirtual(keys: string[], estimate: number, overscan = 6): Virt
       const height = h(idx);
       if (opts?.block === "center" || opts?.block === "page") {
         const part = opts.block === "page" ? 5 : 2;
-        el.scrollTop = Math.max(0, top - (el.clientHeight - height) / part);
+        // 已經在畫面附近就照它真正的位置走；用估的會先跳錯地方再修回來，看起來閃一下
+        if (!aimAt(key, part)) el.scrollTop = Math.max(0, top - (el.clientHeight - height) / part);
         settle(key, part);
         return;
       }
@@ -128,7 +132,7 @@ export function useVirtual(keys: string[], estimate: number, overscan = 6): Virt
       if (top >= el.scrollTop && top + height <= el.scrollTop + el.clientHeight) return;
       el.scrollTop = top < el.scrollTop ? top : top + height - el.clientHeight;
     },
-    [keys, est, settle],
+    [keys, est, aimAt, settle],
   );
 
   // keys 變短（篩選）之後捲動位置可能懸空，拉回範圍內
