@@ -1,4 +1,4 @@
-// 最後更新：2026-12-28 04:12（台北時間）
+// 最後更新：2026-12-28 04:32（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：新增：把短句併成段落、把剪掉的字收成一段一段
 // 逐字稿的排版資料。純函式，不碰 DOM。
@@ -69,6 +69,16 @@ export function cutRuns(words: readonly Word[], cut: ReadonlySet<number>): CutRu
     } else out.push({ from: id, to: id, startMs: w.startMs, endMs: w.endMs });
   }
   return out;
+}
+
+/** 點開的那一串還開著嗎：放回來一部分之後剩下的照樣開著；又多剪了別的字就收起來，不然剛刪的字會攤在那裡。 */
+export const stillOpen = (r: CutRun, opened: { from: number; to: number } | null): boolean => !!opened && r.from >= opened.from && r.to <= opened.to;
+
+/** 停著的時候游標在第幾個字前面：剪掉的字跳過，落在停頓裡就是下一個字。後面沒有字了回 -1。 */
+export function caretAt(words: readonly Word[], idx: number, ms: number, cut: ReadonlySet<number>): number {
+  let i = idx < 0 ? 0 : words[idx].endMs <= ms ? idx + 1 : idx;
+  while (i < words.length && cut.has(words[i].id)) i++;
+  return i < words.length ? i : -1;
 }
 
 /** 選到的字：一半以上在範圍裡，跟「剪掉哪些字」同一個標準，反白的就是會剪掉的。 */

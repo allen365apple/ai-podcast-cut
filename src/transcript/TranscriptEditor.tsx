@@ -1,7 +1,7 @@
-// 最後更新：2026-12-28 04:13（台北時間）
+// 最後更新：2026-12-28 04:32（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：改得像在編輯文件：短句併成段落、按住拖過去選字、剪掉的字收成記號
-import { Fragment, memo, useCallback, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, LocateFixed } from "lucide-react";
 import type { Transcript } from "../analysis/types";
 import { t, useLang } from "../i18n";
@@ -9,7 +9,7 @@ import { usePlayback } from "../store/playback";
 import { wordIndexAt } from "../store/transcript";
 import { formatMs } from "../time";
 import { toOut, type Derived } from "../tracks/derive";
-import { cutRuns, paragraphs, picked, spaced, type CutRun, type Para } from "./paragraphs";
+import { caretAt, cutRuns, paragraphs, picked, spaced, stillOpen, type CutRun, type Para } from "./paragraphs";
 import { sameRow, type RowProps } from "./rowEquals";
 import { useFollow } from "./useFollow";
 import { useWordDrag } from "./useWordDrag";
@@ -19,7 +19,7 @@ import { IconButton } from "../ui/index";
 export interface TranscriptEditorProps {
   transcript: Transcript | null;
   d: Derived;
-  /** 選第 from 到第 to 個字（含）；from > to = 沒選到字。 */
+  /** 從第 from 個字縫拖到第 to 個字縫（往左拖 to 比較小）；第 n 個字縫＝第 n 個字的前面。 */
   onSelect: (from: number, to: number) => void;
   /** 拖完放開。 */
   onSelectEnd: () => void;
@@ -53,17 +53,19 @@ export default function TranscriptEditor({
   const currentMs = usePlayback((s) => s.currentMs);
   const playing = usePlayback((s) => s.playing);
   const lang = useLang((s) => s.lang);
-  /** 點開來看的那一段剪掉的字（記其中一個字，剪接範圍變了還認得）。 */
-  const [opened, setOpened] = useState<number | null>(null);
+  /** 點開來看的那一段剪掉的字。 */
+  const [opened, setOpened] = useState<{ from: number; to: number } | null>(null);
 
   const words = useMemo(() => transcript?.words ?? [], [transcript]);
+  const cutWordIds = useMemo(() => new Set(d.cuts.flatMap((c) => c.wordIds)), [d.cuts]);
+  // 播放中＝正在唸的字；停著＝游標後面的那個字
   const activeIdx = useMemo(() => {
     const i = wordIndexAt(words, currentMs);
+    if (!playing) return caretAt(words, i, currentMs, cutWordIds);
     return i >= 0 && words[i].endMs + 300 >= currentMs ? i : -1;
-  }, [words, currentMs]);
+  }, [words, currentMs, playing, cutWordIds]);
   const activeWordId = activeIdx >= 0 ? words[activeIdx].id : -1;
 
-  const cutWordIds = useMemo(() => new Set(d.cuts.flatMap((c) => c.wordIds)), [d.cuts]);
   const runs = useMemo(() => cutRuns(words, cutWordIds), [words, cutWordIds]);
   const marks = useMemo(() => new Map(runs.map((r) => [r.from, r])), [runs]);
   const tails = useMemo(() => new Map(runs.map((r) => [r.to, r])), [runs]);
@@ -72,11 +74,17 @@ export default function TranscriptEditor({
     for (const r of runs) {
       const inside = (id: number) => id >= r.from && id <= r.to;
       // 搜尋跳到剪掉的字：打開來才看得到
-      if ((opened !== null && inside(opened)) || (activeHitWordIds && [...activeHitWordIds].some(inside))) continue;
+      if (stillOpen(r, opened) || (activeHitWordIds && [...activeHitWordIds].some(inside))) continue;
       for (let id = r.from; id <= r.to; id++) out.add(id);
     }
     return out;
   }, [runs, opened, activeHitWordIds]);
+
+  // 復原、換檔之後那一段已經不在了：忘掉它，下次剪同一段才不會一剪就是打開的
+  useEffect(() => {
+    if (opened && !runs.some((r) => stillOpen(r, opened))) setOpened(null);
+  }, [runs, opened]);
+  useEffect(() => setOpened(null), [d.mediaId]);
 
   const paras = useMemo(() => paragraphs(transcript?.sentences ?? []), [transcript?.sentences]);
   const { sentenceOf, paraOf } = useMemo(() => {
@@ -99,7 +107,8 @@ export default function TranscriptEditor({
   const rowKeys = useMemo(() => rows.map((p) => p.key), [rows]);
   const v = useVirtual(rowKeys, 120, 3);
   const win = rows.slice(v.start, v.end);
-  // 選完字播放線會移到選取的開頭。拖很長的時候開頭已經捲出去了，畫面要留在放開的地方
+  // 選完字播放線會移到選取的開頭，拖很長的時候那裡已經捲出去了；點在打開來看的剪掉的字上，
+  // 播放線會落到整段後面。手都還在這裡，畫面不要跟過去
   const quietJump = useRef(-1);
   const quietly = (run: () => void) => {
     const before = usePlayback.getState().jumps;
@@ -108,9 +117,9 @@ export default function TranscriptEditor({
     if (now !== before) quietJump.current = now;
   };
   const drag = useWordDrag(v.scrollRef, {
-    select: (a, b) => onSelect(Math.min(a, b), Math.max(a, b) - 1),
+    select: onSelect,
     done: () => quietly(onSelectEnd),
-    caret: (at, shift) => (shift ? quietly(() => onCaret(at, true)) : onCaret(at, false)),
+    caret: (at, shift) => quietly(() => onCaret(at, shift)),
   });
 
   const { scrollToKey } = v;
@@ -134,7 +143,7 @@ export default function TranscriptEditor({
     },
     [onPickRange],
   );
-  const onCutToggle = useCallback((r: CutRun) => setOpened((id) => (id !== null && id >= r.from && id <= r.to ? null : r.from)), []);
+  const onCutToggle = useCallback((r: CutRun) => setOpened((o) => (stillOpen(r, o) ? null : { from: r.from, to: r.to })), []);
   const onCutRestore = useCallback(
     (r: CutRun) => {
       setOpened(null);

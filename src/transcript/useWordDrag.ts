@@ -1,4 +1,4 @@
-// 最後更新：2026-12-28 04:12（台北時間）
+// 最後更新：2026-12-28 04:32（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：改成跟文字編輯器一樣用字縫選字，從空白處也能開始拖
 import { useEffect, useMemo, useRef } from "react";
@@ -69,7 +69,8 @@ export function useWordDrag(scrollRef: React.RefObject<HTMLElement>, on: WordDra
       dragging: () => stop.current !== null,
       onPointerDown: (e: React.PointerEvent) => {
         const box = scrollRef.current;
-        if (e.button !== 0 || !box || onScrollbar(e) || (e.target as Element).closest("button")) return;
+        // Mac 的 Ctrl＋點是右鍵
+        if (e.button !== 0 || e.ctrlKey || !box || onScrollbar(e) || (e.target as Element).closest("button")) return;
         const x0 = e.clientX;
         const y0 = e.clientY;
         const from = gapAt(box, x0, y0);

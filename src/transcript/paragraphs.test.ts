@@ -1,10 +1,10 @@
-// 最後更新：2026-12-28 04:14（台北時間）
+// 最後更新：2026-12-28 04:32（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：新增：段落、剪掉的記號、反白規則的測試
 import { describe, expect, it } from "vitest";
 import type { Sentence, Word } from "../analysis/types";
 import { cutWordIds } from "../analysis/cuts";
-import { cutRuns, paragraphs, picked, spaced } from "./paragraphs";
+import { caretAt, cutRuns, paragraphs, picked, spaced, stillOpen } from "./paragraphs";
 
 /** 每句 n 個字、每字 100 ms，後面停 gap 毫秒。 */
 function make(list: [n: number, gap: number][]): Sentence[] {
@@ -46,6 +46,24 @@ describe("剪掉的字", () => {
       { from: 5, to: 5, startMs: 500, endMs: 600 },
       { from: 9, to: 9, startMs: 900, endMs: 1000 },
     ]);
+  });
+  it("點開的那一串：放回來一部分還開著，旁邊又剪了就收起來", () => {
+    const run = (from: number, to: number) => ({ from, to, startMs: 0, endMs: 0 });
+    expect(stillOpen(run(5, 10), { from: 5, to: 10 })).toBe(true);
+    expect(stillOpen(run(7, 10), { from: 5, to: 10 })).toBe(true);
+    expect(stillOpen(run(5, 14), { from: 5, to: 10 })).toBe(false);
+    expect(stillOpen(run(5, 10), null)).toBe(false);
+  });
+  it("停著的游標：剪掉的字跳過，落在停頓裡就是下一個字", () => {
+    const w = [word(0, 0, 250), word(1, 300, 550), word(2, 600, 850), word(3, 900, 1150)];
+    expect(caretAt(w, 1, 300, new Set())).toBe(1);
+    expect(caretAt(w, 1, 580, new Set())).toBe(2);
+    // 剪掉第 1、2 個字之後，播放線停在剪掉的地方的結尾
+    expect(caretAt(w, 2, 880, new Set([1, 2]))).toBe(3);
+    expect(caretAt(w, 1, 300, new Set([1, 2]))).toBe(3);
+    expect(caretAt(w, -1, 0, new Set())).toBe(0);
+    expect(caretAt(w, 3, 2000, new Set())).toBe(-1);
+    expect(caretAt([], -1, 0, new Set())).toBe(-1);
   });
   it("反白的就是會剪掉的：前後的字時間疊在一起也不多選", () => {
     const w = [word(0, 0, 220), word(1, 200, 400), word(2, 390, 600)];

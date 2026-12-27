@@ -1,4 +1,4 @@
-// 最後更新：2026-12-28 04:13（台北時間）
+// 最後更新：2026-12-28 04:32（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：選字改成跟編輯文件一樣：點一下放播放線，連點兩下選一句
 import { useCallback, useMemo, useRef, useState } from "react";
@@ -72,7 +72,7 @@ export default function TranscriptArea() {
   const onSelect = useCallback(
     (from: number, to: number) => {
       anchorWord.current = from;
-      selectWords(from, to);
+      selectWords(Math.min(from, to), Math.max(from, to) - 1);
     },
     [selectWords],
   );
