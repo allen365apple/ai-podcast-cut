@@ -1,13 +1,10 @@
-// 最後更新：2026-12-26 04:40（台北時間）
+// 最後更新：2026-12-28 04:19（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：播放中一捲動或選字就不搶畫面，按一下回到正在播的地方
+// 修改摘要：看的是正在唸的那一句，不是整段；停著時跳到看不到的地方也會帶過去
 import { useEffect, useRef, useState } from "react";
 import { usePlayback } from "../store/playback";
-import type { Virtual } from "../ui/useVirtual";
 import { catchUp, followMove, FREE, grab, type Hold, type Seen } from "./follow";
-
-/** 捲軸的寬度。macOS 的捲軸疊在內容上，不佔 clientWidth。 */
-const BAR_PX = 16;
+import { onScrollbar } from "./useWordDrag";
 
 function seenIn(box: HTMLElement | null, key: string): Seen {
   const row = box?.querySelector(`[data-sid="${key}"]`)?.getBoundingClientRect();
@@ -25,7 +22,20 @@ function seenIn(box: HTMLElement | null, key: string): Seen {
  *
  * 播放中才會放手；停下來畫面本來就不會自己動，所以一停、一播都重新開始。
  */
-export function useFollow(v: Virtual, active: string | null, opts: { rendered: boolean; dragging: () => boolean; nowKey: () => string | null }) {
+export function useFollow(
+  v: {
+    scrollRef: React.RefObject<HTMLElement>;
+    /** 把某一句所在的段落捲進來。 */
+    scrollTo: (key: string, opts: { block: "center" | "page" }) => void;
+  },
+  active: string | null,
+  opts: {
+    dragging: () => boolean;
+    /** 這一次跳轉（playback.jumps）畫面不跟。 */
+    quietJump: React.RefObject<number>;
+    nowKey: () => string | null;
+  },
+) {
   const mode = usePlayback((s) => s.followMode);
   const playing = usePlayback((s) => s.playing);
   const jumps = usePlayback((s) => s.jumps);
@@ -43,19 +53,18 @@ export function useFollow(v: Virtual, active: string | null, opts: { rendered: b
     // 關著的時候不記讀到哪一句，重新打開才會馬上帶過去
     last.current = { key: mode === "off" ? null : (active ?? was.key), playing, jumps };
     if (jumped || playing !== was.playing) set(FREE);
-    // 播放中跳到同一句、或跳到沒有人講話的地方也要帶過去：他可能已經捲到別處了
-    const go = jumped && playing;
-    const key = active ?? (go ? opts.nowKey() : null);
-    if (!key || (key === was.key && !go) || mode === "off" || opts.dragging()) return;
+    // 跳到同一句、或跳到沒有人講話的地方也要帶過去：他可能已經捲到別處了
+    const key = active ?? (jumped ? opts.nowKey() : null);
+    if (!key || (key === was.key && !jumped) || mode === "off" || opts.dragging() || (jumped && opts.quietJump.current === jumps)) return;
+    const seen = seenIn(v.scrollRef.current, key);
     if (!playing) {
-      // 停著的時候已經看得到就不要動 —— 點一個字整頁就跳走的話，雙擊的第二下會落在別的字上。
-      v.scrollToKey(key, { block: opts.rendered ? "nearest" : "center" });
+      // 停著的時候已經看得到就不要動 —— 點一個字整頁就跳走的話，連點的第二下會落在別的字上。
+      if (seen === "out") v.scrollTo(key, { block: "center" });
       return;
     }
-    const seen = seenIn(v.scrollRef.current, key);
     if (hold.current.on) set(catchUp(hold.current, seen, performance.now()));
     const move = hold.current.on ? "none" : followMove(mode, seen, jumped);
-    if (move !== "none") v.scrollToKey(key, { block: move });
+    if (move !== "none") v.scrollTo(key, { block: move });
   });
 
   const take = (how: "scroll" | "pick") => {
@@ -78,7 +87,7 @@ export function useFollow(v: Virtual, active: string | null, opts: { rendered: b
     back: () => {
       set(FREE);
       const key = opts.nowKey();
-      if (key) v.scrollToKey(key, { block: "center" });
+      if (key) v.scrollTo(key, { block: "center" });
     },
     /** 掛在捲動容器上。 */
     on: {
@@ -87,10 +96,9 @@ export function useFollow(v: Virtual, active: string | null, opts: { rendered: b
       },
       onTouchMove: () => take("scroll"),
       onPointerDownCapture: (e: React.PointerEvent) => {
-        // 按在字上先放手，免得按下去到放開之間畫面剛好翻頁；留白不算，捲軸才算
-        if (e.target === e.currentTarget) {
-          if (e.nativeEvent.offsetX >= e.currentTarget.clientWidth - BAR_PX) take("scroll");
-        } else if ((e.target as Element).closest("[data-wid]")) take("pick");
+        // 按在文字上先放手，免得按下去到放開之間畫面剛好翻頁；留白不算，捲軸才算
+        if (onScrollbar(e)) take("scroll");
+        else if ((e.target as Element).closest("[data-pid] p")) take("pick");
       },
     },
   };

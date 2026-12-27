@@ -1,9 +1,6 @@
-/* 最後更新：2026-12-26 03:20（台北時間） */
+/* 最後更新：2026-12-28 04:14（台北時間） */
 /* 誰幫忙的：Claude Code（Claude Opus 5.6） */
-/* 修改摘要：拿掉舊波形元件用的程式 */
-/* 最後更新：2026-12-26 00:38（台北時間）
-   誰幫忙的：Claude Code（Claude Opus 5.6）
-   修改摘要：剪掉的字變淡，劃線加粗 */
+/* 修改摘要：逐字稿的字改成連著排的文字，加上剪掉的記號 */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -217,53 +214,87 @@ svg.lucide {
 }
 
 /* ---- 逐字稿字 chip ---- */
+/* 逐字稿的字：連著排，字和字之間不留縫，選起來才會是連成一片的反白 */
 .word-chip {
-  display: inline-block;
-  padding: 1px 2px;
-  margin: 0 1px;
-  border-radius: var(--r-xs);
-  cursor: pointer;
-  line-height: 1.75;
-  transition: background-color 0.12s ease, opacity 0.12s ease;
+  padding-block: 4px;
 }
-.word-chip:hover {
-  background: rgb(var(--c-fg) / 0.08);
+/* 一句的最後一個字：後面空半格，反白也蓋得到 */
+.word-chip--end {
+  padding-right: 0.5em;
 }
 .word-chip--cut {
   color: rgb(var(--c-fg) / 0.4);
   text-decoration: line-through 1.5px rgb(var(--c-danger) / 0.9);
 }
-.word-chip--pending {
-  outline: 1px dashed rgb(var(--c-kind-unclear) / 0.8);
-  outline-offset: -1px;
-}
 .word-chip--active {
-  background: rgb(var(--c-accent) / 0.28);
+  background-color: rgb(var(--c-accent) / 0.28);
 }
-.word-chip--lowconf {
-  text-decoration: underline dotted rgb(var(--c-warning) / 0.9);
-  text-underline-offset: 3px;
+/* 停著的時候，播放線在這個字前面 */
+.word-chip--caret {
+  box-shadow: -2px 0 0 rgb(var(--c-accent));
+  animation: caret-blink 1.1s step-end infinite;
+}
+@keyframes caret-blink {
+  50% {
+    box-shadow: none;
+  }
+}
+/* 剪掉的字收成的記號；點開是原文 */
+.cut-mark {
+  display: inline-block;
+  height: 14px;
+  margin: 0 3px;
+  padding: 0 4px;
+  border-radius: 7px;
+  background-color: rgb(var(--c-fg) / 0.1);
+  color: rgb(var(--c-fg) / 0.55);
+  cursor: pointer;
+  font-size: 11px;
+  line-height: 13px;
+  vertical-align: 1px;
+}
+.cut-mark:hover,
+.cut-mark[aria-expanded="true"] {
+  background-color: rgb(var(--c-danger) / 0.25);
+  color: rgb(var(--c-fg) / 0.9);
+}
+.cut-mark--sel {
+  background-color: rgb(var(--c-accent) / 0.35);
+}
+.cut-restore {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin: 0 3px;
+  border-radius: var(--r-xs);
+  color: rgb(var(--c-fg) / 0.6);
+  cursor: pointer;
+  vertical-align: -5px;
+}
+.cut-restore:hover {
+  background-color: rgb(var(--c-fg) / 0.1);
+  color: rgb(var(--c-fg));
 }
 
 @media (prefers-reduced-motion: reduce) {
   .modal-backdrop-in,
   .modal-shell-in,
   .toast-in,
-  .progress-thumb {
+  .progress-thumb,
+  .word-chip--caret {
     animation: none;
   }
 }
 
 /* 逐字稿：落在時間選取內的字 */
 .word-chip--sel {
-  background-color: rgb(var(--c-accent) / 0.22);
-  box-shadow: inset 0 -2px 0 rgb(var(--c-accent) / 0.9);
+  background-color: rgb(var(--c-accent) / 0.38);
 }
 
 /* 逐字稿搜尋命中：用 warning 的黃，跟 accent 的「時間選取」分得開 */
 .word-chip--hit {
   background-color: rgb(var(--c-warning) / 0.28);
-  border-radius: 3px;
 }
 .word-chip--hit-active {
   background-color: rgb(var(--c-warning) / 0.55);

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 08:01（台北時間）
+// 最後更新：2026-12-28 04:13（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：沒調過聲音的節目，播放也跟輸出一樣大聲；響度固定在面板最下面
+// 修改摘要：逐字稿改成段落後的翻譯
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -1962,7 +1962,8 @@ const en: Catalog = {
   "標記名稱": "Marker name",
   "播放選取（Alt+/）": "Play selection (Alt+/)",
   "放回來（R）": "Put back (R)",
-  "選這一句": "Select this sentence",
+  "選這一段": "Select this paragraph",
+  "剪掉了 {len}：{text}": "Cut {len}: {text}",
   "辨識中…": "Transcribing…",
   "人名、產品名、公司名、術語：辨識器聽不出來的那些。下一次辨識才會用到。": "Names, products, companies and terms that speech recognition misses. Used the next time you transcribe.",
   "AI 正在讀逐字稿": "AI is reading the transcript",

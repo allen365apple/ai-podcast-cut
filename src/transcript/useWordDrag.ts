@@ -1,33 +1,64 @@
-// 最後更新：2026-12-26 00:39（台北時間）
+// 最後更新：2026-12-28 04:12（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：在逐字稿上拖著選字
+// 修改摘要：改成跟文字編輯器一樣用字縫選字，從空白處也能開始拖
 import { useEffect, useMemo, useRef } from "react";
 
 /** 離上下邊這麼近就開始捲。 */
 const EDGE_PX = 36;
+/** 手抖這麼多還算點一下。 */
+const SLOP_PX = 4;
+/** 捲軸的寬度。macOS 的捲軸疊在內容上，不佔 clientWidth。 */
+const BAR_PX = 16;
 
-const idOf = (el: Element | null | undefined): number | null => {
-  const v = el?.closest<HTMLElement>("[data-wid]")?.dataset.wid;
-  return v == null ? null : Number(v);
-};
+/** 按在捲軸上（捲軸是容器自己的，不屬於任何一段）。 */
+export const onScrollbar = (e: React.PointerEvent): boolean => e.target === e.currentTarget && e.nativeEvent.offsetX >= e.currentTarget.clientWidth - BAR_PX;
 
-/** 這一列裡離 (x, y) 最近的字：同一行裡最後一個在游標左邊的，都不是就取第一個。 */
-function nearestInRow(row: Element, x: number, y: number): number | null {
-  let best: number | null = null;
-  for (const el of row.querySelectorAll<HTMLElement>("[data-wid]")) {
-    const r = el.getBoundingClientRect();
-    if (r.top > y) break;
-    if (best === null || r.left <= x || r.bottom < y) best = Number(el.dataset.wid);
+const away = (v: number, lo: number, hi: number) => (v < lo ? lo - v : v > hi ? v - hi : 0);
+
+/**
+ * (x, y) 落在哪個字縫：n = 第 n 個字的前面。先找最近的一行，再找那一行最近的字，
+ * 點在字的左半邊算前面、右半邊算後面 —— 跟一般文字編輯器一樣。
+ *
+ * stay：段落最後一個字的後面不算下一段的開頭（點一下放播放線用，不然會跳到下一段）。
+ */
+function gapAt(box: HTMLElement, x: number, y: number, stay = false): number | null {
+  let row: Element | null = null;
+  for (const r of box.querySelectorAll("[data-pid]")) {
+    if (row && r.getBoundingClientRect().top > y) break;
+    row = r;
   }
-  return best ?? idOf(row.querySelector("[data-wid]"));
+  const words = row ? [...row.querySelectorAll<HTMLElement>("[data-wid]")] : [];
+  let hit: HTMLElement | null = null;
+  let right = false;
+  let best = Infinity;
+  for (const el of words) {
+    for (const r of el.getClientRects()) {
+      const d = away(y, r.top, r.bottom) * 10_000 + away(x, r.left, r.right);
+      if (d >= best) continue;
+      best = d;
+      hit = el;
+      right = x > (r.left + r.right) / 2;
+    }
+  }
+  if (!hit) return null;
+  return Number(hit.dataset.wid) + (right && !(stay && hit === words[words.length - 1]) ? 1 : 0);
+}
+
+export interface WordDragHandlers {
+  /** 拖到哪選到哪；兩個字縫一樣就是什麼都沒選。 */
+  select: (from: number, to: number) => void;
+  done: () => void;
+  /** 點一下；shift = 從上次點的地方選到這裡。 */
+  caret: (at: number, shift: boolean) => void;
 }
 
 /**
  * 在逐字稿上按住拖過去選一段字，拖到上下邊會自動捲。
  *
+ * 不用瀏覽器內建的選字：清單只畫看得到的那幾段，捲出去的段落一拿掉，選取就斷了。
  * 事件掛在 window：拖到逐字稿外面（甚至視窗外面）放開也收得到，不會卡在「還在拖」。
  */
-export function useWordDrag(scrollRef: React.RefObject<HTMLElement>, on: { extend: (from: number, to: number) => void; done: () => void }) {
+export function useWordDrag(scrollRef: React.RefObject<HTMLElement>, on: WordDragHandlers) {
   const cb = useRef(on);
   cb.current = on;
   const stop = useRef<(() => void) | null>(null);
@@ -37,29 +68,31 @@ export function useWordDrag(scrollRef: React.RefObject<HTMLElement>, on: { exten
     () => ({
       dragging: () => stop.current !== null,
       onPointerDown: (e: React.PointerEvent) => {
-        const from = idOf(e.target as Element);
         const box = scrollRef.current;
-        if (e.button !== 0 || e.shiftKey || from === null || !box) return;
-        let x = e.clientX;
-        let y = e.clientY;
-        let last = from;
+        if (e.button !== 0 || !box || onScrollbar(e) || (e.target as Element).closest("button")) return;
+        const x0 = e.clientX;
+        const y0 = e.clientY;
+        const from = gapAt(box, x0, y0);
+        if (from === null) return;
+        const shift = e.shiftKey;
+        let x = x0;
+        let y = y0;
+        let last: number | null = null;
         let raf = 0;
 
         const update = () => {
+          if (last === null && Math.hypot(x - x0, y - y0) < SLOP_PX) return;
           const r = box.getBoundingClientRect();
-          const cx = Math.max(r.left + 4, Math.min(r.right - 20, x));
-          const cy = Math.max(r.top + 4, Math.min(r.bottom - 4, y));
-          const el = document.elementFromPoint(cx, cy);
-          const row = el?.closest("[data-sid]");
-          const to = idOf(el) ?? (row ? nearestInRow(row, cx, cy) : null);
-          if (to === null || to === last) return;
+          const to = gapAt(box, Math.max(r.left, Math.min(r.right, x)), Math.max(r.top + 4, Math.min(r.bottom - 4, y)));
+          if (to === null || to === (last ?? from)) return;
           last = to;
-          cb.current.extend(from, to);
+          cb.current.select(from, to);
         };
         const scroll = () => {
           const r = box.getBoundingClientRect();
           const over = y < r.top + EDGE_PX ? y - (r.top + EDGE_PX) : y > r.bottom - EDGE_PX ? y - (r.bottom - EDGE_PX) : 0;
-          if (over) {
+          // 按在邊邊還沒拖就不捲，不然點一下畫面就跑掉
+          if (over && last !== null) {
             box.scrollTop += Math.max(-24, Math.min(24, over / 3));
             update();
           }
@@ -70,19 +103,24 @@ export function useWordDrag(scrollRef: React.RefObject<HTMLElement>, on: { exten
           y = ev.clientY;
           update();
         };
-        const end = () => {
+        const off = () => {
           cancelAnimationFrame(raf);
           window.removeEventListener("pointermove", move);
-          window.removeEventListener("pointerup", end);
-          window.removeEventListener("pointercancel", end);
+          window.removeEventListener("pointerup", up);
+          window.removeEventListener("pointercancel", off);
           stop.current = null;
-          if (last !== from) cb.current.done();
         };
-        stop.current = end;
+        const up = () => {
+          off();
+          if (last !== null) return cb.current.done();
+          const at = gapAt(box, x0, y0, !shift);
+          if (at !== null) cb.current.caret(at, shift);
+        };
+        stop.current = off;
         raf = requestAnimationFrame(scroll);
         window.addEventListener("pointermove", move);
-        window.addEventListener("pointerup", end);
-        window.addEventListener("pointercancel", end);
+        window.addEventListener("pointerup", up);
+        window.addEventListener("pointercancel", off);
       },
     }),
     [scrollRef],

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 06:24（台北時間）
+// 最後更新：2026-12-28 04:14（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上色分章節、改名、拉邊界
+// 修改摘要：連點兩下剪字拿掉了，改測從記號放回來
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const info = vi.fn();
@@ -86,10 +86,10 @@ describe("分割、刪除、修剪", () => {
 });
 
 describe("放回來", () => {
-  it("雙擊一個字剪掉、再雙擊放回來：跟沒剪過一樣", () => {
-    T.toggleWord(M, words[7]);
+  it("剪掉一個字，再從記號放回來：跟沒剪過一樣", () => {
+    T.cutWords(M, words[7]);
     expect(derivedOf(M).cuts).toHaveLength(1);
-    T.toggleWord(M, words[7]);
+    T.restoreRange(M, words[7], { words: true });
     expect(rows()[0]).toBe("0-60000@0");
   });
 

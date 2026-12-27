@@ -1,14 +1,15 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-28 04:13（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：刪字與播放位置改用多軌的剪輯；播放時不搶畫面
-import { memo, useMemo } from "react";
-import { LocateFixed } from "lucide-react";
-import type { Sentence, Transcript } from "../analysis/types";
+// 修改摘要：改得像在編輯文件：短句併成段落、按住拖過去選字、剪掉的字收成記號
+import { Fragment, memo, useCallback, useMemo, useRef, useState } from "react";
+import { ArchiveRestore, LocateFixed } from "lucide-react";
+import type { Transcript } from "../analysis/types";
 import { t, useLang } from "../i18n";
 import { usePlayback } from "../store/playback";
 import { wordIndexAt } from "../store/transcript";
 import { formatMs } from "../time";
 import { toOut, type Derived } from "../tracks/derive";
+import { cutRuns, paragraphs, picked, spaced, type CutRun, type Para } from "./paragraphs";
 import { sameRow, type RowProps } from "./rowEquals";
 import { useFollow } from "./useFollow";
 import { useWordDrag } from "./useWordDrag";
@@ -18,16 +19,16 @@ import { IconButton } from "../ui/index";
 export interface TranscriptEditorProps {
   transcript: Transcript | null;
   d: Derived;
-  /** 點一個字：播放線過去並選起來；shift = 從上次點的字選到這裡。 */
-  onWordClick: (wordId: number, shift: boolean) => void;
-  /** 按住拖過去：選 from 到 to。 */
-  onWordDrag: (from: number, to: number) => void;
-  onWordDragEnd: () => void;
-  /** 雙擊：剪掉 / 放回來。 */
-  onWordToggle: (wordId: number) => void;
+  /** 選第 from 到第 to 個字（含）；from > to = 沒選到字。 */
+  onSelect: (from: number, to: number) => void;
+  /** 拖完放開。 */
+  onSelectEnd: () => void;
+  /** 點在第 at 個字的前面；shift = 從上次點的地方選到這裡。 */
+  onCaret: (at: number, shift: boolean) => void;
   onWordMenu: (wordId: number, x: number, y: number) => void;
-  /** 點句子前面的時間：選整句。 */
-  onSentenceClick: (s: Sentence) => void;
+  /** 選一整句（連點兩下）或一整段（點左邊的時間）。 */
+  onPickRange: (from: number, to: number) => void;
+  onRestore: (r: CutRun) => void;
   /** 目前的時間選取（標出落在範圍內的字）。 */
   selection: { startMs: number; endMs: number } | null;
   /** 搜尋命中的字（畫底色）；目前跳到的那一筆另外標起來。 */
@@ -35,22 +36,25 @@ export interface TranscriptEditorProps {
   activeHitWordIds?: Set<number>;
 }
 
-/** 逐字稿：一句一列。劃線＝剪掉了；點字選取，拖過去選一段，Delete 剪掉。 */
+/** 逐字稿：跟編輯文件一樣，按住拖過去選字，Delete 剪掉。剪掉的字收成一個記號，點開可以放回來。 */
 export default function TranscriptEditor({
   transcript,
   d,
   selection,
-  onWordClick,
-  onWordDrag,
-  onWordDragEnd,
-  onWordToggle,
+  onSelect,
+  onSelectEnd,
+  onCaret,
   onWordMenu,
-  onSentenceClick,
+  onPickRange,
+  onRestore,
   hitWordIds,
   activeHitWordIds,
 }: TranscriptEditorProps) {
   const currentMs = usePlayback((s) => s.currentMs);
+  const playing = usePlayback((s) => s.playing);
   const lang = useLang((s) => s.lang);
+  /** 點開來看的那一段剪掉的字（記其中一個字，剪接範圍變了還認得）。 */
+  const [opened, setOpened] = useState<number | null>(null);
 
   const words = useMemo(() => transcript?.words ?? [], [transcript]);
   const activeIdx = useMemo(() => {
@@ -60,61 +64,140 @@ export default function TranscriptEditor({
   const activeWordId = activeIdx >= 0 ? words[activeIdx].id : -1;
 
   const cutWordIds = useMemo(() => new Set(d.cuts.flatMap((c) => c.wordIds)), [d.cuts]);
+  const runs = useMemo(() => cutRuns(words, cutWordIds), [words, cutWordIds]);
+  const marks = useMemo(() => new Map(runs.map((r) => [r.from, r])), [runs]);
+  const tails = useMemo(() => new Map(runs.map((r) => [r.to, r])), [runs]);
+  const hidden = useMemo(() => {
+    const out = new Set<number>();
+    for (const r of runs) {
+      const inside = (id: number) => id >= r.from && id <= r.to;
+      // 搜尋跳到剪掉的字：打開來才看得到
+      if ((opened !== null && inside(opened)) || (activeHitWordIds && [...activeHitWordIds].some(inside))) continue;
+      for (let id = r.from; id <= r.to; id++) out.add(id);
+    }
+    return out;
+  }, [runs, opened, activeHitWordIds]);
 
-  const sentenceOf = useMemo(() => {
-    const map = new Map<number, number>();
-    transcript?.sentences.forEach((s) => s.wordIds.forEach((id) => map.set(id, s.id)));
-    return map;
-  }, [transcript]);
+  const paras = useMemo(() => paragraphs(transcript?.sentences ?? []), [transcript?.sentences]);
+  const { sentenceOf, paraOf } = useMemo(() => {
+    const sentenceOf = new Map<number, number>();
+    const paraOf = new Map<string, string>();
+    for (const p of paras)
+      for (const s of p.sentences) {
+        paraOf.set(String(s.id), p.key);
+        for (const id of s.wordIds) sentenceOf.set(id, s.id);
+      }
+    return { sentenceOf, paraOf };
+  }, [paras]);
   const activeSentence = activeWordId >= 0 ? (sentenceOf.get(activeWordId) ?? -1) : -1;
 
-  const rows = useMemo(() => transcript?.sentences ?? [], [transcript]);
+  // 整段都剪掉、記號又在前一段的：不留一列空白
+  const rows = useMemo(() => paras.filter((p) => p.sentences.some((s) => s.wordIds.some((id) => !hidden.has(id) || marks.has(id)))), [paras, hidden, marks]);
 
-  // 逐字稿是會跟著節目長度一起長的清單：57 分鐘就有 1140 句、將近一萬五千個 DOM 節點，
-  // 三小時的錄音會是它的三倍。只畫看得到的那幾句。
-  const rowKeys = useMemo(() => rows.map((s) => String(s.id)), [rows]);
-  const v = useVirtual(rowKeys, 40);
+  // 逐字稿是會跟著節目長度一起長的清單：57 分鐘就有將近一萬五千個 DOM 節點，
+  // 三小時的錄音會是它的三倍。只畫看得到的那幾段。
+  const rowKeys = useMemo(() => rows.map((p) => p.key), [rows]);
+  const v = useVirtual(rowKeys, 120, 3);
   const win = rows.slice(v.start, v.end);
-  const drag = useWordDrag(v.scrollRef, { extend: onWordDrag, done: onWordDragEnd });
+  // 選完字播放線會移到選取的開頭。拖很長的時候開頭已經捲出去了，畫面要留在放開的地方
+  const quietJump = useRef(-1);
+  const quietly = (run: () => void) => {
+    const before = usePlayback.getState().jumps;
+    run();
+    const now = usePlayback.getState().jumps;
+    if (now !== before) quietJump.current = now;
+  };
+  const drag = useWordDrag(v.scrollRef, {
+    select: (a, b) => onSelect(Math.min(a, b), Math.max(a, b) - 1),
+    done: () => quietly(onSelectEnd),
+    caret: (at, shift) => (shift ? quietly(() => onCaret(at, true)) : onCaret(at, false)),
+  });
 
-  const follow = useFollow(v, activeSentence >= 0 ? String(activeSentence) : null, {
-    rendered: win.some((s) => s.id === activeSentence),
+  const { scrollToKey } = v;
+  const scrollToSentence = useCallback((key: string, opts: { block: "center" | "page" }) => scrollToKey(paraOf.get(key) ?? key, opts), [scrollToKey, paraOf]);
+  const follow = useFollow({ scrollRef: v.scrollRef, scrollTo: scrollToSentence }, activeSentence >= 0 ? String(activeSentence) : null, {
     dragging: drag.dragging,
+    quietJump,
     // 停頓的時候沒有正在唸的字：回到剛唸完的那一句
     nowKey: () => {
-      const i = rows.findIndex((s) => s.startMs > currentMs);
-      const at = rows[i < 0 ? rows.length - 1 : Math.max(0, i - 1)];
+      const list = transcript?.sentences ?? [];
+      const i = list.findIndex((s) => s.startMs > currentMs);
+      const at = list[i < 0 ? list.length - 1 : Math.max(0, i - 1)];
       return at ? String(at.id) : null;
     },
   });
 
+  const onParaClick = useCallback(
+    (p: Para) => {
+      const tail = p.sentences[p.sentences.length - 1].wordIds;
+      onPickRange(p.sentences[0].wordIds[0], tail[tail.length - 1]);
+    },
+    [onPickRange],
+  );
+  const onCutToggle = useCallback((r: CutRun) => setOpened((id) => (id !== null && id >= r.from && id <= r.to ? null : r.from)), []);
+  const onCutRestore = useCallback(
+    (r: CutRun) => {
+      setOpened(null);
+      onRestore(r);
+    },
+    [onRestore],
+  );
+
   if (!transcript) return null;
 
+  const wordAt = (e: React.MouseEvent) => {
+    const id = (e.target as Element).closest<HTMLElement>("[data-wid]")?.dataset.wid;
+    return id == null ? null : Number(id);
+  };
+
   return (
-    <div key={lang} ref={v.scrollRef} onPointerDown={drag.onPointerDown} {...follow.on} data-testid="transcript" className="flex-1 min-h-0 overflow-auto px-4 py-3 text-[15px] leading-7 select-none">
+    <div
+      key={lang}
+      ref={v.scrollRef}
+      onPointerDown={drag.onPointerDown}
+      onDoubleClick={(e) => {
+        const id = wordAt(e);
+        const s = id === null ? undefined : transcript.sentences.find((x) => x.id === sentenceOf.get(id));
+        if (s) onPickRange(s.wordIds[0], s.wordIds[s.wordIds.length - 1]);
+      }}
+      onContextMenu={(e) => {
+        const id = wordAt(e);
+        if (id === null) return;
+        e.preventDefault();
+        onWordMenu(id, e.clientX, e.clientY);
+      }}
+      {...follow.on}
+      data-testid="transcript"
+      className="flex-1 min-h-0 cursor-text overflow-auto px-5 py-3 select-none"
+    >
       <div style={{ height: v.padTop }} />
-      {win.map((s) => (
-        <SentenceRow
-          key={s.id}
-          rowRef={v.measure(String(s.id))}
-          sentence={s}
-          atMs={toOut(d, s.startMs)}
-          words={words}
-          // **只把 activeWordId 傳給真的含有它的那一列。**
-          // 傳給每一列的話，播放線每動一次、1140 個 memo 全部失效 ——
-          // 實測 57 分鐘的節目每格要 274 毫秒（3.7 fps），而真正需要重畫的只有兩列。
-          activeWordId={activeSentence === s.id ? activeWordId : -1}
-          isActive={s.id === activeSentence}
-          cutWordIds={cutWordIds}
-          selection={selection}
-          onWordClick={onWordClick}
-          onWordToggle={onWordToggle}
-          onWordMenu={onWordMenu}
-          onSentenceClick={onSentenceClick}
-          hitWordIds={hitWordIds}
-          activeHitWordIds={activeHitWordIds}
-        />
-      ))}
+      {win.map((p) => {
+        // **只把 activeWordId 傳給真的含有它的那一段。**
+        // 傳給每一段的話，播放線每動一次、所有的 memo 全部失效 ——
+        // 實測 57 分鐘的節目每格要 274 毫秒（3.7 fps），而真正需要重畫的只有兩段。
+        const here = activeSentence >= 0 && paraOf.get(String(activeSentence)) === p.key ? activeWordId : -1;
+        return (
+          <ParaRow
+            key={p.key}
+            rowRef={v.measure(p.key)}
+            para={p}
+            atMs={toOut(d, p.startMs)}
+            words={words}
+            activeWordId={playing ? here : -1}
+            caretWordId={playing || selection ? -1 : here}
+            cutWordIds={cutWordIds}
+            hidden={hidden}
+            marks={marks}
+            tails={tails}
+            selection={selection}
+            onParaClick={onParaClick}
+            onCutToggle={onCutToggle}
+            onCutRestore={onCutRestore}
+            hitWordIds={hitWordIds}
+            activeHitWordIds={activeHitWordIds}
+          />
+        );
+      })}
       <div style={{ height: v.padBottom }} />
       {follow.away && (
         // 晚一點才淡入：點一個字的時候也會放手一瞬間，不要閃一下
@@ -126,60 +209,100 @@ export default function TranscriptEditor({
   );
 }
 
-const SentenceRow = memo(function SentenceRow({
+/** 按了不搶焦點：接著按空白鍵還是播放，不是再按一次這顆。 */
+const keepFocus = (e: React.MouseEvent) => e.preventDefault();
+
+const ParaRow = memo(function ParaRow({
   rowRef,
-  sentence,
+  para,
   atMs,
   words,
   activeWordId,
-  isActive,
+  caretWordId,
   cutWordIds,
+  hidden,
+  marks,
+  tails,
   selection,
-  onWordClick,
-  onWordToggle,
-  onWordMenu,
-  onSentenceClick,
+  onParaClick,
+  onCutToggle,
+  onCutRestore,
   hitWordIds,
   activeHitWordIds,
 }: RowProps) {
+  const cutText = (r: CutRun) => {
+    const text = words.slice(r.from, Math.min(r.to + 1, r.from + 60)).map((w, i, a) => spaced(w.text, a[i + 1]?.text)).join("");
+    return r.to - r.from >= 60 ? `${text}…` : text;
+  };
   return (
-    <div ref={rowRef} data-sid={sentence.id} className={`flex gap-3 rounded-md px-2 py-1 ${isActive ? "bg-accent/8" : ""}`}>
-      <button type="button" onClick={() => onSentenceClick(sentence)} className="mono text-[11px] text-fg/35 hover:text-accent shrink-0 self-start pt-1.5 tabular-nums" title={t("選這一句")}>
+    <div ref={rowRef} data-pid={para.id} className="flex gap-4 py-2">
+      <button
+        type="button"
+        onMouseDown={keepFocus}
+        onClick={() => onParaClick(para)}
+        className="mono w-12 shrink-0 cursor-pointer self-start pt-1.5 text-right text-[11px] text-fg/35 tabular-nums hover:text-accent"
+        title={t("選這一段")}
+      >
         {formatMs(atMs, { millis: false })}
       </button>
-      <div className="min-w-0 flex-1 flex flex-wrap">
-        {sentence.wordIds.map((id) => {
-          const w = words[id];
-          if (!w) return null;
-          const cls = [
-            "word-chip",
-            id === activeWordId ? "word-chip--active" : "",
-            cutWordIds.has(id) ? "word-chip--cut" : "",
-            selection && w.startMs < selection.endMs && w.endMs > selection.startMs ? "word-chip--sel" : "",
-            activeHitWordIds?.has(id) ? "word-chip--hit word-chip--hit-active" : hitWordIds?.has(id) ? "word-chip--hit" : "",
-          ]
-            .filter(Boolean)
-            .join(" ");
+      <p className="min-w-0 max-w-[46rem] flex-1 text-[16px] leading-[2] break-words">
+        {para.sentences.map((s) => {
+          const shown = s.wordIds.filter((id) => words[id] && !hidden.has(id));
+          const tail = shown[shown.length - 1];
+          const nodes = s.wordIds.map((id) => {
+            const w = words[id];
+            if (!w) return null;
+            const run = marks.get(id);
+            const off = hidden.has(id);
+            if (off && !run) return null;
+            const cls = [
+              "word-chip",
+              id === tail ? "word-chip--end" : "",
+              id === activeWordId ? "word-chip--active" : "",
+              id === caretWordId ? "word-chip--caret" : "",
+              cutWordIds.has(id) ? "word-chip--cut" : "",
+              picked(w, selection) ? "word-chip--sel" : "",
+              activeHitWordIds?.has(id) ? "word-chip--hit word-chip--hit-active" : hitWordIds?.has(id) ? "word-chip--hit" : "",
+            ]
+              .filter(Boolean)
+              .join(" ");
+            // 打開著的那一串，最後一個字後面放「放回來」
+            const back = off ? undefined : tails.get(id);
+            return (
+              <Fragment key={id}>
+                {run && (
+                  <button
+                    type="button"
+                    data-cut={run.from}
+                    aria-expanded={!off}
+                    onMouseDown={keepFocus}
+                    onClick={() => onCutToggle(run)}
+                    className={`cut-mark ${off && picked(w, selection) ? "cut-mark--sel" : ""}`}
+                    title={t("剪掉了 {len}：{text}", { len: formatMs(run.endMs - run.startMs, { millis: false }), text: cutText(run) })}
+                  >
+                    ⋯
+                  </button>
+                )}
+                {!off && (
+                  <span data-wid={id} className={cls}>
+                    {spaced(w.text, id === tail ? undefined : words[id + 1]?.text)}
+                  </span>
+                )}
+                {back && (
+                  <button type="button" data-restore={back.to} onMouseDown={keepFocus} onClick={() => onCutRestore(back)} className="cut-restore" title={t("放回來")} aria-label={t("放回來")}>
+                    <ArchiveRestore size={13} />
+                  </button>
+                )}
+              </Fragment>
+            );
+          });
           return (
-            <span
-              key={id}
-              data-wid={id}
-              className={cls}
-              onClick={(e) => onWordClick(id, e.shiftKey)}
-              onDoubleClick={(e) => {
-                e.preventDefault();
-                onWordToggle(id);
-              }}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                onWordMenu(id, e.clientX, e.clientY);
-              }}
-            >
-              {w.text}
+            <span key={s.id} data-sid={s.id}>
+              {nodes}
             </span>
           );
         })}
-      </div>
+      </p>
     </div>
   );
 }, sameRow);

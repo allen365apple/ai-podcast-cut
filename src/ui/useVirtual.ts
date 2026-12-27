@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 04:21（台北時間）
+// 最後更新：2026-12-28 04:19（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：scrollToKey 多一種「翻頁」
+// 修改摘要：跳到還沒量過高度的地方，到了之後再對準一次
 // windowFor 的 React 外殼：量視窗、量列高、跟著捲動更新。
 //
 // 列高用 key（不是索引）記，篩選讓清單重排時量過的高度才不會錯位。
@@ -44,9 +44,14 @@ export function useVirtual(keys: string[], estimate: number, overscan = 6): Virt
     });
   }, []);
 
+  const els = useRef(new Map<string, HTMLElement>());
   const measure = useCallback(
     (key: string) => (el: HTMLElement | null) => {
-      if (!el) return;
+      if (!el) {
+        els.current.delete(key);
+        return;
+      }
+      els.current.set(key, el);
       const h = el.offsetHeight;
       if (h <= 0) return;
       const prev = heights.current.get(key);
@@ -85,6 +90,24 @@ export function useVirtual(keys: string[], estimate: number, overscan = 6): Virt
   const est = averageHeight(heightList, estimate);
   const win = windowFor({ count: keys.length, heights: heightList, estimate: est, scrollTop: view.top, viewportHeight: view.height, overscan });
 
+  // 沒量過的列是用平均高度估的，跳得遠會差上幾百 px：到了那裡、量到真的高度之後再對準。
+  const aim = useRef(0);
+  const settle = useCallback((key: string, part: number) => {
+    cancelAnimationFrame(aim.current);
+    let left = 6;
+    const step = () => {
+      const box = scrollRef.current;
+      const el = els.current.get(key);
+      if (box && el) {
+        const off = el.getBoundingClientRect().top - box.getBoundingClientRect().top - (box.clientHeight - el.offsetHeight) / part;
+        if (Math.abs(off) > 1) box.scrollTop += off;
+      }
+      if (--left > 0) aim.current = requestAnimationFrame(step);
+    };
+    aim.current = requestAnimationFrame(step);
+  }, []);
+  useEffect(() => () => cancelAnimationFrame(aim.current), []);
+
   const scrollToKey = useCallback(
     (key: string, opts?: { block?: "nearest" | "center" | "page" }) => {
       const el = scrollRef.current;
@@ -96,14 +119,16 @@ export function useVirtual(keys: string[], estimate: number, overscan = 6): Virt
       for (let i = 0; i < idx; i++) top += h(i);
       const height = h(idx);
       if (opts?.block === "center" || opts?.block === "page") {
-        el.scrollTop = Math.max(0, top - (el.clientHeight - height) / (opts.block === "page" ? 5 : 2));
+        const part = opts.block === "page" ? 5 : 2;
+        el.scrollTop = Math.max(0, top - (el.clientHeight - height) / part);
+        settle(key, part);
         return;
       }
       // 已經看得到就不要動（鍵盤連按時清單一直跳很難用）
       if (top >= el.scrollTop && top + height <= el.scrollTop + el.clientHeight) return;
       el.scrollTop = top < el.scrollTop ? top : top + height - el.clientHeight;
     },
-    [keys, est],
+    [keys, est, settle],
   );
 
   // keys 變短（篩選）之後捲動位置可能懸空，拉回範圍內

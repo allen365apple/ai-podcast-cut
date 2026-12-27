@@ -1,58 +1,66 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-28 04:12（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拿掉講者
-import type { Sentence, Word } from "../analysis/types";
+// 修改摘要：一列改成一段，剪掉的字收成記號
+import type { Word } from "../analysis/types";
+import { picked, type CutRun, type Para } from "./paragraphs";
 
 export interface RowProps {
   /** 量高度用（虛擬清單）。每次繪製都是新的函式，所以**不比較**它。 */
   rowRef?: (el: HTMLElement | null) => void;
-  sentence: Sentence;
-  /** 這一句在剪完之後的哪裡。 */
+  para: Para;
+  /** 這一段在剪完之後的哪裡。 */
   atMs: number;
   words: Word[];
+  /** 正在唸的字；停著的時候是 -1。 */
   activeWordId: number;
-  isActive: boolean;
-  /** 剪掉的字。 */
-  cutWordIds: Set<number>;
+  /** 停著的時候，播放線在這個字的前面。 */
+  caretWordId: number;
+  /** 剪掉的字，和其中收起來不顯示的。 */
+  cutWordIds: ReadonlySet<number>;
+  hidden: ReadonlySet<number>;
+  /** 每一串剪掉的字，掛在它的第一個字上。 */
+  marks: ReadonlyMap<number, CutRun>;
+  /** 同一串，掛在最後一個字上。 */
+  tails: ReadonlyMap<number, CutRun>;
   selection: { startMs: number; endMs: number } | null;
-  onWordClick: (wordId: number, shift: boolean) => void;
-  onWordToggle: (wordId: number) => void;
-  onWordMenu: (wordId: number, x: number, y: number) => void;
-  onSentenceClick: (s: Sentence) => void;
-  hitWordIds?: Set<number>;
-  activeHitWordIds?: Set<number>;
+  onParaClick: (p: Para) => void;
+  onCutToggle: (r: CutRun) => void;
+  onCutRestore: (r: CutRun) => void;
+  hitWordIds?: ReadonlySet<number>;
+  activeHitWordIds?: ReadonlySet<number>;
 }
 
 /**
- * 只比**這一列真的會用到的東西**。
+ * 只比**這一段真的會用到的東西**。
  *
  * 預設的淺比較看的是 `cutWordIds` 這種**整份逐字稿共用**的物件 ——
- * 只要剪了一刀，它就換了識別，於是上千列全部重繪。
- * 但一列只關心自己那十個字，其餘的變動與它無關。
+ * 只要剪了一刀，它就換了識別，於是每一段全部重繪。
+ * 但一段只關心自己那幾十個字，其餘的變動與它無關。
  */
 export function sameRow(a: RowProps, b: RowProps): boolean {
   if (
-    a.sentence !== b.sentence ||
+    a.para !== b.para ||
     a.words !== b.words ||
     Math.floor(a.atMs / 1000) !== Math.floor(b.atMs / 1000) ||
-    a.isActive !== b.isActive ||
     a.activeWordId !== b.activeWordId ||
-    a.onWordClick !== b.onWordClick ||
-    a.onWordToggle !== b.onWordToggle ||
-    a.onWordMenu !== b.onWordMenu ||
-    a.onSentenceClick !== b.onSentenceClick
+    a.caretWordId !== b.caretWordId ||
+    a.onParaClick !== b.onParaClick ||
+    a.onCutToggle !== b.onCutToggle ||
+    a.onCutRestore !== b.onCutRestore
   ) {
     return false;
   }
-  // 選取範圍：只有**與這一句重疊**時才影響這一列（拖選取時其餘的列不必重繪）
-  const overlaps = (sel: RowProps["selection"]) => !!sel && sel.startMs < a.sentence.endMs && sel.endMs > a.sentence.startMs;
-  if (overlaps(a.selection) !== overlaps(b.selection)) return false;
-  if (overlaps(a.selection) && a.selection !== b.selection) return false;
-
-  for (const id of a.sentence.wordIds) {
-    if (a.cutWordIds.has(id) !== b.cutWordIds.has(id)) return false;
-    if (!!a.hitWordIds?.has(id) !== !!b.hitWordIds?.has(id)) return false;
-    if (!!a.activeHitWordIds?.has(id) !== !!b.activeHitWordIds?.has(id)) return false;
+  const resel = a.selection !== b.selection;
+  for (const s of a.para.sentences) {
+    for (const id of s.wordIds) {
+      if (a.cutWordIds.has(id) !== b.cutWordIds.has(id) || a.hidden.has(id) !== b.hidden.has(id)) return false;
+      const m = a.marks.get(id);
+      const n = b.marks.get(id);
+      if (m?.to !== n?.to || m?.endMs !== n?.endMs || a.tails.get(id)?.from !== b.tails.get(id)?.from) return false;
+      if (resel && a.words[id] && picked(a.words[id], a.selection) !== picked(a.words[id], b.selection)) return false;
+      if (!!a.hitWordIds?.has(id) !== !!b.hitWordIds?.has(id)) return false;
+      if (!!a.activeHitWordIds?.has(id) !== !!b.activeHitWordIds?.has(id)) return false;
+    }
   }
   return true;
 }

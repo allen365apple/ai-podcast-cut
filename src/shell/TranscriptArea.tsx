@@ -1,13 +1,12 @@
-// 最後更新：2026-12-26 07:02（台北時間）
+// 最後更新：2026-12-28 04:13（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：語音辨識改用新的流程
+// 修改摘要：選字改成跟編輯文件一樣：點一下放播放線，連點兩下選一句
 import { useCallback, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, Pencil, Scissors } from "lucide-react";
 import { coverage } from "../analysis/cuts";
 import { correctAll, correctWord, occurrences } from "../analysis/correct";
 import { addHotword, parseHotwords, serializeHotwords } from "../analysis/hotwords";
 import type { TextHit } from "../analysis/textSearch";
-import type { Sentence } from "../analysis/types";
 import { analyzeWithPreflight, importTranscript } from "../commands/appActions";
 import { seekSrc } from "../engine/player";
 import { useT } from "../i18n";
@@ -18,8 +17,9 @@ import { useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { useUi } from "../store/ui";
 import WaveContextMenu, { type MenuItem } from "../timeline/WaveContextMenu";
-import { deleteSelected, restoreSelected, selectedSource, toggleWord } from "../timeline/actions";
+import { deleteSelected, restoreRange, restoreSelected, selectedSource } from "../timeline/actions";
 import { useDerived } from "../tracks/current";
+import type { CutRun } from "../transcript/paragraphs";
 import TranscriptEditor from "../transcript/TranscriptEditor";
 import TranscriptPlaceholder from "../transcript/TranscriptPlaceholder";
 import TranscriptSearch from "../transcript/TranscriptSearch";
@@ -57,34 +57,19 @@ export default function TranscriptArea() {
   const hitWordIds = useMemo(() => new Set(searchHits.hits.flatMap((h) => h.wordIds)), [searchHits]);
   const activeHitWordIds = useMemo(() => new Set(searchHits.hits[searchHits.at]?.wordIds ?? []), [searchHits]);
 
-  // 這幾個 handler **一定要穩住識別**：逐字稿的每一列都是 memo 的，收到新函式就全部失效 ——
+  // 這幾個 handler **一定要穩住識別**：逐字稿的每一段都是 memo 的，收到新函式就全部失效 ——
   // 父元件在播放線每動一次就會重繪，實測 57 分鐘的節目拖十次播放線就是 22800 次列重繪。
   const selectWords = useCallback(
     (from: number, to: number) => {
       const w = transcriptRef.current?.words;
-      const a = w?.[Math.min(from, to)];
-      const b = w?.[Math.max(from, to)];
-      if (a && b) setWords({ startMs: a.startMs, endMs: Math.max(a.endMs, b.endMs) });
+      const a = w?.[from];
+      const b = w?.[to];
+      if (a && b && from <= to) setWords({ startMs: a.startMs, endMs: Math.max(a.endMs, b.endMs) });
+      else useTimeline.getState().clearSelection();
     },
     [setWords],
   );
-  const onWordClick = useCallback(
-    (wordId: number, shift: boolean) => {
-      const w = transcriptRef.current?.words[wordId];
-      if (!w) return;
-      if (shift && anchorWord.current != null) {
-        selectWords(anchorWord.current, wordId);
-        return;
-      }
-      anchorWord.current = wordId;
-      seekSrc(w.startMs);
-      // 已經按了 I 在等 O：點字只是移動播放線，不能把標好的那一端洗掉
-      const tl = useTimeline.getState();
-      if (tl.pendingIn == null && tl.pendingOut == null) selectWords(wordId, wordId);
-    },
-    [selectWords],
-  );
-  const onWordDrag = useCallback(
+  const onSelect = useCallback(
     (from: number, to: number) => {
       anchorWord.current = from;
       selectWords(from, to);
@@ -92,13 +77,37 @@ export default function TranscriptArea() {
     [selectWords],
   );
   // 跟在波形上拖一段一樣：停著的時候播放線跟到開頭，按空白鍵就從這一段開始聽
-  const onWordDragEnd = useCallback(() => {
+  const toStart = useCallback(() => {
     const sel = useTimeline.getState().words;
     if (sel && !usePlayback.getState().playing) seekSrc(sel.startMs);
   }, []);
-  const onWordToggle = useCallback((wordId: number) => {
-    const w = transcriptRef.current?.words[wordId];
-    if (w && mediaIdRef.current) toggleWord(mediaIdRef.current, w);
+  const onCaret = useCallback(
+    (at: number, shift: boolean) => {
+      const w = transcriptRef.current?.words;
+      if (!w?.length) return;
+      if (shift && anchorWord.current != null) {
+        selectWords(Math.min(anchorWord.current, at), Math.max(anchorWord.current, at) - 1);
+        toStart();
+        return;
+      }
+      anchorWord.current = at;
+      seekSrc((w[at] ?? w[w.length - 1]).startMs);
+      // 已經按了 I 在等 O：點字只是移動播放線，不能把標好的那一端洗掉
+      const tl = useTimeline.getState();
+      if (tl.pendingIn == null && tl.pendingOut == null) tl.clearSelection();
+    },
+    [selectWords, toStart],
+  );
+  const onPickRange = useCallback(
+    (from: number, to: number) => {
+      anchorWord.current = from;
+      selectWords(from, to);
+      toStart();
+    },
+    [selectWords, toStart],
+  );
+  const onRestore = useCallback((r: CutRun) => {
+    if (mediaIdRef.current) restoreRange(mediaIdRef.current, r, { words: true });
   }, []);
   const onWordMenu = useCallback(
     (id: number, x: number, y: number) => {
@@ -107,15 +116,6 @@ export default function TranscriptArea() {
       // 右鍵點在選取外面：先換成選那個字，選單才知道要對誰動手
       if (w && !(sel && w.startMs < sel.endMs && w.endMs > sel.startMs)) selectWords(id, id);
       setWordMenu({ id, x, y });
-    },
-    [selectWords],
-  );
-  const onSentenceClick = useCallback(
-    (s: Sentence) => {
-      if (!s.wordIds.length) return;
-      anchorWord.current = s.wordIds[0];
-      seekSrc(s.startMs);
-      selectWords(s.wordIds[0], s.wordIds[s.wordIds.length - 1]);
     },
     [selectWords],
   );
@@ -169,12 +169,12 @@ export default function TranscriptArea() {
           transcript={transcript}
           d={d}
           selection={selection}
-          onWordClick={onWordClick}
-          onWordDrag={onWordDrag}
-          onWordDragEnd={onWordDragEnd}
-          onWordToggle={onWordToggle}
+          onSelect={onSelect}
+          onSelectEnd={toStart}
+          onCaret={onCaret}
           onWordMenu={onWordMenu}
-          onSentenceClick={onSentenceClick}
+          onPickRange={onPickRange}
+          onRestore={onRestore}
           hitWordIds={hitWordIds}
           activeHitWordIds={activeHitWordIds}
         />

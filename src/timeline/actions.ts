@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 06:24（台北時間）
+// 最後更新：2026-12-28 04:14（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上色分章節、改名、拉邊界
+// 修改摘要：拿掉連點兩下就剪字
 // 在時間軸上做的每一件事：剪、切、修、搬、貼、音量、接點、標記。
 // 直接操作 store，滑鼠、快捷鍵、選單、逐字稿、章節共用。鎖住的軌道動不了時講一聲。
 import { baseOf, coverage, cutWordIds, wordCut, wordRestore, type Cut, type CutRange } from "../analysis/cuts";
@@ -78,14 +78,6 @@ export function restoreRange(mediaId: string, range: CutRange, { words = false, 
   });
   if (!done && timelineOf(mediaId).tracks[0].locked) toast.info(t(LOCKED));
   return done;
-}
-
-/** 逐字稿雙擊一個字：沒剪就剪掉，剪掉的就把那一整段放回來。 */
-export function toggleWord(mediaId: string, word: CutRange): void {
-  const hit = derivedOf(mediaId).cuts.find((c) => coverage([c], word) >= 0.5);
-  if (hit) restoreRange(mediaId, hit);
-  else cutWords(mediaId, word);
-  sel().clearSelection();
 }
 
 /** Delete：剪掉選到的字、範圍或片段；選的是空白就收掉。 */
