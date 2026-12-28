@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 02:30（台北時間）
+// 最後更新：2026-12-29 03:13（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：上架台填的資料與寫好的文案一起存進專案檔
+// 修改摘要：自動儲存搬來這裡，剪輯台和上架台那一頁共用
 // 專案檔 ↔ 執行期 store 的橋：存檔時把剪輯寫進 analysis[mediaId]；載入時還原。
 import type { AudioEffect } from "../analysis/effects";
 import type { NoisePrint } from "../analysis/levels";
@@ -110,4 +110,21 @@ function storedOutline(rec: StoredAnalysis | undefined, o: Outline | undefined):
   const tr = rec?.transcript;
   if (!o || !Array.isArray(tr?.sentences) || o.transcript !== transcriptKey(tr)) return null;
   return normalizeOutline(o, tr, { madeAt: typeof o.madeAt === "string" ? o.madeAt : undefined, basis: typeof o.basis === "string" ? o.basis : undefined });
+}
+
+/** 自動儲存：專案已有路徑且改過 → 2 秒後靜靜存檔（含逐字稿、剪輯、上架文案）。回傳拆除函式。 */
+export function installAutosave(): () => void {
+  let timer: number | undefined;
+  const un = useProject.subscribe((s, prev) => {
+    if (!s.dirty || !s.path || (s.dirty === prev.dirty && s.path === prev.path)) return;
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => {
+      const st = useProject.getState();
+      if (st.dirty && st.path) void st.saveTo(st.path, enrichAnalysis).catch(() => {});
+    }, 2000);
+  });
+  return () => {
+    un();
+    window.clearTimeout(timer);
+  };
 }

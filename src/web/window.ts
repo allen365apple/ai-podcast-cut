@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拿掉停用功能留下的部分
+// 最後更新：2026-12-29 03:13（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：存好才交棒、記住播放線這兩步開放給上架台那一頁共用
 import { invoke } from "@tauri-apps/api/core";
 import { heardMs, pause, seek } from "../engine/player";
 import { isSaving, useProject } from "../store/project";
@@ -31,7 +31,7 @@ export function isAppWindow(): boolean {
 }
 
 /** 等到手上的修改都寫進檔案；新的那一頁是從檔案接著剪的。 */
-async function settled(flush: () => Promise<void>): Promise<boolean> {
+export async function settled(flush: () => Promise<void>): Promise<boolean> {
   const end = Date.now() + SAVE_WAIT_MS;
   while (Date.now() < end) {
     const s = useProject.getState();
@@ -47,15 +47,20 @@ async function settled(flush: () => Promise<void>): Promise<boolean> {
   return false;
 }
 
-/** 換成另一種視窗，這一頁交棒之後自己關掉。沒存好就不換，回 false。 */
-export async function switchWindow(flush: () => Promise<void>): Promise<boolean> {
-  if (!(await settled(flush))) return false;
+/** 停下來，記住播放線；之後接回來的剪輯頁從這裡繼續。 */
+export function keepPlayhead(): void {
   pause();
   try {
     localStorage.setItem(AT_KEY, JSON.stringify({ path: useProject.getState().path, ms: Math.round(heardMs()) }));
   } catch {
     /* 停用儲存：只是播放線回到開頭 */
   }
+}
+
+/** 換成另一種視窗，這一頁交棒之後自己關掉。沒存好就不換，回 false。 */
+export async function switchWindow(flush: () => Promise<void>): Promise<boolean> {
+  if (!(await settled(flush))) return false;
+  keepPlayhead();
   // 新的那一頁接上之後，後端才會通知這一頁停用；那時再關，中間出錯也還有這一頁
   const un = useWebLink.subscribe((s) => {
     if (s.state !== "replaced") return;

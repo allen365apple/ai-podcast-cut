@@ -1,0 +1,296 @@
+// 最後更新：2026-12-29 03:13（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：上架台從剪輯台裡的視窗改成自己一頁：自己開專案、自己存，左上角回剪輯台
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowLeft, Copy, ListTree, ScrollText, Send, Sparkles, TriangleAlert, Upload, X } from "lucide-react";
+import { EMPTY_META, META_MAX, type Meta } from "../analysis/shownotes";
+import { errMessage } from "../api";
+import { hideBootSplash } from "../bootSplash";
+import { STUDIO_LOGO } from "../brand";
+import * as A from "../commands/appActions";
+import { useT } from "../i18n";
+import { restoreAnalysis } from "../pipeline/analyze";
+import { installAutosave } from "../pipeline/persist";
+import DialogHost from "../shell/DialogHost";
+import { useChapters } from "../store/chapters";
+import { openDialog } from "../store/dialogs";
+import { useJobs } from "../store/jobs";
+import { selectActiveMedia, useProject } from "../store/project";
+import { useSettings } from "../store/settings";
+import { usePublish } from "../store/shownotes";
+import { applyAppTheme, useTheme } from "../theme";
+import { toast, UiHost } from "../ui";
+import { Button, EmptyState, Field, Hint, IconButton, Input, Textarea, TooltipHost } from "../ui/index";
+import { backToEditor } from "../web/publish";
+import { installWebSession, lastSession } from "../web/session";
+import { installTabs } from "../web/tabs";
+import WebStatus from "../web/WebStatus";
+import { settled } from "../web/window";
+
+/** 整頁只開一次專案（StrictMode 會把啟動跑兩次）。 */
+let opening: Promise<void> | null = null;
+
+async function openLast(): Promise<void> {
+  await useSettings.getState().load();
+  // 跟剪輯台同一份：它交棒之前已經存好了
+  const last = await lastSession().catch(() => null);
+  if (last && !useProject.getState().media.length) await A.loadProject(last).catch((e) => toast.error(errMessage(e)));
+}
+
+/**
+ * 上架台，自己一頁。剪完、輸出完之後從剪輯台開過來：左邊是這一集的資料（跟剪輯台一樣，材料在左、成品在右），
+ * 右邊每一塊都是可以直接複製去貼的成品，改了會存進同一份專案檔。
+ *
+ * 這一頁只做上架的事：不裝播放、時間軸、快捷鍵，也不會自己叫 AI 或重算波形。
+ */
+export default function PublishPage() {
+  const t = useT();
+  const [ready, setReady] = useState(false);
+  const active = useProject(selectActiveMedia);
+
+  useEffect(() => {
+    applyAppTheme(useTheme.getState().themeId);
+    void (opening ??= openLast()).finally(() => setReady(true));
+    hideBootSplash();
+  }, []);
+  useEffect(() => installAutosave(), []);
+  useEffect(() => installWebSession(), []);
+  useEffect(() => installTabs("publish", () => settled(A.flushProject)), []);
+  // 專案檔裡的逐字稿、剪輯、章節、上架文案 → 各自的 store。少了這一步，下一次存檔會把它們當成被清空
+  useEffect(() => {
+    if (active?.analysis === "ready") void restoreAnalysis(active.id);
+  }, [active?.id, active?.analysis]);
+  useEffect(() => {
+    document.title = [t("上架台"), active?.name].filter(Boolean).join(" · ");
+  }, [t, active?.name]);
+
+  const back = async () => {
+    if (useJobs.getState().jobs.some((j) => j.status === "running" || j.status === "queued")) return void toast.error(t("AI 還在寫。寫完或取消之後再回剪輯台。"));
+    if (!(await backToEditor(A.flushProject))) toast.error(t("還沒存好，請再按一次"));
+  };
+  const usable = active?.analysis === "ready";
+
+  return (
+    <div className="flex h-full flex-col">
+      <header className="flex h-11 shrink-0 items-center gap-2 border-b border-fg/10 bg-bar px-1.5">
+        <Button variant="ghost" icon={ArrowLeft} title={t("回剪輯台接著剪。這一頁改的東西都存在同一份專案裡。")} onClick={() => void back()} data-testid="publish-back">
+          {t("剪輯台")}
+        </Button>
+        <span className="mx-1 h-5 w-px shrink-0 bg-fg/10" />
+        <span className="flex shrink-0 items-center gap-2" data-testid="brand">
+          <img src={STUDIO_LOGO} alt="" draggable={false} className="h-7 w-7 rounded-md" />
+          <span className="whitespace-nowrap text-[13px] font-medium text-fg/85">{t("上架台")}</span>
+        </span>
+        <span className="min-w-0 flex-1 truncate pl-2 text-[12px] text-fg/45" data-testid="publish-name">
+          {active?.name ?? ""}
+        </span>
+        {usable && <Actions mediaId={active.id} />}
+      </header>
+      {usable ? (
+        <Desk mediaId={active.id} />
+      ) : (
+        <div className="grid flex-1 place-items-center">
+          {ready && (
+            <EmptyState
+              icon={Send}
+              title={active ? t("這一集還沒有逐字稿") : t("還沒有打開哪一集")}
+              hint={t("先在剪輯台把這一集剪好，再從那裡按「上架台」過來。")}
+              action={
+                <Button icon={ArrowLeft} onClick={() => void back()}>
+                  {t("剪輯台")}
+                </Button>
+              }
+            />
+          )}
+        </div>
+      )}
+      <DialogHost />
+      <UiHost />
+      <TooltipHost />
+      <WebStatus />
+    </div>
+  );
+}
+
+/** 右上角：是誰、幾點寫的；正在寫可以取消；寫文案 / 重寫。 */
+function Actions({ mediaId }: { mediaId: string }) {
+  const t = useT();
+  const result = usePublish((s) => s.byMedia[mediaId]?.result) ?? null;
+  const running = usePublish((s) => !!s.running[mediaId]);
+  const job = useJobs((s) => s.jobs.find((j) => j.kind === "shownotes" && j.mediaId === mediaId && j.status === "running")?.id);
+  const at = result?.madeAt ? new Date(result.madeAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+  return (
+    <>
+      <span className="hidden min-w-0 truncate text-xs text-fg/45 md:inline" data-testid="publish-by">
+        {result ? [result.by, at].filter(Boolean).join("・") : ""}
+      </span>
+      {running && job && <IconButton icon={X} label={t("不寫了，取消這一次")} onClick={() => useJobs.getState().cancel(job)} data-testid="publish-cancel" />}
+      <Button
+        variant="primary"
+        icon={Sparkles}
+        loading={running}
+        disabled={running}
+        title={t("AI 會讀剪好的整集來寫。開始前會先問你用哪個 AI，用的是你自己的額度。")}
+        onClick={() => openDialog("aiPick", { task: "shownotes" })}
+        data-testid="publish-write"
+      >
+        {running ? t("AI 正在寫…") : result ? t("重寫") : t("寫文案")}
+      </Button>
+    </>
+  );
+}
+
+function Desk({ mediaId }: { mediaId: string }) {
+  const t = useT();
+  const meta = usePublish((s) => s.byMedia[mediaId]?.meta) ?? EMPTY_META;
+  const result = usePublish((s) => s.byMedia[mediaId]?.result) ?? null;
+  const picked = usePublish((s) => s.byMedia[mediaId]?.picked) ?? 0;
+  const running = usePublish((s) => !!s.running[mediaId]);
+  const pack = usePublish((s) => s.pack);
+  const setMeta = usePublish((s) => s.setMeta);
+  const edit = usePublish((s) => s.edit);
+  const chapters = useChapters(mediaId).parts.length;
+  const file = useRef<HTMLInputElement>(null);
+
+  const copy = (text: string) => {
+    void navigator.clipboard.writeText(text);
+    toast.success(t("已複製"));
+  };
+  const load = async (f: File) => {
+    const why = usePublish.getState().importPack(await f.text());
+    if (why) toast.error(t(why));
+    else toast.success(t("規則包換好了，下次寫文案就照它的規則"));
+  };
+  const field = (key: keyof Meta, label: string, placeholder: string, hint?: string) => (
+    <Field label={label} hint={hint}>
+      {key === "episodeNo" ? (
+        <Input value={meta[key]} maxLength={20} placeholder={placeholder} onChange={(e) => setMeta(mediaId, { [key]: e.target.value })} data-testid={`publish-${key}`} />
+      ) : (
+        <Textarea rows={3} value={meta[key]} maxLength={META_MAX} placeholder={placeholder} onChange={(e) => setMeta(mediaId, { [key]: e.target.value })} className="resize-y text-[13px] leading-relaxed" data-testid={`publish-${key}`} />
+      )}
+    </Field>
+  );
+
+  return (
+    <div className="flex min-h-0 flex-1 text-sm" data-testid="publish">
+      <input
+        ref={file}
+        type="file"
+        accept=".json,application/json"
+        className="hidden"
+        data-testid="publish-pack-file"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) void load(f).catch((err) => toast.error(String(err)));
+        }}
+      />
+      <aside className="w-[320px] shrink-0 space-y-3 overflow-y-auto border-r border-fg/10 bg-panel p-4">
+        <div className="flex h-7 items-center gap-1.5" data-testid="publish-pack">
+          <ScrollText size={14} className="shrink-0 text-fg/45" />
+          <span className={`min-w-0 flex-1 truncate text-[12px] ${pack ? "text-fg/80" : "text-fg/45"}`}>{pack ? pack.name || t("已匯入規則包") : t("沒有規則包")}</span>
+          <Hint text={t("規則包是你們節目自己的寫法：標題怎麼下、簡介多長、最後要接哪些固定段落。沒有也能寫，只是照一般的寫法。")} />
+          <IconButton icon={Upload} label={t("匯入上架規則包（.json）")} onClick={() => file.current?.click()} />
+          {pack && <IconButton icon={X} label={t("拿掉規則包，改用一般的寫法")} onClick={() => usePublish.getState().clearPack()} />}
+        </div>
+        {field("episodeNo", t("集數"), "12")}
+        {field("guests", t("來賓"), t("名字、頭銜、社群帳號"), t("沒有來賓就空著。名字照這裡寫的為準。"))}
+        {field("sponsor", t("工商"), t("廠商給的介紹與連結"), t("有業配才填。AI 只會用你貼的內容，不會自己寫宣傳詞。"))}
+        {field("links", t("連結"), t("要附在描述欄的網址"), t("節目裡提到的書、文章，有網址就貼在這裡；AI 自己寫的網址一律不會用。"))}
+        {field("notes", t("其他交代"), t("例如：這集是上下集的上集"))}
+        <div className="flex items-center gap-1.5 text-[12px] text-fg/55" data-testid="publish-chapters">
+          <ListTree size={14} className="shrink-0 text-fg/45" />
+          <span className="min-w-0 flex-1">{chapters ? t("章節沿用剪輯時分好的 {n} 段", { n: chapters }) : t("還沒分析章節，AI 會自己分")}</span>
+          <Hint text={t("剪輯時分析過章節的話，每一段在成品裡的時間會一起交給 AI，章節就照那一份寫。時間一律是剪完之後的時間。")} />
+        </div>
+      </aside>
+
+      <main className="min-w-0 flex-1 overflow-y-auto">
+        {!result ? (
+          <EmptyState
+            className="h-full"
+            icon={Send}
+            title={running ? t("AI 正在寫上架文案") : t("還沒寫文案")}
+            hint={running ? t("讀完整集大約一兩分鐘。這一頁先開著，寫好就會出現在這裡。") : t("左邊填好這一集的資料，按右上角的「寫文案」。AI 會讀剪好的整集，寫出標題、簡介、章節、貼文和封面文字。")}
+          />
+        ) : (
+          <div className="mx-auto max-w-[860px] space-y-6 p-5">
+            {result.confirmations.length > 0 && (
+              <Block title={t("要你看一眼：{n} 件", { n: result.confirmations.length })} testid="publish-confirm">
+                <ul className="space-y-1">
+                  {result.confirmations.map((c, i) => (
+                    <li key={i} className="flex gap-1.5 text-[12px] leading-relaxed text-fg/75">
+                      <TriangleAlert size={12} className="mt-1 shrink-0 text-warning" />
+                      <span>{c}</span>
+                    </li>
+                  ))}
+                </ul>
+              </Block>
+            )}
+
+            <Block title={t("標題")} testid="publish-titles">
+              {result.titles.map((x, i) => (
+                <div key={i} className={`flex min-h-8 items-center gap-2 rounded px-1.5 ${i === picked ? "bg-fg/8" : ""}`}>
+                  <button type="button" role="radio" aria-checked={i === picked} title={t("用這個標題")} onClick={() => edit(mediaId, { picked: i })} className="grid h-5 w-5 shrink-0 place-items-center rounded-full border border-fg/25 hover:border-fg/60">
+                    {i === picked && <span className="h-2.5 w-2.5 rounded-full bg-accent" />}
+                  </button>
+                  <span className="min-w-0 flex-1 text-[13px]">{x.text}</span>
+                  <span className="w-24 shrink-0 truncate text-right text-[11px] text-fg/40" title={x.label}>
+                    {x.label}
+                  </span>
+                  <IconButton icon={Copy} label={t("複製這個標題")} onClick={() => copy(x.text)} />
+                </div>
+              ))}
+            </Block>
+
+            <Block title={pack?.descLabel || t("節目描述欄")} onCopy={() => copy(result.description)} testid="publish-desc">
+              <Textarea rows={18} value={result.description} onChange={(e) => edit(mediaId, { description: e.target.value })} className="resize-y text-[13px] leading-relaxed" />
+            </Block>
+
+            <Block title={pack?.postLabel || t("社群貼文")} onCopy={() => copy(result.post)} testid="publish-post">
+              <Textarea rows={12} value={result.post} onChange={(e) => edit(mediaId, { post: e.target.value })} className="resize-y text-[13px] leading-relaxed" />
+            </Block>
+
+            <Block
+              title={t("封面文字")}
+              hint={picked > 0 ? t("封面文字是照第一個標題寫的。要用別的標題，重寫時交代 AI 用哪一個。") : undefined}
+              onCopy={() => copy([result.cover.episode, result.cover.main, result.cover.sub].filter(Boolean).join("\n"))}
+              testid="publish-cover"
+            >
+              {(
+                [
+                  [t("集數"), result.cover.episode],
+                  [t("主標"), result.cover.main],
+                  [t("副標"), result.cover.sub],
+                ] as const
+              ).map(([k, v]) =>
+                v ? (
+                  <div key={k} className="flex min-h-8 items-center gap-2 px-1.5">
+                    <span className="w-10 shrink-0 text-[11px] text-fg/40">{k}</span>
+                    <span className="min-w-0 flex-1 text-[13px]">{v}</span>
+                    <IconButton icon={Copy} label={t("複製")} onClick={() => copy(v)} />
+                  </div>
+                ) : null,
+              )}
+            </Block>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
+
+/** 一塊成品：名字在左，複製在右。 */
+function Block({ title, hint, onCopy, testid, children }: { title: string; hint?: string; onCopy?: () => void; testid: string; children: ReactNode }) {
+  const t = useT();
+  return (
+    <section className="space-y-1.5" data-testid={testid}>
+      <div className="flex h-7 items-center gap-1">
+        <span className="text-[12px] text-fg/70">{title}</span>
+        {hint && <Hint text={hint} />}
+        {onCopy && <IconButton icon={Copy} label={t("複製整塊")} className="ml-auto" onClick={onCopy} />}
+      </div>
+      {children}
+    </section>
+  );
+}

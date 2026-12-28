@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 02:30（台北時間）
+// 最後更新：2026-12-29 03:13（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：多一個「上架台」；確認 AI 的對話框也給寫上架文案用
+// 修改摘要：拿掉「上架台」對話框（改成自己一頁）；確認 AI 的對話框仍給寫上架文案用
 import { create } from "zustand";
 import type { CutRange } from "../analysis/cuts";
 
@@ -29,8 +29,7 @@ export type DialogId =
   | "merge"
   | "aiPick"
   | "glossary"
-  | "glossaryCheck"
-  | "publish";
+  | "glossaryCheck";
 
 /** 有參數的對話框；沒列在這裡的就是沒有參數。 */
 export interface DialogPropMap {

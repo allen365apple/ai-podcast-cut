@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 19:16（台北時間）
+// 最後更新：2026-12-29 03:13（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：開檔認得錄音機的多聲道檔，一次選或拖好幾個會接成一份；可以幫開著的錄音加上分軌；開著獨聽按輸出會提醒
+// 修改摘要：新增：開上架台那一頁；存檔的動作開放給它共用
 import { api, errMessage } from "../api";
 import { MEDIA_EXTENSIONS } from "../brand";
 import { t } from "../i18n";
@@ -24,6 +24,7 @@ import { attachStems, byName, MULTI, openMulti, outPaths } from "../stems/import
 import { pickOpenFile, pickOpenFiles, pickSaveFile, toast, uiConfirm } from "../ui";
 import { isWeb } from "../web/env";
 import { earlierProject, isDraftPath } from "../web/session";
+import { openPublishPage } from "../web/publish";
 import { switchWindow } from "../web/window";
 
 /**
@@ -130,7 +131,7 @@ export async function addStems(): Promise<void> {
 }
 
 /** 手上這份還沒寫進檔案的修改先寫進去（自動儲存有 2 秒的延遲）。 */
-async function flushProject(): Promise<void> {
+export async function flushProject(): Promise<void> {
   const s = useProject.getState();
   if (s.dirty && s.path) await s.saveTo(s.path, enrichAnalysis);
 }
@@ -153,6 +154,17 @@ export async function loadProject(path: string): Promise<void> {
 export async function switchWebWindow(): Promise<void> {
   try {
     if (!(await switchWindow(flushProject))) toast.error(t("還沒存好，請再按一次"));
+  } catch (e) {
+    toast.error(errMessage(e));
+  }
+}
+
+/** 開上架台（另一個分頁）。這一頁會先停住，從上架台按「剪輯台」或在這一頁按「回來剪輯」就接回來。 */
+export async function openPublish(): Promise<void> {
+  try {
+    const r = await openPublishPage(flushProject);
+    if (r === "blocked") toast.error(t("瀏覽器擋住了新分頁。請允許這個網站開新分頁，再按一次。"));
+    else if (r === "unsaved") toast.error(t("還沒存好，請再按一次"));
   } catch (e) {
     toast.error(errMessage(e));
   }

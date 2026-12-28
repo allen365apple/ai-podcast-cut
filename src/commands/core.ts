@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 02:30（台北時間）
+// 最後更新：2026-12-29 03:13（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：多一個指令「上架台」
+// 修改摘要：「上架台」改成另外開一頁；有工作在跑時先不能去
 import { Send, ArchiveRestore, ArrowLeftToLine, BookMarked, Bot, ListChecks, ArrowRightToLine, AppWindow, PanelTop, Captions, ChevronsLeft, ChevronsRight, Cog, Crop, FileInput, FileMusic, FilePlus, FileText, Flag, FolderOpen, History, Info, Keyboard, Languages, Layers, LayoutPanelTop, ListOrdered, MoveHorizontal, Music, Palette, Play, Redo2, Save, Scissors, Search, FileDown, Copy, CopyPlus, ClipboardPaste, ArrowUpToLine, ArrowDownToLine, ListPlus, SkipBack, SkipForward, Slice, SquareDashed, Undo2, Volume2, ScanText, ZoomIn, ZoomOut, AudioLines } from "lucide-react";
 import { LANGUAGES, useLang } from "../i18n";
 import { importTimeline } from "../interchange/import";
@@ -19,13 +19,21 @@ import { THEMES } from "../themes";
 import * as T from "../timeline/actions";
 import { toast } from "../ui";
 import { JoinIcon, SnapIcon } from "../ui/icons";
+import { isWeb } from "../web/env";
 import { canSwitchWindow, isAppWindow } from "../web/window";
 import { t } from "../i18n";
 import * as A from "./appActions";
 import { withUndoToast } from "./undoToast";
 import { needsAnalysis, needsClips, needsHistory, needsIdle, needsMedia, needsNotAnalyzing, needsClipsOrRange, needsSelection } from "./guards";
 import { OK } from "./registry";
-import type { Command } from "./types";
+import type { Command, Enabled } from "./types";
+
+/** 上架台是另一頁，開過去這一頁就停住：要有逐字稿、手上沒有工作在跑。 */
+const needsPublish = (): Enabled => {
+  if (!isWeb()) return { ok: false, why: "上架台要在瀏覽器版才能開" };
+  const a = needsAnalysis();
+  return a.ok ? needsIdle() : a;
+};
 
 /**
  * 核心指令表：檔案 / 編輯 / 選取 / 播放 / 檢視 / 工具 / AI / 說明。
@@ -120,7 +128,7 @@ export const CORE_COMMANDS: Command[] = [
     enabled: needsMedia,
     run: () => void importTimeline(),
   },
-  { id: "file.publish", title: "上架台：寫標題、簡介、章節與貼文", group: "file", section: "交付", icon: Send, surfaces: ["menu", "palette", "toolbar"], keywords: ["publish", "shownotes", "上架", "文案", "標題", "簡介", "貼文", "封面"], enabled: needsAnalysis, run: () => openDialog("publish") },
+  { id: "file.publish", title: "上架台：寫標題、簡介、章節與貼文", group: "file", section: "交付", icon: Send, surfaces: ["menu", "palette", "toolbar"], keywords: ["publish", "shownotes", "上架", "文案", "標題", "簡介", "貼文", "封面"], enabled: needsPublish, run: () => void A.openPublish() },
   { id: "file.captions", title: "字幕與逐字稿（SRT / VTT / Markdown）", group: "file", section: "交付", icon: Captions, enabled: needsAnalysis, run: () => openDialog("captions") },
 
   // ---- 編輯 ----

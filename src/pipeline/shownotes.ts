@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 02:34（台北時間）
+// 最後更新：2026-12-29 03:13（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：重寫時把上一版和挑的標題一起給 AI；章節時間用逐字稿上真正的標記
+// 修改摘要：寫好的通知不用再帶「看一下」：文案就出現在上架台那一頁
 // 只在使用者按了、確認過用哪個 AI 才跑（讀完整集要花他的額度）；失敗不自動重試。
 import { api, errMessage } from "../api";
 import { buildCues } from "../analysis/captions";
@@ -10,7 +10,6 @@ import { assemble, chapterHints, hintTimes, landHints, normalizeShownotes, SHOWN
 import { aiOutputLanguage, t } from "../i18n";
 import { choiceOf } from "../llm/models";
 import { shownChapters } from "../store/chapters";
-import { openDialog } from "../store/dialogs";
 import { useEdits } from "../store/edits";
 import { newJobId, useJobs } from "../store/jobs";
 import { freeOutlineOf, outlineOf, useOutline } from "../store/outline";
@@ -72,7 +71,7 @@ export async function runShownotes(mediaId: string, feedback = ""): Promise<void
     if (!draft) throw new Error(t("AI 回來的內容不完整（沒有標題或簡介），請再試一次。"));
     usePublish.getState().setResult(mediaId, assemble(draft, meta, pack, timed.marks, { by: who, say: t }));
     upsert({ id, status: "done", step: t("完成"), pct: 100, endedAt: Date.now() });
-    push("success", t("上架文案寫好了"), { action: { label: t("看一下"), onClick: () => openDialog("publish") }, ttlMs: 9000 });
+    push("success", t("上架文案寫好了"));
   } catch (e) {
     if (canceled) return;
     const error = errMessage(e);

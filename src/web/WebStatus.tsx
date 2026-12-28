@@ -1,19 +1,25 @@
-// 最後更新：2026-12-25 22:07（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增瀏覽器版的連線提示
-import { useEffect } from "react";
-import { MonitorOff, PlugZap } from "lucide-react";
+// 最後更新：2026-12-29 03:13（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：另一頁接手時分清楚是上架台還是剪輯台；接回來之前先請對方存好
+import { useEffect, useState } from "react";
+import { MonitorOff, PlugZap, Send } from "lucide-react";
 import { useT } from "../i18n";
-import { useUi as useToasts } from "../ui";
+import { toast, useUi as useToasts } from "../ui";
 import { Button, Modal } from "../ui/index";
 import { useWebLink } from "./env";
+import { isPublishPage } from "./publish";
+import { askSaved } from "./tabs";
 
 const UPDATE_TOAST_MS = 10 * 60 * 1000;
 
 /** 後端沒開、另一個分頁接手、介面有新版 —— 這三件事只有瀏覽器版會發生。 */
 export default function WebStatus() {
   const t = useT();
-  const { state, updated } = useWebLink();
+  const { state, updated, taker } = useWebLink();
+  const [asking, setAsking] = useState(false);
+  const publish = isPublishPage();
+  /** 剪輯台接回去了：上架台這一頁的事做完了。 */
+  const handedBack = publish && state === "replaced" && taker === "editor";
 
   useEffect(() => {
     if (!updated) return;
@@ -21,24 +27,49 @@ export default function WebStatus() {
     useToasts.getState().pushToast("info", t("介面更新了"), { action: { label: t("重新整理"), onClick: () => location.reload() }, ttlMs: UPDATE_TOAST_MS });
   }, [updated, t]);
 
-  if (state === "replaced")
+  // 從剪輯台開出來的那一頁可以自己關；瀏覽器不准關的話，留在下面的說明
+  useEffect(() => {
+    if (handedBack) window.close();
+  }, [handedBack]);
+
+  /** 改由這一頁接手。正在用的那一頁先存好，這一頁才從檔案接著做。 */
+  const take = async () => {
+    setAsking(true);
+    const a = await askSaved();
+    if (a === "busy" || a === "timeout") {
+      setAsking(false);
+      toast.error(a === "busy" ? t("另一頁還有工作在跑（例如 AI 正在寫）。做完再切過來。") : t("另一頁還沒存好，請再按一次"));
+      return;
+    }
+    location.reload();
+  };
+
+  if (state === "replaced") {
+    const paused = !publish && taker === "publish";
     return (
       <Modal
         onClose={() => {}}
         dismissOnBackdrop={false}
         size="sm"
         zClass="z-[120]"
-        icon={MonitorOff}
-        title={t("已經在另一個分頁打開")}
+        icon={paused ? Send : MonitorOff}
+        title={paused ? t("上架台開著，剪輯先停在這裡") : handedBack ? t("已經回到剪輯台") : t("已經在另一個分頁打開")}
         footer={
-          <Button variant="primary" onClick={() => location.reload()}>
-            {t("改在這一頁剪")}
+          <Button variant="primary" loading={asking} disabled={asking} onClick={() => void take()} data-testid="web-take">
+            {publish ? t("再開上架台") : paused ? t("回來剪輯") : t("改在這一頁剪")}
           </Button>
         }
       >
-        <p className="text-sm text-fg/70">{t("同一時間只能在一個分頁剪輯，免得兩邊互相蓋掉。這一頁可以直接關掉。")}</p>
+        <p className="text-sm text-fg/70" data-testid="web-replaced">
+          {paused
+            ? t("同一集同時只能在一頁動，免得兩邊互相蓋掉。上架台改的東西都存在同一份專案裡，回來不會不見。")
+            : publish
+              ? t("這一頁可以直接關掉。")
+              : t("同一時間只能在一個分頁剪輯，免得兩邊互相蓋掉。這一頁可以直接關掉。")}
+        </p>
       </Modal>
     );
+  }
   if (state === "offline")
     return (
       <Modal onClose={() => {}} dismissOnBackdrop={false} size="sm" zClass="z-[120]" icon={PlugZap} title={t("剪輯程式沒有在執行")}>

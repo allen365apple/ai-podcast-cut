@@ -1,8 +1,7 @@
-// 最後更新：2026-12-29 02:30（台北時間）
+// 最後更新：2026-12-29 03:13（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：整集輸出好之後多一顆「去上架」，直接進上架台
+// 修改摘要：「去上架」改成開上架台那一頁
 import { useEffect, useMemo, useState } from "react";
-import { openDialog } from "../store/dialogs";
 import { useTranscript } from "../store/transcript";
 import { ArrowDownToLine, ArrowRight, FolderOpen, Play, Scissors, Send } from "lucide-react";
 import { api, errMessage, type RenderDone, type RenderProgress } from "../api";
@@ -10,6 +9,7 @@ import type { CutRange } from "../analysis/cuts";
 import { Button, Field, FormGrid, Input, Modal, Select } from "../ui/index";
 import { pickSaveFile, toast, uiPrompt } from "../ui";
 import { useT } from "../i18n";
+import { openPublish } from "../commands/appActions";
 import { withUndoToast } from "../commands/undoToast";
 import { pause, seekSrc, togglePlayback } from "../engine/player";
 import { buildRenderPlan, defaultOutPath, runRender, withSuffix, type RenderFormat } from "../pipeline/render";
@@ -213,7 +213,7 @@ export default function RenderDialog({
               title={t("成品存好了。下一步：寫標題、簡介、章節和貼文")}
               onClick={() => {
                 onClose();
-                openDialog("publish");
+                void openPublish();
               }}
               data-testid="render-publish"
             >

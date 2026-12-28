@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 02:34（台北時間）
+// 最後更新：2026-12-29 03:13（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補上「上架台」的字串
+// 修改摘要：補上「上架台自己一頁」的字串
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2510,7 +2510,6 @@ const en: Catalog = {
   "封面文字": "Cover text",
   "封面文字是照第一個標題寫的。要用別的標題，重寫時交代 AI 用哪一個。": "The cover text follows the first title. To use another one, tell the AI which when you rewrite.",
   "工商": "Sponsor",
-  "左邊填好這一集的資料，按右下角的「寫文案」。AI 會讀剪好的整集，寫出標題、簡介、章節、貼文和封面文字。": "Fill in this episode's details on the left, then press Write at the bottom right. The AI reads the edited episode and writes titles, a summary, chapters, a post and cover text.",
   "已匯入規則包": "Rule pack imported",
   "廠商給的介紹與連結": "The sponsor's blurb and link",
   "成品存好了。下一步：寫標題、簡介、章節和貼文": "The file is saved. Next: titles, summary, chapters and post",
@@ -2533,7 +2532,6 @@ const en: Catalog = {
   "規則包": "rule pack",
   "規則包換好了，下次寫文案就照它的規則": "Rule pack loaded; the next run follows its rules",
   "規則包是你們節目自己的寫法：標題怎麼下、簡介多長、最後要接哪些固定段落。沒有也能寫，只是照一般的寫法。": "A rule pack is your show's own style: how titles are worded, how long the summary is, which fixed sections go at the end. It works without one, in a general style.",
-  "讀完整集大約一兩分鐘，可以先關掉這個視窗，寫好會通知你。": "Reading the whole episode takes a minute or two. You can close this window; you'll be told when it's ready.",
   "貼文": "post",
   "連結": "Links",
   "還沒分析章節，AI 會自己分": "No chapters analysed yet; the AI will divide it itself",
@@ -2553,6 +2551,25 @@ const en: Catalog = {
   "這不是上架規則包。": "This is not a rule pack.",
   "規則包裡沒有寫作規則。": "The rule pack contains no writing rules.",
   "\n會換掉現在這一份，你自己改過的描述欄和貼文也會被換掉；要留的先複製起來。AI 看得到上一版和你挑的標題。": "\nThis replaces the current version, including any edits you made to the description and the post; copy what you want to keep first. The AI can see the previous version and the title you picked.",
+  "瀏覽器擋住了新分頁。請允許這個網站開新分頁，再按一次。": "The browser blocked the new tab. Allow this site to open new tabs, then press again.",
+  "上架台要在瀏覽器版才能開": "The publish desk only opens in the browser version",
+  "AI 還在寫。寫完或取消之後再回剪輯台。": "The AI is still writing. Go back to the editor after it finishes or you cancel.",
+  "回剪輯台接著剪。這一頁改的東西都存在同一份專案裡。": "Back to the editor to keep cutting. Everything changed on this page is saved in the same project.",
+  "剪輯台": "Editor",
+  "這一集還沒有逐字稿": "This episode has no transcript yet",
+  "還沒有打開哪一集": "No episode is open yet",
+  "先在剪輯台把這一集剪好，再從那裡按「上架台」過來。": "Finish cutting the episode in the editor first, then press “Publish desk” there.",
+  "不寫了，取消這一次": "Stop writing and cancel this run",
+  "讀完整集大約一兩分鐘。這一頁先開著，寫好就會出現在這裡。": "Reading the whole episode takes a minute or two. Keep this page open; the copy appears here when it is done.",
+  "左邊填好這一集的資料，按右上角的「寫文案」。AI 會讀剪好的整集，寫出標題、簡介、章節、貼文和封面文字。": "Fill in this episode’s details on the left, then press “Write copy” at the top right. The AI reads the finished cut and writes titles, intro, chapters, a post and cover text.",
+  "另一頁還有工作在跑（例如 AI 正在寫）。做完再切過來。": "The other page still has work running (for example the AI is writing). Switch over when it is done.",
+  "另一頁還沒存好，請再按一次": "The other page has not finished saving. Press again.",
+  "上架台開著，剪輯先停在這裡": "The publish desk is open, so editing is paused here",
+  "已經回到剪輯台": "Back in the editor",
+  "再開上架台": "Open the publish desk again",
+  "回來剪輯": "Back to editing",
+  "同一集同時只能在一頁動，免得兩邊互相蓋掉。上架台改的東西都存在同一份專案裡，回來不會不見。": "An episode can only be worked on in one page at a time, so the two never overwrite each other. Changes made on the publish desk are saved in the same project and will still be there.",
+  "這一頁可以直接關掉。": "You can close this page.",
 };
 
 
