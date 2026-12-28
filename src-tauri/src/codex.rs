@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 01:49（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：可以指定推理強度；列出帳號能用的模型
+// 最後更新：2026-12-28 23:09（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：ChatGPT 自己下的指令固定只能讀（--sandbox read-only）
 //! Codex CLI 後端：結構化產出（判讀 / 審核 / 節目筆記）的第二個選擇。
 //!
 //! 為什麼只做結構化這一段：`codex exec --output-schema` 正好對得上 App 既有的
@@ -86,6 +86,9 @@ pub fn exec_args(schema_path: &Path, out_path: &Path, model: Option<&str>, effor
         "exec".to_string(),
         "--json".to_string(),
         "--skip-git-repo-check".to_string(),
+        // 模型自己下的指令一律只能讀：使用者的 codex 設定就算開了可寫或全開，在這裡也不算數
+        "--sandbox".to_string(),
+        "read-only".to_string(),
         "--output-schema".to_string(),
         schema_path.to_string_lossy().into_owned(),
         "-o".to_string(),
@@ -319,6 +322,13 @@ mod tests {
         assert!(parse_last_message("").is_none());
         assert!(parse_last_message("   \n ").is_none());
         assert!(parse_last_message("完全沒有 JSON").is_none());
+    }
+
+    #[test]
+    fn model_commands_are_read_only() {
+        let a = exec_args(Path::new("s"), Path::new("o"), None, None);
+        let i = a.iter().position(|x| x == "--sandbox").expect("--sandbox");
+        assert_eq!(a[i + 1], "read-only");
     }
 
     #[test]

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 01:49（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增 ai_models；Claude 與 ChatGPT 帶上推理強度
+// 最後更新：2026-12-28 23:08（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：對話用的 claude 鎖成只能用剪輯台的工具、帶上推理強度；ChatGPT／Gemini 不走這條路
 //! AI 助手 / AI 判讀：驅動本機 `claude` CLI（使用者的 Claude 訂閱登入）、`codex` CLI，
 //! 或直接以 HTTP 打 Anthropic / OpenAI 相容端點（見 `llm/`）。承襲 db-kit agent.rs。
 //!
@@ -286,6 +286,11 @@ pub async fn claude_detect() -> ClaudeStatus {
     }
 }
 
+/// 對話裡的 claude 只碰得到剪輯台給的工具：內建工具（執行指令、讀寫檔案、上網）不給，
+/// 使用者自己的 Claude Code 設定、規則檔、技能、其他 MCP 連接器、瀏覽器外掛都不載入。
+/// 少了這幾個，它會帶著使用者平常在終端機的全部權限進來。
+pub const CHAT_LOCKDOWN: [&str; 7] = ["--tools", "", "--disable-slash-commands", "--setting-sources", "", "--no-chrome", "--strict-mcp-config"];
+
 /// 助手送出一次問答（多輪以 session_id + --resume 串接）。mode: "agent"（MCP 工具）| "advise"（純聊天）。
 #[tauri::command]
 pub async fn claude_send(
@@ -305,6 +310,11 @@ pub async fn claude_send(
     if let Some(kind) = crate::llm::LlmKind::parse(&backend) {
         return llm_send(app, state, req_id, prompt, session_id, model, &mode, kind, system_prompt).await;
     }
+    // 這條路只給 claude：ChatGPT、Gemini 的對話由前端一輪一輪問，默默改用 claude 會花掉別的訂閱的額度
+    if !backend.is_empty() && backend != "claude" {
+        return Err(AppError::Agent(format!("這個 AI 不走這條路：{backend}")));
+    }
+    let effort = state.settings.read().claude_effort.clone();
 
     let bin = resolve_claude_bin().await.ok_or_else(|| AppError::Agent("找不到 claude CLI，請先安裝 Claude Code 並登入".into()))?;
     let workspace = workspace_dir(&app).await?;
@@ -316,7 +326,8 @@ pub async fn claude_send(
         .arg("--verbose")
         .arg("--include-partial-messages")
         .arg("--permission-mode")
-        .arg("dontAsk");
+        .arg("dontAsk")
+        .args(CHAT_LOCKDOWN);
     if mode == "agent" {
         // 內建 MCP server：每次寫最新 port/token 的設定檔（token 每次啟動隨機）
         let mcp = state.mcp.clone();
@@ -325,7 +336,7 @@ pub async fn claude_send(
             "mcpServers": { crate::mcp::SERVER_NAME: { "type": "http", "url": mcp.url(), "headers": { "Authorization": format!("Bearer {}", mcp.token) } } }
         });
         tokio::fs::write(&cfg_path, serde_json::to_vec(&cfg).unwrap_or_default()).await?;
-        cmd.arg("--mcp-config").arg(&cfg_path).arg("--strict-mcp-config").arg("--allowedTools").arg(format!("mcp__{}", crate::mcp::SERVER_NAME));
+        cmd.arg("--mcp-config").arg(&cfg_path).arg("--allowedTools").arg(format!("mcp__{}", crate::mcp::SERVER_NAME));
     }
     if let Some(sp) = system_prompt.as_ref().filter(|s| !s.trim().is_empty()) {
         cmd.arg("--append-system-prompt").arg(sp);
@@ -335,6 +346,9 @@ pub async fn claude_send(
     }
     if let Some(m) = model.as_ref().filter(|s| !s.is_empty()) {
         cmd.arg("--model").arg(m);
+    }
+    if crate::codex::EFFORTS.contains(&effort.as_str()) {
+        cmd.arg("--effort").arg(&effort);
     }
     cmd.current_dir(&workspace).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
 
@@ -717,6 +731,17 @@ pub fn app_state(app: &AppHandle) -> tauri::State<'_, AppState> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chat_claude_gets_no_builtin_tools_or_user_settings() {
+        let a = CHAT_LOCKDOWN;
+        let after = |flag: &str| a.iter().position(|x| *x == flag).map(|i| a[i + 1]);
+        assert_eq!(after("--tools"), Some(""));
+        assert_eq!(after("--setting-sources"), Some(""));
+        for flag in ["--disable-slash-commands", "--no-chrome", "--strict-mcp-config"] {
+            assert!(a.contains(&flag), "{flag}");
+        }
+    }
 
     #[test]
     fn reads_the_claude_sign_in_state() {
