@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 07:52（台北時間）
+// 最後更新：2026-12-29 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
 // 修改摘要：章節、聲音、效果、AI 對話可以疊在同一欄，標題變成分頁；面板出現和換分頁時淡入
 // 版面：媒體、逐字稿、章節、聲音、效果、時間軸、AI 對話都可以拖著換位置。
@@ -234,6 +234,8 @@ export function DockLayout({ shown, panels }: { shown: ReadonlySet<PanelId>; pan
   useEffect(() => {
     const before = was.current;
     was.current = shown;
+    // 剛開好音檔、面板一起回來的那一次不算：上次看的是哪一頁就還是哪一頁
+    if (!before.has("timeline") && shown.has("timeline")) return;
     for (const id of shown) if (!before.has(id) && TABBED.has(id)) useDock.getState().raise(id);
   }, [shown]);
   // 右下角的提示訊息要讓開最右邊那一區
