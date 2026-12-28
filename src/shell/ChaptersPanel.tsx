@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 21:48（台北時間）
+// 最後更新：2026-12-29 00:13（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：媒體、逐字稿、章節、聲音／效果、時間軸五塊都可以拖曳換位置或浮動
+// 修改摘要：註解跟上：照章節切開換掉的那份分析，復原拿得回來
 import { Fragment, useEffect, useMemo, useRef } from "react";
 import { ArchiveRestore, Bot, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ListOrdered, MessagesSquare, Paintbrush, Play, RefreshCw, Trash2, WandSparkles } from "lucide-react";
 import { coverage, type Cut, type CutRange } from "../analysis/cuts";
@@ -90,7 +90,7 @@ export default function ChaptersPanel() {
             iconSize={14}
             data-testid="chapters-apply"
             onClick={async () => {
-              // 「照顏色」分析的那一份會一起被換掉，復原只拿得回顏色和切口，所以先問
+              // 「照顏色」分析的那一份會一起被換掉（按復原拿得回來），先問一聲
               if (sections.length && !(await uiConfirm(t("照 AI 分的這一份重新切開、上色？\n現在的章節顏色，還有照顏色分析出來的名字和小重點，都會換成這一份。"), { confirmText: t("換掉") }))) return;
               const n = chapterize(mediaId, outline);
               if (n) toast.success(t("照章節切成 {n} 段、上好顏色了", { n }));
