@@ -1,9 +1,9 @@
-// 最後更新：2026-12-29 05:05（台北時間）
+// 最後更新：2026-12-29 06:10（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補交叉淡化記號點得到的測試
+// 修改摘要：補「找最近的接點」的測試
 import { describe, expect, it } from "vitest";
 import type { Clip, Timeline } from "../tracks/model";
-import { clipsIn, dividerAt, fadeDots, hitAt, LANE_MIN_H, layoutRows, mainMinH, MIN_ROW_H, pullDivider, rowAt, seamBand, seamBox, snapBy, snapPoints } from "./geometry";
+import { clipsIn, dividerAt, fadeDots, hitAt, joinNear, LANE_MIN_H, layoutRows, mainMinH, MIN_ROW_H, pullDivider, rowAt, seamBand, seamBox, snapBy, snapPoints } from "./geometry";
 
 const c = (id: string, inMs: number, outMs: number, startMs: number): Clip => ({ id, mediaId: "m", inMs, outMs, startMs });
 /** 主軌 a 0–1000、b 1000–2000（相連）、d 3000–4000；第二軌 x 500–1500。0.1 px / ms → 每段 100 px。 */
@@ -121,6 +121,26 @@ describe("磁吸", () => {
     expect(snapBy(points, [1690, 2950], 60)).toEqual({ by: 10, at: 1700 });
     expect(snapBy(points, [2500], 60)).toBeNull();
     expect(snapBy([], [5], 60)).toBeNull();
+  });
+});
+
+describe("把交叉淡化拖到接點上", () => {
+  /** p 0–1000、q 1000–2000、r 2000–3000 三段相連，s 從 4000 開始（前面有空白）。 */
+  const row = { id: "main", kind: "main" as const, clips: [c("p", 0, 1000, 0), c("q", 2000, 3000, 1000), c("r", 4000, 5000, 2000), c("s", 6000, 7000, 4000)] };
+  it("回離滑鼠最近的接點後面那一段", () => {
+    expect(joinNear(row, 1100, 300)?.id).toBe("q");
+    expect(joinNear(row, 1600, 600)?.id).toBe("r");
+  });
+  it("太遠就沒有", () => {
+    expect(joinNear(row, 1400, 300)).toBeNull();
+  });
+  it("中間隔著空白的不算接點", () => {
+    expect(joinNear(row, 4000, 300)).toBeNull();
+    expect(joinNear(row, 3500, 2000)?.id).toBe("r");
+  });
+  it("放不上去的接點跳過，找下一個近的", () => {
+    expect(joinNear(row, 1100, 2000, (_, b) => b.id !== "q")?.id).toBe("r");
+    expect(joinNear(row, 1100, 300, (_, b) => b.id !== "q")).toBeNull();
   });
 });
 

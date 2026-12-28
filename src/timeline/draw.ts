@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 05:01（台北時間）
+// 最後更新：2026-12-29 06:08（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：只有自己加的交叉淡化畫記號
+// 修改摘要：選取外框加粗；選著的接點、拖交叉淡化的目標畫出來
 // 時間軸的畫面：時間尺、字幕、每條軌的片段與波形、接點、選取。只負責畫，不碰 store。
 import type { CutRange } from "../analysis/cuts";
 import { effectLabel, type AudioEffect } from "../analysis/effects";
@@ -82,6 +82,8 @@ export interface Scene {
   /** 選著的交叉淡化（接點後面那一段的 id），以及滑鼠停在哪一個的哪一邊。 */
   seam: string | null;
   seamHot: { right: string; edge: "l" | "r" | null } | null;
+  /** 正拖著交叉淡化要放上去的接點（接點後面那一段的 id）。 */
+  seamDrop: string | null;
   range: CutRange | null;
   inMs: number | null;
   outMs: number | null;
@@ -195,7 +197,7 @@ function drawRow(g: CanvasRenderingContext2D, s: Scene, t: Track, row: Row, top:
       g.fill();
     }
     g.setLineDash([4, 4]);
-    g.lineWidth = 1;
+    g.lineWidth = on ? 2 : 1;
     g.strokeStyle = on ? ink("--c-accent") : ink("--c-fg", 0.28);
     g.stroke();
     g.restore();
@@ -319,9 +321,9 @@ function drawClip(g: CanvasRenderingContext2D, s: Scene, t: Track, c: Clip, top:
 
   const grip = s.grip?.clip === c.id ? s.grip.grip : null;
   if (on) {
-    box(g, l + 1, y + 1, r - l - 2, h - 2);
+    box(g, l + PICK_PX / 2, y + PICK_PX / 2, r - l - PICK_PX, h - PICK_PX);
     g.strokeStyle = ink("--c-accent");
-    g.lineWidth = 2;
+    g.lineWidth = PICK_PX;
     g.stroke();
   }
   if (grip === "head" || (on && s.picked.size === 1 && r - l >= 24 && !t.locked)) handle(g, l + 1, y, h, grip === "head");
@@ -348,6 +350,9 @@ function drawClip(g: CanvasRenderingContext2D, s: Scene, t: Track, c: Clip, top:
   g.restore();
 }
 
+/** 選起來的外框多粗。片段、空白、接點、範圍都用這個，看起來才是同一種「選著」。 */
+const PICK_PX = 3;
+
 function handle(g: CanvasRenderingContext2D, x: number, y: number, h: number, hot: boolean) {
   g.beginPath();
   g.roundRect(x, y + 1, 4, h - 2, 2);
@@ -371,9 +376,11 @@ function hatch(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: 
 /** 前後兩段聲音交疊的地方：畫一個叉。 */
 function seam(g: CanvasRenderingContext2D, s: Scene, a: Clip, b: Clip, top: number, rowH: number, x: (ms: number) => number) {
   const join = seamOf(a, b, s.lengthOf);
-  if (!join || join.linear || !join.fadeMs) return;
   // 自己加的交叉淡化：小小一塊，位置跟點得到的範圍是同一個算法
-  const box = join.halfMs ? seamBox(a, b, s.pxPerMs, s.lengthOf) : null;
+  const box = join?.halfMs ? seamBox(a, b, s.pxPerMs, s.lengthOf) : null;
+  // 還沒加交叉淡化的接點：點選了、或正拖著交叉淡化要放上來，標出來
+  if (!box && (s.seam === b.id || s.seamDrop === b.id)) plainJoin(g, x(b.startMs), top, rowH, s.seamDrop === b.id);
+  if (!join || join.linear || !join.fadeMs) return;
   if (join.halfMs && !box) return;
   const l = box ? box.l - s.scroll : x(b.startMs);
   const r = box ? box.r - s.scroll : l + join.fadeMs * s.pxPerMs;
@@ -389,7 +396,7 @@ function seam(g: CanvasRenderingContext2D, s: Scene, a: Clip, b: Clip, top: numb
   g.fillStyle = ink("--c-well", picked ? 0.8 : join.halfMs ? 0.55 : 0.35);
   g.fill();
   g.strokeStyle = picked ? ink("--c-accent") : `rgb(255 255 255 / ${hot ? 1 : 0.85})`;
-  g.lineWidth = picked ? 2 : 1;
+  g.lineWidth = picked ? PICK_PX : 1;
   g.stroke();
   g.strokeStyle = "rgb(255 255 255 / 0.85)";
   g.lineWidth = 1;
@@ -404,6 +411,37 @@ function seam(g: CanvasRenderingContext2D, s: Scene, a: Clip, b: Clip, top: numb
     handle(g, l - 5, y, h, hot?.edge === "l");
     handle(g, r + 1, y, h, hot?.edge === "r");
   }
+}
+
+/**
+ * 選著的接點（還沒有交叉淡化）：一條直線加中間一顆菱形。drop = 正要把交叉淡化放上來，畫出放下去會出現的那一塊。
+ */
+function plainJoin(g: CanvasRenderingContext2D, at: number, top: number, rowH: number, drop: boolean) {
+  const mid = Math.round(at);
+  const band = seamBand(rowH);
+  g.fillStyle = ink("--c-accent");
+  g.fillRect(mid - PICK_PX / 2, top + 1, PICK_PX, rowH - 3);
+  if (drop) {
+    g.beginPath();
+    g.roundRect(mid - 9, top + band.y, 18, band.h, 3);
+    g.fillStyle = ink("--c-accent", 0.3);
+    g.fill();
+    g.strokeStyle = ink("--c-accent");
+    g.lineWidth = 2;
+    g.stroke();
+    return;
+  }
+  const cy = top + band.y + band.h / 2;
+  g.beginPath();
+  g.moveTo(mid, cy - 7);
+  g.lineTo(mid + 7, cy);
+  g.lineTo(mid, cy + 7);
+  g.lineTo(mid - 7, cy);
+  g.closePath();
+  g.fill();
+  g.strokeStyle = "rgb(0 0 0 / 0.5)";
+  g.lineWidth = 1;
+  g.stroke();
 }
 
 /** 降噪這類修復蓋在哪一段。 */
@@ -487,8 +525,10 @@ function span(g: CanvasRenderingContext2D, a: number, b: number, y0: number, y1:
   g.fillStyle = fill;
   g.fillRect(l, y0, r - l, y1 - y0);
   g.fillStyle = line;
-  g.fillRect(l, y0, 1, y1 - y0);
-  g.fillRect(r - 1, y0, 1, y1 - y0);
+  // 兩邊的線往裡面長，太窄就各佔一半
+  const edge = Math.min(2, (r - l) / 2);
+  g.fillRect(l, y0, edge, y1 - y0);
+  g.fillRect(r - edge, y0, edge, y1 - y0);
 }
 
 /** 入點 / 出點：只標了一端也要看得到，否則按了 I 畫面上什麼都沒有。 */

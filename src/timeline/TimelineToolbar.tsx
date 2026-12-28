@@ -1,15 +1,18 @@
-// 最後更新：2026-12-29 00:10（台北時間）
+// 最後更新：2026-12-29 06:09（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：拆成「剪輯」和「磁吸、縮放」兩組，夠寬時跟播放排在同一行
+// 修改摘要：剪輯那一組多一顆交叉淡化：按一下加在選著的接點，也可以拖到接點上
 import { Maximize2, Minus, Plus, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { createPortal } from "react-dom";
 import { commandLabel } from "../commands/menuModel";
 import { command, runCommand, useCommandTick } from "../commands/registry";
 import { formatShortcut } from "../commands/shortcut";
 import { useT } from "../i18n";
 import { useEdits } from "../store/edits";
 import { MAX_PX_PER_SEC, pxPerSecOf, useTimeline, ZOOM_STEP } from "../store/timeline";
-import { IconButton, Slider } from "../ui/index";
+import { Icon, IconButton, Slider } from "../ui/index";
 import SelectionBar, { Line } from "./SelectionBar";
+import { xfadeDrag } from "./xfadeDrag";
 
 /** 縮放拉桿的刻度。比例差到上千倍，用對數才會每一格感覺一樣大。 */
 const STEPS = 100;
@@ -32,7 +35,88 @@ function useCmdButton() {
   };
 }
 
-/** 剪輯那一組：復原、切、剪掉、加軌、上色；選了東西就在後面接著長，佔掉剩下的寬度。 */
+/** 拖超過這麼多才算拖，不然是按一下。 */
+const DRAG_PX = 5;
+
+/**
+ * 交叉淡化：按一下加在選著的接點（沒選就是播放線旁邊的接點），或直接把圖示拖到接點上放開。
+ * 拖的時候圖示跟著滑鼠走，放得上去的接點在時間軸上亮起來。
+ */
+function XfadeButton() {
+  const t = useT();
+  useCommandTick();
+  const [ghost, setGhost] = useState<{ x: number; y: number; ok: boolean } | null>(null);
+  const dragged = useRef(false);
+  const stop = useRef<(() => void) | null>(null);
+  useEffect(() => () => stop.current?.(), []);
+  const c = command("edit.xfade");
+  if (!c?.icon) return null;
+  const en = c.enabled();
+
+  const press = (e: ReactPointerEvent) => {
+    dragged.current = false;
+    if (e.button !== 0 || !en.ok) return;
+    const move = (ev: PointerEvent) => {
+      if (!dragged.current && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < DRAG_PX) return;
+      dragged.current = true;
+      setGhost({ x: ev.clientX, y: ev.clientY, ok: xfadeDrag("move", ev) });
+    };
+    const end = (ev?: PointerEvent) => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", cancel);
+      window.removeEventListener("keydown", key, true);
+      stop.current = null;
+      setGhost(null);
+      if (dragged.current) xfadeDrag(ev ? "drop" : "cancel", ev ?? e);
+    };
+    const cancel = () => end();
+    const key = (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape") return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      end();
+    };
+    stop.current = cancel;
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", cancel);
+    window.addEventListener("keydown", key, true);
+  };
+
+  const label = `${commandLabel(c)}${c.shortcuts?.length ? `（${formatShortcut(c.shortcuts[0])}）` : ""}\n${en.ok ? t("先點一下接點再按這顆，或直接把它拖到接點上") : t(en.why)}`;
+  return (
+    <>
+      <IconButton
+        icon={c.icon}
+        label={label}
+        disabled={!en.ok}
+        data-cmd="edit.xfade"
+        className={en.ok ? "cursor-grab touch-none" : ""}
+        onPointerDown={press}
+        onClick={() => {
+          // 拖完在按鈕上放開也會算一次點擊，那一次不算
+          if (!dragged.current) void runCommand("edit.xfade", "toolbar");
+          dragged.current = false;
+        }}
+      />
+      {ghost &&
+        createPortal(
+          <span
+            data-testid="xfade-ghost"
+            className={`pointer-events-none fixed z-[130] grid h-7 w-7 place-items-center rounded border shadow-lg ${ghost.ok ? "border-accent bg-accent text-on-accent" : "border-fg/25 bg-panel text-fg/60"}`}
+            style={{ left: ghost.x + 8, top: ghost.y + 8 }}
+            aria-hidden
+          >
+            <Icon icon={c.icon} size={16} />
+          </span>,
+          document.body,
+        )}
+    </>
+  );
+}
+
+/** 剪輯那一組：復原、切、剪掉、交叉淡化、加軌、上色；選了東西就在後面接著長，佔掉剩下的寬度。 */
 export function EditTools() {
   const button = useCmdButton();
   return (
@@ -42,6 +126,7 @@ export function EditTools() {
       <Line />
       {button("edit.blade")}
       {button("edit.cut", Trash2)}
+      <XfadeButton />
       <Line />
       {button("edit.addTrack")}
       {button("edit.chapter")}

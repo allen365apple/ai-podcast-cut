@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 05:48（台北時間）
+// 最後更新：2026-12-29 06:10（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：大小聲差距的說明：不指定時壓縮器還原
+// 修改摘要：補時間軸新字串：總覽條開關、交叉淡化拖放提示
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2594,6 +2594,12 @@ const en: Catalog = {
   "拿掉交叉淡化": "Remove crossfade",
   "加上交叉淡化": "Add crossfade",
   "在接點加上交叉淡化": "Add a crossfade at the edit point",
+  "顯示總覽條": "Show overview strip",
+  "整集已經在一頁裡，放大時間軸才有總覽條": "The whole episode already fits on screen. Zoom in on the timeline to get the overview strip.",
+  "打開總覽條": "Show overview strip",
+  "收起總覽條": "Hide overview strip",
+  "這個接點前後沒有多的聲音可以疊，加不了交叉淡化": "There's no spare audio on either side of this edit point, so a crossfade can't be added",
+  "先點一下接點再按這顆，或直接把它拖到接點上": "Click an edit point, then press this — or drag it onto an edit point",
   "播放線旁邊沒有剪接點": "No edit point near the playhead",
   "大小聲差距\n說話最小聲和最大聲最多差幾 dB\n先靠逐段平衡，不夠的由壓縮器補上（會改壓縮器的設定）\n0＝不指定：每一段盡量拉齊，壓縮器回到原本的樣子\n（每 3 秒量一次；特別大、特別小的頭尾各 5% 不算）": "Loudness range\nThe most the quietest and loudest speech may differ, in dB\nSection leveling does what it can; the compressor covers the rest (this changes the compressor settings)\n0 = not set: every section is evened out as far as it goes, and the compressor goes back to how it was\n(measured every 3 seconds; the top and bottom 5% are ignored)",
   "大小聲差距": "Loudness range",

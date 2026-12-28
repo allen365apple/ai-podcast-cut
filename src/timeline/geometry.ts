@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 05:01（台北時間）
+// 最後更新：2026-12-29 06:02（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：只有自己加的交叉淡化有記號，點得到、拉得動
+// 修改摘要：新增：找某條軌上離滑鼠最近的接點
 // 時間軸的版面：每條軌在哪裡、滑鼠指著什麼、磁吸貼到哪。純函式。
 import type { CutRange } from "../analysis/cuts";
 import { seamOf } from "../engine/mix";
@@ -106,6 +106,21 @@ export function seamBox(a: Clip, b: Clip, pxPerMs: number, lengthOf: (mediaId: s
   const half = Math.max(join.fadeMs * pxPerMs, SEAM_OWN_PX) / 2;
   const mid = b.startMs * pxPerMs;
   return { l: mid - half, r: mid + half };
+}
+
+/**
+ * 這條軌上離 ms 最近、前後兩段真的接在一起、而且 ok 的接點；回接點後面那一段。
+ * 最近的也離 tolMs 以上就沒有。
+ */
+export function joinNear(track: Track, ms: number, tolMs: number, ok: (left: Clip, right: Clip) => boolean = () => true): Clip | null {
+  let best: Clip | null = null;
+  for (let i = 1; i < track.clips.length; i++) {
+    const [a, b] = [track.clips[i - 1], track.clips[i]];
+    const far = Math.abs(b.startMs - ms);
+    if (Math.abs(endOf(a) - b.startMs) >= 1 || far > tolMs || !ok(a, b)) continue;
+    if (!best || far < Math.abs(best.startMs - ms)) best = b;
+  }
+  return best;
 }
 
 const ROLL_PX = 3;

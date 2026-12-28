@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 05:01（台北時間）
+// 最後更新：2026-12-29 06:02（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：選著交叉淡化也可以按 Delete
+// 修改摘要：接點選取、總覽條開關變了也更新指令
 import { useEdits } from "../store/edits";
 import { useJobs } from "../store/jobs";
 import { useProject } from "../store/project";
@@ -103,7 +103,7 @@ export function installCommandReactivity(): () => void {
       if (s.timelines !== p.timelines || s.effects !== p.effects || s.past !== p.past || s.future !== p.future) bumpCommandTick();
     }),
     useTimeline.subscribe((s, p) => {
-      if (s.clips !== p.clips || s.gap !== p.gap || s.range !== p.range || s.words !== p.words || s.snap !== p.snap || s.skim !== p.skim || s.showLoudness !== p.showLoudness) bumpCommandTick();
+      if (s.clips !== p.clips || s.gap !== p.gap || s.range !== p.range || s.words !== p.words || s.snap !== p.snap || s.skim !== p.skim || s.showLoudness !== p.showLoudness || s.seam !== p.seam || s.showOverview !== p.showOverview || (s.pxPerSec === null) !== (p.pxPerSec === null)) bumpCommandTick();
     }),
     useSettings.subscribe((s, p) => {
       if (s.ffmpeg !== p.ffmpeg || s.claude !== p.claude || s.s !== p.s) bumpCommandTick();

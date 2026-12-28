@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 05:01（台北時間）
+// 最後更新：2026-12-29 06:08（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：交叉淡化的記號可以點選、拉兩邊調長短、右鍵
+// 修改摘要：點兩段的接點可以選起來；工具列的交叉淡化可以拖到接點上；切一刀閃一下
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { CutRange } from "../analysis/cuts";
 import type { AudioEffect } from "../analysis/effects";
@@ -22,15 +22,18 @@ import { sourceMs } from "../tracks/current";
 import { toOut, toSrc, type Derived } from "../tracks/derive";
 import { endOf, findClip, lenOf, type Clip, type Timeline as Tracks } from "../tracks/model";
 import * as ops from "../tracks/ops";
-import { applyDraft, dropClips, placeMedia, sayLocked } from "./actions";
+import { addXfadeAt, applyDraft, dropClips, placeMedia, sayLocked } from "./actions";
+import CutFlash from "./CutFlash";
 import { drawTimeline, lengthText, sentenceAt, type Scene } from "./draw";
 import ChapterStrip from "./ChapterStrip";
 import { follow } from "./follow";
-import { CAPTION_H, clipsIn, dividerAt, hitAt, layoutRows, mainMinH, pullDivider, rowAt, RULER_H, snapBy, snapPoints, STRIP_H, type Grip, type Hit, type SeamHit } from "./geometry";
+import { CAPTION_H, clipsIn, dividerAt, hitAt, joinNear, layoutRows, mainMinH, pullDivider, rowAt, RULER_H, snapBy, snapPoints, STRIP_H, type Grip, type Hit, type SeamHit } from "./geometry";
 import MarkerOverlay from "./MarkerOverlay";
 import PlayheadOverlay from "./PlayheadOverlay";
 import TimelinePlaceholder from "./TimelinePlaceholder";
 import TrackHeaders from "./TrackHeaders";
+import { onXfadeDrag, type XfadeDragTarget } from "./xfadeDrag";
+import { toast } from "../ui";
 import { waveOf } from "./wave";
 
 /** 從媒體清單拖過來的東西。 */
@@ -41,6 +44,8 @@ const DRAG_PX = 4;
 const SNAP_PX = 7;
 /** 拖到離左右邊這麼近就自動捲過去。 */
 const EDGE_PX = 28;
+/** 交叉淡化拖到離接點這麼近就算放在它上面。 */
+const DROP_PX = 28;
 
 /** 右鍵選單需要的位置資訊（選單內容由 Workspace 決定）。 */
 export interface WaveMenuInfo {
@@ -86,9 +91,10 @@ interface Live {
   marquee: Scene["marquee"];
   tip: Scene["tip"];
   seamHot: Scene["seamHot"];
+  seamDrop: string | null;
 }
 
-const IDLE: Live = { dragging: false, draft: null, picked: null, grip: null, divider: null, ghosts: [], snapMs: null, marquee: null, tip: null, seamHot: null };
+const IDLE: Live = { dragging: false, draft: null, picked: null, grip: null, divider: null, ghosts: [], snapMs: null, marquee: null, tip: null, seamHot: null, seamDrop: null };
 /** 交叉淡化用拉的最短拉到這麼短；要整個拿掉是選起來按 Delete。 */
 const XFADE_MIN_MS = 20;
 const CURSOR: Record<Grip, string> = { head: "ew-resize", tail: "ew-resize", roll: "col-resize", fadeIn: "ew-resize", fadeOut: "ew-resize" };
@@ -97,7 +103,7 @@ const seconds = (ms: number) => `${ms > 0 ? "+" : "−"}${(Math.abs(ms) / 1000).
 /**
  * 時間軸：每條軌上面放片段。
  *
- * 點片段 = 選起來並把播放線移過去；按住拖曳 = 換位置、換軌（⌥ 複製一份），疊到隔壁就交叉淡化；
+ * 點片段 = 選起來並把播放線移過去；點兩段的接點 = 選那個接點（T 或工具列的交叉淡化就加在那裡）；按住拖曳 = 換位置、換軌（⌥ 複製一份），疊到隔壁就交叉淡化；
  * 片段邊緣 = 修剪；兩條軌中間的分隔線 = 改高度；兩段的接縫 = 一起移；選著的片段下緣的圓點 = 淡入淡出；空的地方拖曳 = 框選。
  * 時間尺按住拖曳 = 找位置。滾輪左右捲，⌘ 或 ⌥ 加滾輪、觸控板兩指開合縮放：播放線留在原位，跟按鈕、快捷鍵一樣。
  */
@@ -185,6 +191,7 @@ export default function Timeline(props: TimelineProps) {
         gap: s.gap,
         seam: s.seam,
         seamHot: m.seamHot,
+        seamDrop: m.seamDrop,
         // 選的字畫在它現在的位置；那幾個字剪掉了就沒有寬度
         range: s.range ?? (s.words ? { startMs: toOut(p.d, s.words.startMs), endMs: toOut(p.d, s.words.endMs, "prev") } : null),
         inMs: s.range?.startMs ?? s.pendingIn,
@@ -373,6 +380,11 @@ export default function Timeline(props: TimelineProps) {
       },
       (ok) => {
         if (ok) applyDraft(grip === "roll" ? "移動接點" : grip === "head" || grip === "tail" ? "修剪" : "淡入淡出", tl, next, grip === "head" || grip === "tail" || grip === "roll");
+        // 沒拖動、點在兩段接著的地方：選那個接點
+        if (!ok || next !== tl || grip === "fadeIn" || grip === "fadeOut") return;
+        const i = row.clips.indexOf(c);
+        const [left, right] = grip === "head" ? [row.clips[i - 1], c] : [c, row.clips[i + 1]];
+        if (left && right && Math.abs(endOf(left) - right.startMs) < 1) useTimeline.getState().setSeam(right.id);
       },
     );
   };
@@ -406,6 +418,35 @@ export default function Timeline(props: TimelineProps) {
     );
     live.current.seamHot = { right: h.right.id, edge };
   };
+
+  /** 工具列的交叉淡化拖過來：滑鼠附近放得上去的接點亮起來，放開就加在那裡。 */
+  const dropXfade = useRef<XfadeDragTarget>(() => false);
+  dropXfade.current = (phase, pt) => {
+    const cv = canvasRef.current;
+    const show = (id: string | null) => {
+      if (live.current.seamDrop === id) return;
+      live.current = { ...live.current, seamDrop: id };
+      redraw();
+    };
+    if (phase === "cancel" || !cv) return show(null), false;
+    const box = cv.getBoundingClientRect();
+    const p = at(pt);
+    const inside = pt.clientX >= box.left && pt.clientX <= box.right && pt.clientY >= box.top && pt.clientY <= box.bottom && inRows(p.y);
+    const line = inside ? tl.tracks[rowAt(rows, p.rowY)] : undefined;
+    const near = (ok?: (a: Clip, b: Clip) => boolean) => (line && !line.locked ? joinNear(line, p.out, DROP_PX / p.pxPerMs, ok) : null);
+    const to = near((a, b) => xfadeRoom(a, b, sourceMs) > 0);
+    if (phase === "move") return show(to?.id ?? null), !!to;
+    show(null);
+    if (!to) {
+      if (line?.locked) sayLocked();
+      else if (near()) toast.info(t("這個接點前後沒有多的聲音可以疊，加不了交叉淡化"));
+      return false;
+    }
+    const done = addXfadeAt(to.id);
+    if (done) useTimeline.getState().setSeam(to.id);
+    return done;
+  };
+  useEffect(() => onXfadeDrag((phase, pt) => dropXfade.current(phase, pt)), []);
 
   /** 拉兩條軌中間的分隔線。不走 track()：靠近左右邊緣時畫面不該跟著捲。 */
   const dividerDrag = (e: ReactPointerEvent, i: number) => {
@@ -652,6 +693,7 @@ export default function Timeline(props: TimelineProps) {
           {sections.length > 0 && <ChapterStrip mediaId={mediaId} d={d} sections={sections} parts={parts} top={stripTop} />}
           <MarkerOverlay mediaId={mediaId} markers={props.markers} d={d} />
           <PlayheadOverlay height={stageH} dragging={() => live.current.dragging} />
+          <CutFlash top={top} height={stageH - top} />
         </div>
       </div>
     </div>

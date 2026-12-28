@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:40（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：全站共用的提示框，取代瀏覽器內建的 title 提示
+// 最後更新：2026-12-29 06:17（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：滑鼠在裡面移動時才出現、換掉或消失的 title 也接得到（總覽條上的章節名）
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { splitTip, type Tip } from "./tip";
 
@@ -39,7 +39,7 @@ export default function TooltipHost() {
       setCur(null);
     };
     const show = () => {
-      if (!el?.isConnected) return;
+      if (!el?.isConnected || !text) return;
       const r = el.getBoundingClientRect();
       const big = r.width > BIG_PX || r.height > BIG_PX;
       shown = true;
@@ -50,13 +50,21 @@ export default function TooltipHost() {
         if (!el?.isConnected) hide();
       }, 250);
     };
-    // 滑鼠停著的時候 React 換了 title（播放 → 暫停）：接過來，提示跟著換
+    const later = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(show, performance.now() - hiddenAt < WARM_MS ? 40 : DELAY_MS);
+    };
+    // 滑鼠停著的時候 React 換了 title（播放 → 暫停）：接過來，提示跟著換。
+    // 換成空的（總覽條上滑出章節）就收起來，之後又有字（滑進下一個章節）再顯示。
+    // 拿不到屬性（null）是我們自己剛拿掉的那一次，不管它。
     const watch = new MutationObserver(() => {
       const next = el?.getAttribute("title");
-      if (!el || !next) return;
+      if (!el || next == null) return;
       text = next;
+      if (!next) return hide();
       el.removeAttribute("title");
       if (shown) show();
+      else later();
     });
     const leave = () => {
       watch.disconnect();
@@ -66,12 +74,14 @@ export default function TooltipHost() {
     };
     const enter = (e: Element) => {
       const s = e.getAttribute("title");
-      if (!s) return;
+      if (s === null) return;
+      // 現在是空的也先看著：滑鼠在裡面移動時才有字的（總覽條上的章節名）就接得到
       el = e;
       text = s;
-      e.removeAttribute("title");
       watch.observe(e, { attributes: true, attributeFilter: ["title"] });
-      timer = window.setTimeout(show, performance.now() - hiddenAt < WARM_MS ? 40 : DELAY_MS);
+      if (!s) return;
+      e.removeAttribute("title");
+      later();
     };
 
     const onOver = (e: PointerEvent) => {

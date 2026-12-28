@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 05:01（台北時間）
+// 最後更新：2026-12-29 06:02（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：交叉淡化改成自己加：播放線旁邊的接點按 T，或在接點按右鍵
+// 修改摘要：切一刀之後閃一下；選著接點時交叉淡化加在那個接點
 // 在時間軸上做的每一件事：剪、切、修、搬、貼、音量、接點、標記。
 // 直接操作 store，滑鼠、快捷鍵、選單、逐字稿、章節共用。鎖住的軌道動不了時講一聲。
 import { baseOf, coverage, cutWordIds, wordCut, wordRestore, type Cut, type CutRange } from "../analysis/cuts";
@@ -203,13 +203,17 @@ export function splitAtPlayhead(): boolean {
   const done = change("分割", (x) => ops.splitAt(x, at, ids));
   // 原本選著的片段現在是兩段：不清掉的話，接著按 Delete 會兩段一起不見
   if (done) sel().clearSelection();
+  // 切下去的地方剛好被播放線蓋住：閃一下才看得出真的切了
+  if (done) sel().flashAt(at);
   return done;
 }
 
 /** 右鍵的「在這裡切一刀」。 */
 export const splitClip = (id: string, ms: number): boolean => {
   const media = active();
-  return !!media && change("分割", (x) => ops.splitAt(x, ms, [id]), true, tracksWith(timelineOf(media), [id]));
+  const done = !!media && change("分割", (x) => ops.splitAt(x, ms, [id]), true, tracksWith(timelineOf(media), [id]));
+  if (done) sel().flashAt(ms);
+  return done;
 };
 
 /**
@@ -336,10 +340,24 @@ export function addXfade(at?: readonly string[]): boolean {
   return ids.length > 0 && change("加上交叉淡化", (x) => ids.reduce(add, x), false, tracksWith(tl, ids));
 }
 
-/** 快捷鍵用：加不了就講原因。 */
+/** 把交叉淡化加在這個接點（id 是接點後面那一段），每條軌同一個位置的一起加。這個接點加不了回 false。 */
+export function addXfadeAt(id: string): boolean {
+  const media = active();
+  const tl = media ? timelineOf(media) : null;
+  const f = tl && findClip(tl, id);
+  if (!tl || !f) return false;
+  const ids = joinsNear(tl, f.clip.startMs, 1, sourceMs);
+  if (!ids.includes(id)) return false;
+  addXfade(ids);
+  return true;
+}
+
+/** 快捷鍵、工具列用：選著接點就加在那裡，不然加在播放線旁邊的接點；加不了就講原因。 */
 export function addXfadeWithToast(): void {
   const id = active();
   if (!id) return;
+  const picked = sel().seam;
+  if (picked) return void (addXfadeAt(picked) || toast.info(t("這個接點前後沒有多的聲音可以疊，加不了交叉淡化")));
   const near = joinsNear(timelineOf(id), usePlayback.getState().outMs, NEAR_JOIN_MS, sourceMs);
   if (!near.length) toast.info(t("播放線旁邊沒有剪接點"));
   else addXfade(near);

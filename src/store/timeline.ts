@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 05:01（台北時間）
+// 最後更新：2026-12-29 06:02（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：多一種選取：接點上的交叉淡化
+// 修改摘要：多記：總覽條開關、剛切一刀的位置
 import { create } from "zustand";
 import type { CutRange } from "../analysis/cuts";
 import { derivedOf, timelineOf } from "../tracks/current";
@@ -55,6 +55,11 @@ interface TimelineStore extends Selection {
   /** 滑過波形就聽得到（Shift+S）。 */
   skim: boolean;
   showLoudness: boolean;
+  /** 時間軸下面那條總覽條開著嗎。 */
+  showOverview: boolean;
+  /** 剛切了一刀的地方（剪完之後的毫秒）：畫面在那裡閃一下。n 每次加一，同一個位置連切兩次也會再閃。 */
+  flash: { ms: number; n: number } | null;
+  flashAt: (ms: number) => void;
   /** 軌道太多放不下時往下捲了多少（px）。 */
   viewTop: number;
   /** 拉過高度的軌道。 */
@@ -70,6 +75,7 @@ interface TimelineStore extends Selection {
   toggleSnap: () => void;
   toggleSkim: () => void;
   toggleLoudness: () => void;
+  toggleOverview: () => void;
   /** I / O：回傳這一下有沒有湊成完整的一段。 */
   markIn: (ms: number) => boolean;
   markOut: (ms: number) => boolean;
@@ -164,6 +170,9 @@ export const useTimeline = create<TimelineStore>((set, get) => ({
   // 預設關著：滑鼠經過就出聲會嚇到人
   skim: readBool("aicut:skim", false),
   showLoudness: readBool("aicut:showLoudness", false),
+  showOverview: readBool("aicut:showOverview", true),
+  flash: null,
+  flashAt: (ms) => set((s) => ({ flash: { ms, n: (s.flash?.n ?? 0) + 1 } })),
   viewTop: 0,
   rowH: readHeights(),
   zoomed: null,
@@ -182,6 +191,7 @@ export const useTimeline = create<TimelineStore>((set, get) => ({
   toggleSnap: () => set((s) => ({ snap: keep("aicut:snapEnabled", !s.snap) })),
   toggleSkim: () => set((s) => ({ skim: keep("aicut:skim", !s.skim) })),
   toggleLoudness: () => set((s) => ({ showLoudness: keep("aicut:showLoudness", !s.showLoudness) })),
+  toggleOverview: () => set((s) => ({ showOverview: keep("aicut:showOverview", !s.showOverview) })),
 
   markIn: (ms) => {
     const s = get();

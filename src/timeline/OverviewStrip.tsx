@@ -1,12 +1,14 @@
-// 最後更新：2026-12-29 05:45（台北時間）
+// 最後更新：2026-12-29 06:10（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：大小聲差距改從聲音設定讀
+// 修改摘要：左上角多了「總覽」兩個字，點一下收起來或打開；滑到章節顏色上顯示章節名字
+import { ChevronDown, ChevronUp } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { editedBars, editedLine, scrollTargetMs, viewportOf, xFromMs } from "../analysis/overview";
+import { editedBars, editedLine, msFromX, scrollTargetMs, viewportOf, xFromMs } from "../analysis/overview";
 import { addLines, gainLine, loudnessFraction, loudnessLine, loudnormOffset, quietShare, shiftLine } from "../analysis/loudnessLine";
 import { integratedFromBlocks } from "../analysis/loudness/gating";
 import { planLevels } from "../analysis/loudness/plan";
 import { useT } from "../i18n";
+import { useChapters } from "../store/chapters";
 import { useEdits } from "../store/edits";
 import { usePlayback } from "../store/playback";
 import { useProject } from "../store/project";
@@ -16,10 +18,13 @@ import { colorOf } from "../tracks/colors";
 import { useDerived } from "../tracks/current";
 import { toOut } from "../tracks/derive";
 import { sectionRuns } from "../tracks/sections";
+import { Icon } from "../ui/index";
 
 /**
  * 時間軸放大時下面那條縮圖：剪完之後整集的樣子，框起來的是現在看到的範圍。
  * 點一下或拖曳就捲過去。看全長時跟時間軸是同一張圖，由 Workspace 收起來。
+ * 左上角的「總覽」是收合鈕：收起來只剩一條細細的標題，再點一下打開（「檢視」選單裡也有同一個開關）。
+ * 滑到章節的顏色上，提示框顯示那個章節的名字。
  */
 
 // 主題是 CSS 變數，畫的當下才讀
@@ -32,6 +37,8 @@ function cssRgb(varName: string, alpha = 1): string {
 
 export const OVERVIEW_H = 34;
 const HEIGHT = OVERVIEW_H;
+/** 收起來之後那條標題多高。 */
+const FOLDED_H = 16;
 
 export default function OverviewStrip({ mediaId }: { mediaId: string | null }) {
   const t = useT();
@@ -48,6 +55,10 @@ export default function OverviewStrip({ mediaId }: { mediaId: string | null }) {
   const viewStartMs = useTimeline((s) => s.viewStartMs);
   const setViewStart = useTimeline((s) => s.setViewStart);
   const showLoudness = useTimeline((s) => s.showLoudness);
+  const open = useTimeline((s) => s.showOverview);
+  /** 滑鼠正指著哪個章節。 */
+  const [over, setOver] = useState<string | null>(null);
+  const { byColor: parts } = useChapters(mediaId);
   const targetLufs = useProject((s) => s.targetLufs);
   const leveling = useProject((s) => s.leveling);
   const levelRange = useEdits((s) => (mediaId ? s.sounds[mediaId]?.rangeDb : 0) ?? 0);
@@ -70,6 +81,7 @@ export default function OverviewStrip({ mediaId }: { mediaId: string | null }) {
 
   useEffect(() => () => roRef.current?.disconnect(), []);
 
+  const runs = useMemo(() => sectionRuns(d, sections ?? []), [d, sections]);
   const bars = useMemo(() => (local && w > 0 ? editedBars(local.rmsU8, d, w) : null), [local, d, w]);
   // 整集的響度形狀。資料本來就在 analysis.bin（每 100 ms 一個視窗），這裡只是壓到帶寬。
   const srcLoud = useMemo(() => (showLoudness && local && w > 0 ? loudnessLine(local.win, local.nWin, w) : null), [showLoudness, local, w]);
@@ -116,7 +128,7 @@ export default function OverviewStrip({ mediaId }: { mediaId: string | null }) {
     return usePlayback.subscribe((s, p) => {
       if (s.outMs !== p.outMs) move();
     });
-  }, [durationMs, w]);
+  }, [durationMs, w, open]);
 
   useEffect(() => {
     const cv = canvasRef.current;
@@ -130,7 +142,7 @@ export default function OverviewStrip({ mediaId }: { mediaId: string | null }) {
     g.clearRect(0, 0, w, HEIGHT);
 
     // 章節
-    for (const r of sectionRuns(d, sections ?? [])) {
+    for (const r of runs) {
       const x = xFromMs(r.startMs, w, durationMs);
       const x1 = xFromMs(r.endMs, w, durationMs);
       g.fillStyle = colorOf(r.color, 0.32);
@@ -190,9 +202,36 @@ export default function OverviewStrip({ mediaId }: { mediaId: string | null }) {
       g.fillStyle = colorOf(m.color);
       g.fillRect(xFromMs(toOut(d, m.ms), w, durationMs) - 1, 0, 2, 6);
     }
-  }, [bars, d, markers, sections, w, durationMs, loud, after, targetLufs]);
+  }, [bars, d, markers, runs, w, durationMs, loud, after, targetLufs, open]);
 
   if (!mediaId || !durationMs) return null;
+
+  const toggle = () => useTimeline.getState().toggleOverview();
+  if (!open)
+    return (
+      <button
+        type="button"
+        data-testid="overview-open"
+        title={t("打開總覽條")}
+        onClick={toggle}
+        className="flex w-full shrink-0 items-center gap-1 border-t border-fg/8 bg-inset/40 px-2 text-[10px] leading-none text-fg/55 hover:bg-fg/5 hover:text-fg"
+        style={{ height: FOLDED_H }}
+      >
+        <Icon icon={ChevronUp} size={11} />
+        {t("總覽")}
+      </button>
+    );
+
+  /** 滑鼠底下是哪個章節。 */
+  const sectionAt = (clientX: number): string | null => {
+    const el = wrapRef.current;
+    if (!el || !runs.length) return null;
+    const ms = msFromX(clientX - el.getBoundingClientRect().left, w, durationMs);
+    return runs.find((r) => r.startMs <= ms && ms < r.endMs)?.id ?? null;
+  };
+  const named = (sections ?? []).find((s) => s.id === over);
+  // 還沒取名的章節：跟時間軸上那條章節列顯示同一個名字
+  const overName = named ? named.title || parts.find((p) => p.section?.id === named.id)?.title || t("未命名") : "";
 
   const jump = (clientX: number) => {
     const el = wrapRef.current;
@@ -206,8 +245,9 @@ export default function OverviewStrip({ mediaId }: { mediaId: string | null }) {
       ref={attach}
       className="relative w-full cursor-pointer select-none border-t border-fg/8 bg-inset/40"
       style={{ height: HEIGHT }}
+      data-testid="overview"
       title={[
-        t("總覽"),
+        dragging ? "" : overName,
         loud && quiet > 0.05
           ? after
             ? t("{p}% 偏小聲 → 平衡後 {q}%", { p: Math.round(quiet * 100), q: Math.round(quietShare(after, targetLufs) * 100) })
@@ -222,8 +262,11 @@ export default function OverviewStrip({ mediaId }: { mediaId: string | null }) {
         jump(e.clientX);
       }}
       onPointerMove={(e) => {
-        if (dragging) jump(e.clientX);
+        if (dragging) return jump(e.clientX);
+        const id = sectionAt(e.clientX);
+        if (id !== over) setOver(id);
       }}
+      onPointerLeave={() => setOver(null)}
       onPointerUp={(e) => {
         e.currentTarget.releasePointerCapture(e.pointerId);
         setDragging(false);
@@ -232,6 +275,17 @@ export default function OverviewStrip({ mediaId }: { mediaId: string | null }) {
       <canvas ref={canvasRef} className="block h-full w-full" />
       <span ref={playheadRef} className="pointer-events-none absolute inset-y-0 left-0 w-px bg-accent" aria-hidden />
       <span className="pointer-events-none absolute inset-y-0 border border-fg/75 bg-fg/10" style={{ left: vp.x, width: vp.w }} aria-hidden />
+      <button
+        type="button"
+        data-testid="overview-close"
+        title={t("收起總覽條")}
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={toggle}
+        className="absolute left-0 top-0 flex items-center gap-0.5 rounded-br bg-panel/85 py-px pl-1 pr-1.5 text-[10px] leading-none text-fg/60 hover:bg-panel hover:text-fg"
+      >
+        <Icon icon={ChevronDown} size={11} />
+        {t("總覽")}
+      </button>
     </div>
   );
 }

@@ -1,6 +1,6 @@
-/* 最後更新：2026-12-28 17:17（台北時間） */
-/* 誰幫忙的：Claude Code（Claude Opus 5.6） */
-/* 修改摘要：逐字稿可以調字的大小，多了一句一行和只亮現在這句 */
+/* 最後更新：2026-12-29 06:08（台北時間） */
+/* 誰幫忙的：Claude Code（Claude Fable 5.2） */
+/* 修改摘要：切一刀的閃光動畫 */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -211,6 +211,33 @@ svg.lucide {
 @keyframes modal-shell-in {
   from { opacity: 0; transform: translateY(6px) scale(0.97); }
   to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* ---- 時間軸：切一刀的那道光 ---- */
+.cut-flash {
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgb(var(--c-accent) / 0.5) 40%,
+    rgb(var(--c-fg) / 0.95) 50%,
+    rgb(var(--c-accent) / 0.5) 60%,
+    transparent
+  );
+  animation: cut-flash 0.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+@keyframes cut-flash {
+  from { opacity: 1; transform: scaleX(0.2); }
+  55% { opacity: 0.75; }
+  to { opacity: 0; transform: scaleX(1); }
+}
+@keyframes cut-flash-still {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cut-flash {
+    animation-name: cut-flash-still;
+  }
 }
 
 /* ---- 逐字稿字 chip ---- */
