@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 19:09（台北時間）
+// 最後更新：2026-12-28 20:47（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增分軌錄音的掃描與拆軌指令
+// 修改摘要：新增：匯入別的軟體的剪接（DaVinci .drt、Final Cut Pro 7 XML）：讀檔指令
 //! Tauri command 薄層：`AppState` + 設定 / ffmpeg / 媒體 / 專案 / 開啟路徑。
 use std::path::PathBuf;
 use std::collections::HashMap;
@@ -590,6 +590,12 @@ pub async fn write_text_file(path: String, content: String) -> AppResult<()> {
     }
     tokio::fs::write(&p, content.as_bytes()).await.map_err(|e| AppError::Io(format!("寫入失敗：{e}")))?;
     Ok(())
+}
+
+/// 別的剪輯軟體匯出的時間軸檔（.xml / .drt）讀成文字，由前端解析。
+#[tauri::command]
+pub async fn timeline_file_read(path: String) -> AppResult<Vec<crate::interchange::Doc>> {
+    tokio::task::spawn_blocking(move || crate::interchange::read(&path)).await.map_err(|e| AppError::Io(e.to_string()))?
 }
 
 /// 語音辨識的程式裝好了沒（沒有的話第一次辨識會自己裝）。

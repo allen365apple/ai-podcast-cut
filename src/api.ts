@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 19:09（台北時間）
+// 最後更新：2026-12-28 20:47（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增分軌錄音的掃描與拆軌
+// 修改摘要：新增：匯入別的軟體的剪接（DaVinci .drt、Final Cut Pro 7 XML）：讀時間軸檔的指令
 import { invoke } from "@tauri-apps/api/core";
 import type { Heard } from "./sound/spec";
 import type { RenderFxRegion, RenderRangeFx } from "./analysis/fx/regions";
@@ -538,6 +538,8 @@ export const api = {
   /** 寫純文字檔（節目筆記的 .md）。不加 BOM。 */
   writeTextFile: (path: string, content: string) => invoke<void>("write_text_file", { path, content }),
   projectLoad: (path: string) => invoke<unknown>("project_load", { path }),
+  /** 別的剪輯軟體的時間軸檔（.xml / .drt）讀成文字；.drt 是壓縮檔，回裡面的每一份 XML。 */
+  timelineFileRead: (path: string) => invoke<{ name: string; text: string }[]>("timeline_file_read", { path }),
   /** 一批路徑存不存在（轉檔輸出 / 錄音 take 撞名用）。後端指令 paths_exist；還沒有時呼叫端要自己退回。 */
   pathsExist: (paths: string[]) => invoke<boolean[]>("paths_exist", { paths }),
   openPath: (path: string) => invoke<void>("open_path", { path }),

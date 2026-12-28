@@ -1,8 +1,9 @@
-// 最後更新：2026-12-28 19:09（台北時間）
+// 最後更新：2026-12-28 20:47（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增指令：加入分軌錄音
-import { ArchiveRestore, ArrowLeftToLine, ArrowRightToLine, AppWindow, PanelTop, Captions, ChevronsLeft, ChevronsRight, Cog, Crop, FileMusic, FilePlus, FileText, Flag, FolderOpen, History, Info, Keyboard, Languages, Layers, ListOrdered, MoveHorizontal, Music, Palette, Play, Redo2, Save, Scissors, Search, Share2, Copy, CopyPlus, ClipboardPaste, ArrowUpToLine, ArrowDownToLine, ListPlus, SkipBack, SkipForward, Slice, SquareDashed, Undo2, Volume2, ScanText, ZoomIn, ZoomOut, AudioLines } from "lucide-react";
+// 修改摘要：新增：匯入別的軟體的剪接（DaVinci .drt、Final Cut Pro 7 XML） 的選單項目
+import { ArchiveRestore, ArrowLeftToLine, ArrowRightToLine, AppWindow, PanelTop, Captions, ChevronsLeft, ChevronsRight, Cog, Crop, FileInput, FileMusic, FilePlus, FileText, Flag, FolderOpen, History, Info, Keyboard, Languages, Layers, ListOrdered, MoveHorizontal, Music, Palette, Play, Redo2, Save, Scissors, Search, Share2, Copy, CopyPlus, ClipboardPaste, ArrowUpToLine, ArrowDownToLine, ListPlus, SkipBack, SkipForward, Slice, SquareDashed, Undo2, Volume2, ScanText, ZoomIn, ZoomOut, AudioLines } from "lucide-react";
 import { LANGUAGES, useLang } from "../i18n";
+import { importTimeline } from "../interchange/import";
 import { playAround, playRange, seek, togglePlayback } from "../engine/player";
 import { useEdits } from "../store/edits";
 import { openDialog, useDialogs } from "../store/dialogs";
@@ -108,6 +109,16 @@ export const CORE_COMMANDS: Command[] = [
     },
   },
   { id: "file.importTranscript", title: "匯入逐字稿（SRT / VTT）…", group: "file", section: "檔案", icon: FileText, keywords: ["import", "srt", "vtt", "subtitle", "transcript"], enabled: needsNotAnalyzing, run: () => void A.importTranscript() },
+  {
+    id: "file.importTimeline",
+    title: "匯入別的軟體的剪接（XML / DRT）…",
+    group: "file",
+    section: "檔案",
+    icon: FileInput,
+    keywords: ["import", "davinci", "resolve", "premiere", "final cut", "xml", "drt", "timeline", "fcp"],
+    enabled: needsMedia,
+    run: () => void importTimeline(),
+  },
   { id: "file.captions", title: "字幕與逐字稿（SRT / VTT / Markdown）", group: "file", section: "交付", icon: Captions, enabled: needsAnalysis, run: () => openDialog("captions") },
 
   // ---- 編輯 ----

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 20:15（台北時間）
+// 最後更新：2026-12-28 20:47（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補效果範圍提示與章節切換說明的翻譯
+// 修改摘要：補匯入別的軟體的剪接的翻譯
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2287,6 +2287,26 @@ const en: Catalog = {
   "套在 {range}，開關和數值是整段一起": "On {range}; the switch and values apply to all of it",
   "自己分好段落時用\n塗的每一段就是一章，AI 補名字和小重點": "Use when you have already split it yourself\nEach coloured part is a chapter; AI adds names and key points",
   "想參考 AI 怎麼分時用\n不看顏色從頭分；兩種都留著": "Use to see how AI would split it\nSplit from scratch, ignoring colours; both are kept",
+  "這個檔案不是認得的時間軸檔。可以匯入：DaVinci 的 .drt，或 Premiere、DaVinci 匯出的 XML（Final Cut Pro 7 XML）": "This isn't a timeline file we can read. Supported: DaVinci .drt, or XML exported from Premiere or DaVinci (Final Cut Pro 7 XML)",
+  "這是 Final Cut Pro X 的 XML（fcpxml），還不能匯入。請改匯出「Final Cut Pro 7 XML」": "This is Final Cut Pro X XML (fcpxml), which can't be imported yet. Export “Final Cut Pro 7 XML” instead",
+  "時間軸裡沒有聲音的片段": "The timeline has no audio clips",
+  "這個 DRT 的樣子跟認得的不一樣（DaVinci {ver}）。請改匯出 XML 再匯入": "This DRT doesn't look like the ones we know (DaVinci {ver}). Export XML instead and import that",
+  "找不到「{name}」，算不出它在這份錄音的哪一段。把它放回原本的位置，或放到這份錄音旁邊，再匯入一次": "Can't find “{name}”, so there's no way to tell where it sits in this recording. Put it back where it was, or next to this recording, and import again",
+  "時間軸用的錄音（{a}）跟現在開的這一份（{b}）不一樣長，對不起來": "The recordings in the timeline ({a}) and the one open here ({b}) aren't the same length, so they can't be lined up",
+  "時間軸裡沒有用得上的片段": "Nothing in the timeline can be used here",
+  "「{name}」有 {n} 段，剪完 {out}（剪掉 {cut}）。": "“{name}” has {n} clips: {out} after cutting ({cut} removed).",
+  "主軌現在的剪接會換成這一份，可以復原。": "The cuts on the main track will be replaced by these. You can undo.",
+  "・另外 {n} 條軌的剪法不一樣，沒有匯入": "• {n} other track(s) are cut differently and were not imported",
+  "・{n} 段沒有匯入（用的是別的檔案，或有變速）": "• {n} clip(s) not imported (another file, or retimed)",
+  "・中間有 {n} 個空白，匯入後前後會接起來": "• {n} gap(s) will be closed up",
+  "・那邊加的 {n} 個交叉淡化不照搬：這裡每個接點本來就會自動淡接": "• The {n} crossfade(s) aren't copied: every join here is crossfaded automatically",
+  "・那邊的效果、EQ、壓縮器不會帶過來": "• Effects, EQ and compressor settings are not carried over",
+  "時間軸檔（XML / DRT）": "Timeline file (XML / DRT)",
+  "匯入別的軟體的剪接": "Import cuts from another editor",
+  "匯入別的軟體的剪接（XML / DRT）…": "Import cuts from another editor (XML / DRT)…",
+  "主軌鎖住了，先解鎖再匯入": "The main track is locked. Unlock it first",
+  "匯入了 {n} 段": "Imported {n} clips",
+  "匯入剪接": "Import cuts",
 };
 
 

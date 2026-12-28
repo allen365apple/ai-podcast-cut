@@ -29,6 +29,7 @@ dependencies = [
  "dirs",
  "dunce",
  "ebur128",
+ "flate2",
  "futures-util",
  "hound",
  "keyring",

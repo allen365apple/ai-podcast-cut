@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 19:09（台北時間）
+// 最後更新：2026-12-28 20:47（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：註冊分軌錄音的指令
+// 修改摘要：新增：匯入別的軟體的剪接（DaVinci .drt、Final Cut Pro 7 XML）：註冊讀檔指令
 mod agent;
 mod agy;
 mod ai_setup;
@@ -14,6 +14,7 @@ mod commands;
 mod error;
 mod ffmpeg;
 mod formats;
+mod interchange;
 mod fx;
 mod llm;
 mod mcp;
@@ -155,6 +156,7 @@ pub fn run() {
             commands::record_cancel,
             commands::project_save,
             commands::write_text_file,
+            commands::timeline_file_read,
             commands::project_load,
             commands::open_path,
             commands::open_external,

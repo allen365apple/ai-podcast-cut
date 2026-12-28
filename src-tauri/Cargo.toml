@@ -1,6 +1,6 @@
-# 最後更新：2026-12-28 19:57（台北時間）
+# 最後更新：2026-12-28 20:47（台北時間）
 # 誰幫忙的：Claude Code（Claude Fable 5.2）
-# 修改摘要：加入 block2 與螢幕、滑鼠位置的系統介面（選檔視窗用）
+# 修改摘要：加 flate2：解開 DaVinci 的 .drt 時間軸檔
 [package]
 name = "ai-podcast-cut"
 version = "0.136.1"
@@ -46,6 +46,8 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 ebur128 = "0.1"
 # 浮點 WAV：範圍濾波的暫存檔。
 hound = "3"
+# DaVinci 的 .drt 時間軸檔是 zip：只用它的 deflate 解壓，zip 的目錄自己讀（interchange.rs）。
+flate2 = "1"
 # 聲音面板的運算，瀏覽器裡（WASM）跟輸出共用。
 sound-dsp = { path = "sound-dsp" }
 
