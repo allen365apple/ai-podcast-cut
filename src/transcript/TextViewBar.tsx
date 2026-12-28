@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 17:28（台北時間）
+// 最後更新：2026-12-28 21:09（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：預設只亮現在這句、加行距、每一列前面有播放鈕、縮放以播放線為中心
+// 修改摘要：逐字稿和媒體加上跟章節一樣的標題
 import { AArrowDown, AArrowUp, AlignLeft, Focus, FoldVertical, List, UnfoldVertical, type LucideIcon } from "lucide-react";
 import { useT } from "../i18n";
 import { TEXT_GAP, TEXT_SIZE, useUi, type TextView } from "../store/ui";
@@ -14,8 +14,25 @@ const VIEWS: { id: TextView; icon: LucideIcon; label: string }[] = [
 ];
 const GAP_STEP = 10;
 
-/** 逐字稿上方那一條：左邊選怎麼排，右邊調行距和字的大小。只改看的樣子，不動剪輯。 */
-export default function TextViewBar() {
+/** 逐字稿上方那一條：標題，左邊選怎麼排，右邊調行距和字的大小。只改看的樣子，不動剪輯。還沒有逐字稿（bare）只有標題。 */
+export default function TextViewBar({ bare = false }: { bare?: boolean }) {
+  const t = useT();
+  return (
+    <div
+      className="flex h-9 shrink-0 items-center gap-0.5 border-b border-fg/8 pl-3 pr-2"
+      data-testid="view-bar"
+      // 按了不搶焦點：接著按空白鍵還是播放
+      onMouseDown={(e) => {
+        if (!(e.target instanceof HTMLInputElement)) e.preventDefault();
+      }}
+    >
+      <span className="mr-2 shrink-0 text-[13px] font-medium text-fg/80">{t("逐字稿")}</span>
+      {!bare && <Controls />}
+    </div>
+  );
+}
+
+function Controls() {
   const t = useT();
   const view = useUi((s) => s.textView);
   const size = useUi((s) => s.textSize);
@@ -24,14 +41,7 @@ export default function TextViewBar() {
   const gap = useUi((s) => s.textGap);
   const setGap = useUi((s) => s.setTextGap);
   return (
-    <div
-      className="flex h-9 shrink-0 items-center gap-0.5 border-b border-fg/8 px-2"
-      data-testid="view-bar"
-      // 按了不搶焦點：接著按空白鍵還是播放
-      onMouseDown={(e) => {
-        if (!(e.target instanceof HTMLInputElement)) e.preventDefault();
-      }}
-    >
+    <>
       {VIEWS.map((v) => (
         <IconButton key={v.id} icon={v.icon} label={t(v.label)} active={view === v.id} aria-pressed={view === v.id} onClick={() => setView(v.id)} data-view={v.id} />
       ))}
@@ -43,6 +53,6 @@ export default function TextViewBar() {
       <IconButton icon={AArrowDown} label={t("字小一點")} disabled={size <= TEXT_SIZE.min} onClick={() => setSize(size - STEP)} />
       <Slider label={`${t("字的大小")} ${size}`} min={TEXT_SIZE.min} max={TEXT_SIZE.max} value={size} onChange={setSize} className="w-20" />
       <IconButton icon={AArrowUp} label={t("字大一點")} disabled={size >= TEXT_SIZE.max} onClick={() => setSize(size + STEP)} />
-    </div>
+    </>
   );
 }

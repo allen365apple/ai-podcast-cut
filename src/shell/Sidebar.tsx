@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 19:09（台北時間）
+// 最後更新：2026-12-28 21:09（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：分軌的音檔不列在清單裡；工作清單認得拆軌
+// 修改摘要：逐字稿和媒體加上跟章節一樣的標題
 import { useMemo } from "react";
 import { AudioLines, Check, ListX, Music, Plus, ScanText, Trash, TriangleAlert, X } from "lucide-react";
 import Icon from "../ui/Icon";
@@ -100,7 +100,11 @@ export default function Sidebar({ width }: { width: number }) {
   const finished = jobs.some((j) => j.status !== "running" && j.status !== "queued");
 
   return (
-    <div className="shrink-0 bg-panel border-r border-fg/10 flex flex-col text-sm min-h-0" style={{ width }}>
+    <div className="shrink-0 bg-panel border-r border-fg/10 flex flex-col text-sm min-h-0" style={{ width }} data-testid="media">
+      <div className="flex h-9 shrink-0 items-center border-b border-fg/8 pl-3 pr-1.5">
+        <span className="flex-1 text-[13px] font-medium text-fg/80">{t("媒體")}</span>
+        <IconButton icon={Plus} label={t("開啟音檔")} iconSize={15} onClick={onOpen} />
+      </div>
       <div className="flex-1 min-h-0 overflow-auto">
         {media.map((m) => {
             const active = m.id === activeId;
@@ -145,9 +149,6 @@ export default function Sidebar({ width }: { width: number }) {
               </div>
             );
           })}
-        <div className="flex justify-center py-1">
-          <IconButton icon={Plus} label={t("開啟音檔")} onClick={onOpen} />
-        </div>
       </div>
       {jobs.length > 0 && (
         <div className="max-h-[38%] min-h-0 overflow-auto border-t border-fg/10">

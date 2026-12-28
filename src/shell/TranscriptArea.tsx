@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 17:17（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：逐字稿可以調字的大小，多了一句一行和只亮現在這句
+// 最後更新：2026-12-28 21:09（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：逐字稿和媒體加上跟章節一樣的標題
 import { useCallback, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, Pencil, Scissors } from "lucide-react";
 import { coverage } from "../analysis/cuts";
@@ -27,7 +27,7 @@ import TranscriptSearch from "../transcript/TranscriptSearch";
 import { toast, uiPrompt } from "../ui";
 
 /**
- * 逐字稿區：搜尋列、逐字稿本體（或還沒有逐字稿時的佔位）、字的右鍵。
+ * 逐字稿區：標題與檢視列、搜尋列、逐字稿本體（或還沒有逐字稿時的佔位）、字的右鍵。
  */
 export default function TranscriptArea() {
   const t = useT();
@@ -163,7 +163,7 @@ export default function TranscriptArea() {
 
   return (
     <>
-      {transcript && <TextViewBar />}
+      <TextViewBar bare={!transcript} />
       {transcript && searchOpen && mediaId && (
         <TranscriptSearch mediaId={mediaId} transcript={transcript} onHits={onSearchHits} onClose={() => setSearchOpen(false)} />
       )}

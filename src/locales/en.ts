@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 20:54（台北時間）
+// 最後更新：2026-12-28 21:09（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補匯入別的軟體的剪接的翻譯（含淡化）
+// 修改摘要：全部收合、全部展開
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2308,6 +2308,8 @@ const en: Catalog = {
   "主軌鎖住了，先解鎖再匯入": "The main track is locked. Unlock it first",
   "匯入了 {n} 段": "Imported {n} clips",
   "匯入剪接": "Import cuts",
+  "全部收合": "Collapse all",
+  "全部展開": "Expand all",
 };
 
 

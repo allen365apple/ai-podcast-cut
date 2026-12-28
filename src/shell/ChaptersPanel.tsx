@@ -1,8 +1,8 @@
-// 最後更新：2026-12-28 20:15（台北時間）
+// 最後更新：2026-12-28 21:09（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：照顏色／AI 自己分的說明先講使用時機
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { ArchiveRestore, Bot, ChevronDown, ChevronRight, ListOrdered, MessagesSquare, Play, RefreshCw, Trash2, WandSparkles } from "lucide-react";
+// 修改摘要：章節預設全部收合，標題旁加全部收合／全部展開
+import { Fragment, useEffect, useMemo, useRef } from "react";
+import { ArchiveRestore, Bot, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ListOrdered, MessagesSquare, Play, RefreshCw, Trash2, WandSparkles } from "lucide-react";
 import { coverage, type Cut, type CutRange } from "../analysis/cuts";
 import { joinedSentences, joinSpot } from "../analysis/join";
 import { basisOf, cutRangeOf, sentenceText, spanOf, type OutlinePoint, type ShownPart } from "../analysis/outline";
@@ -11,6 +11,7 @@ import { playRange, seekSrc } from "../engine/player";
 import { useT } from "../i18n";
 import { runJoin } from "../pipeline/join";
 import { runOutline } from "../pipeline/outline";
+import { openChapters, useChapterFold } from "../store/chapterFold";
 import { useChapters } from "../store/chapters";
 import { useJobs } from "../store/jobs";
 import { useOutline } from "../store/outline";
@@ -49,23 +50,29 @@ export default function ChaptersPanel({ width }: { width: number }) {
   const joins = useMemo(() => (transcript ? joinsAfter(parts, transcript, cuts) : NO_JOINS), [parts, transcript, cuts]);
   // 塗的範圍跟上次分析時不一樣了
   const stale = useMemo(() => view === "color" && !!transcript && sections.length > 0 && basisOf(sections, transcript) !== outline?.basis, [view, transcript, sections, outline]);
-  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
+  // 預設全部收著：一集十幾段全展開太長，先看大段再點開要看的
+  const opened = useChapterFold((s) => openChapters(s, mediaId));
 
   if (!mediaId || !transcript) return <div className="shrink-0 border-l border-fg/10 bg-panel" style={{ width }} />;
 
   // 看哪一種就重分哪一種，另一種留著
   const run = () => void runOutline(mediaId, { free: view === "free" });
-  const toggle = (id: string) =>
-    setClosed((s) => {
-      const next = new Set(s);
-      if (!next.delete(id)) next.add(id);
-      return next;
-    });
+  const foldable = parts.filter((p) => p.points.length > 0).map((p) => p.id);
+  const anyOpen = foldable.some((id) => opened.has(id));
 
   return (
     <aside data-testid="chapters" className="flex min-h-0 shrink-0 flex-col border-l border-fg/10 bg-panel" style={{ width }}>
       <div className="flex h-9 shrink-0 items-center gap-1 border-b border-fg/8 pl-3 pr-1.5">
         <span className="flex-1 text-[13px] font-medium text-fg/80">{t("章節")}</span>
+        {foldable.length > 0 && (
+          <IconButton
+            icon={anyOpen ? ChevronsDownUp : ChevronsUpDown}
+            label={anyOpen ? t("全部收合") : t("全部展開")}
+            iconSize={14}
+            data-testid="chapters-fold-all"
+            onClick={() => useChapterFold.getState().setAll(mediaId, anyOpen ? [] : foldable)}
+          />
+        )}
         {busy ? <Spinner size={14} className="mx-1.5 text-accent" /> : outline && !stale && <IconButton icon={RefreshCw} label={t("重新分析章節")} iconSize={14} onClick={run} />}
       </div>
       {sections.length > 0 && (
@@ -94,7 +101,7 @@ export default function ChaptersPanel({ width }: { width: number }) {
             </div>
           )}
           {parts.map((p) => (
-            <Part key={p.id} part={p} mediaId={mediaId} transcript={transcript} d={d} joins={joins} open={!closed.has(p.id)} onToggle={() => toggle(p.id)} />
+            <Part key={p.id} part={p} mediaId={mediaId} transcript={transcript} d={d} joins={joins} open={opened.has(p.id)} onToggle={() => useChapterFold.getState().toggle(mediaId, p.id)} />
           ))}
         </div>
       ) : (
@@ -167,7 +174,7 @@ function Part({
   const { section } = part;
   return (
     <section>
-      <Row block={part} range={section} title={part.title || t("未命名")} tip={part.summary} gone={gone} mediaId={mediaId} transcript={transcript} d={d} head>
+      <Row block={part} range={section} title={part.title || t("未命名")} tip={part.summary} gone={gone} mediaId={mediaId} transcript={transcript} d={d} head folded={!open}>
         {part.points.length ? <IconButton icon={open ? ChevronDown : ChevronRight} label={open ? t("收合") : t("展開")} iconSize={14} box="h-6 w-6" onClick={onToggle} /> : <span className="w-6 shrink-0" />}
         {section && (
           <button
@@ -206,6 +213,7 @@ function Row({
   chat = false,
   gone,
   head = false,
+  folded = false,
   mediaId,
   transcript,
   d,
@@ -219,6 +227,8 @@ function Row({
   chat?: boolean;
   gone: boolean;
   head?: boolean;
+  /** 大段收著的時候，播到裡面就亮大段自己。 */
+  folded?: boolean;
   mediaId: string;
   transcript: Transcript;
   d: Derived;
@@ -233,7 +243,7 @@ function Row({
   const at = toOut(d, span.startMs);
   // 剪掉的顯示原本多長，其他的是剪完之後的長度
   const len = gone ? span.endMs - span.startMs : heardIn(d, span);
-  const now = here && !head;
+  const now = here && (!head || folded);
   useEffect(() => {
     if (now && playing) ref.current?.scrollIntoView({ block: "nearest" });
   }, [now, playing]);
@@ -253,7 +263,8 @@ function Row({
       ref={ref}
       data-block={`${head ? "part" : "point"}-${block.from}`}
       data-gone={gone || undefined}
-      className={`group flex items-start gap-1 pr-1.5 ${head ? "sticky top-0 z-10 mt-1 border-t border-fg/8 bg-panel pl-1 pt-1" : "pl-8"} ${now ? "bg-accent/10" : "hover:bg-fg/5"}`}
+      className={`group flex items-start gap-1 pr-1.5 ${head ? "sticky top-0 z-10 mt-1 border-t border-fg/8 bg-panel pl-1 pt-1" : "pl-8"} ${now ? (head ? "shadow-[inset_2px_0_0_rgb(var(--c-accent))]" : "bg-accent/10") : "hover:bg-fg/5"}`}
+      data-now={now || undefined}
     >
       {children}
       <button type="button" onClick={go} title={tip || undefined} className="flex min-w-0 flex-1 items-baseline gap-2 py-1 text-left focus-visible:outline-2 focus-visible:outline-accent/60">
