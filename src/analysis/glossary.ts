@@ -176,7 +176,7 @@ function fromRow(cells: string[]): { entries: Entry[]; skipped: boolean } {
  * 讀別人整理好的詞表。認三種：
  * - Markdown 表格：第一欄正確寫法、第二欄常見錯字（頓號分開）。
  * - .csv / .tsv：第一欄正確寫法，後面每一欄都是錯字。
- *   這兩種的錯字先當成要看上下文（不自動改）；後面標了「（✓）」的才自動改，見 fromRow。
+ *   這兩種的錯字先只提醒、不自動改；後面標了「（✓）」的才自動改，見 fromRow。
  * - 其他：就是 parseGlossary 的那種一行一個詞。
  */
 export function importGlossary(text: string, fileName = ""): Imported {
