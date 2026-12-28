@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 21:48（台北時間）
+// 最後更新：2026-12-29 00:10（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：媒體、逐字稿、章節、聲音／效果、時間軸五塊都可以拖曳換位置或浮動
+// 修改摘要：時間軸上面的播放列和工具列夠寬就排成一行
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, AudioLines, Eraser, Flag, FoldHorizontal, ListPlus, Palette, Play, Slice, SquareDashed, Trash, Undo2, WandSparkles, ZoomIn } from "lucide-react";
 import { dropEmptyLanes } from "../stems/actions";
@@ -18,7 +18,6 @@ import { useT } from "../i18n";
 import { restoreAnalysis } from "../pipeline/analyze";
 import { runJoin } from "../pipeline/join";
 import { ensureLocalAnalysis } from "../pipeline/waveform";
-import TransportBar from "../preview/TransportBar";
 import { useEdits } from "../store/edits";
 import { selectActiveMedia, useProject } from "../store/project";
 import { pxPerSecOf, useTimeline } from "../store/timeline";
@@ -28,7 +27,7 @@ import * as T from "../timeline/actions";
 import { chapterColorItems } from "../timeline/chapterMenu";
 import OverviewStrip from "../timeline/OverviewStrip";
 import Timeline, { type WaveMenuInfo } from "../timeline/Timeline";
-import TimelineToolbar from "../timeline/TimelineToolbar";
+import TimelineBars from "../timeline/TimelineBars";
 import WaveContextMenu, { type MenuItem } from "../timeline/WaveContextMenu";
 import { useDerived } from "../tracks/current";
 import { toSrc } from "../tracks/derive";
@@ -163,8 +162,7 @@ export default function Workspace() {
 
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col bg-panel" data-testid="timeline-panel">
-      <TransportBar />
-      <TimelineToolbar />
+      <TimelineBars />
       <div ref={boxRef} className="relative min-h-0 flex-1 bg-well border-b border-fg/10" data-testid="timeline-box">
         {height > 0 && <Timeline
           mediaId={mediaId}

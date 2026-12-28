@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 21:48（台北時間）
+// 最後更新：2026-12-29 00:10（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：媒體、逐字稿、章節、聲音／效果、時間軸五塊都可以拖曳換位置或浮動
+// 修改摘要：拆成「播放」和「響度、跟隨」兩組，夠寬時跟剪輯工具排在同一行
 import { useState } from "react";
 import { Crosshair, FastForward, Pause, Play, Rewind, Target, Unlink } from "lucide-react";
 import { useFxBusy } from "../engine/fx";
@@ -18,23 +18,19 @@ import { nextShuttle, shuttleLabel, SHUTTLE_STOPPED } from "./shuttle";
 
 const RATES = [1, 1.25, 1.5, 2];
 
-export default function TransportBar() {
+/** 播放那一組：倒退、播放、快轉、速率、現在位置。 */
+export function PlayControls() {
   const t = useT();
   const playing = usePlayback((s) => s.playing);
   const outMs = usePlayback((s) => s.outMs);
-  const preparing = usePlayback((s) => s.preparing);
-  const fxBusy = useFxBusy((s) => s.n > 0);
   const rate = usePlayback((s) => s.rate);
   const shuttle = usePlayback((s) => s.shuttle);
-  const followMode = usePlayback((s) => s.followMode);
-  const cycleFollow = usePlayback((s) => s.cycleFollow);
   const d = useDerived(useProject((s) => s.activeMediaId));
   // 找要剪的地方用快的，聽準一點用 1×：兩個之間按一下就換
   const [fast, setFast] = useState(rate === 1 ? 2 : rate);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   return (
-    <div {...dragHandle("timeline")} className="min-h-10 shrink-0 flex flex-wrap items-center gap-x-1 gap-y-0.5 pl-1 pr-2 py-1 border-b border-fg/10 bg-panel min-w-0" data-testid="transport">
-      <Grip />
+    <>
       <IconButton
         icon={Rewind}
         label={t("倒退（J）—— 再按加速")}
@@ -87,11 +83,24 @@ export default function TransportBar() {
         />
       )}
       <span
-        className="mono text-xs text-fg/70 ml-2 mr-auto tabular-nums whitespace-nowrap"
+        className="mono text-xs text-fg/70 ml-2 tabular-nums whitespace-nowrap"
         title={`${t("現在位置 / 剪完的長度")}\n${t("原始錄音 {len}", { len: formatMs(d.srcMs, { millis: false }) })}`}
       >
         <span className="text-lg font-semibold text-fg">{formatMs(outMs)}</span> <span className="text-fg/30">/ {formatMs(d.outMs, { millis: false })}</span>
       </span>
+    </>
+  );
+}
+
+/** 聽的時候看的那一組：正在算聲音的轉圈、響度、畫面跟隨。 */
+export function MonitorControls() {
+  const t = useT();
+  const preparing = usePlayback((s) => s.preparing);
+  const fxBusy = useFxBusy((s) => s.n > 0);
+  const followMode = usePlayback((s) => s.followMode);
+  const cycleFollow = usePlayback((s) => s.cycleFollow);
+  return (
+    <>
       {fxBusy && !preparing && (
         <span title={t("正在算這一段的效果")} className="mr-2 text-fg/50" data-testid="fx-busy">
           <Spinner size={14} />
@@ -117,6 +126,18 @@ export default function TransportBar() {
           onClick={cycleFollow}
         />
       </span>
+    </>
+  );
+}
+
+/** 分兩行時上面那一行（時間軸那一塊比較窄的時候）。排成一行的見 timeline/TimelineBars。 */
+export default function TransportBar() {
+  return (
+    <div {...dragHandle("timeline")} className="min-h-10 shrink-0 flex flex-wrap items-center gap-x-1 gap-y-0.5 pl-1 pr-2 py-1 border-b border-fg/10 bg-panel min-w-0" data-testid="transport">
+      <Grip />
+      <PlayControls />
+      <span className="flex-1" aria-hidden />
+      <MonitorControls />
     </div>
   );
 }
