@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 13:28（台北時間）
+// 最後更新：2026-12-28 14:29（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加：剪接處微調、縮放切換、自動接合、手動增益的說明
+// 修改摘要：加：自動調整的提示
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2195,6 +2195,7 @@ const en: Catalog = {
   "放大到剛才的大小": "Back to the previous zoom",
   "刪掉、搬走片段之後，後面自動補上": "After you delete or move a clip, the rest closes up automatically",
   "手動增益": "Manual gain",
+  "聲音換成自動的設定了": "Sound switched to the automatic settings",
 };
 
 

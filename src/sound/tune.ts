@@ -1,8 +1,9 @@
-// 最後更新：2026-12-26 07:54（台北時間）
+// 最後更新：2026-12-28 14:29（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：聲音面板
+// 修改摘要：自動調整蓋掉手動設定時，給一顆復原
 // 聲音面板的動作：改設定、自動調整。每一次拖曳是一筆復原。
 import { api, errMessage } from "../api";
+import { withUndoToast } from "../commands/undoToast";
 import { t } from "../i18n";
 import { useEdits } from "../store/edits";
 import { useProject } from "../store/project";
@@ -47,7 +48,11 @@ export async function autoSound(): Promise<void> {
     if (!heard) toast.error(t("聽不到人聲，沒辦法自動調整"));
     else {
       regrab();
-      if (useProject.getState().activeMediaId === id) tune("自動調整聲音", () => suggest(heard));
+      if (useProject.getState().activeMediaId !== id) return;
+      const apply = () => tune("自動調整聲音", () => suggest(heard));
+      // 蓋掉手動調過的才講，而且一按就回得去；第一次用不必吵人
+      if (useEdits.getState().sounds[id]) void withUndoToast(t("聲音換成自動的設定了"), apply);
+      else apply();
     }
   } catch (e) {
     toast.error(errMessage(e));
