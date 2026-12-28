@@ -1,7 +1,7 @@
-// 最後更新：2026-12-28 19:09（台北時間）
+// 最後更新：2026-12-28 21:48（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：分軌的波形一起準備；時間軸右鍵可以拿掉空的聲道
-import { useEffect, useMemo, useState } from "react";
+// 修改摘要：媒體、逐字稿、章節、聲音／效果、時間軸五塊都可以拖曳換位置或浮動
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, AudioLines, Eraser, Flag, FoldHorizontal, ListPlus, Palette, Play, Slice, SquareDashed, Trash, Undo2, WandSparkles, ZoomIn } from "lucide-react";
 import { dropEmptyLanes } from "../stems/actions";
 import { emptyStems } from "../stems/model";
@@ -26,7 +26,7 @@ import { useTranscript } from "../store/transcript";
 import { formatMs } from "../time";
 import * as T from "../timeline/actions";
 import { chapterColorItems } from "../timeline/chapterMenu";
-import OverviewStrip, { OVERVIEW_H } from "../timeline/OverviewStrip";
+import OverviewStrip from "../timeline/OverviewStrip";
 import Timeline, { type WaveMenuInfo } from "../timeline/Timeline";
 import TimelineToolbar from "../timeline/TimelineToolbar";
 import WaveContextMenu, { type MenuItem } from "../timeline/WaveContextMenu";
@@ -34,15 +34,13 @@ import { useDerived } from "../tracks/current";
 import { toSrc } from "../tracks/derive";
 import { continuous, endOf, findClip, type Clip } from "../tracks/model";
 import { pickOpenFile, toast } from "../ui";
-import Splitter from "./Splitter";
-import { useResizable } from "./useResizable";
 
 const EMPTY_E: AudioEffect[] = [];
 const EMPTY_MK: Marker[] = [];
 /** 聽接點時前後各播多久。 */
 const AROUND_MS = 2000;
 
-/** 下半部：播放列、時間軸工具、時間軸、總覽，以及時間軸的右鍵選單。 */
+/** 時間軸那一塊：播放列、時間軸工具、時間軸、總覽，以及時間軸的右鍵選單。多高由版面決定，時間軸拿扣掉上下幾列之後剩下的。 */
 export default function Workspace() {
   const t = useT();
   const active = useProject(selectActiveMedia);
@@ -54,11 +52,20 @@ export default function Workspace() {
   const effects = useEdits((s) => (mediaId ? s.effects[mediaId] ?? EMPTY_E : EMPTY_E));
   const markers = useEdits((s) => (mediaId ? s.markers[mediaId] ?? EMPTY_MK : EMPTY_MK));
   const [menu, setMenu] = useState<WaveMenuInfo | null>(null);
-  const box = useResizable({ storageKey: "aicut:timelineProH", initial: 310, min: 210, max: () => window.innerHeight * 0.6, axis: "y", invert: true });
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState(0);
+  useLayoutEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    const measure = () => setHeight(el.clientHeight);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [mediaId]);
 
   // 看全長時不用總覽，那一條的高度給時間軸：放大縮小時，上面的按鈕跟逐字稿才不會跟著跳
   const whole = useTimeline((s) => (s.viewWidth / pxPerSecOf(s)) * 1000 >= d.outMs - 1);
-  const height = box.size + (whole ? OVERVIEW_H : 0);
 
   // 用到的每個音檔都要有波形。算不出來會留在工作清單，畫面上看得到
   const stems = useEdits((s) => (mediaId ? s.stems[mediaId] : undefined));
@@ -155,12 +162,11 @@ export default function Workspace() {
   };
 
   return (
-    <>
-      <Splitter axis="y" onPointerDown={box.onPointerDown} />
+    <div className="flex min-h-0 w-full flex-1 flex-col bg-panel" data-testid="timeline-panel">
       <TransportBar />
       <TimelineToolbar />
-      <div className="relative shrink-0 bg-well border-b border-fg/10" style={{ height }} data-testid="timeline-box">
-        <Timeline
+      <div ref={boxRef} className="relative min-h-0 flex-1 bg-well border-b border-fg/10" data-testid="timeline-box">
+        {height > 0 && <Timeline
           mediaId={mediaId}
           d={d}
           height={height}
@@ -170,10 +176,10 @@ export default function Workspace() {
           onContextMenu={setMenu}
           onRetry={() => void ensureLocalAnalysis(mediaId).catch(() => {})}
           onOpenSettings={(focus) => openSettings(focus ?? null)}
-        />
+        />}
         {menu && <WaveContextMenu x={menu.x} y={menu.y} items={menuItems(menu)} onClose={() => setMenu(null)} />}
       </div>
       {!whole && <OverviewStrip mediaId={mediaId} />}
-    </>
+    </div>
   );
 }

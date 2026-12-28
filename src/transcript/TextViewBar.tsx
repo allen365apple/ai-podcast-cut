@@ -1,8 +1,9 @@
-// 最後更新：2026-12-28 21:09（台北時間）
+// 最後更新：2026-12-28 21:48（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：逐字稿和媒體加上跟章節一樣的標題
+// 修改摘要：媒體、逐字稿、章節、聲音／效果、時間軸五塊都可以拖曳換位置或浮動
 import { AArrowDown, AArrowUp, AlignLeft, Focus, FoldVertical, List, UnfoldVertical, type LucideIcon } from "lucide-react";
 import { useT } from "../i18n";
+import { dragHandle, Grip } from "../shell/DockPanel";
 import { TEXT_GAP, TEXT_SIZE, useUi, type TextView } from "../store/ui";
 import { IconButton, Slider } from "../ui/index";
 
@@ -19,14 +20,16 @@ export default function TextViewBar({ bare = false }: { bare?: boolean }) {
   const t = useT();
   return (
     <div
-      className="flex h-9 shrink-0 items-center gap-0.5 border-b border-fg/8 pl-3 pr-2"
+      {...dragHandle("transcript")}
+      className="flex h-9 shrink-0 cursor-grab select-none items-center gap-0.5 border-b border-fg/8 pl-1 pr-2 active:cursor-grabbing"
       data-testid="view-bar"
       // 按了不搶焦點：接著按空白鍵還是播放
       onMouseDown={(e) => {
         if (!(e.target instanceof HTMLInputElement)) e.preventDefault();
       }}
     >
-      <span className="mr-2 shrink-0 text-[13px] font-medium text-fg/80">{t("逐字稿")}</span>
+      <Grip />
+      <span className="ml-0.5 mr-2 shrink-0 text-[13px] font-medium text-fg/80">{t("逐字稿")}</span>
       {!bare && <Controls />}
     </div>
   );

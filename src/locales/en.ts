@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 21:27（台北時間）
+// 最後更新：2026-12-28 21:48（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：確認 AI 視窗的說明、換掉章節前的確認
+// 修改摘要：媒體、逐字稿、章節、聲音／效果、時間軸五塊都可以拖曳換位置或浮動
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2339,6 +2339,9 @@ const en: Catalog = {
   "AI 讀完整集，自己分成幾大段和小重點。分好會照章節把時間軸切開、每段上不同的顏色。": "The AI reads the whole episode and divides it into chapters and key points. The timeline is then split at each chapter and colored differently.",
   "不看顏色，AI 自己從頭分一份。時間軸先不動，要用這一份再按旁邊的刷子。": "The AI ignores your colors and makes its own outline from scratch. The timeline stays as is; press the brush next to it to use this outline.",
   "你分好的段落和顏色不動，AI 只補上名字和裡面的小重點。想讓 AI 重新分段，先切到「AI 自己分」。": "Your chapters and colors stay; the AI only fills in names and key points. To let the AI re-divide, switch to “AI decides” first.",
+  "拖曳可以移動\n靠到左右邊、或拖到別塊的旁邊，出現框框就能停進去\n點兩下浮起來或停回去": "Drag to move\nDrag to the left or right edge, or beside another panel, and drop when the outline appears\nDouble-click to float or dock back",
+  "拉這裡調整大小": "Drag to resize",
+  "版面回到預設": "Reset layout",
 };
 
 

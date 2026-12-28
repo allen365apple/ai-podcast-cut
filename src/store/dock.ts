@@ -1,70 +1,20 @@
-// 最後更新：2026-12-28 21:17（台北時間）
+// 最後更新：2026-12-28 21:48（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：章節、聲音／效果可以拖到最左、最右、逐字稿右邊，或浮著
-// 可以拖著換位置的面板（章節、聲音／效果）各停在哪裡。個人習慣，存在 localStorage，不進專案檔。
+// 修改摘要：媒體、逐字稿、章節、聲音／效果、時間軸五塊都可以拖曳換位置或浮動
+// 版面：媒體、逐字稿、章節、聲音／效果、時間軸五塊各放在哪裡、多寬。個人習慣，存在 localStorage，不進專案檔。
+//
+// 畫面分成四區加上浮動：最左、最右兩區從上到下佔滿；中間分上排、下排。每一區裡的面板由左到右排。
+// 這個檔案上半部只算位置（純函式，測得到），下半部才是 store。
 import { create } from "zustand";
 import { readPlace } from "./soundPanel";
 
 /** tools = 聲音／效果那一塊。 */
-export type PanelId = "tools" | "chapters";
-/** left、right：最左、最右，從工具列下面一路到底（跟時間軸並排）。inner：上半部，逐字稿的右邊。 */
-export type Zone = "left" | "inner" | "right";
-export type Dock = Zone | "float";
+export type PanelId = "media" | "transcript" | "chapters" | "tools" | "timeline";
+export type Area = "left" | "top" | "bottom" | "right";
+export type Place = Area | "float";
 
-export interface Spot {
-  dock: Dock;
-  /** 浮動時的左上角。 */
-  x: number;
-  y: number;
-  /** 浮起來之前停在哪；點兩下標題就回去。 */
-  home: Zone;
-}
-
-export const PANELS: readonly PanelId[] = ["tools", "chapters"];
-
-/** 同一區有兩塊時誰排前面（左到右）。聲音靠外側；在上半部時聲音夾在逐字稿和章節中間。 */
-export const ORDER: Record<Dock, readonly PanelId[]> = {
-  left: ["tools", "chapters"],
-  inner: ["tools", "chapters"],
-  right: ["chapters", "tools"],
-  float: ["chapters", "tools"],
-};
-
-/** 跟改版前一樣：章節在逐字稿右邊，聲音在最右邊。 */
-const START: Record<PanelId, Spot> = {
-  tools: { dock: "right", x: 80, y: 80, home: "right" },
-  chapters: { dock: "inner", x: 120, y: 80, home: "inner" },
-};
-
-const KEY = "aicut:dock";
-const OLD_KEY = "aicut:soundPanel";
-const ZONES: readonly string[] = ["left", "inner", "right"];
-const isZone = (v: unknown): v is Zone => typeof v === "string" && ZONES.includes(v);
-const num = (v: unknown, or: number) => (typeof v === "number" && Number.isFinite(v) ? v : or);
-
-/**
- * 從 localStorage 還原（純函式）。`raw` 是新的那一份；沒有的話，聲音面板照舊版存的位置（`old`）。
- * 看不懂的值一律回預設。
- */
-export function readSpots(raw: string | null, old: string | null = null): Record<PanelId, Spot> {
-  let v: Partial<Record<PanelId, Partial<Spot>>> = {};
-  try {
-    v = (JSON.parse(raw ?? "null") as typeof v) ?? {};
-  } catch {
-    /* 壞掉就用預設 */
-  }
-  if (!raw && old) {
-    const o = readPlace(old);
-    v = { tools: { dock: o.dock, x: o.x, y: o.y } };
-  }
-  const one = (id: PanelId): Spot => {
-    const s = v[id] ?? {};
-    const dock: Dock = s.dock === "float" || isZone(s.dock) ? s.dock : START[id].dock;
-    const home: Zone = isZone(s.home) ? s.home : dock === "float" ? START[id].home : dock;
-    return { dock, x: num(s.x, START[id].x), y: num(s.y, START[id].y), home };
-  };
-  return { tools: one("tools"), chapters: one("chapters") };
-}
+export const PANELS: readonly PanelId[] = ["media", "transcript", "chapters", "tools", "timeline"];
+const AREAS: readonly Area[] = ["left", "top", "bottom", "right"];
 
 export interface Rect {
   left: number;
@@ -73,37 +23,347 @@ export interface Rect {
   height: number;
 }
 
-/** 拖到離視窗左右邊這麼近，就停到最左或最右。 */
-export const EDGE = 28;
-/** 拖到離逐字稿右緣這麼近（或更右邊），就停進上半部。 */
-export const SNAP = 140;
+export interface Layout {
+  /** 每一區由左到右放哪幾塊。關著的也留在裡面，再打開還在原位。 */
+  areas: Record<Area, PanelId[]>;
+  /** 浮著的；越後面越上層。 */
+  floating: PanelId[];
+  /** 浮起來之前在哪，點兩下標題就回去。index 是在那一區的第幾個。 */
+  home: Partial<Record<PanelId, { area: Area; index: number }>>;
+  /** 不是自動撐滿的時候各多寬。 */
+  w: Record<PanelId, number>;
+  /** 上下兩排都有東西時，下排多高（上排拿剩下的）。 */
+  bottomH: number;
+  /** 浮著的時候的位置和大小（相對於工具列下面那一整塊）。 */
+  box: Record<PanelId, { x: number; y: number; w: number; h: number }>;
+}
+
+/** 時間軸太寬，放不進左右兩條直的。 */
+export const ALLOWED: Record<PanelId, readonly Place[]> = {
+  media: ["left", "top", "bottom", "right", "float"],
+  transcript: ["left", "top", "bottom", "right", "float"],
+  chapters: ["left", "top", "bottom", "right", "float"],
+  tools: ["left", "top", "bottom", "right", "float"],
+  timeline: ["top", "bottom", "float"],
+};
+
+const W_LIMIT: Record<PanelId, [number, number]> = {
+  media: [180, 560],
+  transcript: [280, 1400],
+  chapters: [240, 760],
+  tools: [288, 460],
+  timeline: [420, 1800],
+};
+
+/** 時間軸上面那兩列按鈕加上總覽的高度；舊版只記波形那一塊多高，要加上這個才是整個下排。 */
+export const TIMELINE_CHROME = 111;
+
+/** 跟改版前一樣：上排是媒體、逐字稿、章節，下排是時間軸，聲音在最右邊。 */
+export const START: Layout = {
+  areas: { left: [], top: ["media", "transcript", "chapters"], bottom: ["timeline"], right: ["tools"] },
+  floating: [],
+  home: {},
+  w: { media: 240, transcript: 520, chapters: 340, tools: 320, timeline: 720 },
+  bottomH: 310 + TIMELINE_CHROME,
+  box: {
+    media: { x: 80, y: 60, w: 300, h: 420 },
+    transcript: { x: 160, y: 60, w: 620, h: 520 },
+    chapters: { x: 220, y: 60, w: 340, h: 560 },
+    tools: { x: 280, y: 60, w: 320, h: 620 },
+    timeline: { x: 120, y: 160, w: 1000, h: 440 },
+  },
+};
+
+const fit = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
+const num = (v: unknown, or: number) => (typeof v === "number" && Number.isFinite(v) ? v : or);
+const isPanel = (v: unknown): v is PanelId => typeof v === "string" && (PANELS as readonly string[]).includes(v);
+export const fitW = (id: PanelId, w: number) => Math.round(fit(w, ...W_LIMIT[id]));
+
+/** 舊版分開存的那幾個值。 */
+export interface OldKeys {
+  /** aicut:soundPanel */
+  sound?: string | null;
+  sidebarW?: string | null;
+  chaptersW?: string | null;
+  soundW?: string | null;
+  /** aicut:timelineProH：波形那一塊的高度。 */
+  timelineH?: string | null;
+}
 
 /**
- * 拖到這個位置放開會停到哪一區；都不是就繼續浮著。
- * `row` 是上半部（媒體、逐字稿那一排），`mainRight` 是逐字稿的右緣。
+ * 從 localStorage 還原（純函式）。`raw` 是新的那一份；沒有就照舊版分開存的寬度、高度和聲音面板的位置，
+ * 升級之後畫面跟原本一樣。壞掉、缺的、重複的、放錯區的一律補回預設的位置。
  */
-export function zoneAt(x: number, y: number, width: number, row: Rect, mainRight: number): Zone | null {
-  if (x < EDGE) return "left";
-  if (x > width - EDGE) return "right";
-  const inRow = y >= row.top && y <= row.top + row.height;
-  if (inRow && x >= mainRight - SNAP && x <= row.left + row.width) return "inner";
+export function readLayout(raw: string | null, old: OldKeys = {}): Layout {
+  let v: Partial<Layout> | null = null;
+  try {
+    v = raw ? (JSON.parse(raw) as Partial<Layout>) : null;
+  } catch {
+    /* 壞掉就當沒存過 */
+  }
+  const w = { ...START.w };
+  const box = { ...START.box };
+  let bottomH = START.bottomH;
+  const areas: Record<Area, PanelId[]> = { left: [], top: [], bottom: [], right: [] };
+  let floating: PanelId[] = [];
+  const home: Layout["home"] = {};
+  const seen = new Set<PanelId>();
+  const take = (list: unknown, ok: (id: PanelId) => boolean): PanelId[] => (Array.isArray(list) ? list.filter((id): id is PanelId => isPanel(id) && ok(id) && !seen.has(id) && !!seen.add(id)) : []);
+
+  if (v && typeof v === "object") {
+    for (const a of AREAS) areas[a] = take(v.areas?.[a], (id) => ALLOWED[id].includes(a));
+    floating = take(v.floating, () => true);
+    for (const id of PANELS) {
+      w[id] = fitW(id, num(v.w?.[id], START.w[id]));
+      const b = v.box?.[id];
+      box[id] = { x: num(b?.x, START.box[id].x), y: num(b?.y, START.box[id].y), w: Math.max(240, num(b?.w, START.box[id].w)), h: Math.max(160, num(b?.h, START.box[id].h)) };
+      const h = v.home?.[id];
+      if (h && (AREAS as readonly string[]).includes(h.area) && ALLOWED[id].includes(h.area)) home[id] = { area: h.area, index: Math.max(0, Math.round(num(h.index, 0))) };
+    }
+    bottomH = Math.max(120, num(v.bottomH, START.bottomH));
+  } else {
+    const px = (s: string | null | undefined, or: number) => num(s == null ? NaN : parseFloat(s), or);
+    w.media = fitW("media", px(old.sidebarW, START.w.media));
+    w.chapters = fitW("chapters", px(old.chaptersW, START.w.chapters));
+    w.tools = fitW("tools", px(old.soundW, START.w.tools));
+    bottomH = px(old.timelineH, 310) + TIMELINE_CHROME;
+    if (old.sound) {
+      const o = readPlace(old.sound);
+      box.tools = { ...box.tools, x: o.x, y: Math.max(0, o.y - 44) };
+      if (o.dock === "left") areas.left = take(["tools"], () => true);
+      else if (o.dock === "float") {
+        floating = take(["tools"], () => true);
+        home.tools = { area: "right", index: 0 };
+      }
+    }
+  }
+  // 沒列到的放回預設的那一區，照預設的先後
+  for (const a of AREAS) for (const id of START.areas[a]) if (!seen.has(id) && !!seen.add(id)) areas[a] = [...areas[a], id].sort((x, y) => order(a, x) - order(a, y));
+  return { areas, floating, home, w, bottomH, box };
+}
+
+/** 預設裡這一塊排第幾；不在這一區的排在它原本的位置之後。 */
+function order(a: Area, id: PanelId): number {
+  const i = START.areas[a].indexOf(id);
+  return i < 0 ? 99 : i;
+}
+
+// ---- 算位置 ----
+
+/** 面板之間可以拉的那條把手有多粗。 */
+export const SPLIT = 4;
+/** 自動撐滿的那一塊至少這麼寬。 */
+const MIN_FILL = 200;
+const MIN_TOP = 120;
+const MIN_BOTTOM = 200;
+
+/** 可以拉的把手。panel 是拉它會改到誰的寬度；null 是上下兩排中間那一條（改下排的高度）。 */
+export interface Bar {
+  key: string;
+  rect: Rect;
+  axis: "x" | "y";
+  panel: PanelId | null;
+  /** 往右（往下）拉是變大 +1，還是變小 −1。 */
+  sign: 1 | -1;
+}
+
+export interface Arranged {
+  rects: Partial<Record<PanelId, Rect>>;
+  place: Partial<Record<PanelId, Place>>;
+  bars: Bar[];
+  /** 中間（左右兩區之間）整塊。 */
+  centre: Rect;
+  /** 最右邊那一區佔多寬。 */
+  rightW: number;
+}
+
+/** 一排裡誰自動撐滿：時間軸（越寬越好用），沒有就逐字稿，再沒有就最後一塊。 */
+export function fillOf(list: readonly PanelId[]): PanelId | undefined {
+  return list.includes("timeline") ? "timeline" : list.includes("transcript") ? "transcript" : list[list.length - 1];
+}
+
+/** 每一塊看得到的面板放在哪、多大；`shown` 是現在開著的。座標相對於工具列下面那一整塊。 */
+export function arrange(l: Layout, W: number, H: number, shown: ReadonlySet<PanelId>): Arranged {
+  const vis = (a: Area) => l.areas[a].filter((id) => shown.has(id));
+  const rects: Arranged["rects"] = {};
+  const place: Arranged["place"] = {};
+  const bars: Bar[] = [];
+  const [L, R] = [vis("left"), vis("right")];
+  // 左右兩區：太寬就等比縮，中間至少留一塊能用的
+  const sides = [...L, ...R];
+  const want = sides.reduce((n, id) => n + fitW(id, l.w[id]), 0);
+  // 左右兩區加起來最多佔六成寬，中間才不會被擠扁
+  const room = Math.max(0, Math.min(W - MIN_FILL - sides.length * SPLIT, Math.round(W * 0.6)));
+  const k = want > room && want > 0 ? room / want : 1;
+  const sw = (id: PanelId) => Math.floor(fitW(id, l.w[id]) * k);
+  let x0 = 0;
+  for (const id of L) {
+    rects[id] = { left: x0, top: 0, width: sw(id), height: H };
+    place[id] = "left";
+    x0 += sw(id);
+    bars.push({ key: `left:${id}`, rect: { left: x0, top: 0, width: SPLIT, height: H }, axis: "x", panel: id, sign: 1 });
+    x0 += SPLIT;
+  }
+  let x1 = W;
+  for (const id of [...R].reverse()) {
+    x1 -= sw(id);
+    rects[id] = { left: x1, top: 0, width: sw(id), height: H };
+    place[id] = "right";
+    x1 -= SPLIT;
+    bars.push({ key: `right:${id}`, rect: { left: x1, top: 0, width: SPLIT, height: H }, axis: "x", panel: id, sign: -1 });
+  }
+  const centre: Rect = { left: x0, top: 0, width: Math.max(0, x1 - x0), height: H };
+
+  const [T, B] = [vis("top"), vis("bottom")];
+  const row = (list: PanelId[], area: Area, top: number, height: number) => {
+    const fill = fillOf(list)!;
+    const fi = list.indexOf(fill);
+    const fixed = list.filter((id) => id !== fill);
+    const gaps = (list.length - 1) * SPLIT;
+    const sum = fixed.reduce((n, id) => n + fitW(id, l.w[id]), 0);
+    const avail = Math.max(0, centre.width - gaps - MIN_FILL);
+    const kk = sum > avail && sum > 0 ? avail / sum : 1;
+    const fw = (id: PanelId) => Math.floor(fitW(id, l.w[id]) * kk);
+    let x = centre.left;
+    list.forEach((id, i) => {
+      const width = id === fill ? Math.max(0, centre.width - gaps - fixed.reduce((n, f) => n + fw(f), 0)) : fw(id);
+      rects[id] = { left: x, top, width, height };
+      place[id] = area;
+      x += width;
+      if (i < list.length - 1) {
+        // 把手靠自動撐滿的那一側：在它左邊的往右拉變寬，在它右邊的往左拉變寬
+        bars.push({ key: `${area}:${i}`, rect: { left: x, top, width: SPLIT, height }, axis: "x", panel: i < fi ? id : list[i + 1], sign: i < fi ? 1 : -1 });
+        x += SPLIT;
+      }
+    });
+  };
+  if (T.length && B.length) {
+    // 視窗變矮時上排至少留四分之一，不會被下排吃光
+    const minTop = Math.max(MIN_TOP, Math.round(H * 0.25));
+    const bh = Math.round(fit(l.bottomH, Math.min(MIN_BOTTOM, H), Math.max(Math.min(MIN_BOTTOM, H), H - minTop - SPLIT)));
+    const th = Math.max(0, H - bh - SPLIT);
+    row(T, "top", 0, th);
+    bars.push({ key: "bands", rect: { left: centre.left, top: th, width: centre.width, height: SPLIT }, axis: "y", panel: null, sign: -1 });
+    row(B, "bottom", th + SPLIT, bh);
+  } else if (T.length) row(T, "top", 0, H);
+  else if (B.length) row(B, "bottom", 0, H);
+
+  for (const id of l.floating) {
+    if (!shown.has(id)) continue;
+    const b = l.box[id];
+    const width = Math.min(b.w, W);
+    const left = Math.round(fit(b.x, 0, Math.max(0, W - width)));
+    // 標題至少要留在畫面裡，才抓得回來
+    const top = Math.round(fit(b.y, 0, Math.max(0, H - 120)));
+    rects[id] = { left, top, width, height: Math.max(Math.min(120, H), Math.min(b.h, H - top)) };
+    place[id] = "float";
+  }
+  return { rects, place, bars, centre, rightW: W - x1 };
+}
+
+// ---- 拖到哪裡會停進去 ----
+
+/** 拖到離左右邊這麼近，就停到最左或最右那一區。 */
+export const EDGE = 28;
+/** 拖到別的面板左右邊這麼近（最多佔它三成寬），就插在它旁邊。 */
+export const SNAP = 140;
+/** 上排或下排是空的時候，拖到中間那塊的最上面／最下面這麼高，就停成那一排。 */
+export const BAND = 90;
+
+export interface Target {
+  area: Area;
+  /** 插在那一區「看得到、而且不是自己」的第幾個前面。 */
+  index: number;
+  /** 預覽框。 */
+  rect: Rect;
+}
+
+/** 把 `id` 拖到 (x, y) 放開會停到哪；都不是就回 null（浮著）。座標跟 arrange 的一樣。 */
+export function targetAt(x: number, y: number, a: Arranged, l: Layout, shown: ReadonlySet<PanelId>, id: PanelId, W: number, H: number): Target | null {
+  const can = (p: Place) => ALLOWED[id].includes(p);
+  const vis = (area: Area) => l.areas[area].filter((p) => shown.has(p) && p !== id);
+  const w = Math.min(fitW(id, l.w[id]), Math.round(W / 2));
+  if (x < EDGE) return can("left") ? { area: "left", index: 0, rect: { left: 0, top: 0, width: w, height: H } } : null;
+  if (x > W - EDGE) return can("right") ? { area: "right", index: vis("right").length, rect: { left: W - w, top: 0, width: w, height: H } } : null;
+  const c = a.centre;
+  const inCentre = x >= c.left && x <= c.left + c.width;
+  const strip = Math.min(180, Math.round(H / 2));
+  if (inCentre && can("bottom") && !vis("bottom").length && y > H - BAND) return { area: "bottom", index: 0, rect: { left: c.left, top: H - strip, width: c.width, height: strip } };
+  if (inCentre && can("top") && !vis("top").length && y < BAND) return { area: "top", index: 0, rect: { left: c.left, top: 0, width: c.width, height: strip } };
+  for (const p of PANELS) {
+    const r = a.rects[p];
+    const area = a.place[p];
+    if (!r || p === id || !area || area === "float") continue;
+    if (x < r.left || x > r.left + r.width || y < r.top || y > r.top + r.height) continue;
+    if (!can(area)) return null;
+    const snap = Math.min(SNAP, r.width * 0.3);
+    const i = vis(area).indexOf(p);
+    const pw = Math.min(w, Math.round(r.width / 2));
+    if (x < r.left + snap) return { area, index: i, rect: { left: r.left, top: r.top, width: pw, height: r.height } };
+    if (x > r.left + r.width - snap) return { area, index: i + 1, rect: { left: r.left + r.width - pw, top: r.top, width: pw, height: r.height } };
+    return null;
+  }
   return null;
 }
 
+/** 從原本的地方拿掉。 */
+function without(l: Layout, id: PanelId): Layout {
+  const areas = { ...l.areas };
+  for (const a of AREAS) if (areas[a].includes(id)) areas[a] = areas[a].filter((p) => p !== id);
+  return { ...l, areas, floating: l.floating.filter((p) => p !== id) };
+}
+
+/** 停進 `area`，排在「看得到的」第 `index` 個前面。不能放的地方不動。 */
+export function docked(l: Layout, id: PanelId, area: Area, index: number, shown: ReadonlySet<PanelId>): Layout {
+  if (!ALLOWED[id].includes(area)) return l;
+  const next = without(l, id);
+  const list = next.areas[area];
+  const before = list.filter((p) => shown.has(p))[index];
+  const at = before ? list.indexOf(before) : list.length;
+  return { ...next, areas: { ...next.areas, [area]: [...list.slice(0, at), id, ...list.slice(at)] } };
+}
+
+/** 浮起來，放到最上層；記住原本在哪。已經浮著的只是移到最上層（和換位置）。 */
+export function floated(l: Layout, id: PanelId, at?: { x: number; y: number }): Layout {
+  const from = AREAS.find((a) => l.areas[a].includes(id));
+  const home = from ? { ...l.home, [id]: { area: from, index: l.areas[from].indexOf(id) } } : l.home;
+  const next = without(l, id);
+  return { ...next, home, floating: [...next.floating, id], box: at ? { ...l.box, [id]: { ...l.box[id], x: Math.round(at.x), y: Math.round(at.y) } } : l.box };
+}
+
+/** 浮著的停回原本的地方（沒記到就回預設那一區）。 */
+export function homed(l: Layout, id: PanelId): Layout {
+  const def = AREAS.find((a) => START.areas[a].includes(id))!;
+  const h = l.home[id] ?? { area: def, index: START.areas[def].indexOf(id) };
+  const next = without(l, id);
+  const list = next.areas[h.area];
+  const at = Math.min(h.index, list.length);
+  return { ...next, areas: { ...next.areas, [h.area]: [...list.slice(0, at), id, ...list.slice(at)] } };
+}
+
+// ---- store ----
+
+/** 拖曳中：外框跟著游標走的位置，以及放開會停到哪。 */
+export interface DragState {
+  id: PanelId;
+  ghost: Rect | null;
+  target: Target | null;
+}
+
 interface DockStore {
-  spots: Record<PanelId, Spot>;
-  /** 正在拖哪一塊。 */
-  dragging: PanelId | null;
-  /** 現在放開會停進去的位置（畫預覽框用）。 */
-  drop: { zone: Zone; rect: Rect } | null;
-  place: (id: PanelId, p: Partial<Spot>) => void;
-  setDrag: (dragging: PanelId | null, drop?: DockStore["drop"]) => void;
+  layout: Layout;
+  drag: DragState | null;
+  set: (fn: (l: Layout) => Layout) => void;
+  setDrag: (d: DragState | null) => void;
   /** 浮著的停回去，停著的浮起來。 */
   flip: (id: PanelId) => void;
-  /** 記住現在的位置。 */
+  /** 版面回到預設。 */
+  reset: () => void;
+  /** 記住現在的版面。 */
   keep: () => void;
 }
 
+const KEY = "aicut:layout";
 const stored = (key: string) => {
   try {
     return localStorage.getItem(key);
@@ -113,24 +373,21 @@ const stored = (key: string) => {
 };
 
 export const useDock = create<DockStore>((set, get) => ({
-  spots: readSpots(stored(KEY), stored(OLD_KEY)),
-  dragging: null,
-  drop: null,
-  place: (id, p) =>
-    set((s) => {
-      const next = { ...s.spots[id], ...p };
-      if (next.dock !== "float") next.home = next.dock;
-      return { spots: { ...s.spots, [id]: next } };
-    }),
-  setDrag: (dragging, drop = null) => set({ dragging, drop }),
+  layout: readLayout(stored(KEY), { sound: stored("aicut:soundPanel"), sidebarW: stored("aicut:sidebarW"), chaptersW: stored("aicut:chaptersW"), soundW: stored("aicut:soundW"), timelineH: stored("aicut:timelineProH") }),
+  drag: null,
+  set: (fn) => set((s) => ({ layout: fn(s.layout) })),
+  setDrag: (drag) => set({ drag }),
   flip: (id) => {
-    const s = get().spots[id];
-    get().place(id, { dock: s.dock === "float" ? s.home : "float" });
+    set((s) => ({ layout: s.layout.floating.includes(id) ? homed(s.layout, id) : floated(s.layout, id) }));
+    get().keep();
+  },
+  reset: () => {
+    set({ layout: readLayout(null) });
     get().keep();
   },
   keep: () => {
     try {
-      localStorage.setItem(KEY, JSON.stringify(get().spots));
+      localStorage.setItem(KEY, JSON.stringify(get().layout));
     } catch {
       /* 存不了就算了 */
     }

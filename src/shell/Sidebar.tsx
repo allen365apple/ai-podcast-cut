@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 21:09（台北時間）
+// 最後更新：2026-12-28 21:48（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：逐字稿和媒體加上跟章節一樣的標題
+// 修改摘要：媒體、逐字稿、章節、聲音／效果、時間軸五塊都可以拖曳換位置或浮動
 import { useMemo } from "react";
 import { AudioLines, Check, ListX, Music, Plus, ScanText, Trash, TriangleAlert, X } from "lucide-react";
 import Icon from "../ui/Icon";
@@ -15,6 +15,7 @@ import { useTranscript } from "../store/transcript";
 import { formatDuration } from "../time";
 import * as A from "../commands/appActions";
 import { MEDIA_DRAG } from "../timeline/Timeline";
+import { dragHandle, Grip } from "./DockPanel";
 
 /** 雙擊音檔：切過去從頭播。 */
 function playFromStart(id: string) {
@@ -39,7 +40,7 @@ const KIND_LABEL: Record<JobKind, string> = {
   stems: "分軌",
 };
 
-export default function Sidebar({ width }: { width: number }) {
+export default function Sidebar() {
   const t = useT();
   const onOpen = () => void A.openMedia();
   const onAnalyze = (mediaId: string) => A.analyzeWithPreflight(mediaId);
@@ -100,8 +101,9 @@ export default function Sidebar({ width }: { width: number }) {
   const finished = jobs.some((j) => j.status !== "running" && j.status !== "queued");
 
   return (
-    <div className="shrink-0 bg-panel border-r border-fg/10 flex flex-col text-sm min-h-0" style={{ width }} data-testid="media">
-      <div className="flex h-9 shrink-0 items-center border-b border-fg/8 pl-3 pr-1.5">
+    <div className="flex min-h-0 w-full flex-1 flex-col bg-panel text-sm" data-testid="media">
+      <div {...dragHandle("media")} className="flex h-9 shrink-0 cursor-grab select-none items-center gap-1 border-b border-fg/8 pl-1 pr-1.5 active:cursor-grabbing">
+        <Grip />
         <span className="flex-1 text-[13px] font-medium text-fg/80">{t("媒體")}</span>
         <IconButton icon={Plus} label={t("開啟音檔")} iconSize={15} onClick={onOpen} />
       </div>

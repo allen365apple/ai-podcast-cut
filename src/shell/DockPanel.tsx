@@ -1,164 +1,222 @@
-// 最後更新：2026-12-28 21:17（台北時間）
+// 最後更新：2026-12-28 21:48（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：章節、聲音／效果可以拖到最左、最右、逐字稿右邊，或浮著
-// 可以拖著換位置的面板共用的外框：章節、聲音／效果都用這一份。
-// 抓著標題拖：離開原位就浮起來；靠到視窗左右邊、或拖到逐字稿右邊，出現框框時放開就停進去。
-import { Fragment, useEffect, useRef, type PointerEvent, type ReactNode } from "react";
+// 修改摘要：媒體、逐字稿、章節、聲音／效果、時間軸五塊都可以拖曳換位置或浮動
+// 版面：媒體、逐字稿、章節、聲音／效果、時間軸五塊都可以拖著換位置。
+// 抓著每一塊最上面那一列拖：靠到視窗左右邊、或拖到別塊的左右邊，出現框框時放開就停進去；其他地方放開就浮著。
+// 位置都是算出來的（store/dock.ts 的 arrange），每一塊在畫面裡固定是同一個元件，換位置不會重新載入。
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type HTMLAttributes, type PointerEvent, type ReactNode } from "react";
 import { GripVertical, X } from "lucide-react";
 import { useT } from "../i18n";
-import { ORDER, useDock, zoneAt, type Dock, type PanelId, type Rect, type Zone } from "../store/dock";
+import { arrange, docked, fitW, floated, PANELS, targetAt, useDock, type Arranged, type Bar, type PanelId } from "../store/dock";
 import { Icon, IconButton } from "../ui/index";
 import Splitter from "./Splitter";
-import { useResizable } from "./useResizable";
 
-/** 工具列的高度；浮動時不能蓋住它。 */
-const TOP = 44;
+/** 現在畫面上的版面，拖曳時拿來算會停到哪。 */
+let live: { a: Arranged; shown: ReadonlySet<PanelId>; W: number; H: number; host: HTMLElement } | null = null;
 
-export interface Sizing {
-  storageKey: string;
-  initial: number;
-  min: number;
-  max: number | (() => number);
-}
-
-const rectOf = (sel: string): DOMRect | null => document.querySelector(sel)?.getBoundingClientRect() ?? null;
-
-/** 放開之後會佔的位置（預覽框）。 */
-function landing(zone: Zone, id: PanelId, w: number): Rect {
-  const all = rectOf("[data-dock-all]");
-  const top = all?.top ?? TOP;
-  const height = window.innerHeight - top;
-  if (zone === "left") return { left: 0, top, width: w, height };
-  if (zone === "right") return { left: window.innerWidth - w, top, width: w, height };
-  const row = rectOf("[data-dock-row]");
-  const main = rectOf("[data-dock-main]");
-  // 聲音排在章節左邊（貼著逐字稿），章節排在最右邊
-  const right = id === "tools" && main ? main.right : (row?.right ?? window.innerWidth);
-  return { left: Math.max(0, right - w), top: row?.top ?? top, width: w, height: row?.height ?? height };
-}
+/** 這些東西上面按下去是在操作它們，不是要拖面板。 */
+const BUSY = "button, input, select, textarea, a, [role=slider], [role=switch], [role=radio], [role=menuitem], [data-nodrag]";
 
 function drag(id: PanelId, e: PointerEvent<HTMLElement>): void {
-  if (e.button !== 0 || (e.target as Element).closest("button")) return;
+  if (e.button !== 0 || (e.target as Element).closest(BUSY) || !live) return;
+  const panel = e.currentTarget.closest<HTMLElement>("[data-panel]");
+  if (!panel) return;
   e.preventDefault();
-  const box = e.currentTarget.closest("aside")!.getBoundingClientRect();
-  const [dx, dy] = [e.clientX - box.left, e.clientY - box.top];
+  const host = live.host.getBoundingClientRect();
+  const box = panel.getBoundingClientRect();
   const from = { x: e.clientX, y: e.clientY };
-  const { place, setDrag, keep } = useDock.getState();
+  const { set, setDrag, keep } = useDock.getState();
+  const start = useDock.getState().layout;
+  const floating = start.floating.includes(id);
+  // 停著的拖出來會變成浮著的大小：外框就畫那麼大，抓的位置照比例換算，放開時游標還在標題上
+  const gw = floating ? box.width : Math.min(start.box[id].w, live.W);
+  const gh = floating ? box.height : Math.min(start.box[id].h, live.H);
+  const [dx, dy] = [(e.clientX - box.left) * (gw / box.width), e.clientY - box.top];
   let moved = false;
+  const spot = (ev: globalThis.PointerEvent) => ({ x: ev.clientX - host.left - dx, y: ev.clientY - host.top - dy });
+  const aim = (ev: globalThis.PointerEvent) => (live ? targetAt(ev.clientX - host.left, ev.clientY - host.top, live.a, useDock.getState().layout, live.shown, id, live.W, live.H) : null);
   const move = (ev: globalThis.PointerEvent) => {
     if (!moved && Math.hypot(ev.clientX - from.x, ev.clientY - from.y) < 5) return;
     moved = true;
-    place(id, {
-      dock: "float",
-      x: Math.round(Math.max(0, Math.min(window.innerWidth - box.width, ev.clientX - dx))),
-      y: Math.round(Math.max(TOP, Math.min(window.innerHeight - 120, ev.clientY - dy))),
-    });
-    // 這一塊已經浮起來了，量到的是它不在原位時的版面
-    const row = rectOf("[data-dock-row]");
-    const main = rectOf("[data-dock-main]");
-    const zone = row && main ? zoneAt(ev.clientX, ev.clientY, window.innerWidth, row, main.right) : null;
-    setDrag(id, zone ? { zone, rect: landing(zone, id, box.width) } : null);
+    if (!live) return;
+    const at = spot(ev);
+    const target = aim(ev);
+    // 浮著的直接跟著走；停著的先留在原位，只有外框跟著游標，放開才真的搬（逐字稿、時間軸搬一次很重）
+    if (floating) set((l) => floated(l, id, at));
+    setDrag({ id, target, ghost: floating || target ? null : { left: at.x, top: at.y, width: gw, height: gh } });
   };
-  const up = () => {
+  const up = (ev: globalThis.PointerEvent) => {
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", up);
     window.removeEventListener("pointercancel", up);
     document.body.style.userSelect = "";
-    const { drop } = useDock.getState();
-    if (drop) place(id, { dock: drop.zone });
+    document.body.style.cursor = "";
     setDrag(null);
-    if (moved) keep();
+    if (!moved || !live || ev.type === "pointercancel") return;
+    const shown = live.shown;
+    // 放開的那一點再算一次，不靠最後一次移動
+    const target = aim(ev);
+    if (target) set((l) => docked(l, id, target.area, target.index, shown));
+    else set((l) => floated(l, id, spot(ev)));
+    keep();
   };
   document.body.style.userSelect = "none";
+  document.body.style.cursor = "grabbing";
   window.addEventListener("pointermove", move);
   window.addEventListener("pointerup", up);
   window.addEventListener("pointercancel", up);
 }
 
-/**
- * 面板的外框。停著的時候旁邊有一條可以拉寬度的把手；浮著的時候是有陰影的小視窗。
- * `tall`：浮著的時候固定這麼高（內容會跟著撐滿的面板用，例如章節）；不給就照內容的高度。
- */
-export function DockFrame({ id, at, sizing, label, testid, tall, children }: { id: PanelId; at: Dock; sizing: Sizing; label: string; testid: string; tall?: number; children: ReactNode }) {
-  const { x, y } = useDock((s) => s.spots[id]);
-  // 把手在面板靠逐字稿的那一邊：停在左邊的往右拉是變寬，其他的往左拉是變寬
-  const size = useResizable({ ...sizing, axis: "x", invert: at !== "left" });
-  const float = at === "float";
-  const edge = float ? "fixed z-30 overflow-hidden rounded-md border border-fg/15 shadow-2xl" : "";
-  const top = `clamp(${TOP}px, ${y}px, calc(100vh - 120px))`;
-  const room = `calc(100vh - ${Math.max(TOP, y) + 8}px)`;
+/** 綁在每一塊最上面那一列：抓著拖、點兩下浮起來或停回去。 */
+export function dragHandle(id: PanelId): Pick<HTMLAttributes<HTMLElement>, "onPointerDown" | "onDoubleClick"> & { "data-dock-handle": PanelId } {
+  return {
+    "data-dock-handle": id,
+    onPointerDown: (e) => drag(id, e),
+    onDoubleClick: (e) => {
+      if (!(e.target as Element).closest(BUSY)) useDock.getState().flip(id);
+    },
+  };
+}
+
+/** 標題前面那個「可以抓」的小記號，說明寫在這裡。 */
+export function Grip() {
+  const t = useT();
   return (
-    <>
-      {!float && at !== "left" && <Splitter axis="x" onPointerDown={size.onPointerDown} />}
-      <aside
-        data-testid={testid}
-        data-dock={at}
-        aria-label={label}
-        className={`flex min-h-0 shrink-0 flex-col bg-panel ${edge}`}
-        style={{ width: size.size, ...(float ? { left: `clamp(0px, ${x}px, calc(100vw - ${size.size}px))`, top, maxHeight: room, ...(tall ? { height: `min(${tall}px, ${room})` } : {}) } : {}) }}
-      >
-        {children}
-      </aside>
-      {at === "left" && <Splitter axis="x" onPointerDown={size.onPointerDown} />}
-    </>
+    <span className="grid h-6 w-4 shrink-0 cursor-grab place-items-center text-fg/30 active:cursor-grabbing" title={t("拖曳可以移動\n靠到左右邊、或拖到別塊的旁邊，出現框框就能停進去\n點兩下浮起來或停回去")}>
+      <Icon icon={GripVertical} size={14} />
+    </span>
   );
 }
 
-/** 面板最上面那一列：抓著拖、點兩下浮起來或停回去；children 是關閉鈕前面的按鈕。 */
-export function DockHeader({ id, title, onClose, children }: { id: PanelId; title: string; onClose: () => void; children?: ReactNode }) {
+/** 章節、聲音／效果這種有關閉鈕的面板的外框。 */
+export function DockFrame({ label, testid, children }: { label: string; testid: string; children: ReactNode }) {
+  return (
+    <aside data-testid={testid} aria-label={label} className="flex min-h-0 w-full flex-1 flex-col bg-panel">
+      {children}
+    </aside>
+  );
+}
+
+/** 面板最上面那一列：抓著拖；children 是關閉鈕前面的按鈕。 */
+export function DockHeader({ id, title, onClose, children }: { id: PanelId; title: string; onClose?: () => void; children?: ReactNode }) {
   const t = useT();
   return (
-    <header
-      onPointerDown={(e) => drag(id, e)}
-      onDoubleClick={(e) => {
-        if (!(e.target as Element).closest("button")) useDock.getState().flip(id);
-      }}
-      data-dock-handle={id}
-      className="flex h-9 shrink-0 cursor-grab select-none items-center gap-1 border-b border-fg/8 pl-1.5 pr-1.5 active:cursor-grabbing"
-    >
-      <span className="flex min-w-0 flex-1 items-center gap-1" title={t("拖曳可以移動\n靠到左右邊、或拖到逐字稿右邊，出現框框就能停進去\n點兩下浮起來或停回去")}>
-        <Icon icon={GripVertical} size={14} className="shrink-0 text-fg/35" />
-        <span className="truncate text-[13px] font-medium text-fg/80">{title}</span>
-      </span>
+    <header {...dragHandle(id)} className="flex h-9 shrink-0 cursor-grab select-none items-center gap-1 border-b border-fg/8 pl-1 pr-1.5 active:cursor-grabbing">
+      <Grip />
+      <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-fg/80">{title}</span>
       {children}
-      <IconButton icon={X} label={t("關閉")} iconSize={15} onClick={onClose} />
+      {onClose && <IconButton icon={X} label={t("關閉")} iconSize={15} onClick={onClose} />}
     </header>
   );
 }
 
-/** 拖曳中、放開會停進去的地方。 */
-export function DropPreview() {
-  const drop = useDock((s) => s.drop);
-  if (!drop) return null;
-  const { rect, zone } = drop;
-  return <div aria-hidden data-testid="dock-drop" data-zone={zone} className="pointer-events-none fixed z-20 rounded-sm border-2 border-accent bg-accent/15" style={{ left: rect.left, top: rect.top, width: rect.width, height: rect.height }} />;
+/** 拉把手：改某一塊的寬度，或下排的高度。 */
+function pull(b: Bar, e: PointerEvent): void {
+  e.preventDefault();
+  const { set, keep } = useDock.getState();
+  const l = useDock.getState().layout;
+  const start = b.axis === "x" ? e.clientX : e.clientY;
+  // 被擠小的時候，從畫面上實際的大小開始拉，不然要先拉一大段才有反應
+  const H = live?.H ?? Infinity;
+  const from = b.panel ? live?.a.rects[b.panel]?.width || l.w[b.panel] : live ? H - b.rect.top - b.rect.height : l.bottomH;
+  const move = (ev: globalThis.PointerEvent) => {
+    const v = from + b.sign * ((b.axis === "x" ? ev.clientX : ev.clientY) - start);
+    const panel = b.panel;
+    set((x) => (panel ? { ...x, w: { ...x.w, [panel]: fitW(panel, v) } } : { ...x, bottomH: Math.round(Math.max(200, Math.min(v, H * 0.75 - 4))) }));
+  };
+  const up = () => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+    document.body.style.cursor = "";
+    document.body.style.userSelect = "";
+    keep();
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", up);
+  document.body.style.cursor = b.axis === "x" ? "col-resize" : "row-resize";
+  document.body.style.userSelect = "none";
+}
+
+/** 浮著的面板右下角：拉大拉小。 */
+function resize(id: PanelId, e: PointerEvent): void {
+  e.preventDefault();
+  e.stopPropagation();
+  const { set, keep } = useDock.getState();
+  const b = useDock.getState().layout.box[id];
+  const r = live?.a.rects[id];
+  const [w0, h0] = [r?.width ?? b.w, r?.height ?? b.h];
+  const from = { x: e.clientX, y: e.clientY };
+  const move = (ev: globalThis.PointerEvent) => set((l) => ({ ...l, box: { ...l.box, [id]: { ...l.box[id], w: Math.round(Math.max(id === "timeline" ? 420 : 240, w0 + ev.clientX - from.x)), h: Math.round(Math.max(id === "timeline" ? 260 : 160, h0 + ev.clientY - from.y)) } } }));
+  const up = () => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+    document.body.style.userSelect = "";
+    keep();
+  };
+  document.body.style.userSelect = "none";
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", up);
 }
 
 /**
- * 一個停靠區：依固定順序放停在這裡、而且開著的面板。`render` 回 null 就是那一塊現在沒開。
- * 最右邊那一區佔多寬寫進 `--dock-right`，右下角的提示訊息才不會被蓋住。
+ * 工具列下面那一整塊。`panels` 的每一個元素要固定是同一個（用 useMemo），拉寬度、拖別塊的時候才不會跟著重畫。
+ * `shown` 是現在開著的那幾塊。
  */
-export function DockSlot({ zone, render }: { zone: Dock; render: (id: PanelId, at: Dock) => ReactNode }) {
-  const spots = useDock((s) => s.spots);
+export function DockLayout({ shown, panels }: { shown: ReadonlySet<PanelId>; panels: Record<PanelId, ReactNode> }) {
+  const t = useT();
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (zone !== "right" || !el) return;
-    const root = document.documentElement;
-    const set = () => root.style.setProperty("--dock-right", `${el.offsetWidth}px`);
-    set();
-    const ro = new ResizeObserver(set);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    const measure = () => setSize((s) => (s.w === el.clientWidth && s.h === el.clientHeight ? s : { w: el.clientWidth, h: el.clientHeight }));
+    measure();
+    const ro = new ResizeObserver(measure);
     ro.observe(el);
-    return () => {
-      ro.disconnect();
-      root.style.removeProperty("--dock-right");
-    };
-  }, [zone]);
-  const list = ORDER[zone].filter((id) => spots[id].dock === zone).map((id) => <Fragment key={id}>{render(id, zone)}</Fragment>);
-  if (zone === "float") return <>{list}</>;
+    return () => ro.disconnect();
+  }, []);
+  const layout = useDock((s) => s.layout);
+  const drag = useDock((s) => s.drag);
+  const a = useMemo(() => arrange(layout, size.w, size.h, shown), [layout, size, shown]);
+  useLayoutEffect(() => {
+    live = ref.current ? { a, shown, W: size.w, H: size.h, host: ref.current } : null;
+    return () => void (live = null);
+  }, [a, shown, size]);
+  // 右下角的提示訊息要讓開最右邊那一區
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.setProperty("--dock-right", `${a.rightW}px`);
+    return () => void root.style.removeProperty("--dock-right");
+  }, [a.rightW]);
+
   return (
-    <div ref={ref} data-dock-zone={zone} className="flex min-h-0 shrink-0">
-      {list}
+    <div ref={ref} data-dock-all className="relative min-h-0 flex-1 overflow-hidden">
+      {size.w > 0 &&
+        PANELS.map((id) => {
+          const r = a.rects[id];
+          if (!r) return null;
+          const float = a.place[id] === "float";
+          return (
+            <section
+              key={id}
+              data-panel={id}
+              data-place={a.place[id]}
+              // 浮著的照先後疊：後面碰的在上面
+              className={`absolute flex min-h-0 min-w-0 flex-col ${float ? "overflow-hidden rounded-md border border-fg/15 bg-panel shadow-2xl" : id === "timeline" ? "" : "overflow-hidden"}`}
+              style={{ left: r.left, top: r.top, width: r.width, height: r.height, zIndex: float ? 30 + layout.floating.indexOf(id) : undefined }}
+              onPointerDownCapture={float && layout.floating[layout.floating.length - 1] !== id ? () => useDock.getState().set((l) => floated(l, id)) : undefined}
+            >
+              {panels[id]}
+              {float && <span data-nodrag title={t("拉這裡調整大小")} onPointerDown={(e) => resize(id, e)} className="absolute bottom-0 right-0 z-10 h-3.5 w-3.5 cursor-nwse-resize" />}
+            </section>
+          );
+        })}
+      {a.bars.map((b) => (
+        <div key={b.key} className={`absolute flex ${b.axis === "y" ? "flex-col" : ""}`} style={{ left: b.rect.left, top: b.rect.top, width: b.rect.width, height: b.rect.height }}>
+          <Splitter axis={b.axis} onPointerDown={(e) => pull(b, e)} />
+        </div>
+      ))}
+      {drag?.target && <div aria-hidden data-testid="dock-drop" data-area={drag.target.area} className="pointer-events-none absolute z-[60] rounded-sm border-2 border-accent bg-accent/15" style={{ left: drag.target.rect.left, top: drag.target.rect.top, width: drag.target.rect.width, height: drag.target.rect.height }} />}
+      {drag?.ghost && <div aria-hidden data-testid="dock-ghost" className="pointer-events-none absolute z-[61] rounded-md border border-fg/40 bg-fg/10" style={{ left: drag.ghost.left, top: drag.ghost.top, width: drag.ghost.width, height: drag.ghost.height }} />}
     </div>
   );
 }

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 21:27（台北時間）
+// 最後更新：2026-12-28 21:48（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：拿掉左邊的亮條；用刷子換掉既有章節前先問
+// 修改摘要：媒體、逐字稿、章節、聲音／效果、時間軸五塊都可以拖曳換位置或浮動
 import { Fragment, useEffect, useMemo, useRef } from "react";
 import { ArchiveRestore, Bot, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ListOrdered, MessagesSquare, Paintbrush, Play, RefreshCw, Trash2, WandSparkles } from "lucide-react";
 import { coverage, type Cut, type CutRange } from "../analysis/cuts";
@@ -20,7 +20,6 @@ import { usePlayback } from "../store/playback";
 import { selectActiveMedia, useProject } from "../store/project";
 import { aiState, agentBackend, useSettings } from "../store/settings";
 import { useTimeline } from "../store/timeline";
-import type { Dock } from "../store/dock";
 import { useUi } from "../store/ui";
 import { formatDuration } from "../time";
 import { cutRanges, restoreRange, revertJoin } from "../timeline/actions";
@@ -40,13 +39,10 @@ const NO_JOINS: ReadonlyMap<string, Cut> = new Map();
 
 type Block = Pick<OutlinePoint, "from" | "to">;
 
-const SIZING = { storageKey: "aicut:chaptersW", initial: 340, min: 240, max: () => window.innerWidth * 0.45 };
-/** 浮著的時候這麼高（放不下就到視窗底）。 */
-const FLOAT_H = 560;
 const close = () => useUi.getState().setRailOpen(false);
 
 /** AI 分好的章節。點一下跳過去聽，垃圾桶整塊剪掉。預設在逐字稿右邊，可以拖到最右邊變成直的一整條，或浮著。 */
-export default function ChaptersPanel({ at }: { at: Dock }) {
+export default function ChaptersPanel() {
   const t = useT();
   const media = useProject(selectActiveMedia);
   const mediaId = media?.id ?? null;
@@ -62,7 +58,7 @@ export default function ChaptersPanel({ at }: { at: Dock }) {
   // 預設全部收著：一集十幾段全展開太長，先看大段再點開要看的
   const opened = useChapterFold((s) => openChapters(s, mediaId));
 
-  const frame = { id: "chapters", at, sizing: SIZING, label: t("章節"), testid: "chapters", tall: FLOAT_H } as const;
+  const frame = { label: t("章節"), testid: "chapters" } as const;
   if (!mediaId || !transcript)
     return (
       <DockFrame {...frame}>

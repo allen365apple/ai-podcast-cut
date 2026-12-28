@@ -1,11 +1,10 @@
-// 最後更新：2026-12-28 21:17（台北時間）
+// 最後更新：2026-12-28 21:48（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：章節與聲音／效果改用同一套可拖曳停靠的外框
+// 修改摘要：媒體、逐字稿、章節、聲音／效果、時間軸五塊都可以拖曳換位置或浮動
 import { RotateCcw, WandSparkles } from "lucide-react";
 import EffectPanel from "../../effects/panel/EffectPanel";
 import { useT } from "../../i18n";
 import { DockFrame, DockHeader } from "../../shell/DockPanel";
-import type { Dock } from "../../store/dock";
 import { useEdits } from "../../store/edits";
 import { useProject } from "../../store/project";
 import { useSound } from "../../store/sound";
@@ -18,18 +17,17 @@ import { Module, Row } from "./controls";
 import EqGraph from "./EqGraph";
 import Loudness, { Leveling } from "./Loudness";
 
-const SIZING = { storageKey: "aicut:soundW", initial: 320, min: 288, max: 460 };
 const close = () => useSoundPanel.getState().toggle();
 
 /** 「聲音」或「效果」其中一頁。預設在畫面最右邊，可以拖到別的地方停，或浮著。 */
-export default function SoundPanel({ at }: { at: Dock }) {
+export default function SoundPanel() {
   const t = useT();
   const tab = useSoundPanel((s) => s.tab);
   const mediaId = useProject((s) => s.activeMediaId);
   if (!mediaId) return null;
   const title = tab === "effect" ? t("效果") : t("聲音");
   return (
-    <DockFrame id="tools" at={at} sizing={SIZING} label={title} testid={tab === "effect" ? "effects" : "sound"}>
+    <DockFrame label={title} testid={tab === "effect" ? "effects" : "sound"}>
       {tab === "effect" ? (
         <>
           <DockHeader id="tools" title={title} onClose={close} />

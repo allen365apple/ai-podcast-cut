@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 18:22（台北時間）
+// 最後更新：2026-12-28 21:48（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：快轉鈕的提示改成每次加 0.5 倍
+// 修改摘要：媒體、逐字稿、章節、聲音／效果、時間軸五塊都可以拖曳換位置或浮動
 import { useState } from "react";
 import { Crosshair, FastForward, Pause, Play, Rewind, Target, Unlink } from "lucide-react";
 import { useFxBusy } from "../engine/fx";
@@ -8,6 +8,7 @@ import { setRate, setShuttle, togglePlayback } from "../engine/player";
 import { IconButton, Spinner } from "../ui/index";
 import MenuPanel from "../ui/MenuPanel";
 import { useT } from "../i18n";
+import { dragHandle, Grip } from "../shell/DockPanel";
 import { usePlayback } from "../store/playback";
 import { useProject } from "../store/project";
 import { formatMs } from "../time";
@@ -32,7 +33,8 @@ export default function TransportBar() {
   const [fast, setFast] = useState(rate === 1 ? 2 : rate);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   return (
-    <div className="min-h-10 shrink-0 flex flex-wrap items-center gap-x-1 gap-y-0.5 px-2 py-1 border-b border-fg/10 bg-panel min-w-0">
+    <div {...dragHandle("timeline")} className="min-h-10 shrink-0 flex flex-wrap items-center gap-x-1 gap-y-0.5 pl-1 pr-2 py-1 border-b border-fg/10 bg-panel min-w-0" data-testid="transport">
+      <Grip />
       <IconButton
         icon={Rewind}
         label={t("倒退（J）—— 再按加速")}
