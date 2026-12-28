@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 17:54（台北時間）
+// 最後更新：2026-12-29 04:30（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：效果面板補上噪音樣本、換一段時量測值跟著更新、效果的圖示改成 fx
+// 修改摘要：補上行距的圖示
 // lucide 沒有、或不夠好認的圖示，用同一個 24 格畫法自己補。
 import { createLucideIcon } from "lucide-react";
 
@@ -25,4 +25,14 @@ export const FxIcon = createLucideIcon("Fx", [
   ["path", { d: "M3.5 11h6", key: "bar" }],
   ["path", { d: "m13.5 11 7 8", key: "x1" }],
   ["path", { d: "m20.5 11-7 8", key: "x2" }],
+]);
+
+/** 行距：左邊上下拉開的箭頭，右邊三行字（文書軟體慣用的畫法）。 */
+export const LineGapIcon = createLucideIcon("LineGap", [
+  ["path", { d: "M5.5 5v14", key: "stem" }],
+  ["path", { d: "m3 7.5 2.5-2.5L8 7.5", key: "up" }],
+  ["path", { d: "m3 16.5 2.5 2.5L8 16.5", key: "down" }],
+  ["path", { d: "M12 6h9", key: "l1" }],
+  ["path", { d: "M12 12h9", key: "l2" }],
+  ["path", { d: "M12 18h9", key: "l3" }],
 ]);

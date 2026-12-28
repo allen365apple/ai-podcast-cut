@@ -1,5 +1,8 @@
+// 最後更新：2026-12-29 04:38（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：補上「從播放線往後最近的命中」的測試
 import { describe, expect, it } from "vitest";
-import { fillerCandidates, findText, normalizeQuery, totalMs } from "./textSearch";
+import { fillerCandidates, findText, nearestHit, normalizeQuery, totalMs } from "./textSearch";
 import type { Transcript, Word } from "./types";
 
 /** 用一串「原字」造逐字稿；每個字 200 ms，句子每 n 個字切一次。 */
@@ -131,5 +134,26 @@ describe("fillerCandidates", () => {
 
   it("沒有逐字稿時回空", () => {
     expect(fillerCandidates(null)).toEqual([]);
+  });
+});
+
+describe("nearestHit", () => {
+  // 「好」在第 1、4、7 個字：200–380、800–980、1400–1580 ms
+  const hits = findText(make(["今", "好", "天", "氣", "好", "不", "錯", "好"]), "好");
+
+  it("從播放線往後找最近的一筆", () => {
+    expect(hits).toHaveLength(3);
+    expect(nearestHit(hits, 0)).toBe(0);
+    expect(nearestHit(hits, 500)).toBe(1);
+    expect(nearestHit(hits, 1000)).toBe(2);
+  });
+
+  it("播放線正停在某一筆中間，就是那一筆", () => {
+    expect(nearestHit(hits, 850)).toBe(1);
+  });
+
+  it("後面都沒有了就繞回第一筆；沒有命中回 -1", () => {
+    expect(nearestHit(hits, 5000)).toBe(0);
+    expect(nearestHit([], 0)).toBe(-1);
   });
 });

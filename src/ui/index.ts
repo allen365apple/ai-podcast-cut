@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 23:13（台北時間）
+// 最後更新：2026-12-29 04:30（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：多匯出 brandOf
+// 修改摘要：多匯出 Popover
 // 共用 UI 元件單一進入點：import { Button, Modal, Input, Field, … } from "./ui";
 export { default as Icon } from "./Icon";
 export { default as BrandIcon, brandOf } from "./BrandIcon";
@@ -25,6 +25,8 @@ export { default as Spinner } from "./Spinner";
 export type { SpinnerProps } from "./Spinner";
 export { default as EmptyState } from "./EmptyState";
 export type { EmptyStateProps } from "./EmptyState";
+export { default as Popover } from "./Popover";
+export type { PopoverProps } from "./Popover";
 export { default as Slider } from "./Slider";
 export type { SliderProps } from "./Slider";
 export { default as Segmented } from "./Segmented";

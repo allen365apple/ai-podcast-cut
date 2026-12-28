@@ -1,3 +1,6 @@
+// 最後更新：2026-12-29 04:38（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：多一個「從播放線往後最近的命中」，搜尋從現在的位置開始找
 import type { Transcript } from "./types";
 
 /**
@@ -86,6 +89,16 @@ export function findText(t: Transcript | null, query: string, opts: FindTextOpti
     });
   }
   return hits;
+}
+
+/**
+ * 從 ms 這個位置往後最近的一筆（還沒講完的也算）；後面都沒有就繞回第一筆。沒有命中回 -1。
+ * 跟瀏覽器的尋找一樣從現在的位置開始，三小時的錄音不用從頭一個一個按過來。
+ */
+export function nearestHit(hits: TextHit[], ms: number): number {
+  if (!hits.length) return -1;
+  const i = hits.findIndex((h) => h.endMs > ms);
+  return i < 0 ? 0 : i;
 }
 
 /** 常見口頭禪詞表：面板一打開就有東西可以按，不用使用者自己想。 */

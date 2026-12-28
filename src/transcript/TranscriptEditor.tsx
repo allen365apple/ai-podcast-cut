@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 17:28（台北時間）
+// 最後更新：2026-12-29 04:44（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：預設只亮現在這句、加行距、每一列前面有播放鈕、縮放以播放線為中心
+// 修改摘要：搜尋跳到的那一筆一定捲進畫面，沒開「跟著播放走」也一樣
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LocateFixed, Play } from "lucide-react";
 import type { Cut } from "../analysis/cuts";
@@ -57,6 +57,8 @@ export interface TranscriptEditorProps {
   /** 搜尋命中的字（畫底色）；目前跳到的那一筆另外標起來。 */
   hitWordIds?: Set<number>;
   activeHitWordIds?: Set<number>;
+  /** 每變一次，就把目前那一筆捲進畫面。 */
+  showHit?: number;
 }
 
 /** 逐字稿：跟編輯文件一樣，按住拖過去選字，Delete 剪掉。剪掉的字收成一個記號，點開可以放回來。 */
@@ -73,6 +75,7 @@ export default function TranscriptEditor({
   onNudge,
   hitWordIds,
   activeHitWordIds,
+  showHit = 0,
 }: TranscriptEditorProps) {
   const currentMs = usePlayback((s) => s.currentMs);
   const playing = usePlayback((s) => s.playing);
@@ -222,6 +225,17 @@ export default function TranscriptEditor({
     if (reveal.current >= 0) scrollRef.current?.querySelector(`[data-cutbar="${reveal.current}"]`)?.scrollIntoView({ block: "nearest" });
     reveal.current = -1;
   }, [opened, scrollRef]);
+  // 搜尋跳到某一筆：把它帶進畫面。不靠「跟著播放走」，那個關掉的時候、或那一筆在剪掉的字裡（播放線落在接起來的地方）都帶不到
+  useEffect(() => {
+    const first: number | undefined = activeHitWordIds?.values().next().value;
+    const sid = first === undefined ? undefined : sentenceOf.get(first);
+    if (!showHit || sid === undefined) return;
+    const box = scrollRef.current?.getBoundingClientRect();
+    const hit = scrollRef.current?.querySelector(".word-chip--hit-active")?.getBoundingClientRect();
+    // 已經整個看得到就不要動
+    if (box && hit && hit.top >= box.top && hit.bottom <= box.bottom) return;
+    scrollToSentence(String(sid), { block: "center" });
+  }, [showHit]); // eslint-disable-line react-hooks/exhaustive-deps
   const onCutRestore = useCallback(
     (r: CutRun) => {
       setOpened(null);

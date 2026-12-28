@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 01:14（台北時間）
+// 最後更新：2026-12-29 04:44（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：提示文字：領域詞改叫詞表
+// 修改摘要：搜尋跳到哪一筆，告訴逐字稿把它捲進畫面
 import { useCallback, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, Pencil, Scissors } from "lucide-react";
 import { coverage } from "../analysis/cuts";
@@ -54,7 +54,7 @@ export default function TranscriptArea() {
   mediaIdRef.current = mediaId;
   const anchorWord = useRef<number | null>(null);
   const [wordMenu, setWordMenu] = useState<{ id: number; x: number; y: number } | null>(null);
-  const [searchHits, setSearchHits] = useState<{ hits: TextHit[]; at: number }>({ hits: [], at: 0 });
+  const [searchHits, setSearchHits] = useState<{ hits: TextHit[]; at: number; show: number }>({ hits: [], at: 0, show: 0 });
   const hitWordIds = useMemo(() => new Set(searchHits.hits.flatMap((h) => h.wordIds)), [searchHits]);
   const activeHitWordIds = useMemo(() => new Set(searchHits.hits[searchHits.at]?.wordIds ?? []), [searchHits]);
 
@@ -121,7 +121,7 @@ export default function TranscriptArea() {
     },
     [selectWords],
   );
-  const onSearchHits = useCallback((hits: TextHit[], at: number) => setSearchHits({ hits, at }), []);
+  const onSearchHits = useCallback((hits: TextHit[], at: number, show: number) => setSearchHits({ hits, at, show }), []);
 
   /**
    * 修正辨識錯誤。**只改文字不動時間軸** —— 字的起訖是辨識器對出來的，
@@ -181,6 +181,7 @@ export default function TranscriptArea() {
           onNudge={onNudge}
           hitWordIds={hitWordIds}
           activeHitWordIds={activeHitWordIds}
+          showHit={searchHits.show}
         />
       ) : (
         <TranscriptPlaceholder mediaId={mediaId} onAnalyze={() => analyzeWithPreflight()} onImport={() => void importTranscript()} />
