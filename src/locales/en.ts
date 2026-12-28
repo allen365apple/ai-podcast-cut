@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 14:54（台北時間）
+// 最後更新：2026-12-28 15:21（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補上軌道選單的整條選取、收掉空白、刪除空的音軌，? 開快捷鍵說明
+// 修改摘要：選取的按鈕接在左邊同一排，拿掉重複的剪掉、章節顏色和只保留
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -287,7 +287,6 @@ const en: Catalog = {
   "分析需要金鑰；點擊設定": "Analysis needs a key; click to open Settings",
   "分軌": "Stems",
   "剪掉": "Cut",
-  "剪掉這段（Delete）": "Cut this range (Delete)",
   "原始（尚未剪）": "Original (nothing cut)",
   "去人聲": "Remove vocals",
   "去人聲 / 分軌": "Remove vocals / split stems",
@@ -2084,7 +2083,6 @@ const en: Catalog = {
   "選擇檔案…": "Choose file…",
   "收掉空白": "Close gap",
   "備註": "Note",
-  "只保留這段（其他剪掉）": "Keep only this (cut the rest)",
   "取消靜音": "Unmute",
   "「{name}」上面還有 {n} 段聲音，要一起刪掉嗎？": "“{name}” still has {n} clips. Delete them too?",
   "重新命名": "Rename",
@@ -2108,7 +2106,6 @@ const en: Catalog = {
   "拿掉章節顏色": "Clear chapter colour",
   "選取整個章節": "Select whole chapter",
   "章節顏色": "Chapter colour",
-  "章節顏色（C）": "Chapter colour (C)",
   "上色分章節（沒選就塗到播放線）": "Colour a chapter (up to the playhead if nothing is selected)",
   "上色分章節": "Colour a chapter",
   "調整章節": "Edit chapter",
