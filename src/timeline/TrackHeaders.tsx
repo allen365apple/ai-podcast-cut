@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 06:24（台北時間）
+// 最後更新：2026-12-28 14:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：片段照章節上色，多一條章節名條
+// 修改摘要：拉音量時波形跟著變高變矮；兩條軌中間的分隔線可以拉高度
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { ArrowDown, ArrowUp, Captions, Ellipsis, Lock, LockOpen, Palette, Pencil, Plus, Trash2, TrendingDown, Volume2, VolumeX, type LucideIcon } from "lucide-react";
 import { useT } from "../i18n";
@@ -10,31 +10,16 @@ import { trackName } from "../tracks/names";
 import { uiConfirm } from "../ui";
 import { Icon, IconButton, Slider } from "../ui/index";
 import * as T from "./actions";
-import { CAPTION_H, MAX_ROW_H, MIN_ROW_H, rowAt, RULER_H, STRIP_H, type Row } from "./geometry";
+import { follow } from "./follow";
+import { CAPTION_H, DIVIDER_PX, rowAt, RULER_H, STRIP_H, type Row } from "./geometry";
 import WaveContextMenu, { type MenuItem } from "./WaveContextMenu";
 
 /** 這麼高才放得下兩行。 */
 const TWO_LINES = 52;
 const GAIN = { min: -30, max: 12 };
 
-/** 按住之後一路跟到放開。 */
-function follow(e: ReactPointerEvent, move: (ev: PointerEvent) => void, end: (ok: boolean) => void) {
-  const done = (ok: boolean) => {
-    window.removeEventListener("pointermove", move);
-    window.removeEventListener("pointerup", up);
-    window.removeEventListener("pointercancel", cancel);
-    end(ok);
-  };
-  const up = () => done(true);
-  const cancel = () => done(false);
-  window.addEventListener("pointermove", move);
-  window.addEventListener("pointerup", up);
-  window.addEventListener("pointercancel", cancel);
-  e.preventDefault();
-}
-
-/** 時間軸左邊：每條軌的名字、靜音、閃避、鎖定與音量。拖名字換順序，拉下緣改高度。 */
-export default function TrackHeaders({ tl, rows, height, top }: { tl: Timeline; rows: readonly Row[]; height: number; top: number }) {
+/** 時間軸左邊：每條軌的名字、靜音、閃避、鎖定與音量。拖名字換順序，拉分隔線改高度。 */
+export default function TrackHeaders({ tl, rows, height, top, onDivider }: { tl: Timeline; rows: readonly Row[]; height: number; top: number; onDivider: (e: ReactPointerEvent, i: number) => void }) {
   const t = useT();
   const viewTop = useTimeline((s) => s.viewTop);
   const box = useRef<HTMLDivElement>(null);
@@ -58,11 +43,6 @@ export default function TrackHeaders({ tl, rows, height, top }: { tl: Timeline; 
         if (ok && to > 0) T.reorderTrack(id, to);
       },
     );
-  };
-
-  const resize = (e: ReactPointerEvent, row: Row) => {
-    e.stopPropagation();
-    follow(e, (ev) => useTimeline.getState().setRowH(row.id, Math.min(MAX_ROW_H, Math.max(MIN_ROW_H, row.h + ev.clientY - e.clientY))), () => {});
   };
 
   const remove = async (x: Track) => {
@@ -111,7 +91,7 @@ export default function TrackHeaders({ tl, rows, height, top }: { tl: Timeline; 
             onEdit={() => setRenaming(x.id)}
             onMenu={(px, py) => setMenu({ id: x.id, x: px, y: py })}
             onGrab={(e) => reorder(e, x.id)}
-            onResize={(e) => resize(e, rows[i])}
+            onDivider={i < tl.tracks.length - 1 ? (e) => onDivider(e, i) : undefined}
           />
         ))}
         {line && <div className="pointer-events-none absolute inset-x-0 z-10 h-0.5 bg-accent" style={{ top: (move.to > tl.tracks.findIndex((x) => x.id === move.id) ? line.top + line.h : line.top) - 1 }} />}
@@ -142,7 +122,7 @@ function Head({
   onEdit,
   onMenu,
   onGrab,
-  onResize,
+  onDivider,
 }: {
   track: Track;
   row: Row | undefined;
@@ -154,7 +134,8 @@ function Head({
   onEdit: () => void;
   onMenu: (x: number, y: number) => void;
   onGrab: (e: ReactPointerEvent) => void;
-  onResize: (e: ReactPointerEvent) => void;
+  /** 下面還有軌道才有分隔線可以拉。 */
+  onDivider?: (e: ReactPointerEvent) => void;
 }) {
   const t = useT();
   /** 一次拖曳一個編號，整次只算一筆復原。 */
@@ -224,7 +205,7 @@ function Head({
           </span>
         </div>
       )}
-      {!main && <div title={t("拉動改變高度")} onPointerDown={onResize} className="absolute inset-x-0 -bottom-[3px] z-[1] h-1.5 cursor-row-resize hover:bg-accent/50" />}
+      {onDivider && <div title={t("拉動改變高度")} onPointerDown={onDivider} data-divider={x.id} className="absolute inset-x-0 z-[1] cursor-row-resize hover:bg-accent/50 active:bg-accent" style={{ bottom: -DIVIDER_PX, height: DIVIDER_PX * 2 }} />}
     </div>
   );
 }

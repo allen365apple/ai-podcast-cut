@@ -1,9 +1,9 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-28 14:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增測試
+// 修改摘要：拉音量時波形跟著變高變矮；兩條軌中間的分隔線可以拉高度
 import { describe, expect, it } from "vitest";
 import type { Clip, Timeline } from "../tracks/model";
-import { clipsIn, fadeDots, hitAt, layoutRows, MIN_ROW_H, rowAt, snapBy, snapPoints } from "./geometry";
+import { clipsIn, dividerAt, fadeDots, hitAt, layoutRows, MIN_ROW_H, pullDivider, rowAt, snapBy, snapPoints } from "./geometry";
 
 const c = (id: string, inMs: number, outMs: number, startMs: number): Clip => ({ id, mediaId: "m", inMs, outMs, startMs });
 /** 主軌 a 0–1000、b 1000–2000（相連）、d 3000–4000；第二軌 x 500–1500。0.1 px / ms → 每段 100 px。 */
@@ -32,6 +32,35 @@ describe("layoutRows", () => {
   });
   it("rowAt：上面 -1、下面是軌數", () => {
     expect([-1, 0, 123, 124, 500].map((y) => rowAt(rows, y))).toEqual([-1, 0, 0, 1, 2]);
+  });
+});
+
+describe("拉軌道的分隔線", () => {
+  const four = [...tl.tracks, { id: "u", kind: "audio" as const, clips: [] }, { id: "v", kind: "audio" as const, clips: [] }];
+  /** 拉完之後，那條分隔線跟主軌在哪裡。 */
+  const pull = (boxH: number, i: number, dy: number, tracks = four) => {
+    const from = layoutRows(tracks, boxH, {});
+    const { id, h } = pullDivider(from.rows, i, dy, from.height > boxH);
+    const to = layoutRows(tracks, boxH, { [id]: h }).rows;
+    return { moved: to[i].top + to[i].h - from.rows[i].top - from.rows[i].h, h, main: to[0].h };
+  };
+
+  it("只有兩條軌中間才有，最後一條的下緣沒有", () => {
+    expect([119, 120, 124, 128, 129, 182].map((y) => dividerAt(rows, y))).toEqual([null, 0, 0, 0, null, null]);
+  });
+  it("分隔線跟著滑鼠走，主軌讓出高度", () => {
+    expect(pull(200, 0, -30, tl.tracks)).toEqual({ moved: -30, h: 88, main: 94 });
+    expect(pull(200, 0, 20, tl.tracks)).toEqual({ moved: 20, h: 38, main: 144 });
+    expect(pull(400, 1, -25)).toMatchObject({ moved: -25, h: 83 });
+    expect(pull(400, 2, 10)).toMatchObject({ moved: 10, h: 48 });
+  });
+  it("拉過頭就停：下面那條有最矮，主軌也有最矮", () => {
+    expect(pull(200, 0, 500, tl.tracks).h).toBe(MIN_ROW_H);
+    expect(pull(200, 0, -500, tl.tracks).main).toBe(72);
+  });
+  it("軌道多到要捲：改上面那一條，分隔線照樣跟著走", () => {
+    expect(pull(150, 1, 40)).toMatchObject({ moved: 40, h: 98, main: 72 });
+    expect(pull(150, 0, -40)).toMatchObject({ moved: 0, main: 72 });
   });
 });
 

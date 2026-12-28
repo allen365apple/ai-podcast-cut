@@ -1,9 +1,10 @@
-// 最後更新：2026-12-26 03:20（台北時間）
+// 最後更新：2026-12-28 14:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：時間軸改成片段：新增座標換算、波形、繪製與片段動作
+// 修改摘要：拉音量時波形跟著變高變矮；兩條軌中間的分隔線可以拉高度
 import { describe, expect, it } from "vitest";
 import type { LocalAnalysis } from "../analysis/peaks";
-import { levelFor, peakIn, waveOf } from "./wave";
+import { gainOf } from "../tracks/model";
+import { levelFor, peakIn, scaleOf, waveOf } from "./wave";
 
 const N = 40_000;
 const a = { pps: 200, mins: new Int8Array(N).fill(-20), maxs: new Int8Array(N).fill(20) } as unknown as LocalAnalysis;
@@ -38,4 +39,18 @@ describe("波形摘要", () => {
     expect(out).toEqual([-20, 20]);
     expect(waveOf(a).gain).toBe(4);
   });
+});
+
+describe("音量改了，波形跟著變", () => {
+  const c = { id: "a", mediaId: "m", inMs: 0, outMs: 1000, startMs: 0 };
+  const t = { id: "main", kind: "main" as const, clips: [c] };
+  const scale = (track?: number, clip?: number) => scaleOf(gainOf({ ...t, gainDb: track }, { ...c, gainDb: clip }));
+
+  it("整條軌的音量跟片段自己的加在一起", () => {
+    expect(scale()).toBe(1);
+    expect(scale(-6)).toBeCloseTo(0.5, 2);
+    expect(scale(-6, 6)).toBe(1);
+    expect(scale(-6, -6)).toBeCloseTo(0.25, 2);
+  });
+  it("開很大就頂到邊", () => expect(scale(12, 24)).toBe(4));
 });

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 03:20（台北時間）
+// 最後更新：2026-12-28 14:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：時間軸改成片段：新增座標換算、波形、繪製與片段動作
+// 修改摘要：拉音量時波形跟著變高變矮；兩條軌中間的分隔線可以拉高度
 // 波形的預先摘要：每一層把四格併成一格，縮到看整集時一個像素也只要看幾格。
 import type { LocalAnalysis } from "../analysis/peaks";
 
@@ -35,6 +35,9 @@ function halve(src: WaveLevel): WaveLevel {
   }
   return { ms: src.ms * 4, mins, maxs };
 }
+
+/** 開大開小聲之後波形要放大幾倍。頂到軌道的邊就看不出差別了，最多四倍。 */
+export const scaleOf = (db: number) => Math.min(4, 10 ** (db / 20));
 
 export function waveOf(a: LocalAnalysis): Wave {
   const hit = cache.get(a);

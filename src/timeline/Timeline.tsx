@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:02（台北時間）
+// 最後更新：2026-12-28 14:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：語音辨識改用新的流程
+// 修改摘要：拉音量時波形跟著變高變矮；兩條軌中間的分隔線可以拉高度
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { CutRange } from "../analysis/cuts";
 import type { AudioEffect } from "../analysis/effects";
@@ -21,7 +21,8 @@ import * as ops from "../tracks/ops";
 import { applyDraft, dropClips, placeMedia, sayLocked } from "./actions";
 import { drawTimeline, lengthText, sentenceAt, type Scene } from "./draw";
 import ChapterStrip from "./ChapterStrip";
-import { CAPTION_H, clipsIn, hitAt, layoutRows, rowAt, RULER_H, snapBy, snapPoints, STRIP_H, type Grip, type Hit } from "./geometry";
+import { follow } from "./follow";
+import { CAPTION_H, clipsIn, dividerAt, hitAt, layoutRows, pullDivider, rowAt, RULER_H, snapBy, snapPoints, STRIP_H, type Grip, type Hit } from "./geometry";
 import MarkerOverlay from "./MarkerOverlay";
 import PlayheadOverlay from "./PlayheadOverlay";
 import TimelinePlaceholder from "./TimelinePlaceholder";
@@ -75,13 +76,14 @@ interface Live {
   draft: Tracks | null;
   picked: string[] | null;
   grip: Scene["grip"];
+  divider: number | null;
   ghosts: Scene["ghosts"];
   snapMs: number | null;
   marquee: Scene["marquee"];
   tip: Scene["tip"];
 }
 
-const IDLE: Live = { dragging: false, draft: null, picked: null, grip: null, ghosts: [], snapMs: null, marquee: null, tip: null };
+const IDLE: Live = { dragging: false, draft: null, picked: null, grip: null, divider: null, ghosts: [], snapMs: null, marquee: null, tip: null };
 const CURSOR: Record<Grip, string> = { head: "ew-resize", tail: "ew-resize", roll: "col-resize", fadeIn: "ew-resize", fadeOut: "ew-resize" };
 const seconds = (ms: number) => `${ms > 0 ? "+" : "−"}${(Math.abs(ms) / 1000).toFixed(2)}s`;
 
@@ -89,7 +91,7 @@ const seconds = (ms: number) => `${ms > 0 ? "+" : "−"}${(Math.abs(ms) / 1000).
  * 時間軸：每條軌上面放片段。
  *
  * 點片段 = 選起來並把播放線移過去；按住拖曳 = 換位置、換軌（⌥ 複製一份），疊到隔壁就交叉淡化；
- * 片段邊緣 = 修剪；兩段的接縫 = 一起移；選著的片段下緣的圓點 = 淡入淡出；空的地方拖曳 = 框選。
+ * 片段邊緣 = 修剪；兩條軌中間的分隔線 = 改高度；兩段的接縫 = 一起移；選著的片段下緣的圓點 = 淡入淡出；空的地方拖曳 = 框選。
  * 時間尺按住拖曳 = 找位置。滾輪左右捲，⌘ 或 ⌥ 加滾輪、觸控板兩指開合以游標為中心縮放。
  */
 export default function Timeline(props: TimelineProps) {
@@ -162,6 +164,7 @@ export default function Timeline(props: TimelineProps) {
         sections: v.sections,
         picked: new Set(m.picked ?? s.clips),
         grip: m.grip,
+        divider: m.divider,
         gap: s.gap,
         // 選的字畫在它現在的位置；那幾個字剪掉了就沒有寬度
         range: s.range ?? (s.words ? { startMs: toOut(p.d, s.words.startMs), endMs: toOut(p.d, s.words.endMs, "prev") } : null),
@@ -355,6 +358,26 @@ export default function Timeline(props: TimelineProps) {
     );
   };
 
+  /** 拉兩條軌中間的分隔線。不走 track()：靠近左右邊緣時畫面不該跟著捲。 */
+  const dividerDrag = (e: ReactPointerEvent, i: number) => {
+    if (e.button !== 0) return;
+    // 抓住指標，拖到別的東西上面游標也不會變
+    e.currentTarget.setPointerCapture(e.pointerId);
+    live.current = { ...IDLE, dragging: true, divider: i };
+    redraw();
+    follow(
+      e,
+      (ev) => {
+        const { id, h } = pullDivider(rows, i, ev.clientY - e.clientY, maxTop > 0);
+        useTimeline.getState().setRowH(id, h);
+      },
+      () => {
+        live.current = { ...IDLE };
+        redraw();
+      },
+    );
+  };
+
   /** 點片段 = 選取，按住拖曳 = 換位置、換軌。 */
   const clipDrag = (e: ReactPointerEvent, h: Hit & { clip: Clip }) => {
     const s = useTimeline.getState();
@@ -463,6 +486,9 @@ export default function Timeline(props: TimelineProps) {
     (document.activeElement as HTMLElement | null)?.blur?.();
     const p = at(e);
     if (!inRows(p.y)) return seekDrag(e);
+    // 分隔線只有這幾個像素；片段邊緣整條高度都抓得到，讓給它
+    const line = dividerAt(rows, p.rowY);
+    if (line !== null) return dividerDrag(e, line);
     const h = hit(p);
     if (h.clip && h.grip && !e.shiftKey && !e.metaKey && !e.ctrlKey) gripDrag(e, h.clip, h.grip);
     else if (h.clip) clipDrag(e, { ...h, clip: h.clip });
@@ -472,21 +498,23 @@ export default function Timeline(props: TimelineProps) {
   const onPointerMove = (e: ReactPointerEvent) => {
     if (live.current.dragging) return;
     const p = at(e);
-    const h = inRows(p.y) ? hit(p) : null;
+    const divider = inRows(p.y) ? dividerAt(rows, p.rowY) : null;
+    const h = inRows(p.y) && divider === null ? hit(p) : null;
     const grip = h?.clip && h.grip ? { clip: h.clip.id, grip: h.grip } : null;
-    const was = live.current.grip;
-    if (grip?.clip !== was?.clip || grip?.grip !== was?.grip) {
-      live.current.grip = grip;
-      canvasRef.current!.style.cursor = grip ? CURSOR[grip.grip] : "";
+    const was = live.current;
+    if (grip?.clip !== was.grip?.clip || grip?.grip !== was.grip?.grip || divider !== was.divider) {
+      live.current = { ...was, grip, divider };
       redraw();
     }
+    canvasRef.current!.style.cursor = grip ? CURSOR[grip.grip] : divider !== null ? "row-resize" : "";
     // 滑過就聽得到。正在播的時候不做 —— 那會變成兩個聲音疊在一起
     if (useTimeline.getState().skim && e.buttons === 0 && p.out >= 0 && p.out <= d.outMs) scrub(p.out);
   };
 
   const onPointerLeave = () => {
-    if (live.current.dragging || !live.current.grip) return;
-    live.current.grip = null;
+    const m = live.current;
+    if (m.dragging || (!m.grip && m.divider === null)) return;
+    live.current = { ...m, grip: null, divider: null };
     redraw();
   };
 
@@ -546,7 +574,7 @@ export default function Timeline(props: TimelineProps) {
   return (
     <div className="relative h-full overflow-hidden px-2 py-2" style={{ height }}>
       <div className="flex h-full w-full">
-        <TrackHeaders tl={shown} rows={rows} height={stageH} top={top} />
+        <TrackHeaders tl={shown} rows={rows} height={stageH} top={top} onDivider={dividerDrag} />
         <div ref={stageRef} className="relative h-full min-w-0 flex-1 touch-none select-none overflow-hidden">
           <canvas
             ref={canvasRef}

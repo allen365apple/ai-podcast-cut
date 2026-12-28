@@ -1,9 +1,9 @@
-// 最後更新：2026-12-26 07:54（台北時間）
+// 最後更新：2026-12-28 14:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：逐段音量移到聲音處理裡做
+// 修改摘要：拉音量時波形跟著變高變矮；兩條軌中間的分隔線可以拉高度
 // 軌道與片段 → 混音清單。播放（render.ts）與輸出（src-tauri/src/timeline.rs）吃同一份清單，
 // 所以剪接點、淡化、音量在兩邊是同一個樣子。
-import { endOf, lenOf, type Clip, type Timeline, type Track } from "../tracks/model";
+import { endOf, gainOf, lenOf, type Clip, type Timeline, type Track } from "../tracks/model";
 import { planDuck, type GainPoint, type Region } from "./duck";
 
 export const SR = 48_000;
@@ -102,7 +102,7 @@ function mixTrack(t: Track, input: MixInput): MixClip[] {
         src: (c.inMs - before) * FRAMES_PER_MS,
         out: (c.startMs - before) * FRAMES_PER_MS,
         len: len * FRAMES_PER_MS,
-        gain_db: (c.gainDb ?? 0) + (t.gainDb ?? 0),
+        gain_db: gainOf(t, c),
         fade_in: Math.min(fadeIn, len) * FRAMES_PER_MS,
         fade_out: Math.min(fadeOut, len) * FRAMES_PER_MS,
         linear_in: head ? head.linear || (c.fadeInMs ?? 0) > head.fadeMs : true,

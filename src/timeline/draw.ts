@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 06:24（台北時間）
+// 最後更新：2026-12-28 14:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：片段照章節上色，多一條章節名條
+// 修改摘要：拉音量時波形跟著變高變矮；兩條軌中間的分隔線可以拉高度
 // 時間軸的畫面：時間尺、字幕、每條軌的片段與波形、接點、選取。只負責畫，不碰 store。
 import type { CutRange } from "../analysis/cuts";
 import { effectLabel, type AudioEffect } from "../analysis/effects";
@@ -9,10 +9,10 @@ import { seamOf } from "../engine/mix";
 import { cssRgb } from "../theme";
 import { formatMs } from "../time";
 import { colorOf } from "../tracks/colors";
-import { endOf, lastStartingBy, lenOf, type Clip, type Timeline, type Track } from "../tracks/model";
+import { endOf, gainOf, lastStartingBy, lenOf, type Clip, type Timeline, type Track } from "../tracks/model";
 import type { Section } from "../tracks/sections";
 import { CAPTION_H, DOT_Y, fadeDots, RULER_H, type Grip, type Row } from "./geometry";
-import { levelFor, peakIn, type Wave } from "./wave";
+import { levelFor, peakIn, scaleOf, type Wave } from "./wave";
 
 const STEPS_S = [0.1, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
 const MIN_LABEL_PX = 76;
@@ -84,6 +84,8 @@ export interface Scene {
   preview: CutRange | null;
   /** 跟著滑鼠走的片段。 */
   ghosts: readonly { row: number; startMs: number; lenMs: number }[];
+  /** 滑鼠停在哪條軌下面的分隔線，或正在拉它。 */
+  divider: number | null;
   /** 磁吸貼到的位置。 */
   snapMs: number | null;
   /** 框選中的範圍（px，相對畫布）。 */
@@ -107,6 +109,11 @@ export function drawTimeline(g: CanvasRenderingContext2D, s: Scene): void {
     const row = s.rows[i];
     if (row) drawRow(g, s, t, row, s.top + row.top - s.viewTop, x, fromMs, toMs);
   });
+  const line = s.divider === null ? null : s.rows[s.divider];
+  if (line) {
+    g.fillStyle = ink("--c-accent");
+    g.fillRect(0, s.top + line.top + line.h - s.viewTop - 1.5, w, 2);
+  }
   for (const m of s.ghosts) {
     const row = s.rows[m.row];
     if (!row) continue;
@@ -231,7 +238,7 @@ function drawClip(g: CanvasRenderingContext2D, s: Scene, t: Track, c: Clip, top:
   if (wave) {
     const half = (h - head) / 2;
     const mid = y + head + half;
-    const amp = ((half - 3) / 127) * wave.gain * Math.min(4, 10 ** ((c.gainDb ?? 0) / 20));
+    const amp = ((half - 3) / 127) * wave.gain * scaleOf(gainOf(t, c));
     const level = levelFor(wave, 1 / pxPerMs);
     const out: [number, number] = [0, 0];
     // 塗過顏色之後底色不只一種，波形改用中性的白

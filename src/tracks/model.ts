@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 13:12（台北時間）
+// 最後更新：2026-12-28 14:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：接點記下是不是手動調過
+// 修改摘要：拉音量時波形跟著變高變矮；兩條軌中間的分隔線可以拉高度
 // 時間軸的資料：好幾條軌道，每條上面放片段。設計見 docs/timeline-v2.md。
 // 時間一律是整數毫秒：48 kHz 下 1 毫秒剛好 48 個 frame，畫面、播放、輸出三邊才不會有進位差。
 import type { CutRange, Join } from "../analysis/cuts";
@@ -125,4 +125,7 @@ export function gapAtMs(track: Pick<Track, "clips">, ms: number): CutRange | nul
 }
 
 /** 兩段前後相連、來源也接得起來：切開而已，聽起來是連續的。 */
+/** 這一段實際開多大聲：自己的加上整條軌的。 */
+export const gainOf = (t: Track, c: Clip) => (c.gainDb ?? 0) + (t.gainDb ?? 0);
+
 export const continuous = (a: Clip, b: Clip) => a.mediaId === b.mediaId && a.outMs === b.inMs && endOf(a) === b.startMs && (a.gainDb ?? 0) === (b.gainDb ?? 0) && !a.muted === !b.muted;

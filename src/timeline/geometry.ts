@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 06:24（台北時間）
+// 最後更新：2026-12-28 14:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：片段照章節上色，多一條章節名條
+// 修改摘要：拉音量時波形跟著變高變矮；兩條軌中間的分隔線可以拉高度
 // 時間軸的版面：每條軌在哪裡、滑鼠指著什麼、磁吸貼到哪。純函式。
 import type { CutRange } from "../analysis/cuts";
 import { clipAtMs, endOf, gapAtMs, lastStartingBy, lenOf, type Clip, type Timeline, type Track } from "../tracks/model";
@@ -11,7 +11,7 @@ export const CAPTION_H = 26;
 export const STRIP_H = 19;
 const AUDIO_H = 58;
 export const MIN_ROW_H = 34;
-export const MAX_ROW_H = 260;
+const MAX_ROW_H = 260;
 const MAIN_MIN_H = 72;
 /** 最下面留一點空：從這裡拉出框選，片段拖過去就多一條軌。 */
 const FOOT_H = 18;
@@ -33,6 +33,26 @@ export function layoutRows(tracks: readonly Track[], boxH: number, heights: Read
     return row;
   });
   return { rows, height: top + FOOT_H };
+}
+
+/** 分隔線上下這麼近就抓得到。 */
+export const DIVIDER_PX = 4;
+
+/** y 在哪條軌下面的分隔線上。最後一條的下緣不算，那裡沒有東西可以換高度。 */
+export function dividerAt(rows: readonly Row[], y: number): number | null {
+  const i = rows.slice(0, -1).findIndex((r) => Math.abs(y - r.top - r.h) <= DIVIDER_PX);
+  return i < 0 ? null : i;
+}
+
+/**
+ * 第 i 條下面的分隔線拉了 dy，哪一條要變多高。rows 是剛按下去時的樣子，over 是軌道多到要捲。
+ * 主軌吃剩下的高度，所以平常改下面那一條，分隔線才會跟著滑鼠走；要捲的時候主軌已經最矮，改上面那一條。
+ */
+export function pullDivider(rows: readonly Row[], i: number, dy: number, over: boolean): { id: string; h: number } {
+  const up = over && i > 0;
+  const row = rows[up ? i : i + 1];
+  const max = up ? MAX_ROW_H : Math.min(MAX_ROW_H, row.h + rows[0].h - MAIN_MIN_H);
+  return { id: row.id, h: Math.min(max, Math.max(MIN_ROW_H, row.h + (up ? dy : -dy))) };
 }
 
 /** y 在第幾條軌。上面是 -1，下面是軌數。 */
