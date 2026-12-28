@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:54（台北時間）
+// 最後更新：2026-12-28 13:12（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：舊的修聲收掉，由聲音面板取代
+// 修改摘要：補手動調過接點的紀錄
 // 壞掉的專案檔不能讓時間軸靜靜地壞掉：每一條都對應一種進了 store 才發作、而且離原因很遠的資料。
 import { describe, expect, it } from "vitest";
 import { emptyReport, sanitizeEffects, sanitizeMarkers, sanitizeTimeline } from "./sanitize";
@@ -58,7 +58,7 @@ describe("sanitizeTimeline", () => {
 
   it("好的原樣留著，片段的設定都在", () => {
     const r = emptyReport();
-    const more = { gainDb: -3, fadeInMs: 100, fadeOutMs: 200, muted: true, join: { base: { startMs: 1, endMs: 2 }, reason: "順" } };
+    const more = { gainDb: -3, fadeInMs: 100, fadeOutMs: 200, muted: true, join: { base: { startMs: 1, endMs: 2 }, reason: "順", hand: true } };
     const v = tl([clip("a", 0, 1000, 0), clip("b", 2000, 3000, 1000, more)], [{ id: "t", kind: "audio", name: "配樂", duck: true, locked: true, muted: true, gainDb: -6, clips: [{ ...clip("x", 0, 500, 200), mediaId: "bgm" }] }]);
     expect(sanitizeTimeline(v, r)).toEqual(v);
     expect(r.total).toBe(0);

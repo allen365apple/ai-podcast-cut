@@ -1,12 +1,13 @@
-// 最後更新：2026-12-28 11:45（台北時間）
+// 最後更新：2026-12-28 13:12（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上剪接處的微調
+// 修改摘要：微調修好：放回來乾淨、碰到隔壁那一刀會併起來、隔久了分開復原
 // 在時間軸上做的每一件事：剪、切、修、搬、貼、音量、接點、標記。
 // 直接操作 store，滑鼠、快捷鍵、選單、逐字稿、章節共用。鎖住的軌道動不了時講一聲。
 import { baseOf, coverage, cutWordIds, wordCut, wordRestore, type Cut, type CutRange } from "../analysis/cuts";
 import type { JoinPlan } from "../analysis/join";
 import { heardMs, seek, seekSrc } from "../engine/player";
 import { t } from "../i18n";
+import { cutRuns } from "../transcript/paragraphs";
 import { seamOf } from "../transcript/seam";
 import { useEdits } from "../store/edits";
 import { useProject } from "../store/project";
@@ -14,7 +15,7 @@ import { usePlayback } from "../store/playback";
 import { activeRange, selectedClips, useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { derivedOf, editTimeline, sourceMs, timelineOf } from "../tracks/current";
-import { srcRanges, toSrc } from "../tracks/derive";
+import { derive, srcRanges, toSrc } from "../tracks/derive";
 import { clipAtMs, clipId, endOf, findClip, lenOf, type Clip, type Timeline, type Track } from "../tracks/model";
 import * as ops from "../tracks/ops";
 import { erase, heardIn, moveEdge, nextColor, paint, sectionRuns, SLIVER_MS, upTo, type Heard, type Section } from "../tracks/sections";
@@ -70,7 +71,18 @@ export function restoreRange(mediaId: string, range: CutRange, { words = false, 
   const hits = (x: CutRange) => x.startMs < r.endMs && x.endMs > r.startMs;
   const joined = cuts.filter((c) => c.join && hits(c));
   // 接順的時候多剪的，跟著原本要剪的那段一起回來
-  const extra = joined.filter((c) => hits(baseOf(c))).flatMap((c) => [{ startMs: c.startMs, endMs: Math.min(c.endMs, baseOf(c).startMs) }, { startMs: Math.max(c.startMs, baseOf(c).endMs), endMs: c.endMs }]);
+  const extra = joined
+    .filter((c) => hits(baseOf(c)))
+    .flatMap((c) => {
+      const b = baseOf(c);
+      // 手動調過的：只放回其中幾個字，另一頭調好的不要動
+      const head = !c.join?.hand || r.startMs <= b.startMs + 1;
+      const tail = !c.join?.hand || r.endMs >= b.endMs - 1;
+      return [
+        { startMs: c.startMs, endMs: head ? Math.min(c.endMs, b.startMs) : c.startMs },
+        { startMs: tail ? Math.max(c.startMs, b.endMs) : c.endMs, endMs: c.endMs },
+      ];
+    });
   const ends = new Set(joined.map((c) => c.endMs));
   const done = editTimeline(mediaId, "放回來", (tl) => {
     const next = extra.filter((x) => x.endMs > x.startMs).reduce((x, y) => ops.restoreSource(x, mediaId, y, sourceMs(mediaId)), ops.restoreSource(tl, mediaId, r, sourceMs(mediaId), asBefore));
@@ -480,37 +492,68 @@ export const applyJoin = (mediaId: string, cut: Cut, plan: JoinPlan): void => mo
 /** 回到接順之前的範圍。 */
 export const revertJoin = (mediaId: string, cut: Cut): void => moveHole(mediaId, cut, baseOf(cut), undefined, "還原接點");
 
-/** 微調一次移多少。 */
+/** 微調一次移多少；隔不到這麼久又按，算同一次復原。 */
 const NUDGE_MS = 50;
+const NUDGE_RUN_MS = 1000;
+/** 兩刀之間的字都剪掉了，中間剩下不到這麼長就一起剪；更長的可能是沒寫出來的笑聲（同 wordCut）。 */
+const LEFTOVER_MS = 2000;
+let nudged = { at: 0, id: "", endMs: -1, n: 0 };
 
 /**
  * 逐字稿上點開的那一刀：剪的開頭或結尾早一點（-1）、晚一點（1）。跟剪字一樣，後面一定跟著接上，
  * 不管主軌自動接合有沒有開。連著按算一次復原。
  *
  * 字的時間常常不準，所以讓他聽著調，不被旁邊的字擋住；回傳調完之後剪掉的範圍，
- * 剪掉的字可能因此多一個、少一個。至少留一個剪掉的字，不然記號會不見、沒得調回來。
+ * 剪掉的字可能因此多一個、少一個。調完一定還能再調，不然就不動：至少留一個剪掉的字，
+ * 碰到隔壁那一刀就併成一刀。
  */
 export function nudgeCut(mediaId: string, run: CutRange, side: "start" | "end", dir: 1 | -1): Cut | null {
-  const seam = seamOf(derivedOf(mediaId), run);
+  const was = derivedOf(mediaId);
+  const seam = seamOf(was, run);
   if (!seam) return null;
-  const { cut, left, right } = seam;
+  const { cut } = seam;
   const dur = sourceMs(mediaId);
   const words = transcriptOf(mediaId)?.words ?? [];
-  let next = cut as CutRange;
+  /** 動過的那一刀現在在哪；接不起來、沒有剪掉的字就是 null。whole = 它那一串字的範圍。 */
+  const look = (tl: Timeline) => {
+    const d = derive(tl, mediaId, dur, words);
+    const now = d.cuts.find((c) => (side === "start" ? c.endMs === cut.endMs : c.startMs === cut.startMs));
+    const whole = now?.wordIds.length ? cutRuns(words, new Set(d.cuts.flatMap((c) => c.wordIds))).find((r) => r.from <= now.wordIds[0] && r.to >= now.wordIds[0]) : undefined;
+    return whole ? { whole, seam: seamOf(d, whole) } : null;
+  };
+  const at = Date.now();
+  const n = at - nudged.at < NUDGE_RUN_MS && nudged.id === `${mediaId}:${cut.startMs}` && nudged.endMs === cut.endMs ? nudged.n : nudged.n + 1;
+  let next: Cut | null = null;
   const done = editTimeline(
     mediaId,
     "修剪",
     (tl) => {
-      const x = side === "start" ? ops.trim(tl, left, "tail", dir * NUDGE_MS, dur, true) : ops.trim(tl, right, "head", dir * NUDGE_MS, dur, true);
-      const clip = findClip(x, side === "start" ? left : right)?.clip;
-      if (x === tl || !clip) return tl;
-      next = side === "start" ? { startMs: clip.outMs, endMs: cut.endMs } : { startMs: cut.startMs, endMs: clip.inMs };
-      return cutWordIds(words, next).length ? x : tl;
+      const id = side === "start" ? seam.left : seam.right;
+      let x = ops.trim(tl, id, side === "start" ? "tail" : "head", dir * NUDGE_MS, dur, true);
+      if (x === tl) return tl;
+      let now = look(x);
+      if (now && !now.seam) {
+        const rest = findClip(x, id)?.clip;
+        if (!rest || lenOf(rest) > LEFTOVER_MS || cutWordIds(words, { startMs: rest.inMs, endMs: rest.outMs }).length) return tl;
+        x = ops.dropMain(x, id);
+        now = look(x);
+      }
+      if (!now?.seam) return tl;
+      next = now.seam.cut;
+      // 記得原本剪的是哪裡：從章節放回來才會整段回來
+      const bases = was.cuts.filter((c) => c.startMs < next!.endMs && c.endMs > next!.startMs).map(baseOf);
+      const base = { startMs: Math.min(...bases.map((b) => b.startMs)), endMs: Math.max(...bases.map((b) => b.endMs)) };
+      const same = base.startMs === next.startMs && base.endMs === next.endMs;
+      return ops.setJoin(x, now.seam.right, same ? undefined : { base, reason: cut.join?.reason ?? "", hand: true });
     },
     true,
-    `nudge:${left}`,
+    `nudge:${n}`,
   );
-  if (done) return derivedOf(mediaId).cuts.find((c) => c.startMs === next.startMs && c.endMs === next.endMs) ?? null;
+  if (done && next) {
+    const { startMs, endMs } = next as Cut;
+    nudged = { at, id: `${mediaId}:${startMs}`, endMs, n };
+    return next;
+  }
   toast.info(t(timelineOf(mediaId).tracks[0].locked ? LOCKED : "不能再移了"));
   return null;
 }

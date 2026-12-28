@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 11:48（台北時間）
+// 最後更新：2026-12-28 13:12（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上接起來的地方前後是哪幾個字
+// 修改摘要：微調過的字按復原之後照樣開著
 // 逐字稿的排版資料。純函式，不碰 DOM。
 import type { Sentence, Word } from "../analysis/types";
 
@@ -102,10 +102,15 @@ export function stillOpen(r: CutRun, opened: ReadonlySet<number> | null): boolea
   return true;
 }
 
-/** 放回來的字不再算「點開來看的」：之後又剪掉它，要照樣收起來。都放回來了就回 null。 */
-export function keepOpen(opened: ReadonlySet<number>, cut: ReadonlySet<number>): ReadonlySet<number> | null {
-  const left = [...opened].filter((id) => cut.has(id));
-  return left.length === opened.size ? opened : left.length ? new Set(left) : null;
+/**
+ * 放回來的字不再算「點開來看的」：之後又剪掉它，要照樣收起來。都放回來了就回 null。
+ * nudged：微調時多了或少了的字留著，按復原回到調之前，那一串才會照樣開著。
+ */
+export function keepOpen(opened: ReadonlySet<number>, cut: ReadonlySet<number>, nudged?: ReadonlySet<number>): ReadonlySet<number> | null {
+  const ids = [...opened];
+  if (!ids.some((id) => cut.has(id))) return null;
+  const left = ids.filter((id) => cut.has(id) || nudged?.has(id));
+  return left.length === opened.size ? opened : new Set(left);
 }
 
 /** 停著的時候游標在第幾個字前面：剪掉的字跳過，落在停頓裡就是下一個字。後面沒有字了回 -1。 */

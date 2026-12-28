@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-28 13:12（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：改用多軌時間軸的資料
+// 修改摘要：記下手動調過的接點
 // 剪掉的範圍（來源時間）：某一段剪掉多少、剪字的時候前後要多剪多少、放回來要放多少。純函式。
 import type { Transcript, Word } from "./types";
 
@@ -9,16 +9,24 @@ export interface CutRange {
   endMs: number;
 }
 
+/** 接起來的地方調過：調整前剪掉的範圍（來源時間）、AI 的理由（只有手動調過就是空的）。 */
+export interface Join {
+  base: CutRange;
+  reason: string;
+  /** 之後又手動調過早一點、晚一點。 */
+  hand?: true;
+}
+
 /** 主錄音裡沒有用到的一段，由時間軸算出來（tracks/derive.ts）。 */
 export interface Cut extends CutRange {
   id: string;
   /** 被剪掉的字。 */
   wordIds: number[];
-  /** AI 接順過：base 是調整前的範圍，放回來時從這裡算。 */
-  join?: { base: CutRange; reason: string };
+  /** AI 接順過或手動調過：base 是調整前的範圍，放回來時從這裡算。 */
+  join?: Join;
 }
 
-/** 原本要剪的範圍（接順之前）。 */
+/** 原本要剪的範圍（接順、微調之前）。 */
 export const baseOf = (c: Pick<Cut, "startMs" | "endMs" | "join">): CutRange => c.join?.base ?? { startMs: c.startMs, endMs: c.endMs };
 
 const overlap = (a: CutRange, b: CutRange) => Math.min(a.endMs, b.endMs) - Math.max(a.startMs, b.startMs);

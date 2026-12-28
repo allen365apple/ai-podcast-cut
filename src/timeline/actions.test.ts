@@ -1,7 +1,7 @@
-// 最後更新：2026-12-28 11:46（台北時間）
+// 最後更新：2026-12-28 13:12（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上剪接處微調的測試
-import { beforeEach, describe, expect, it, vi } from "vitest";
+// 修改摘要：補微調的測試：放回來、併刀、分開復原
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const info = vi.fn();
 let at = 0;
@@ -162,45 +162,143 @@ describe("放回來", () => {
 
 describe("剪接處的微調", () => {
   const cutWord = () => T.cutWords(M, words[7]);
+  let now = 1_000_000;
+  /** 每一下隔 gap 毫秒；預設是連著按。 */
+  const nudge = (side: "start" | "end", dir: 1 | -1, r: { startMs: number; endMs: number } = words[7], gap = 200) => {
+    now += gap;
+    return T.nudgeCut(M, r, side, dir);
+  };
+  beforeEach(() => {
+    now += 60_000;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    info.mockClear();
+  });
+  afterEach(() => void vi.restoreAllMocks());
+
   it("開頭早一點就多剪、結尾早一點就少剪，後面跟著接上；連著按一次復原", () => {
     cutWord();
     const [one] = rows();
     const n = undos();
     const [was] = derivedOf(M).cuts;
-    expect(T.nudgeCut(M, words[7], "start", -1)).toMatchObject({ startMs: was.startMs - 50, endMs: was.endMs, wordIds: [7] });
+    expect(nudge("start", -1)).toMatchObject({ startMs: was.startMs - 50, endMs: was.endMs, wordIds: [7] });
     expect(derivedOf(M).outMs).toBe(60_000 - (was.endMs - was.startMs) - 50);
-    expect(T.nudgeCut(M, words[7], "end", -1)).toMatchObject({ startMs: was.startMs - 50, endMs: was.endMs - 50, wordIds: [7] });
+    expect(nudge("end", -1)).toMatchObject({ startMs: was.startMs - 50, endMs: was.endMs - 50, wordIds: [7] });
     expect(undos()).toBe(n + 1);
     useEdits.getState().undo();
     expect(rows()[0]).toBe(one);
   });
+  it("聽一聽再按、或換一刀按：各自復原", () => {
+    cutWord();
+    T.cutWords(M, words[20]);
+    const seen = [rows()[0]];
+    nudge("start", -1);
+    seen.push(rows()[0]);
+    nudge("start", -1, words[7], 3000);
+    seen.push(rows()[0]);
+    nudge("start", -1, words[20]);
+    seen.push(rows()[0]);
+    nudge("start", -1, words[7]);
+    for (const x of seen.reverse()) {
+      useEdits.getState().undo();
+      expect(rows()[0]).toBe(x);
+    }
+  });
   it("一直往外按：旁邊的字跟著剪掉，照實告訴畫面；放回來跟沒剪過一樣", () => {
     cutWord();
     let cut = derivedOf(M).cuts[0];
-    for (let i = 0; i < 14; i++) cut = T.nudgeCut(M, cut, "end", 1)!;
+    for (let i = 0; i < 14; i++) cut = nudge("end", 1, cut)!;
     expect(cut.wordIds).toEqual([7, 8]);
     T.restoreRange(M, { startMs: words[7].startMs, endMs: words[8].endMs }, { words: true });
     expect(rows()[0]).toBe("0-60000@0");
   });
   it("一直往裡按：至少留一個剪掉的字，講一聲", () => {
     cutWord();
-    let cut: ReturnType<typeof T.nudgeCut> = derivedOf(M).cuts[0];
     let steps = 0;
-    while (cut && ++steps < 100) cut = T.nudgeCut(M, words[7], "end", -1);
+    while (nudge("end", -1) && ++steps < 100);
     expect(steps).toBeLessThan(20);
     expect(derivedOf(M).cuts[0].wordIds).toEqual([7]);
     expect(info).toHaveBeenCalledWith("不能再移了");
   });
-  it("復原之後再往另一邊按，照樣會動，復原只退掉微調", () => {
+  it.each(["開", "關"])("碰到隔壁那一刀：併成一刀，還能接著調（主軌自動接合%s著）", (on) => {
+    if (on === "關") T.toggleAutoJoin();
+    for (const [first, side, dir] of [[7, "end", 1], [9, "start", -1]] as const) {
+      useEdits.setState({ timelines: on === "關" ? { [M]: { ...timelineOf(M), autoJoin: false, tracks: timelineOf(M).tracks.map((x, i) => (i ? x : { ...x, clips: [{ id: "all", mediaId: M, inMs: 0, outMs: 60_000, startMs: 0 }] })) } } : {} });
+      T.cutWords(M, words[7]);
+      T.cutWords(M, words[9]);
+      let cut = derivedOf(M).cuts.find((c) => c.wordIds[0] === first)!;
+      for (let i = 0; i < 20 && derivedOf(M).cuts.length > 1; i++) cut = nudge(side, dir, cut)!;
+      expect(derivedOf(M).cuts.map((c) => c.wordIds)).toEqual([[7, 8, 9]]);
+      expect(rows()[0]).toBe("0-6960@0 9860-60000@6960");
+      expect(nudge("end", 1, cut)).toMatchObject({ startMs: 6960, endMs: 9910 });
+      expect(nudge("start", 1, cut)).toMatchObject({ startMs: 7010, endMs: 9910 });
+      T.restoreRange(M, { startMs: words[7].startMs, endMs: words[9].endMs }, { words: true });
+      expect(rows()[0]).toBe("0-60000@0");
+    }
+    expect(info).not.toHaveBeenCalled();
+  });
+  it("兩刀中間有一段沒寫出來的聲音：不會順便剪掉，停在那裡講一聲", () => {
+    const far = words.map((w) => (w.id > 8 ? { ...w, startMs: w.startMs + 4000, endMs: w.endMs + 4000 } : w));
+    useTranscript.setState({ byMedia: { [M]: { ...TR, words: far } } } as never);
+    T.cutWords(M, far[7]);
+    T.cutWords(M, far[9]);
+    let steps = 0;
+    while (nudge("end", 1, far[7]) && ++steps < 100);
+    expect(derivedOf(M).cuts.map((c) => c.wordIds)).toEqual([[7], [9]]);
+    expect(info).toHaveBeenCalledWith("不能再移了");
+  });
+  it("同一段錄音在別的地方還有一份：調不了就不動、講一聲，留著的字不會不見", () => {
+    T.cutWords(M, words[5]);
     cutWord();
-    const [one] = rows();
-    const was = derivedOf(M).cuts[0];
-    T.nudgeCut(M, words[7], "start", -1);
-    useEdits.getState().undo();
-    expect(T.nudgeCut(M, words[7], "start", 1)).toMatchObject({ startMs: was.startMs + 50, endMs: was.endMs });
-    expect(T.nudgeCut(M, words[7], "start", 1)).toMatchObject({ startMs: was.startMs + 100, endMs: was.endMs });
-    useEdits.getState().undo();
-    expect(rows()[0]).toBe(one);
+    const tl = timelineOf(M);
+    const copy = { id: "copy", mediaId: M, inMs: 6000, outMs: 6960, startMs: 100 };
+    useEdits.getState().commit(M, "複製", { timeline: { ...tl, tracks: [tl.tracks[0], { ...tl.tracks[1], clips: [copy] }] } });
+    const was = rows();
+    const n = undos();
+    expect(nudge("start", -1)).toBeNull();
+    expect(rows()).toEqual(was);
+    expect(undos()).toBe(n);
+    expect(info).toHaveBeenCalledWith("不能再移了");
+  });
+  describe("調過之後放回來", () => {
+    const block = { startMs: 7000, endMs: 12_000 };
+    it("章節放回來：整段乾淨回來，不留一小截", () => {
+      T.cutRanges(M, [block]);
+      nudge("start", -1, block);
+      nudge("start", -1, block);
+      nudge("end", 1, block);
+      nudge("end", 1, block);
+      expect(rows()[0]).toBe("0-6900@0 12100-60000@6900");
+      T.restoreRange(M, block, { asBefore: true });
+      expect(rows()[0]).toBe("0-60000@0");
+    });
+    it("AI 接順過又微調：理由留著，還原與放回來都回到原本", () => {
+      T.cutRanges(M, [block]);
+      T.applyJoin(M, derivedOf(M).cuts[0], { range: { startMs: 6700, endMs: 12_300 }, reason: "順", same: false });
+      nudge("end", -1, block);
+      expect(derivedOf(M).cuts[0].join).toEqual({ base: block, reason: "順", hand: true });
+      const [at] = rows();
+      T.restoreRange(M, block, { asBefore: true });
+      expect(rows()[0]).toBe("0-60000@0");
+      useEdits.getState().undo();
+      expect(rows()[0]).toBe(at);
+      T.revertJoin(M, derivedOf(M).cuts[0]);
+      expect(derivedOf(M).cuts[0]).toMatchObject(block);
+      expect(derivedOf(M).cuts[0].join).toBeUndefined();
+    });
+    it("只放回其中幾個字：另一頭調好的不動", () => {
+      T.cutWords(M, { startMs: words[7].startMs, endMs: words[11].endMs });
+      const [was] = derivedOf(M).cuts;
+      nudge("start", -1, block);
+      T.restoreRange(M, words[11], { words: true });
+      expect(derivedOf(M).cuts.map((c) => [c.startMs, c.wordIds])).toEqual([[was.startMs - 50, [7, 8, 9, 10]]]);
+    });
+    it("調回原來的位置：跟沒調過一樣", () => {
+      cutWord();
+      nudge("start", -1);
+      expect(derivedOf(M).cuts[0].join).toBeDefined();
+      nudge("start", 1);
+      expect(derivedOf(M).cuts[0].join).toBeUndefined();
+    });
   });
   it("主軌自動接合關著：一樣接得起來不留空白，別的空白不動", () => {
     T.toggleAutoJoin();
@@ -213,12 +311,12 @@ describe("剪接處的微調", () => {
     cutWord();
     const [one] = rows();
     expect(one).toBe("0-6960@0 7860-40000@6960 40000-60000@41100");
-    T.nudgeCut(M, words[7], "start", 1);
+    nudge("start", 1);
     expect(rows()[0]).toBe("0-7010@0 7860-40000@7010 40000-60000@41150");
-    T.nudgeCut(M, words[7], "end", 1);
+    nudge("end", 1);
     expect(rows()[0]).toBe("0-7010@0 7910-40000@7010 40000-60000@41100");
-    T.nudgeCut(M, words[7], "start", -1);
-    T.nudgeCut(M, words[7], "start", -1);
+    nudge("start", -1);
+    nudge("start", -1);
     expect(rows()[0]).toBe("0-6910@0 7910-40000@6910 40000-60000@41000");
     useEdits.getState().undo();
     expect(rows()[0]).toBe(one);
@@ -227,7 +325,7 @@ describe("剪接處的微調", () => {
     cutWord();
     T.setTrack(timelineOf(M).tracks[0].id, { locked: true }, "鎖定");
     const [one] = rows();
-    expect(T.nudgeCut(M, words[7], "start", 1)).toBeNull();
+    expect(nudge("start", 1)).toBeNull();
     expect(info).toHaveBeenCalledWith("這一軌鎖住了");
     expect(rows()[0]).toBe(one);
   });

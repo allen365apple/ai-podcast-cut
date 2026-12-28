@@ -1,9 +1,9 @@
-// 最後更新：2026-12-26 06:24（台北時間）
+// 最後更新：2026-12-28 13:12（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加章節的編號
+// 修改摘要：接點記下是不是手動調過
 // 時間軸的資料：好幾條軌道，每條上面放片段。設計見 docs/timeline-v2.md。
 // 時間一律是整數毫秒：48 kHz 下 1 毫秒剛好 48 個 frame，畫面、播放、輸出三邊才不會有進位差。
-import type { CutRange } from "../analysis/cuts";
+import type { CutRange, Join } from "../analysis/cuts";
 
 export interface Clip {
   id: string;
@@ -17,8 +17,8 @@ export interface Clip {
   fadeInMs?: number;
   fadeOutMs?: number;
   muted?: boolean;
-  /** 這一段前面的接點是 AI 接順過的：調整前剪掉的範圍（來源時間）與理由。 */
-  join?: { base: CutRange; reason: string };
+  /** 這一段前面的接點是 AI 接順過、或手動調過的。 */
+  join?: Join;
 }
 
 export type TrackKind = "main" | "audio";

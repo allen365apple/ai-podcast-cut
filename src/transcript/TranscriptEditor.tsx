@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 11:52（台北時間）
+// 最後更新：2026-12-28 13:12（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：剪的開頭與結尾可以早一點、晚一點，調了就放出來聽
+// 修改摘要：剪的開頭與結尾可以早一點、晚一點，按復原小列照樣開著
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LocateFixed } from "lucide-react";
 import type { Cut } from "../analysis/cuts";
@@ -63,6 +63,8 @@ export default function TranscriptEditor({
   const lang = useLang((s) => s.lang);
   /** 點開來看的那一段剪掉的字。 */
   const [opened, setOpened] = useState<ReadonlySet<number> | null>(null);
+  /** 打開之後微調多了或少了的字。 */
+  const nudged = useRef<Set<number>>(new Set());
 
   const words = useMemo(() => transcript?.words ?? [], [transcript]);
   const cutWordIds = useMemo(() => new Set(d.cuts.flatMap((c) => c.wordIds)), [d.cuts]);
@@ -91,7 +93,7 @@ export default function TranscriptEditor({
 
   // 復原、換檔之後那一段已經不在了：忘掉它，下次剪同一段才不會一剪就是打開的
   useEffect(() => {
-    setOpened((o) => o && keepOpen(o, cutWordIds));
+    setOpened((o) => o && keepOpen(o, cutWordIds, nudged.current));
   }, [cutWordIds]);
   useEffect(() => setOpened(null), [d.mediaId]);
 
@@ -152,11 +154,17 @@ export default function TranscriptEditor({
     },
     [onPickRange, quietly],
   );
-  const onCutToggle = useCallback((r: CutRun) => setOpened((o) => (stillOpen(r, o) ? null : new Set(idsOf(r)))), []);
-  // 記號在畫面最底下時，點開的小列會在畫面外：捲一點點讓它露出來
+  const reveal = useRef(-1);
+  const onCutToggle = useCallback((r: CutRun) => {
+    nudged.current = new Set();
+    reveal.current = r.from;
+    setOpened((o) => (stillOpen(r, o) ? null : new Set(idsOf(r))));
+  }, []);
+  // 記號在畫面最底下時，點開的小列會在畫面外：捲一點點讓它露出來。只有點開的那一下，之後放回幾個字不要捲
   const { scrollRef } = v;
   useEffect(() => {
-    if (opened) scrollRef.current?.querySelector(`[data-cutbar="${Math.min(...opened)}"]`)?.scrollIntoView({ block: "nearest" });
+    if (reveal.current >= 0) scrollRef.current?.querySelector(`[data-cutbar="${reveal.current}"]`)?.scrollIntoView({ block: "nearest" });
+    reveal.current = -1;
   }, [opened, scrollRef]);
   const onCutRestore = useCallback(
     (r: CutRun) => {
@@ -196,7 +204,10 @@ export default function TranscriptEditor({
       const all = new Set(derivedOf(mediaId).cuts.flatMap((c) => c.wordIds));
       const now = cutRuns(words, all).find((x) => x.from <= cut.wordIds[0] && x.to >= cut.wordIds[0]);
       if (!now) return;
-      setOpened(new Set(idsOf(now)));
+      const [a, b] = [new Set(idsOf(r)), new Set(idsOf(now))];
+      for (const id of a) if (!b.has(id)) nudged.current.add(id);
+      for (const id of b) if (!a.has(id)) nudged.current.add(id);
+      setOpened((o) => new Set([...(o ?? []), ...b]));
       hear(now);
     },
     [onNudge, hear, words, mediaId],

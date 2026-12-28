@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 11:48（台北時間）
+// 最後更新：2026-12-28 13:12（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上接起來的前後文的測試
+// 修改摘要：補微調後復原的測試
 import { describe, expect, it } from "vitest";
 import type { Sentence, Word } from "../analysis/types";
 import { cutWordIds } from "../analysis/cuts";
@@ -62,6 +62,12 @@ describe("剪掉的字", () => {
     expect(stillOpen({ from: 5, to: 8, startMs: 0, endMs: 0 }, left)).toBe(false);
     expect(keepOpen(opened, new Set([5, 6, 7, 8, 9]))).toBe(opened);
     expect(keepOpen(opened, new Set([20]))).toBeNull();
+  });
+  it("微調時放回來的字，按復原又剪掉：照樣開著；整段都放回來還是收起來", () => {
+    const opened = new Set([5, 6, 7, 8]);
+    const left = keepOpen(opened, new Set([7, 8]), new Set([5, 6]));
+    expect(stillOpen({ from: 5, to: 8, startMs: 0, endMs: 0 }, left)).toBe(true);
+    expect(keepOpen(opened, new Set([20]), new Set([5, 6]))).toBeNull();
   });
   it("接起來的前後文：剪掉的跳過，英文字之間空一格，沒有字就留白", () => {
     const w = ["我", "覺得", "podcast", "really", "很", "難", "做", "啊"].map((text, id) => ({ ...word(id, id * 100, id * 100 + 100), text }));

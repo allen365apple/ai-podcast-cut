@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 06:24（台北時間）
+// 最後更新：2026-12-28 13:12（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：塗了顏色的章節排在一起看，可以照顏色重新分析
+// 修改摘要：手動調過的接點照樣可以請 AI 接順
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, Bot, ChevronDown, ChevronRight, ListTree, MessagesSquare, Play, RefreshCw, Trash2, WandSparkles } from "lucide-react";
 import { coverage, type Cut, type CutRange } from "../analysis/cuts";
@@ -269,6 +269,8 @@ const SNIP = 18;
 function JoinRow({ cut, mediaId, transcript }: { cut: Cut; mediaId: string; transcript: Transcript }) {
   const t = useT();
   const joining = useOutline((s) => s.joining.has(cut.id));
+  // 只有手動調過的不算 AI 接順的，照樣可以請 AI 接
+  const smooth = cut.join && !(cut.join.hand && !cut.join.reason) ? cut.join : null;
   const ends = useMemo(() => joinedSentences(transcript, cut), [transcript, cut]);
   if (!ends) return null;
   const left = sentenceText(transcript, ends.left);
@@ -296,11 +298,11 @@ function JoinRow({ cut, mediaId, transcript }: { cut: Cut; mediaId: string; tran
       ) : (
         <IconButton
           icon={WandSparkles}
-          label={cut.join ? [cut.join.reason, t("按一下還原")].filter(Boolean).join("\n") : t("讓 AI 接順")}
+          label={smooth ? [smooth.reason, t("按一下還原")].filter(Boolean).join("\n") : t("讓 AI 接順")}
           iconSize={14}
           box="h-6 w-6"
-          active={!!cut.join}
-          onClick={() => (cut.join ? revertJoin(mediaId, cut) : void runJoin(mediaId, cut.id))}
+          active={!!smooth}
+          onClick={() => (smooth ? revertJoin(mediaId, cut) : void runJoin(mediaId, cut.id))}
         />
       )}
     </div>

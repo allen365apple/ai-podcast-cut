@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 11:55（台北時間）
+// 最後更新：2026-12-28 13:12（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：修剪可以指定後面跟著接上，不管主軌自動接合有沒有開
+// 修改摘要：微調用的：拿掉一段並接上、記下手動調過
 // 時間軸能做的事，一律是「舊的進、新的出」：不碰 store、不改原本的物件，沒有變化就回同一個物件。
 // 鎖住的軌道在這一層就動不了，介面只負責講原因。
 import type { CutRange } from "../analysis/cuts";
@@ -169,6 +169,25 @@ export function removeClips(tl: Timeline, ids: readonly string[]): Timeline {
   const gone = new Set(ids);
   const next = mapTracks(tl, (t) => (t.clips.some((c) => gone.has(c.id)) ? t.clips.filter((c) => !gone.has(c.id)) : t.clips));
   return tl.autoJoin ? rippled(tl, next) : next;
+}
+
+/** 拿掉主軌的一段，後面一定跟著接上，不管主軌自動接合有沒有開。 */
+export function dropMain(tl: Timeline, id: string): Timeline {
+  const f = findClip(tl, id);
+  if (!f || f.track.id !== tl.tracks[0].id) return tl;
+  const x = removeClips(tl, [id]);
+  return x === tl || tl.autoJoin ? x : closeGap(x, f.track.id, { startMs: f.clip.startMs, endMs: endOf(f.clip) });
+}
+
+/** 記下（或拿掉）這一段前面的接點調過。 */
+export function setJoin(tl: Timeline, id: string, join: Clip["join"]): Timeline {
+  return mapTracks(tl, (t) =>
+    t.clips.map((c) => {
+      if (c.id !== id || (!c.join && !join)) return c;
+      const { join: _old, ...rest } = c;
+      return join ? { ...rest, join } : rest;
+    }),
+  );
 }
 
 /** 從一串片段裡挖掉時間軸上的 [from, to)。 */
