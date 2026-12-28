@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 06:29（台北時間）
+// 最後更新：2026-12-29 06:41（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
 // 修改摘要：正在播的句子維持在中段；回去的鈕在暫停時捲走也出現
 import { useEffect, useRef, useState } from "react";
@@ -59,12 +59,12 @@ export function useFollow(
   };
   const nowKeyRef = useRef(opts.nowKey);
   nowKeyRef.current = opts.nowKey;
-  // 每次重畫（播到下一句、捲動時清單換了一批列）都看一次；捲動但清單沒換的時候靠下面的捲動事件
+  // 換句、跳轉、開始或停止播放時看一次；捲動時靠下面的捲動事件。不是每次重畫都量（播放時每個字都會重畫）
   const look = useRef(() => {
     const key = nowKeyRef.current();
     setLost(!!key && seenIn(v.scrollRef.current, key) === "out");
   }).current;
-  useEffect(look);
+  useEffect(look, [look, active, playing, jumps]);
   useEffect(() => {
     const el = v.scrollRef.current;
     if (!el) return;
