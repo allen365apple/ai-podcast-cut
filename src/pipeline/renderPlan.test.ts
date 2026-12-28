@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:54（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：跟著新的輸出計畫改
+// 最後更新：2026-12-29 05:01（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：剪接點不再自動加 0.2 秒交叉淡化，數字跟著改
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../api", () => ({ api: {}, errMessage: String }));
@@ -42,12 +42,12 @@ describe("輸出的混音清單", () => {
     expect(b.plan).not.toHaveProperty("fx_regions");
   });
 
-  it("剪掉一大塊：兩邊各往外多拿 0.1 秒、重疊 0.2 秒，總長不變", () => {
+  it("剪掉一大塊：不自動加交叉淡化，兩邊只各多拿 10 毫秒防爆音，總長不變", () => {
     cutRanges(M, [{ startMs: 10_000, endMs: 15_000 }]);
     const b = planOf();
-    expect(b.plan.clips.map(ms)).toEqual([[0, 0, 10_100], [14_900, 9_900, 45_100]]);
-    expect(b.plan.clips[0].fade_out).toBe(9600);
-    expect(b.plan.clips[1].fade_in).toBe(9600);
+    expect(b.plan.clips.map(ms)).toEqual([[0, 0, 10_010], [14_990, 9_990, 45_010]]);
+    expect(b.plan.clips[0].fade_out).toBe(960);
+    expect(b.plan.clips[1].fade_in).toBe(960);
     expect(b.outMs).toBe(55_000);
   });
 
@@ -60,7 +60,7 @@ describe("輸出的混音清單", () => {
     cutRanges(M, [{ startMs: 10_000, endMs: 15_000 }]);
     const b = planOf({ rangeMs: { startMs: 5000, endMs: 20_000 } });
     expect(b.outMs).toBe(15_000);
-    expect(b.plan.clips.map(ms)).toEqual([[5000, 0, 5100], [14_900, 4900, 10_100]]);
+    expect(b.plan.clips.map(ms)).toEqual([[5000, 0, 5010], [14_990, 4990, 10_010]]);
     expect(planOf({ rangeMs: { startMs: 5000, endMs: 5000 } } as never)).toBeNull();
   });
 

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 04:02（台北時間）
+// 最後更新：2026-12-29 05:01（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補上「帶入共用詞表」的字串
+// 修改摘要：補上交叉淡化的加上、拿掉
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2590,6 +2590,11 @@ const en: Catalog = {
   "準備音檔": "Preparing audio",
   "對時間": "Aligning to audio",
   "共用詞表更新了": "Shared glossary updated",
+  "交叉淡化": "Crossfade",
+  "拿掉交叉淡化": "Remove crossfade",
+  "加上交叉淡化": "Add crossfade",
+  "在接點加上交叉淡化": "Add a crossfade at the edit point",
+  "播放線旁邊沒有剪接點": "No edit point near the playhead",
 };
 
 

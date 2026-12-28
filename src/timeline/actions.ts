@@ -1,10 +1,11 @@
-// 最後更新：2026-12-28 14:54（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補上軌道選單的整條選取、收掉空白、刪除空的音軌，? 開快捷鍵說明
+// 最後更新：2026-12-29 05:01（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：交叉淡化改成自己加：播放線旁邊的接點按 T，或在接點按右鍵
 // 在時間軸上做的每一件事：剪、切、修、搬、貼、音量、接點、標記。
 // 直接操作 store，滑鼠、快捷鍵、選單、逐字稿、章節共用。鎖住的軌道動不了時講一聲。
 import { baseOf, coverage, cutWordIds, wordCut, wordRestore, type Cut, type CutRange } from "../analysis/cuts";
 import type { JoinPlan } from "../analysis/join";
+import { joinsNear, ownXfade, XFADE_MS } from "../engine/mix";
 import { heardMs, seek, seekSrc } from "../engine/player";
 import { t } from "../i18n";
 import { cutRuns } from "../transcript/paragraphs";
@@ -101,7 +102,9 @@ export function deleteSelected(): boolean {
   if (!id) return false;
   const tl = timelineOf(id);
   let done: boolean;
-  if (s.gap) done = change("收掉空白", (x) => ops.closeGap(x, s.gap!.track, s.gap!), true, tl.tracks.filter((x) => x.id === s.gap!.track));
+  // 選著交叉淡化：拿掉的是淡化，兩邊的片段不動
+  if (s.seam) done = change("拿掉交叉淡化", (x) => ops.setXfade(x, s.seam!, null), false, tracksWith(tl, [s.seam]));
+  else if (s.gap) done = change("收掉空白", (x) => ops.closeGap(x, s.gap!.track, s.gap!), true, tl.tracks.filter((x) => x.id === s.gap!.track));
   else if (s.words) done = cutWords(id, s.words);
   else if (s.range) done = change("剪掉", (x) => ops.cutRange(x, s.range!.startMs, s.range!.endMs), true, tl.tracks);
   else done = s.clips.length > 0 && change("剪掉", (x) => ops.removeClips(x, s.clips), true, tracksWith(tl, s.clips));
@@ -308,6 +311,40 @@ export function dropClips(base: Timeline, ids: readonly string[], lead: string, 
 }
 
 /** 拖曳放開：把拖的時候看到的樣子存起來。拖到一半剪輯被別的動作改掉了就不算。 */
+/** 接點的交叉淡化：定長度，null = 拿掉。id 是接點後面那一段。 */
+export function setXfade(id: string, ms: number | null): boolean {
+  return change(ms ? "交叉淡化" : "拿掉交叉淡化", (x) => ops.setXfade(x, id, ms || null), false);
+}
+
+/** 播放線離接點這麼近以內，按一下就加在那個接點。 */
+const NEAR_JOIN_MS = 2000;
+
+/**
+ * 加上交叉淡化（0.2 秒，放不下就縮）。不指定就加在播放線旁邊的接點，每條軌同一個位置的一起加；
+ * 已經加過的不動。沒有加到任何一個回 false。
+ */
+export function addXfade(at?: readonly string[]): boolean {
+  const id = active();
+  if (!id) return false;
+  const tl = timelineOf(id);
+  const ids = at ?? joinsNear(tl, usePlayback.getState().outMs, NEAR_JOIN_MS, sourceMs);
+  const add = (x: Timeline, c: string) => {
+    const f = findClip(x, c);
+    const prev = f?.track.clips[f.index - 1];
+    return !f || !prev || ownXfade(prev, f.clip) ? x : ops.setXfade(x, c, XFADE_MS);
+  };
+  return ids.length > 0 && change("加上交叉淡化", (x) => ids.reduce(add, x), false, tracksWith(tl, ids));
+}
+
+/** 快捷鍵用：加不了就講原因。 */
+export function addXfadeWithToast(): void {
+  const id = active();
+  if (!id) return;
+  const near = joinsNear(timelineOf(id), usePlayback.getState().outMs, NEAR_JOIN_MS, sourceMs);
+  if (!near.length) toast.info(t("播放線旁邊沒有剪接點"));
+  else addXfade(near);
+}
+
 export function applyDraft(label: string, base: Timeline, next: Timeline, follow: boolean): void {
   change(label, (tl) => (tl === base ? next : tl), follow);
 }

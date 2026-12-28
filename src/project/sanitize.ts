@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 13:12（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：存檔保留手動調過接點的紀錄
+// 最後更新：2026-12-29 05:05（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：存檔保留自己加的交叉淡化
 // 專案檔裡 `analysis` 那一段的防禦性解析。
 //
 // 專案檔會在機器之間複製、被手改、被不同版本寫過。壞掉的時間進了 store，會變成 NaN 一路傳到
@@ -135,6 +135,8 @@ export function sanitizeTimeline(v: unknown, r: SanitizeReport): Timeline | unde
     const len = (n: unknown, key: string) => (fin(n) && n > 0 ? { [key]: Math.round(n) } : {});
     const join = rec(c.join);
     const base = rec(join?.base);
+    const xf = rec(c.xfade);
+    const xfade = xf && str(xf.src) && fin(xf.out) && fin(xf.in) && fin(xf.ms) && xf.ms >= 0 ? { src: xf.src, out: Math.round(xf.out), in: Math.round(xf.in), ms: Math.round(xf.ms) } : null;
     return {
       id: id(c.id, clipId),
       mediaId: c.mediaId,
@@ -146,6 +148,7 @@ export function sanitizeTimeline(v: unknown, r: SanitizeReport): Timeline | unde
       ...len(c.fadeOutMs, "fadeOutMs"),
       ...(c.muted === true ? { muted: true } : {}),
       ...(base && span(base) ? { join: { base: { startMs: base.startMs as number, endMs: base.endMs as number }, reason: typeof join?.reason === "string" ? join.reason : "", ...(join?.hand === true ? { hand: true as const } : {}) } } : {}),
+      ...(xfade ? { xfade } : {}),
     };
   };
   const tracks: Track[] = [];

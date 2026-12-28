@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 14:54（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補上軌道選單的整條選取、收掉空白、刪除空的音軌，? 開快捷鍵說明
+// 最後更新：2026-12-29 05:05（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：多一個 setXfade：在接點加交叉淡化、定長度
 // 時間軸能做的事，一律是「舊的進、新的出」：不碰 store、不改原本的物件，沒有變化就回同一個物件。
 // 鎖住的軌道在這一層就動不了，介面只負責講原因。
 import type { CutRange } from "../analysis/cuts";
@@ -177,6 +177,22 @@ export function dropMain(tl: Timeline, id: string): Timeline {
   if (!f || f.track.id !== tl.tracks[0].id) return tl;
   const x = removeClips(tl, [id]);
   return x === tl || tl.autoJoin ? x : closeGap(x, f.track.id, { startMs: f.clip.startMs, endMs: endOf(f.clip) });
+}
+
+/**
+ * 定這一段跟前一段之間的交叉淡化多長（總長）。null = 拿掉。
+ * 前面沒有片段就不動。
+ */
+export function setXfade(tl: Timeline, id: string, ms: number | null): Timeline {
+  return mapTracks(tl, (t) => {
+    const i = t.clips.findIndex((c) => c.id === id);
+    const [prev, c] = [t.clips[i - 1], t.clips[i]];
+    if (!prev || !c) return t.clips;
+    const { xfade: old, ...rest } = c;
+    if (ms === null ? !old : old && old.src === prev.mediaId && old.out === prev.outMs && old.in === c.inMs && old.ms === Math.max(0, Math.round(ms))) return t.clips;
+    const next: Clip = ms === null ? rest : { ...rest, xfade: { src: prev.mediaId, out: prev.outMs, in: c.inMs, ms: Math.max(0, Math.round(ms)) } };
+    return t.clips.map((x) => (x === c ? next : x));
+  });
 }
 
 /** 記下（或拿掉）這一段前面的接點調過。 */

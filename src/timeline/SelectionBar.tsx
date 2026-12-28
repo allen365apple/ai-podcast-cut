@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 00:25（台北時間）
+// 最後更新：2026-12-29 05:01（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：拿掉「縮放到選取」的放大鏡（跟右邊的縮放重疊；按 Z 和右鍵選單還在）
+// 修改摘要：選取多一種：接點上的交叉淡化
 import { useMemo } from "react";
 import { ArchiveRestore, FileDown, VolumeX, X } from "lucide-react";
 import { useT } from "../i18n";
@@ -31,7 +31,7 @@ export default function SelectionBar() {
   // d 也是「剪輯變了」的訊號
   const sel = useMemo(() => {
     const picked = selectedClips(clips);
-    const r = activeRange({ clips, range, words, gap: null });
+    const r = activeRange({ clips, range, words, gap: null, seam: null });
     return { r, picked, cut: selectionHasCut(), muted: picked.length > 0 && picked.every((c) => c.muted), len: picked.length ? picked.reduce((sum, c) => sum + lenOf(c), 0) : r ? r.endMs - r.startMs : 0 };
   }, [clips, range, words, d]); // eslint-disable-line react-hooks/exhaustive-deps
   const { r, picked, cut, len } = sel;

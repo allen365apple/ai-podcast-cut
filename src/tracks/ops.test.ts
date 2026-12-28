@@ -1,8 +1,9 @@
-// 最後更新：2026-12-28 14:54（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補上軌道選單的整條選取、收掉空白、刪除空的音軌，? 開快捷鍵說明
+// 最後更新：2026-12-29 05:05（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：補 setXfade 的測試
 import { describe, expect, it } from "vitest";
 import { clipAtMs, durationOf, endOf, gapAtMs, lenOf, newTimeline, type Clip, type Timeline } from "./model";
+import { seamOf } from "../engine/mix";
 import * as O from "./ops";
 
 const M = "m";
@@ -322,4 +323,33 @@ describe("不變的規則", () => {
       if (t !== prev) check(t);
     }
   }, 30_000);
+});
+
+describe("定接點的交叉淡化", () => {
+  it("記在後面那一段，連同當時接在哪裡", () => {
+    const t = O.setXfade(three(), "b", 400.4);
+    expect(t.tracks[0].clips[1].xfade).toEqual({ src: "m", out: 1000, in: 2000, ms: 400 });
+    expect(t.tracks[0].clips[0].xfade).toBeUndefined();
+  });
+  it("null 是拿掉", () => {
+    expect(O.setXfade(O.setXfade(three(), "b", 400), "b", null).tracks[0].clips[1]).not.toHaveProperty("xfade");
+  });
+  it("沒變、前面沒有片段、找不到：回同一個物件，不多一筆復原", () => {
+    const t = O.setXfade(three(), "b", 400);
+    expect(O.setXfade(t, "b", 400)).toBe(t);
+    expect(O.setXfade(t, "d", null)).toBe(t);
+    expect(O.setXfade(t, "a", 400)).toBe(t);
+    expect(O.setXfade(t, "nope", 400)).toBe(t);
+  });
+  it("前一段後來又被切一刀：靠接點的那一半換了 id，交叉淡化還在", () => {
+    const t = O.splitAt(O.setXfade(three(), "b", 400), 200, ["a"]);
+    const [, a2, b] = t.tracks[0].clips;
+    expect(a2.id).not.toBe("a");
+    expect(seamOf(a2, b, () => D)).toMatchObject({ fadeMs: 400, own: true });
+  });
+  it("前一段修剪過，再定一次會記新的位置", () => {
+    const t = O.setXfade(three(), "b", 400);
+    const cut: Timeline = { ...t, tracks: t.tracks.map((k, i) => (i ? k : { ...k, clips: k.clips.map((x) => (x.id === "a" ? { ...x, outMs: 900 } : x.id === "b" ? { ...x, startMs: 900 } : x.id === "d" ? { ...x, startMs: 1900 } : x)) })) };
+    expect(O.setXfade(cut, "b", 400).tracks[0].clips[1].xfade).toEqual({ src: "m", out: 900, in: 2000, ms: 400 });
+  });
 });

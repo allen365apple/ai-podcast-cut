@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 14:54（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補上軌道選單的整條選取、收掉空白、刪除空的音軌，? 開快捷鍵說明
+// 最後更新：2026-12-29 05:01（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：多一種選取：接點上的交叉淡化
 import { create } from "zustand";
 import type { CutRange } from "../analysis/cuts";
 import { derivedOf, timelineOf } from "../tracks/current";
@@ -20,7 +20,7 @@ export interface GapSelection extends CutRange {
   track: string;
 }
 
-/** 選取的東西，四種只會有一種。 */
+/** 選取的東西，五種只會有一種。 */
 interface Selection {
   /** 片段的 id。 */
   clips: string[];
@@ -30,9 +30,11 @@ interface Selection {
   range: CutRange | null;
   /** 逐字稿選的字（主錄音的時間）。 */
   words: CutRange | null;
+  /** 接點上的交叉淡化：接點後面那一段的 id。 */
+  seam: string | null;
 }
 
-const NOTHING: Selection = { clips: [], gap: null, range: null, words: null };
+const NOTHING: Selection = { clips: [], gap: null, range: null, words: null, seam: null };
 
 interface TimelineStore extends Selection {
   /** null = 看全長。 */
@@ -74,6 +76,7 @@ interface TimelineStore extends Selection {
   clearMark: (side: "in" | "out") => void;
   setClips: (ids: string[]) => void;
   setGap: (g: GapSelection) => void;
+  setSeam: (rightClip: string) => void;
   setRange: (r: CutRange | null) => void;
   setWords: (r: CutRange) => void;
   clearSelection: () => void;
@@ -208,6 +211,7 @@ export const useTimeline = create<TimelineStore>((set, get) => ({
     })),
   setClips: (clips) => set({ ...NOTHING, pendingIn: null, pendingOut: null, clips }),
   setGap: (gap) => set({ ...NOTHING, pendingIn: null, pendingOut: null, gap }),
+  setSeam: (seam) => set({ ...NOTHING, pendingIn: null, pendingOut: null, seam }),
   setRange: (r) => {
     const a = r ? Math.max(0, Math.round(Math.min(r.startMs, r.endMs))) : 0;
     const b = r ? Math.round(Math.max(r.startMs, r.endMs)) : 0;

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 19:09（台北時間）
+// 最後更新：2026-12-29 05:05（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：一個錄音可以拆成好幾條各自出聲（分軌）
+// 修改摘要：剪接點不再自動加 0.2 秒交叉淡化，要的自己加；加上去的可以定長度
 // 軌道與片段 → 混音清單。播放（render.ts）與輸出（src-tauri/src/timeline.rs）吃同一份清單，
 // 所以剪接點、淡化、音量在兩邊是同一個樣子。
 import {
@@ -47,10 +47,9 @@ export interface MixInput {
   voice?: readonly Region[];
 }
 
-/** 剪掉一大塊的接點，兩邊各借這麼長做交叉淡化。 */
-const LONG_HALF_MS = 100;
-const LONG_CUT_MS = 800;
-/** 只剪掉一點點、或音量不同的相鄰片段。 */
+/** 自己加交叉淡化時一開始的長度（總長）。 */
+export const XFADE_MS = 200;
+/** 剪掉再接起來的接點、音量不同的相鄰片段：短到聽不出來是淡化，只是不要「喀」一聲。 */
 const SHORT_HALF_MS = 10;
 const LEVEL_HALF_MS = 5;
 /** 旁邊沒有東西的邊緣：短到聽不出來，只是不要「喀」一聲。 */
@@ -62,6 +61,27 @@ export interface Seam {
   /** 交叉淡化總共多長；0 = 直接相連。 */
   fadeMs: number;
   linear: boolean;
+  /** 長度是人自己定的。 */
+  own?: true;
+}
+
+/** 人替這個接點定的交叉淡化長度；沒定過、或接點已經不是當時那一個，回 null。 */
+export function ownXfade(a: Clip, b: Clip): number | null {
+  const x = b.xfade;
+  return x && x.src === a.mediaId && x.out === a.outMs && x.in === b.inMs ? x.ms : null;
+}
+
+/** 接點兩邊各自最多借得到多長：剪掉的一半、兩段各自的三分之一、來源的頭尾。 */
+function roomOf(a: Clip, b: Clip, durationOf: (mediaId: string) => number): number {
+  const removed = a.mediaId === b.mediaId && b.inMs > a.outMs ? b.inMs - a.outMs : Infinity;
+  return Math.max(0, Math.floor(Math.min(removed / 2, Math.min(lenOf(a), lenOf(b)) / 3, durationOf(a.mediaId) - a.outMs, b.inMs)));
+}
+
+/** 這個接點的交叉淡化最長可以拉到多長（總長）。不是「剪掉一塊再接起來」的接點回 0。 */
+export function xfadeRoom(a: Clip, b: Clip, durationOf: (mediaId: string) => number): number {
+  if (a.muted || b.muted || endOf(a) !== b.startMs || a.fadeOutMs || b.fadeInMs) return 0;
+  if (a.mediaId === b.mediaId && a.outMs === b.inMs) return 0;
+  return roomOf(a, b, durationOf) * 2;
 }
 
 /** 同一條軌上前後兩段怎麼接。中間有空白（或其中一段靜音）回 null。 */
@@ -87,10 +107,16 @@ export function seamOf(
   }
   // 人自己拉了淡化，就照人拉的
   if (a.fadeOutMs || b.fadeInMs) return null;
+  // 人在這個接點加了交叉淡化：照他定的長度，放不下就縮
+  const own = ownXfade(a, b);
+  if (own !== null) {
+    const half = Math.min(Math.floor(own / 2), roomOf(a, b, durationOf));
+    return half > 0 ? { halfMs: half, fadeMs: half * 2, linear: false, own: true } : null;
+  }
   const removed = same && b.inMs > a.outMs ? b.inMs - a.outMs : Infinity;
   const half = Math.floor(
     Math.min(
-      removed >= LONG_CUT_MS ? LONG_HALF_MS : SHORT_HALF_MS,
+      SHORT_HALF_MS,
       removed / 2,
       third,
       durationOf(a.mediaId) - a.outMs,
@@ -98,6 +124,16 @@ export function seamOf(
     ),
   );
   return half > 0 ? { halfMs: half, fadeMs: half * 2, linear: false } : null;
+}
+
+/**
+ * 離 ms 最近、而且加得了交叉淡化的接點；每條沒鎖的軌同一個位置的都算。
+ * 回接點後面那一段的 id；最近的也超過 withinMs 就沒有。
+ */
+export function joinsNear(tl: Timeline, ms: number, withinMs: number, durationOf: (mediaId: string) => number): string[] {
+  const all = tl.tracks.flatMap((t) => (t.locked ? [] : t.clips.filter((b, i) => i > 0 && xfadeRoom(t.clips[i - 1], b, durationOf) > 0)));
+  const at = all.reduce<number | null>((best, b) => (best === null || Math.abs(b.startMs - ms) < Math.abs(best - ms) ? b.startMs : best), null);
+  return at === null || Math.abs(at - ms) > withinMs ? [] : all.filter((b) => b.startMs === at).map((b) => b.id);
 }
 
 /** 兩條音量曲線相加；其中一條沒有就直接用另一條。 */

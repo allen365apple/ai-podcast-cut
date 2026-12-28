@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 17:44（台北時間）
+// 最後更新：2026-12-29 05:01（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：左上角加節目標誌與名稱；效果與修復從選單搬到右上角的效果面板
+// 修改摘要：選著交叉淡化也可以按 Delete
 import { useEdits } from "../store/edits";
 import { useJobs } from "../store/jobs";
 import { useProject } from "../store/project";
@@ -56,9 +56,10 @@ export function needsVoice(): Enabled {
 
 export const needsClips = (): Enabled => (useTimeline.getState().clips.length ? OK : { ok: false, why: "先選一個片段" });
 
-/** 選了片段、空白、一段範圍，或逐字稿的字（剪掉的字也算）。 */
+/** 選了片段、空白、一段範圍、接點上的交叉淡化，或逐字稿的字（剪掉的字也算）。 */
 export function needsClipsOrRange(): Enabled {
-  return needsMedia().ok && useTimeline.getState().words ? OK : needsSelection();
+  const s = useTimeline.getState();
+  return needsMedia().ok && (s.words || s.seam) ? OK : needsSelection();
 }
 
 export function needsTwoMedia(): Enabled {

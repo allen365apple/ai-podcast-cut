@@ -1,8 +1,8 @@
-// 最後更新：2026-12-29 00:10（台北時間）
+// 最後更新：2026-12-29 05:01（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：時間軸上面的播放列和工具列夠寬就排成一行
+// 修改摘要：接點的右鍵可以加上、拿掉交叉淡化
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArchiveRestore, AudioLines, Eraser, Flag, FoldHorizontal, ListPlus, Palette, Play, Slice, SquareDashed, Trash, Undo2, WandSparkles, ZoomIn } from "lucide-react";
+import { ArchiveRestore, AudioLines, Blend, Eraser, Flag, FoldHorizontal, ListPlus, Palette, Play, Slice, SquareDashed, Trash, Undo2, WandSparkles, ZoomIn } from "lucide-react";
 import { dropEmptyLanes } from "../stems/actions";
 import { emptyStems } from "../stems/model";
 import { errMessage } from "../api";
@@ -13,6 +13,7 @@ import { MEDIA_EXTENSIONS } from "../brand";
 import { openSettings } from "../commands/appActions";
 import { selectionMenuItems } from "../commands/menuModel";
 import { formatShortcut } from "../commands/shortcut";
+import {ownXfade, xfadeRoom } from "../engine/mix";
 import { playRange } from "../engine/player";
 import { useT } from "../i18n";
 import { restoreAnalysis } from "../pipeline/analyze";
@@ -29,7 +30,7 @@ import OverviewStrip from "../timeline/OverviewStrip";
 import Timeline, { type WaveMenuInfo } from "../timeline/Timeline";
 import TimelineBars from "../timeline/TimelineBars";
 import WaveContextMenu, { type MenuItem } from "../timeline/WaveContextMenu";
-import { useDerived } from "../tracks/current";
+import { sourceMs, useDerived } from "../tracks/current";
 import { toSrc } from "../tracks/derive";
 import { continuous, endOf, findClip, type Clip } from "../tracks/model";
 import { pickOpenFile, toast } from "../ui";
@@ -89,10 +90,17 @@ export default function Workspace() {
     const ms = endOf(left);
     const hear: MenuItem = { label: t("聽接起來的樣子"), icon: Play, onClick: () => playRange(Math.max(0, ms - AROUND_MS), Math.min(d.outMs, ms + AROUND_MS)) };
     if (continuous(left, right)) return [hear, { label: t("接回去"), icon: Undo2, onClick: () => void T.mergeClips(left.id) }];
+    // 交叉淡化：沒有就可以加，加過的可以拿掉
+    const fade: MenuItem[] = !xfadeRoom(left, right, sourceMs)
+      ? []
+      : ownXfade(left, right)
+        ? [{ label: t("拿掉交叉淡化"), icon: Eraser, shortcut: useTimeline.getState().seam === right.id ? "Delete" : undefined, onClick: () => void T.setXfade(right.id, null) }]
+        : [{ label: t("加上交叉淡化"), icon: Blend, shortcut: "T", onClick: () => void T.addXfade([right.id]) }];
     const cut = f.trackIndex === 0 && left.mediaId === mediaId && right.mediaId === mediaId ? d.cuts.find((c) => c.startMs === left.outMs && c.endMs === right.inMs) : undefined;
-    if (!cut) return [hear];
+    if (!cut) return [hear, ...fade];
     return [
       hear,
+      ...fade,
       ...(cut.join
         ? [{ label: t("還原接點"), icon: Undo2, onClick: () => T.revertJoin(mediaId, cut) }]
         : transcript && joinSpot(transcript, d.cuts, cut)

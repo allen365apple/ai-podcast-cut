@@ -1,9 +1,9 @@
-// 最後更新：2026-12-28 19:09（台北時間）
+// 最後更新：2026-12-29 05:05（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補分軌高度的測試
+// 修改摘要：補交叉淡化記號點得到的測試
 import { describe, expect, it } from "vitest";
 import type { Clip, Timeline } from "../tracks/model";
-import { clipsIn, dividerAt, fadeDots, hitAt, LANE_MIN_H, layoutRows, mainMinH, MIN_ROW_H, pullDivider, rowAt, snapBy, snapPoints } from "./geometry";
+import { clipsIn, dividerAt, fadeDots, hitAt, LANE_MIN_H, layoutRows, mainMinH, MIN_ROW_H, pullDivider, rowAt, seamBand, seamBox, snapBy, snapPoints } from "./geometry";
 
 const c = (id: string, inMs: number, outMs: number, startMs: number): Clip => ({ id, mediaId: "m", inMs, outMs, startMs });
 /** 主軌 a 0–1000、b 1000–2000（相連）、d 3000–4000；第二軌 x 500–1500。0.1 px / ms → 每段 100 px。 */
@@ -121,5 +121,46 @@ describe("磁吸", () => {
     expect(snapBy(points, [1690, 2950], 60)).toEqual({ by: 10, at: 1700 });
     expect(snapBy(points, [2500], 60)).toBeNull();
     expect(snapBy([], [5], 60)).toBeNull();
+  });
+});
+
+describe("交叉淡化的記號", () => {
+  const len = () => 100_000;
+  const [a, plain] = tl.tracks[0].clips;
+  const own = (ms: number): Clip => ({ ...plain, xfade: { src: "m", out: a.outMs, in: plain.inMs, ms } });
+  const b = own(200);
+  const tl2: Timeline = { ...tl, tracks: [{ ...tl.tracks[0], clips: [a, b, tl.tracks[0].clips[2]] }, tl.tracks[1]] };
+  const band = seamBand(rows[0].h);
+  const y = rows[0].top + band.y + band.h / 2;
+  const seam = (ms: number, yy = y, t = tl2, px = PX) => hitAt(t, rows, ms, yy, px, null, len).seam;
+  it("自己加的 0.2 秒：畫在接縫正中間", () => {
+    expect(seamBox(a, b, PX, len)).toEqual({ l: 90, r: 110 });
+  });
+  it("點中間是選它，點左右緣是拉長短", () => {
+    expect(seam(1000)).toMatchObject({ left: { id: "a" }, right: { id: "b" }, edge: null });
+    expect(seam(920)?.edge).toBe("l");
+    expect(seam(1080)?.edge).toBe("r");
+    expect(seam(870)?.edge).toBe("l");
+    expect(seam(800)).toBeUndefined();
+  });
+  it("只在記號的高度裡算；上面還是抓得到接縫", () => {
+    expect(seam(1000, rows[0].top + band.y - 2)).toBeUndefined();
+    expect(at(1000, rows[0].top + 10)[1]).not.toBeNull();
+    expect(band.y).toBeGreaterThan(rows[0].h / 2);
+    expect(seamBand(24)).toEqual({ y: 11, h: 8 });
+  });
+  it("沒給來源長度（舊的呼叫方式）就不判", () => {
+    expect(hitAt(tl2, rows, 1000, y, PX, null).seam).toBeUndefined();
+  });
+  it("沒加過的接點沒有記號，也點不到；加過的縮得再小都看得到", () => {
+    expect(seamBox(a, plain, PX, len)).toBeNull();
+    expect(seamBox(a, plain, 5, len)).toBeNull();
+    expect(seam(1000, y, tl)).toBeUndefined();
+    expect(seamBox(a, own(200), 0.02, len)).toEqual({ l: 14, r: 26 });
+    expect(seamBox(a, own(0), PX, len)).toBeNull();
+    expect(seamBox(a, own(600), PX, len)).toEqual({ l: 70, r: 130 });
+  });
+  it("只是切開的接點沒有記號", () => {
+    expect(seamBox(c("p", 0, 1000, 0), c("q", 1000, 2000, 1000), PX, len)).toBeNull();
   });
 });

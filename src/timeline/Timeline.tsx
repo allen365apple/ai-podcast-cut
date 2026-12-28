@@ -1,10 +1,11 @@
-// 最後更新：2026-12-28 19:57（台北時間）
+// 最後更新：2026-12-29 05:01（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：章節條一律用照顏色的那份
+// 修改摘要：交叉淡化的記號可以點選、拉兩邊調長短、右鍵
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { CutRange } from "../analysis/cuts";
 import type { AudioEffect } from "../analysis/effects";
 import type { Marker, Transcript } from "../analysis/types";
+import { seamOf, xfadeRoom } from "../engine/mix";
 import { scrub, seek } from "../engine/player";
 import { useT } from "../i18n";
 import { useChapters } from "../store/chapters";
@@ -25,7 +26,7 @@ import { applyDraft, dropClips, placeMedia, sayLocked } from "./actions";
 import { drawTimeline, lengthText, sentenceAt, type Scene } from "./draw";
 import ChapterStrip from "./ChapterStrip";
 import { follow } from "./follow";
-import { CAPTION_H, clipsIn, dividerAt, hitAt, layoutRows, mainMinH, pullDivider, rowAt, RULER_H, snapBy, snapPoints, STRIP_H, type Grip, type Hit } from "./geometry";
+import { CAPTION_H, clipsIn, dividerAt, hitAt, layoutRows, mainMinH, pullDivider, rowAt, RULER_H, snapBy, snapPoints, STRIP_H, type Grip, type Hit, type SeamHit } from "./geometry";
 import MarkerOverlay from "./MarkerOverlay";
 import PlayheadOverlay from "./PlayheadOverlay";
 import TimelinePlaceholder from "./TimelinePlaceholder";
@@ -84,9 +85,12 @@ interface Live {
   snapMs: number | null;
   marquee: Scene["marquee"];
   tip: Scene["tip"];
+  seamHot: Scene["seamHot"];
 }
 
-const IDLE: Live = { dragging: false, draft: null, picked: null, grip: null, divider: null, ghosts: [], snapMs: null, marquee: null, tip: null };
+const IDLE: Live = { dragging: false, draft: null, picked: null, grip: null, divider: null, ghosts: [], snapMs: null, marquee: null, tip: null, seamHot: null };
+/** 交叉淡化用拉的最短拉到這麼短；要整個拿掉是選起來按 Delete。 */
+const XFADE_MIN_MS = 20;
 const CURSOR: Record<Grip, string> = { head: "ew-resize", tail: "ew-resize", roll: "col-resize", fadeIn: "ew-resize", fadeOut: "ew-resize" };
 const seconds = (ms: number) => `${ms > 0 ? "+" : "−"}${(Math.abs(ms) / 1000).toFixed(2)}s`;
 
@@ -179,6 +183,8 @@ export default function Timeline(props: TimelineProps) {
         grip: m.grip,
         divider: m.divider,
         gap: s.gap,
+        seam: s.seam,
+        seamHot: m.seamHot,
         // 選的字畫在它現在的位置；那幾個字剪掉了就沒有寬度
         range: s.range ?? (s.words ? { startMs: toOut(p.d, s.words.startMs), endMs: toOut(p.d, s.words.endMs, "prev") } : null),
         inMs: s.range?.startMs ?? s.pendingIn,
@@ -250,7 +256,7 @@ export default function Timeline(props: TimelineProps) {
   const inRows = (y: number) => y >= top;
   const hit = (p: ReturnType<typeof at>): Hit => {
     const { clips } = useTimeline.getState();
-    return hitAt(tl, rows, p.out, p.rowY, p.pxPerMs, clips.length === 1 ? clips[0] : null);
+    return hitAt(tl, rows, p.out, p.rowY, p.pxPerMs, clips.length === 1 ? clips[0] : null, sourceMs);
   };
 
   /** 按住之後一路跟到放開；拖到邊邊會自動捲。Esc 或系統中斷就當作沒拖過。 */
@@ -369,6 +375,36 @@ export default function Timeline(props: TimelineProps) {
         if (ok) applyDraft(grip === "roll" ? "移動接點" : grip === "head" || grip === "tail" ? "修剪" : "淡入淡出", tl, next, grip === "head" || grip === "tail" || grip === "roll");
       },
     );
+  };
+
+  /** 交叉淡化的記號：點一下選起來（Delete 拿掉），抓兩邊拉長拉短。只改淡化多長，接點不動。 */
+  const seamDrag = (e: ReactPointerEvent, h: SeamHit) => {
+    useTimeline.getState().setSeam(h.right.id);
+    const { edge } = h;
+    if (!edge) return;
+    const p0 = at(e);
+    const room = xfadeRoom(h.left, h.right, sourceMs);
+    const from = seamOf(h.left, h.right, sourceMs)?.fadeMs ?? 0;
+    let next = tl;
+    track(
+      e,
+      (ev) => {
+        const p = at(ev);
+        // 還沒真的拖動之前不動，點一下邊邊只是選起來
+        if (next === tl && Math.abs(p.x - p0.x) < 2) return;
+        // 兩邊一起長：這一邊拉出去多少，另一邊也多那麼多
+        const by = (p.out - p0.out) * (edge === "r" ? 2 : -2);
+        const ms = Math.min(room, Math.max(XFADE_MIN_MS, Math.round((from + by) / 2) * 2));
+        next = ops.setXfade(tl, h.right.id, ms);
+        live.current.draft = next;
+        live.current.tip = { text: `${(ms / 1000).toFixed(2)}s`, x: p.x, y: p.y };
+        redraw();
+      },
+      (ok) => {
+        if (ok) applyDraft("交叉淡化", tl, next, false);
+      },
+    );
+    live.current.seamHot = { right: h.right.id, edge };
   };
 
   /** 拉兩條軌中間的分隔線。不走 track()：靠近左右邊緣時畫面不該跟著捲。 */
@@ -508,7 +544,8 @@ export default function Timeline(props: TimelineProps) {
     const line = dividerAt(rows, p.rowY);
     if (line !== null) return dividerDrag(e, line);
     const h = hit(p);
-    if (h.clip && h.grip && !e.shiftKey && !e.metaKey && !e.ctrlKey) gripDrag(e, h.clip, h.grip);
+    if (h.seam) seamDrag(e, h.seam);
+    else if (h.clip && h.grip && !e.shiftKey && !e.metaKey && !e.ctrlKey) gripDrag(e, h.clip, h.grip);
     else if (h.clip) clipDrag(e, { ...h, clip: h.clip });
     else emptyDrag(e, h);
   };
@@ -519,20 +556,21 @@ export default function Timeline(props: TimelineProps) {
     const divider = inRows(p.y) ? dividerAt(rows, p.rowY) : null;
     const h = inRows(p.y) && divider === null ? hit(p) : null;
     const grip = h?.clip && h.grip ? { clip: h.clip.id, grip: h.grip } : null;
+    const seamHot = h?.seam ? { right: h.seam.right.id, edge: h.seam.edge } : null;
     const was = live.current;
-    if (grip?.clip !== was.grip?.clip || grip?.grip !== was.grip?.grip || divider !== was.divider) {
-      live.current = { ...was, grip, divider };
+    if (grip?.clip !== was.grip?.clip || grip?.grip !== was.grip?.grip || divider !== was.divider || seamHot?.right !== was.seamHot?.right || seamHot?.edge !== was.seamHot?.edge) {
+      live.current = { ...was, grip, divider, seamHot };
       redraw();
     }
-    canvasRef.current!.style.cursor = grip ? CURSOR[grip.grip] : divider !== null ? "row-resize" : "";
+    canvasRef.current!.style.cursor = seamHot ? (seamHot.edge ? "ew-resize" : "pointer") : grip ? CURSOR[grip.grip] : divider !== null ? "row-resize" : "";
     // 滑過就聽得到。正在播的時候不做 —— 那會變成兩個聲音疊在一起
     if (useTimeline.getState().skim && e.buttons === 0 && p.out >= 0 && p.out <= d.outMs) scrub(p.out);
   };
 
   const onPointerLeave = () => {
     const m = live.current;
-    if (m.dragging || (!m.grip && m.divider === null)) return;
-    live.current = { ...m, grip: null, divider: null };
+    if (m.dragging || (!m.grip && m.divider === null && !m.seamHot)) return;
+    live.current = { ...m, grip: null, divider: null, seamHot: null };
     redraw();
   };
 
@@ -542,9 +580,10 @@ export default function Timeline(props: TimelineProps) {
     const h = inRows(p.y) ? hit(p) : null;
     const ms = Math.min(d.outMs, Math.max(0, p.out));
     const s = useTimeline.getState();
-    const seam = h?.grip === "roll" ? h.clip : null;
+    const seam = h?.seam ? h.seam.left : h?.grip === "roll" ? h.clip : null;
     const gap = h?.gap && h.track && !h.track.locked ? { ...h.gap, track: h.track.id } : null;
-    if (gap) s.setGap(gap);
+    if (h?.seam) s.setSeam(h.seam.right.id);
+    else if (gap) s.setGap(gap);
     else if (h?.clip && !seam && !s.clips.includes(h.clip.id) && !s.range && !s.words) s.setClips([h.clip.id]);
     const src = h?.clip?.mediaId === mediaId ? h.clip.inMs + ms - h.clip.startMs : null;
     props.onContextMenu({

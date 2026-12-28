@@ -1,8 +1,9 @@
-// 最後更新：2026-12-28 19:09（台北時間）
+// 最後更新：2026-12-29 05:01（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：主錄音有分軌時，主軌至少高到每一條都放得下
+// 修改摘要：只有自己加的交叉淡化有記號，點得到、拉得動
 // 時間軸的版面：每條軌在哪裡、滑鼠指著什麼、磁吸貼到哪。純函式。
 import type { CutRange } from "../analysis/cuts";
+import { seamOf } from "../engine/mix";
 import { clipAtMs, endOf, gapAtMs, lastStartingBy, lenOf, type Clip, type Timeline, type Track } from "../tracks/model";
 
 export const RULER_H = 20;
@@ -75,6 +76,36 @@ export interface Hit {
   clip: Clip | null;
   grip: Grip | null;
   gap: CutRange | null;
+  /** 指著接點上那個交叉淡化的記號。edge：指著它的左緣或右緣（拉長拉短）。 */
+  seam?: SeamHit;
+}
+
+export interface SeamHit {
+  left: Clip;
+  right: Clip;
+  edge: "l" | "r" | null;
+}
+
+/** 交叉淡化的記號在這條軌的哪個高度（從軌道上緣算）。矮的軌道縮小，上面還抓得到接縫。 */
+export function seamBand(rowH: number): { y: number; h: number } {
+  const h = Math.min(20, Math.floor(rowH / 3));
+  return { y: rowH - 5 - h, h };
+}
+
+/** 再短也畫這麼寬，才看得到、點得到。 */
+const SEAM_OWN_PX = 12;
+const SEAM_EDGE_PX = 5;
+
+/**
+ * 接點上交叉淡化記號的左右緣（px，從時間軸開頭算）。只有人自己加的交叉淡化有記號；
+ * 剪接點本來那一點點防爆音的淡化、重疊出來的都沒有。畫的和點的用同一個，看不到的就點不到。
+ */
+export function seamBox(a: Clip, b: Clip, pxPerMs: number, lengthOf: (mediaId: string) => number): { l: number; r: number } | null {
+  const join = seamOf(a, b, lengthOf);
+  if (!join?.own) return null;
+  const half = Math.max(join.fadeMs * pxPerMs, SEAM_OWN_PX) / 2;
+  const mid = b.startMs * pxPerMs;
+  return { l: mid - half, r: mid + half };
 }
 
 const ROLL_PX = 3;
@@ -95,7 +126,7 @@ export function fadeDots(c: Clip, pxPerMs: number): { in: number; out: number } 
 }
 
 /** 滑鼠在 (ms, y) 指著什麼。solo 是單獨選著的那一段，只有它有淡化圓點。 */
-export function hitAt(tl: Timeline, rows: readonly Row[], ms: number, y: number, pxPerMs: number, solo: string | null): Hit {
+export function hitAt(tl: Timeline, rows: readonly Row[], ms: number, y: number, pxPerMs: number, solo: string | null, lengthOf?: (mediaId: string) => number): Hit {
   const row = rowAt(rows, y);
   const track = tl.tracks[row] ?? null;
   const none: Hit = { row, track, clip: null, grip: null, gap: null };
@@ -114,6 +145,20 @@ export function hitAt(tl: Timeline, rows: readonly Row[], ms: number, y: number,
 
   // 附近所有的邊緣，最近的那一個算數
   const i = lastStartingBy(clips, ms);
+
+  // 交叉淡化的記號蓋在接縫上，在它的高度裡它優先
+  const band = seamBand(rows[row].h);
+  const inBand = y - rows[row].top >= band.y && y - rows[row].top <= band.y + band.h;
+  if (lengthOf && inBand) {
+    const x = ms * pxPerMs;
+    for (const k of [i, i + 1]) {
+      const [left, right] = [clips[k - 1], clips[k]];
+      const box = left && right && seamBox(left, right, pxPerMs, lengthOf);
+      if (!box || x < box.l - SEAM_EDGE_PX || x > box.r + SEAM_EDGE_PX) continue;
+      const inner = Math.min(SEAM_EDGE_PX, (box.r - box.l) / 3);
+      return { ...none, seam: { left, right, edge: x <= box.l + inner ? "l" : x >= box.r - inner ? "r" : null } };
+    }
+  }
   let best: { clip: Clip; grip: Grip; d: number } | null = null;
   const near = (c: Clip | undefined, grip: "head" | "tail") => {
     if (!c) return;

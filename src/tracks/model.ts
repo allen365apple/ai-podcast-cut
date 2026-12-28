@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 14:38（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拉音量時波形跟著變高變矮；兩條軌中間的分隔線可以拉高度
+// 最後更新：2026-12-29 05:05（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：接點上可以自己加交叉淡化、定長度
 // 時間軸的資料：好幾條軌道，每條上面放片段。設計見 docs/timeline-v2.md。
 // 時間一律是整數毫秒：48 kHz 下 1 毫秒剛好 48 個 frame，畫面、播放、輸出三邊才不會有進位差。
 import type { CutRange, Join } from "../analysis/cuts";
@@ -19,6 +19,22 @@ export interface Clip {
   muted?: boolean;
   /** 這一段前面的接點是 AI 接順過、或手動調過的。 */
   join?: Join;
+  /** 這一段跟前一段接起來的地方，人自己加的交叉淡化。沒有就是直接接。 */
+  xfade?: Xfade;
+}
+
+/**
+ * 人加的交叉淡化。記下當時接在來源的哪裡（不記片段的 id：前一段再被切一刀，靠接點的那一半 id 會換）：
+ * 之後接點動過（修剪、搬走、換了鄰居）就對不上，等於沒加，不用每個動作都記得清掉它。
+ */
+export interface Xfade {
+  /** 前一段是哪個錄音。 */
+  src: string;
+  /** 前一段當時的 outMs、這一段當時的 inMs。 */
+  out: number;
+  in: number;
+  /** 總長（毫秒）。 */
+  ms: number;
 }
 
 export type TrackKind = "main" | "audio";

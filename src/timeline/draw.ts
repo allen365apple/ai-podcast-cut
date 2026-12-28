@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 19:09（台北時間）
+// 最後更新：2026-12-29 05:01（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：主錄音有分軌時，片段裡一條一條畫波形
+// 修改摘要：只有自己加的交叉淡化畫記號
 // 時間軸的畫面：時間尺、字幕、每條軌的片段與波形、接點、選取。只負責畫，不碰 store。
 import type { CutRange } from "../analysis/cuts";
 import { effectLabel, type AudioEffect } from "../analysis/effects";
@@ -11,7 +11,7 @@ import { formatMs } from "../time";
 import { colorOf } from "../tracks/colors";
 import { endOf, gainOf, lastStartingBy, lenOf, type Clip, type Timeline, type Track } from "../tracks/model";
 import type { Section } from "../tracks/sections";
-import { CAPTION_H, DOT_Y, fadeDots, RULER_H, type Grip, type Row } from "./geometry";
+import { CAPTION_H, DOT_Y, fadeDots, RULER_H, seamBand, seamBox, type Grip, type Row } from "./geometry";
 import { levelFor, peakIn, scaleOf, type Wave } from "./wave";
 
 const STEPS_S = [0.1, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
@@ -79,6 +79,9 @@ export interface Scene {
   /** 滑鼠停在哪個片段的哪裡，或正在拉哪裡。 */
   grip: { clip: string; grip: Grip } | null;
   gap: (CutRange & { track: string }) | null;
+  /** 選著的交叉淡化（接點後面那一段的 id），以及滑鼠停在哪一個的哪一邊。 */
+  seam: string | null;
+  seamHot: { right: string; edge: "l" | "r" | null } | null;
   range: CutRange | null;
   inMs: number | null;
   outMs: number | null;
@@ -369,25 +372,38 @@ function hatch(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: 
 function seam(g: CanvasRenderingContext2D, s: Scene, a: Clip, b: Clip, top: number, rowH: number, x: (ms: number) => number) {
   const join = seamOf(a, b, s.lengthOf);
   if (!join || join.linear || !join.fadeMs) return;
-  const l = x(b.startMs - join.halfMs);
-  const r = l + join.fadeMs * s.pxPerMs;
+  // 自己加的交叉淡化：小小一塊，位置跟點得到的範圍是同一個算法
+  const box = join.halfMs ? seamBox(a, b, s.pxPerMs, s.lengthOf) : null;
+  if (join.halfMs && !box) return;
+  const l = box ? box.l - s.scroll : x(b.startMs);
+  const r = box ? box.r - s.scroll : l + join.fadeMs * s.pxPerMs;
   if (r - l < 6 || r < 0 || l > s.w) return;
-  // 自己拉出來的重疊畫滿整條，自動加的小小一塊就好
-  const h = join.halfMs ? 20 : rowH - 5;
-  const y = join.halfMs ? top + rowH - 25 : top + 2;
+  // 自己拉出來的重疊畫滿整條
+  const band = seamBand(rowH);
+  const h = box ? band.h : rowH - 5;
+  const y = box ? top + band.y : top + 2;
+  const picked = !!box && s.seam === b.id;
+  const hot = box && s.seamHot?.right === b.id ? s.seamHot : null;
   g.beginPath();
   g.roundRect(l, y, r - l, h, 3);
-  g.fillStyle = ink("--c-well", join.halfMs ? 0.55 : 0.35);
+  g.fillStyle = ink("--c-well", picked ? 0.8 : join.halfMs ? 0.55 : 0.35);
   g.fill();
+  g.strokeStyle = picked ? ink("--c-accent") : `rgb(255 255 255 / ${hot ? 1 : 0.85})`;
+  g.lineWidth = picked ? 2 : 1;
+  g.stroke();
   g.strokeStyle = "rgb(255 255 255 / 0.85)";
   g.lineWidth = 1;
-  g.stroke();
   g.beginPath();
   g.moveTo(l, y);
   g.lineTo(r, y + h);
   g.moveTo(l, y + h);
   g.lineTo(r, y);
   g.stroke();
+  // 選著、或滑鼠在上面：兩邊各一根把手，可以拉長拉短
+  if (picked || hot) {
+    handle(g, l - 5, y, h, hot?.edge === "l");
+    handle(g, r + 1, y, h, hot?.edge === "r");
+  }
 }
 
 /** 降噪這類修復蓋在哪一段。 */
