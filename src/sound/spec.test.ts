@@ -1,8 +1,8 @@
-// 最後更新：2026-12-29 05:13（台北時間）
+// 最後更新：2026-12-29 05:46（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補 EQ 現成設定的測試
+// 修改摘要：補大小聲差距接手、還原壓縮器的測試
 import { describe, expect, it } from "vitest";
-import { EQ_PRESETS, eqPresetOf, LIMITS, outlook, packSound, PARAM_LEN, readSound, savedSound, START, suggest } from "./spec";
+import { EQ_PRESETS, eqPresetOf, LIMITS, outlook, ownComp, packSound, PARAM_LEN, readSound, savedSound, START, suggest, withAim, withRange } from "./spec";
 
 describe("聲音設定", () => {
   it("給運算核心的順序固定，關掉的歸零", () => {
@@ -60,5 +60,71 @@ describe("聲音設定", () => {
     }
     expect(eqPresetOf(START.eq.bands.map((b, i) => (i ? b : { ...b, db: 1 })))).toBeNull();
     expect(eqPresetOf([])).toBeNull();
+  });
+});
+
+describe("大小聲差距跟壓縮器", () => {
+  const mine = { ...START, comp: { ...START.comp, on: true, threshold: -16, ratio: 2 } };
+  const key = (s: typeof START) => ({ on: s.comp.on, threshold: s.comp.threshold, ratio: s.comp.ratio });
+  const aim = { threshold: -30, ratio: 4 };
+
+  it("設了差距：記下壓縮器原本的樣子，照算出來的改", () => {
+    const s = withAim(withRange(mine, 6), aim);
+    expect(s.rangeDb).toBe(6);
+    expect(s.compWas).toEqual(key(mine));
+    expect(key(s)).toEqual({ on: true, ...aim });
+    // 啟動、釋放不是它管的
+    expect([s.comp.attackMs, s.comp.releaseMs]).toEqual([mine.comp.attackMs, mine.comp.releaseMs]);
+  });
+  it("6 → 0：壓縮器回到原本的樣子，原本關著的也回到關著", () => {
+    expect(key(withRange(withAim(withRange(mine, 6), aim), 0))).toEqual(key(mine));
+    const off = withRange(withAim(withRange(START, 6), aim), 0);
+    expect([key(off), off.rangeDb, off.compWas]).toEqual([key(START), 0, null]);
+  });
+  it("6 → 20（逐段平衡自己就到了）：壓縮器回到原本的樣子，不是一律關掉", () => {
+    const s = withAim(withRange(withAim(withRange(mine, 6), aim), 20), null);
+    expect(key(s)).toEqual(key(mine));
+    expect(s.rangeDb).toBe(20);
+    // 之後再調小，還是從同一個原本的樣子算起
+    expect(withAim(withRange(s, 8), aim).compWas).toEqual(key(mine));
+  });
+  it("連續拉滑桿：記的一直是最早那個原本的樣子", () => {
+    const s = withAim(withRange(withAim(withRange(mine, 6), aim), 4), { threshold: -34, ratio: 6 });
+    expect(s.compWas).toEqual(key(mine));
+  });
+  it("設了差距之後人自己改壓縮器：差距不再管它，拉到 20、拉回 0 都不動", () => {
+    const hand = ownComp(withAim(withRange(START, 6), aim), { on: true, ratio: 5 });
+    expect(hand.compWas).toBeNull();
+    expect(key(withAim(hand, null))).toEqual(key(hand));
+    expect(key(withAim(hand, { threshold: -40, ratio: 8 }))).toEqual(key(hand));
+    expect(key(withRange(hand, 0))).toEqual(key(hand));
+    // 再拉一次滑桿才又接手，原本的樣子是他手動調的那一組
+    const again = withAim(withRange(hand, 20), null);
+    expect([again.compWas, key(again)]).toEqual([key(hand), key(hand)]);
+  });
+  it("只改啟動、釋放不算接手", () => {
+    expect(ownComp(withRange(mine, 6), { attackMs: 20 }).compWas).toEqual(key(mine));
+  });
+  it("算不出來（還沒分析完）、沒設差距：不動，回同一個物件", () => {
+    const s = withRange(mine, 6);
+    expect(withAim(s, undefined)).toBe(s);
+    expect(withAim(mine, aim)).toBe(mine);
+    const same = withAim(s, { threshold: mine.comp.threshold, ratio: mine.comp.ratio });
+    expect(same).toBe(s);
+  });
+  it("範圍：四捨五入、夾在 0 到 20", () => {
+    expect([withRange(START, 6.4).rangeDb, withRange(START, 99).rangeDb, withRange(START, -3).rangeDb]).toEqual([6, 20, 0]);
+  });
+  it("存檔讀得回來；舊檔沒有就是不指定", () => {
+    const s = withAim(withRange(mine, 6), aim);
+    expect(readSound(JSON.parse(JSON.stringify(s)))).toEqual(s);
+    const old = JSON.parse(JSON.stringify(mine));
+    delete old.rangeDb;
+    delete old.compWas;
+    expect(readSound(old)).toEqual(mine);
+    expect(readSound({ ...mine, rangeDb: 99, compWas: { on: "x", threshold: 9, ratio: 0 } })).toMatchObject({ rangeDb: 20, compWas: { on: false, threshold: 0, ratio: 1 } });
+  });
+  it("自動調整的建議不帶差距", () => {
+    expect([suggest({ floor_db: -60, voice_db: -20, steady_db: -14, spread_db: 3 }).rangeDb, suggest({ floor_db: -60, voice_db: -20, steady_db: -14, spread_db: 3 }).compWas]).toEqual([0, null]);
   });
 });

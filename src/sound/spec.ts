@@ -1,7 +1,8 @@
-// 最後更新：2026-12-29 05:12（台北時間）
+// 最後更新：2026-12-29 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：EQ 多幾個現成設定
+// 修改摘要：大小聲差距存在聲音設定裡，並記住它接手前的壓縮器
 // 聲音面板的設定：降噪、壓縮器、EQ、總音量。運算在 src-tauri/sound-dsp，這裡只決定數字。
+import { LEVEL_RANGE } from "../analysis/loudness/plan";
 
 export interface Band {
   hz: number;
@@ -35,7 +36,17 @@ export interface SoundSpec {
   gainDb: number | null;
   /** 限制器的上限（dBTP）：最後一關，瞬間的峰值不會超過這裡。 */
   ceilingDb: number;
+  /** 大小聲差距：想讓說話最小聲和最大聲最多差幾 dB。0 = 不指定。 */
+  rangeDb: number;
+  /**
+   * 大小聲差距接手壓縮器之前，壓縮器原本的樣子：回到不指定、或用不到壓縮器時照這個還原。
+   * null = 沒有接手（沒設差距，或接手之後人又自己改了壓縮器）。
+   */
+  compWas: CompKey | null;
 }
+
+/** 大小聲差距會動到壓縮器的這三樣。 */
+export type CompKey = Pick<SoundSpec["comp"], "on" | "threshold" | "ratio">;
 
 /** 限制器預設的上限。跟 analysis/loudness/compliance.ts 的 TRUE_PEAK_DBTP 一樣。 */
 export const CEILING_DB = -2;
@@ -72,6 +83,8 @@ export const START: SoundSpec = {
   eq: { on: false, bands: BANDS.map((b, i) => ({ ...b, db: VOICE_DB[i] })) },
   gainDb: null,
   ceilingDb: CEILING_DB,
+  rangeDb: 0,
+  compWas: null,
 };
 
 const shape = (db: readonly number[]): Band[] => BANDS.map((b, i) => ({ ...b, db: db[i] }));
@@ -118,8 +131,35 @@ export function suggest(h: Heard): SoundSpec {
     eq: { on: true, bands: START.eq.bands.map((b) => ({ ...b })) },
     gainDb: null,
     ceilingDb: CEILING_DB,
+    rangeDb: 0,
+    compWas: null,
   };
 }
+
+const compKey = ({ on, threshold, ratio }: CompKey): CompKey => ({ on, threshold, ratio });
+
+/**
+ * 設大小聲差距。設了（> 0）就由它管壓縮器，先記下壓縮器原本的樣子；
+ * 回到 0（不指定）把壓縮器還原成那個樣子。壓縮器該多用力另外算（withAim）。
+ */
+export function withRange(s: SoundSpec, db: number): SoundSpec {
+  const rangeDb = Math.round(clamp(db, LEVEL_RANGE));
+  if (rangeDb > 0) return { ...s, rangeDb, compWas: s.compWas ?? compKey(s.comp) };
+  return { ...s, rangeDb: 0, comp: s.compWas ? { ...s.comp, ...s.compWas } : s.comp, compWas: null };
+}
+
+/**
+ * 照算出來的結果改壓縮器。want：要它出多少力；null = 逐段平衡自己就到了，壓縮器回到原本的樣子；
+ * undefined = 算不出來（還沒分析完、逐段平衡關著），不動。沒設差距、或人已經自己接手壓縮器的也不動。
+ */
+export function withAim(s: SoundSpec, want: Pick<CompKey, "threshold" | "ratio"> | null | undefined): SoundSpec {
+  if (want === undefined || s.rangeDb <= 0 || !s.compWas) return s;
+  const comp = want ? { ...s.comp, on: true, ...want } : { ...s.comp, ...s.compWas };
+  return comp.on === s.comp.on && comp.threshold === s.comp.threshold && comp.ratio === s.comp.ratio ? s : { ...s, comp };
+}
+
+/** 人自己改了壓縮器（開關、臨界值、比率）：大小聲差距不再管它，也沒有東西要還原了。 */
+export const ownComp = (s: SoundSpec, p: Partial<SoundSpec["comp"]>): SoundSpec => ({ ...s, comp: { ...s.comp, ...p }, compWas: "on" in p || "threshold" in p || "ratio" in p ? null : s.compWas });
 
 /** 給運算核心的一串數字，順序要跟 src-tauri/sound-dsp/src/params.rs 一樣。 */
 export function packSound(s: SoundSpec): number[] {
@@ -160,6 +200,7 @@ export function readSound(v: unknown): SoundSpec | null {
   const num = (x: unknown, def: number, range: readonly [number, number, number]) => (typeof x === "number" && Number.isFinite(x) ? clamp(x, range) : def);
   const bands = Array.isArray(e.bands) ? e.bands : [];
   const gain = obj(v).gainDb;
+  const was = obj(v).compWas ? obj(obj(v).compWas) : null;
   return {
     denoise: { on: d.on === true, db: num(d.db, START.denoise.db, LIMITS.denoise), rumbleHz: num(d.rumbleHz, START.denoise.rumbleHz, LIMITS.rumble), deess: num(d.deess, START.denoise.deess, LIMITS.deess) },
     comp: {
@@ -172,6 +213,8 @@ export function readSound(v: unknown): SoundSpec | null {
     eq: { on: e.on === true, bands: START.eq.bands.map((b, i) => ({ hz: num(obj(bands[i]).hz, b.hz, LIMITS.hz), db: num(obj(bands[i]).db, b.db, LIMITS.db), q: num(obj(bands[i]).q, b.q, LIMITS.q) })) },
     gainDb: typeof gain === "number" && Number.isFinite(gain) ? clamp(gain, LIMITS.gain) : null,
     ceilingDb: num(obj(v).ceilingDb, CEILING_DB, LIMITS.ceiling),
+    rangeDb: Math.round(num(obj(v).rangeDb, 0, LEVEL_RANGE)),
+    compWas: was && { on: was.on === true, threshold: num(was.threshold, START.comp.threshold, LIMITS.threshold), ratio: num(was.ratio, START.comp.ratio, LIMITS.ratio) },
   };
 }
 

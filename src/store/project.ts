@@ -1,7 +1,6 @@
-// 最後更新：2026-12-29 05:10（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：多一個設定：逐段平衡後大小聲可以差多少
-import { LEVEL_RANGE } from "../analysis/loudness/plan";
+// 最後更新：2026-12-25 22:49（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：新專案的目標響度預設改成 −14 LUFS（YouTube）
 import { create } from "zustand";
 import { useSettings } from "./settings";
 import { api, type MediaProbe } from "../api";
@@ -33,8 +32,6 @@ interface ProjectStore {
   targetLufs: number;
   /** 輸出時逐段音量平衡；簡易面板的「音量弄整齊」就是它。 */
   leveling: boolean;
-  /** 逐段平衡之後，說話最小聲和最大聲的段落可以差多少（dB）。0 = 全部拉齊。 */
-  levelRangeDb: number;
   /** 各媒體的分析產物（逐字稿等），由 pipeline 寫入；存檔時原樣序列化。 */
   analysis: Record<string, MediaAnalysisV1>;
 
@@ -47,7 +44,6 @@ interface ProjectStore {
   setAggressiveness: (v: number) => void;
   setTargetLufs: (v: number) => void;
   setLeveling: (v: boolean) => void;
-  setLevelRange: (v: number) => void;
   markDirty: () => void;
   newProject: () => void;
   /** `onParsed` 在新內容套用之前呼叫：呼叫端要先清掉同一個媒體還留在記憶體裡的舊剪輯。 */
@@ -85,7 +81,6 @@ export const useProject = create<ProjectStore>((set, get) => ({
   aggressiveness: 50,
   targetLufs: DEFAULT_TARGET_LUFS,
   leveling: true,
-  levelRangeDb: 0,
   analysis: {},
 
   openMedia: async (path, opts) => {
@@ -131,12 +126,11 @@ export const useProject = create<ProjectStore>((set, get) => ({
   setAggressiveness: (v) => set({ aggressiveness: Math.max(0, Math.min(100, Math.round(v))), dirty: true }),
   setTargetLufs: (v) => set({ targetLufs: v, dirty: true }),
   setLeveling: (v) => set({ leveling: v, dirty: true }),
-  setLevelRange: (v) => set({ levelRangeDb: Math.max(LEVEL_RANGE[0], Math.min(LEVEL_RANGE[1], Math.round(v))), dirty: true }),
   markDirty: () => set({ dirty: true }),
   newProject: () =>
     // 新專案要吃設定裡的「預設激進度」。這一條原本寫死 50，設定裡那個滑桿因此
     // **完全沒有作用** —— 使用者拉了它，每一個新專案還是 50。
-    set({ path: null, dirty: false, createdAt: null, media: [], activeMediaId: null, analysis: {}, aggressiveness: defaultAggressiveness(), targetLufs: DEFAULT_TARGET_LUFS, leveling: true, levelRangeDb: 0 }),
+    set({ path: null, dirty: false, createdAt: null, media: [], activeMediaId: null, analysis: {}, aggressiveness: defaultAggressiveness(), targetLufs: DEFAULT_TARGET_LUFS, leveling: true }),
 
   loadFrom: async (path, onParsed) => {
     const doc = await api.projectLoad(path);
@@ -151,7 +145,6 @@ export const useProject = create<ProjectStore>((set, get) => ({
       aggressiveness: f.settings.aggressiveness,
       targetLufs: f.settings.targetLufs,
       leveling: f.settings.leveling ?? true,
-      levelRangeDb: f.settings.levelRangeDb ?? 0,
       analysis: f.analysis,
     });
     return f;
@@ -163,7 +156,7 @@ export const useProject = create<ProjectStore>((set, get) => ({
     const target = path ?? s.path;
     if (!target) throw new Error("未指定專案檔路徑");
     const doc = buildProjectFile(
-      { media: s.media, activeMediaId: s.activeMediaId, settings: { aggressiveness: s.aggressiveness, targetLufs: s.targetLufs, leveling: s.leveling, levelRangeDb: s.levelRangeDb }, analysis },
+      { media: s.media, activeMediaId: s.activeMediaId, settings: { aggressiveness: s.aggressiveness, targetLufs: s.targetLufs, leveling: s.leveling }, analysis },
       { name: APP_NAME, version: __APP_VERSION__ },
       s.createdAt ? { createdAt: s.createdAt } : null,
     );

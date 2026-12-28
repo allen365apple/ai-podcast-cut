@@ -1,6 +1,3 @@
-// 最後更新：2026-12-29 05:14（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補大小聲差距設定的存檔測試
 import { describe, expect, it } from "vitest";
 import { buildProjectFile, defaultProjectFileName, parseProjectFile, ProjectFormatError } from "./format";
 
@@ -37,14 +34,6 @@ describe("project format", () => {
     expect(p.settings.aggressiveness).toBe(100);
     expect(p.settings.targetLufs).toBe(-16);
     expect(p.activeMediaId).toBe("a");
-  });
-
-  it("大小聲可以差多少：舊檔沒有就是 0，離譜的夾回來，存了讀得回來", () => {
-    const at = (levelRangeDb: unknown) => parseProjectFile({ schemaVersion: 1, media: [], settings: { levelRangeDb } }).settings.levelRangeDb;
-    expect(parseProjectFile({ schemaVersion: 1, media: [] }).settings.levelRangeDb).toBe(0);
-    expect([at(8), at(99), at(-3), at("x"), at(6.4)]).toEqual([8, 20, 0, 0, 6]);
-    const f = buildProjectFile({ ...snap, settings: { ...snap.settings, levelRangeDb: 10 } }, { name: "x", version: "0" }, null);
-    expect(parseProjectFile(JSON.parse(JSON.stringify(f))).settings.levelRangeDb).toBe(10);
   });
 
   it("never serializes anything that looks like a secret", () => {

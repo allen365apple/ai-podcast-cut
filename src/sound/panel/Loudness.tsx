@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 05:29（台北時間）
+// 最後更新：2026-12-29 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：大小聲差距的讀數把壓縮器算進去；設了之後壓縮器跟著算
+// 修改摘要：大小聲差距改存在聲音設定裡（跟壓縮器同一筆復原）
 import { useRef } from "react";
 import { LOUDNESS_TARGETS } from "../../analysis/exportPresets";
 import { SILENCE_LUFS } from "../../analysis/meter";
@@ -14,7 +14,7 @@ import { useTranscript } from "../../store/transcript";
 import { Select, Slider, Spinner, Switch } from "../../ui/index";
 import { spreadOf, targetOf } from "../live";
 import { outlook, START } from "../spec";
-import { setRange } from "../tune";
+import { regrab, setRange } from "../tune";
 import { NumberBox, signed, useFrame } from "./controls";
 
 /** 響度條：目標左邊 24、右邊 6。 */
@@ -131,13 +131,13 @@ export default function Loudness({ mediaId }: { mediaId: string }) {
 
 /**
  * 大小聲差距：想讓說話最小聲和最大聲差多少。先靠逐段平衡，不夠的由壓縮器補（會改壓縮器的設定）。
- * 0 = 不指定：每一段盡量拉齊，壓縮器不動（原本的做法）。
+ * 0 = 不指定：每一段盡量拉齊，壓縮器回到它接手前的樣子（原本的做法）。
  * 下面那行是量到的：原本差多少、照現在的設定調完大概差多少。逐段平衡關著時只是看，不能調。
  */
 function LevelRange({ mediaId }: { mediaId: string }) {
   const t = useT();
   const on = useProject((s) => s.leveling);
-  const range = useProject((s) => s.levelRangeDb);
+  const range = useEdits((s) => s.sounds[mediaId]?.rangeDb ?? 0);
   // 剪了東西、分析好了、動了壓縮器，量到的數字就不一樣
   useEdits((s) => s.timelines[mediaId]);
   useEdits((s) => s.sounds[mediaId]);
@@ -146,9 +146,10 @@ function LevelRange({ mediaId }: { mediaId: string }) {
   return (
     <div
       data-testid="sound-range"
-      title={t("大小聲差距\n說話最小聲和最大聲最多差幾 dB\n先靠逐段平衡，不夠的由壓縮器補上（會改壓縮器的設定）\n0＝不指定：每一段盡量拉齊，壓縮器不動\n（每 3 秒量一次；特別大、特別小的頭尾各 5% 不算）")}
+      title={t("大小聲差距\n說話最小聲和最大聲最多差幾 dB\n先靠逐段平衡，不夠的由壓縮器補上（會改壓縮器的設定）\n0＝不指定：每一段盡量拉齊，壓縮器回到原本的樣子\n（每 3 秒量一次；特別大、特別小的頭尾各 5% 不算）")}
     >
-      <div className={`grid h-7 grid-cols-[4.5rem_minmax(0,1fr)_3.75rem] items-center gap-2 transition-opacity ${on ? "" : "pointer-events-none opacity-45"}`}>
+      {/* 每抓一次滑桿是一筆復原 */}
+      <div onPointerDownCapture={regrab} className={`grid h-7 grid-cols-[4.5rem_minmax(0,1fr)_3.75rem] items-center gap-2 transition-opacity ${on ? "" : "pointer-events-none opacity-45"}`}>
         <span className="cursor-default select-none truncate text-xs text-fg/65" onDoubleClick={() => setRange(0)}>
           {t("大小聲差距")}
         </span>

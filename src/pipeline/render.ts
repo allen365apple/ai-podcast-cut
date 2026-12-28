@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 05:11（台北時間）
+// 最後更新：2026-12-29 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：輸出時逐段平衡照設定的大小聲差距
+// 修改摘要：大小聲差距改從聲音設定讀
 // 輸出：時間軸 → 混音清單 → Rust（混音、聲音處理、響度、編碼）；進度與完成由事件回報。
 import { listen } from "@tauri-apps/api/event";
 import type { CutRange } from "../analysis/cuts";
@@ -100,7 +100,7 @@ export function buildRenderPlan(mediaId: string, opts: RenderOptions): BuiltPlan
   if (to <= from) return null;
 
   const local = analyses[mediaId];
-  const levels = opts.leveling && local ? planLevels(d.keeps, byMedia[mediaId]?.vad ?? [], local, useProject.getState().levelRangeDb) : [];
+  const levels = opts.leveling && local ? planLevels(d.keeps, byMedia[mediaId]?.vad ?? [], local, useEdits.getState().sounds[mediaId]?.rangeDb ?? 0) : [];
   const mix = mixOf(tl, mixInputOf(mediaId, d), opts.only);
   const clips = from > 0 || to < d.outMs ? sliceMix(mix, from * FRAMES_PER_MS, to * FRAMES_PER_MS) : mix;
   // 這一趟沒有主錄音的聲音（只輸出配樂軌）就不用處理

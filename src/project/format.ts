@@ -1,6 +1,3 @@
-// 最後更新：2026-12-29 05:11（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：專案檔多存一個設定：大小聲可以差多少
 // 專案檔（*.aicut.json）格式：schemaVersion 版本化；後端只搬運 JSON，結構在此定義。
 // 硬性規則：**不含任何祕密**（API key 只在 OS keychain）——format.test.ts 會斷言。
 import type { MediaProbe } from "../api";
@@ -20,8 +17,6 @@ export interface ProjectSettingsV1 {
   targetLufs: number;
   /** 輸出時逐段音量平衡（簡易面板的「音量弄整齊」）。缺 = true（舊專案檔）。 */
   leveling?: boolean;
-  /** 逐段平衡後，說話最小聲和最大聲的段落可以差多少（dB）。缺 = 0（全部拉齊，舊專案檔的做法）。 */
-  levelRangeDb?: number;
 }
 
 /** 每個媒體的分析產物（逐字稿 / 候選 / 決策）。M2+ 逐步填入，用 unknown 保留擴充彈性。 */
@@ -102,7 +97,6 @@ export function parseProjectFile(doc: unknown): ProjectFileV1 {
       aggressiveness: clampNum(settings.aggressiveness, 0, 100, 50),
       targetLufs: clampNum(settings.targetLufs, -30, -8, -16),
       leveling: settings.leveling === undefined ? true : settings.leveling === true,
-      levelRangeDb: Math.round(clampNum(settings.levelRangeDb, 0, 20, 0)),
     },
     analysis: isRecord(doc.analysis) ? (doc.analysis as Record<string, MediaAnalysisV1>) : {},
   };

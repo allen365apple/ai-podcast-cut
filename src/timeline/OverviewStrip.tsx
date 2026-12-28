@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 05:11（台北時間）
+// 最後更新：2026-12-29 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：平衡後的響度線照設定的大小聲差距畫
+// 修改摘要：大小聲差距改從聲音設定讀
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { editedBars, editedLine, scrollTargetMs, viewportOf, xFromMs } from "../analysis/overview";
 import { addLines, gainLine, loudnessFraction, loudnessLine, loudnormOffset, quietShare, shiftLine } from "../analysis/loudnessLine";
@@ -50,7 +50,7 @@ export default function OverviewStrip({ mediaId }: { mediaId: string | null }) {
   const showLoudness = useTimeline((s) => s.showLoudness);
   const targetLufs = useProject((s) => s.targetLufs);
   const leveling = useProject((s) => s.leveling);
-  const levelRange = useProject((s) => s.levelRangeDb);
+  const levelRange = useEdits((s) => (mediaId ? s.sounds[mediaId]?.rangeDb : 0) ?? 0);
   const local = useTranscript((s) => (mediaId ? s.local[mediaId] : undefined));
   const markers = useEdits((s) => (mediaId ? s.markers[mediaId] : undefined));
   const sections = useEdits((s) => (mediaId ? s.sections[mediaId] : undefined));

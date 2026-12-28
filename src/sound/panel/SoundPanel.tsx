@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 05:12（台北時間）
+// 最後更新：2026-12-29 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補償、限制器搬進壓縮器那一塊；EQ 多一個現成設定的選單
+// 修改摘要：手動開關壓縮器時，大小聲差距放手
 import { RotateCcw, WandSparkles } from "lucide-react";
 import EffectPanel from "../../effects/panel/EffectPanel";
 import { useT } from "../../i18n";
@@ -10,7 +10,7 @@ import { useProject } from "../../store/project";
 import { useSound } from "../../store/sound";
 import { useSoundPanel } from "../../store/soundPanel";
 import { Button, IconButton, Segmented, Select } from "../../ui/index";
-import { EQ_PRESETS, eqPresetOf, LIMITS, START, type Band, type SoundSpec } from "../spec";
+import { EQ_PRESETS, eqPresetOf, LIMITS, ownComp, START, type Band, type SoundSpec } from "../spec";
 import { autoSound, clearSound, regrab, tune, tuneDenoise } from "../tune";
 import Dynamics from "./Dynamics";
 import { Module, Row } from "./controls";
@@ -77,7 +77,8 @@ function Panel({ mediaId }: { mediaId: string }) {
   const { denoise, comp, eq } = spec;
   const toggle = (key: "denoise" | "comp" | "eq", label: string) => (on: boolean) => {
     regrab();
-    tune(label, (s) => ({ ...s, [key]: { ...s[key], on } }));
+    // 人自己開關壓縮器：大小聲差距就不再管它
+    tune(label, (s) => (key === "comp" ? ownComp(s, { on }) : { ...s, [key]: { ...s[key], on } }));
   };
 
   return (
