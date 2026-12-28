@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 17:17（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：逐字稿可以調字的大小，多了一句一行和只亮現在這句
+// 最後更新：2026-12-28 17:28（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：預設只亮現在這句、加行距、每一列前面有播放鈕、縮放以播放線為中心
 // 逐字稿的排版資料。純函式，不碰 DOM。
 import type { Sentence, Word } from "../analysis/types";
 
@@ -56,8 +56,8 @@ export function lines(paras: readonly Para[]): Para[] {
   return paras.flatMap((p) => p.sentences.map((s, i) => ({ id: s.id, key: String(s.id), sentences: [s], startMs: s.startMs, endMs: s.endMs, lead: i === 0 })));
 }
 
-/** 這個字級的一行多高：字愈大，行距的比例愈小。 */
-export const lineHeight = (size: number): number => Math.round(size * 1.5 + 8);
+/** 這個字級的一行多高：字愈大，行距的比例愈小。gap 是使用者再調鬆調緊的百分比，再緊也不會讓上下兩行疊在一起。 */
+export const lineHeight = (size: number, gap = 100): number => Math.max(Math.ceil(size * 1.15), Math.round(((size * 1.5 + 8) * gap) / 100));
 
 /** 接起來的樣子前後各寫幾個字。 */
 const AROUND_CHARS = 5;

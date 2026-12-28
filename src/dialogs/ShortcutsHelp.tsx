@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 14:54（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補上軌道選單的整條選取、收掉空白、刪除空的音軌，? 開快捷鍵說明
+// 最後更新：2026-12-28 17:28（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：預設只亮現在這句、加行距、每一列前面有播放鈕、縮放以播放線為中心
 import { Keyboard } from "lucide-react";
 import { GROUP_LABEL, commandLabel } from "../commands/menuModel";
 import { commandsWithShortcuts, useCommandTick } from "../commands/registry";
@@ -16,7 +16,7 @@ import { useT } from "../i18n";
 const MANUAL_ROWS: [string, string][] = [
   ["J / K / L", "轉盤：倒退 / 停 / 前進，連按加速 1x → 2x → 4x（J 與 L 互相抵銷；按住 K 再點是 0.5x 慢速）"],
   ["← / →", "一格（1/30 秒；Shift：1 秒；Alt：微調 10 ms，Alt+Shift：1 ms）"],
-  ["Ctrl+滾輪 / 滾輪", "以游標為中心縮放 / 放大後水平捲動"],
+  ["Ctrl+滾輪 / 滾輪", "以播放線為中心縮放 / 放大後水平捲動"],
   ["點或拖時間尺", "播放線到那裡；正在播就從那裡接著播"],
   ["拖片段", "換位置、換軌；按住 Alt 是複製一份"],
   ["拖片段邊緣", "修剪；兩段相連的地方是一起移"],

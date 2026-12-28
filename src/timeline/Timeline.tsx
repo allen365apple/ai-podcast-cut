@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 14:54（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補上軌道選單的整條選取、收掉空白、刪除空的音軌，? 開快捷鍵說明
+// 最後更新：2026-12-28 17:28（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：預設只亮現在這句、加行距、每一列前面有播放鈕、縮放以播放線為中心
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { CutRange } from "../analysis/cuts";
 import type { AudioEffect } from "../analysis/effects";
@@ -92,7 +92,7 @@ const seconds = (ms: number) => `${ms > 0 ? "+" : "−"}${(Math.abs(ms) / 1000).
  *
  * 點片段 = 選起來並把播放線移過去；按住拖曳 = 換位置、換軌（⌥ 複製一份），疊到隔壁就交叉淡化；
  * 片段邊緣 = 修剪；兩條軌中間的分隔線 = 改高度；兩段的接縫 = 一起移；選著的片段下緣的圓點 = 淡入淡出；空的地方拖曳 = 框選。
- * 時間尺按住拖曳 = 找位置。滾輪左右捲，⌘ 或 ⌥ 加滾輪、觸控板兩指開合以游標為中心縮放。
+ * 時間尺按住拖曳 = 找位置。滾輪左右捲，⌘ 或 ⌥ 加滾輪、觸控板兩指開合縮放：播放線留在原位，跟按鈕、快捷鍵一樣。
  */
 export default function Timeline(props: TimelineProps) {
   const { mediaId, d, height } = props;
@@ -217,7 +217,7 @@ export default function Timeline(props: TimelineProps) {
       if (e.ctrlKey || e.metaKey || e.altKey) {
         // 觸控板兩指開合也是 ctrlKey，一次只動一點點
         const step = Math.exp(-e.deltaY * (e.ctrlKey ? 0.012 : 0.003));
-        s.zoomBy(Math.min(1.6, Math.max(0.625, step)), e.clientX - stageRef.current!.getBoundingClientRect().left);
+        s.zoomBy(Math.min(1.6, Math.max(0.625, step)));
       } else if (down && latest.current.maxTop) s.setViewTop(Math.min(latest.current.maxTop, Math.max(0, s.viewTop + e.deltaY)));
       else s.setViewStart(s.viewStartMs + ((down ? e.deltaY : e.deltaX) / pxPerSecOf(s)) * 1000);
     };

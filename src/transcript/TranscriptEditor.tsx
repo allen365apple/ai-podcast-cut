@@ -1,11 +1,11 @@
-// 最後更新：2026-12-28 17:17（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：逐字稿可以調字的大小，多了一句一行和只亮現在這句
+// 最後更新：2026-12-28 17:28（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：預設只亮現在這句、加行距、每一列前面有播放鈕、縮放以播放線為中心
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { LocateFixed } from "lucide-react";
+import { LocateFixed, Play } from "lucide-react";
 import type { Cut } from "../analysis/cuts";
 import type { Transcript } from "../analysis/types";
-import { pause, playRange, seek } from "../engine/player";
+import { isPlaying, pause, playRange, seek, seekSrc, togglePlayback } from "../engine/player";
 import { t, useLang } from "../i18n";
 import { usePlayback } from "../store/playback";
 import { useUi } from "../store/ui";
@@ -115,6 +115,7 @@ export default function TranscriptEditor({
 
   const size = useUi((s) => s.textSize);
   const view = useUi((s) => s.textView);
+  const gap = useUi((s) => s.textGap);
   const blocks = useMemo(() => paragraphs(transcript?.sentences ?? []), [transcript?.sentences]);
   const paras = useMemo(() => (view === "para" ? blocks : lines(blocks)), [blocks, view]);
   const { sentenceOf, paraOf } = useMemo(() => {
@@ -134,9 +135,9 @@ export default function TranscriptEditor({
 
   // 逐字稿是會跟著節目長度一起長的清單：57 分鐘就有將近一萬五千個 DOM 節點，
   // 三小時的錄音會是它的三倍。只畫看得到的那幾段。
-  const look = `${view === "para" ? "p" : "l"}${size}:`;
+  const lineH = lineHeight(size, gap);
+  const look = `${view === "para" ? "p" : "l"}${size}/${lineH}:`;
   const rowKeys = useMemo(() => rows.map((p) => look + p.key), [rows, look]);
-  const lineH = lineHeight(size);
   const held = useRef<{ sid: string; y: number; timer: number } | null>(null);
   const v = useVirtual(rowKeys, view === "para" ? lineH * Math.ceil(size / 7) + 16 : lineH + 4, view === "para" ? 3 : 8, held.current && { key: look + paraOf.get(held.current.sid), inner: `[data-sid="${held.current.sid}"]`, y: held.current.y });
   const win = rows.slice(v.start, v.end);
@@ -180,12 +181,12 @@ export default function TranscriptEditor({
   useEffect(
     () =>
       useUi.subscribe((s, was) => {
-        if (s.textSize === was.textSize && s.textView === was.textView) return;
+        if (s.textSize === was.textSize && s.textView === was.textView && s.textGap === was.textGap) return;
         const box = v.scrollRef.current;
         const now = nowRef.current();
         // 只亮現在這句：帶過去放中間，不然整片都是暗的
         const lit = s.textView === "focus" && was.textView !== "focus" && box && now !== null;
-        const spot = lit ? { sid: now, y: (box.clientHeight - lineHeight(s.textSize)) / 2 } : (held.current ?? spotIn(box, now));
+        const spot = lit ? { sid: now, y: (box.clientHeight - lineHeight(s.textSize, s.textGap)) / 2 } : (held.current ?? spotIn(box, now));
         if (!spot) return;
         window.clearTimeout(held.current?.timer);
         held.current = { ...spot, timer: window.setTimeout(() => (held.current = null), HOLD_MS) };
@@ -199,6 +200,15 @@ export default function TranscriptEditor({
       quietly(() => onPickRange(p.sentences[0].wordIds[0], tail[tail.length - 1]));
     },
     [onPickRange, quietly],
+  );
+  // 每一列前面的小播放鈕：從那裡開始播，畫面留在原地
+  const onPlayAt = useCallback(
+    (srcMs: number) =>
+      quietly(() => {
+        seekSrc(srcMs);
+        if (!isPlaying()) togglePlayback();
+      }),
+    [quietly],
   );
   const reveal = useRef(-1);
   const onCutToggle = useCallback((r: CutRun) => {
@@ -298,6 +308,7 @@ export default function TranscriptEditor({
             rowRef={v.measure(look + p.key)}
             para={p}
             size={size}
+            lineH={lineH}
             dim={view === "focus" && nowSentence !== null && paraOf.get(nowSentence) !== p.key && !(selection && p.startMs < selection.endMs && p.endMs > selection.startMs)}
             atMs={toOut(d, p.startMs)}
             words={words}
@@ -310,6 +321,7 @@ export default function TranscriptEditor({
             hearingId={hearingId}
             selection={selection}
             onParaClick={onParaClick}
+            onPlayAt={onPlayAt}
             onCutToggle={onCutToggle}
             onCutRestore={onCutRestore}
             onCutHear={onCutHear}
@@ -337,6 +349,7 @@ const ParaRow = memo(function ParaRow({
   rowRef,
   para,
   size,
+  lineH,
   dim,
   atMs,
   words,
@@ -349,6 +362,7 @@ const ParaRow = memo(function ParaRow({
   hearingId,
   selection,
   onParaClick,
+  onPlayAt,
   onCutToggle,
   onCutRestore,
   onCutHear,
@@ -361,9 +375,10 @@ const ParaRow = memo(function ParaRow({
     return r.to - r.from >= 60 ? `${text}…` : text;
   };
   const line = para.lead !== undefined;
-  const lineH = lineHeight(size);
+  // 開頭的字剪掉了，就從第一個留著的字開始
+  const from = para.sentences.flatMap((s) => s.wordIds).find((id) => words[id] && !cutWordIds.has(id));
   return (
-    <div ref={rowRef} data-pid={para.id} className={`group flex gap-4 ${line ? (para.lead ? "pt-3 pb-0.5" : "py-0.5") : "py-2"} ${dim ? "opacity-35 hover:opacity-100" : ""}`}>
+    <div ref={rowRef} data-pid={para.id} className={`group flex gap-2 ${line ? (para.lead ? "pt-3 pb-0.5" : "py-0.5") : "py-2"} ${dim ? "opacity-35 hover:opacity-100" : ""}`}>
       <button
         type="button"
         onMouseDown={keepFocus}
@@ -374,6 +389,17 @@ const ParaRow = memo(function ParaRow({
       >
         {formatMs(atMs, { millis: false })}
       </button>
+      <IconButton
+        icon={Play}
+        label={t("從這裡播放")}
+        iconSize={11}
+        box="h-5 w-5"
+        className="self-start !text-fg/30 hover:!text-accent"
+        style={{ marginTop: lineH / 2 - 10 }}
+        onMouseDown={keepFocus}
+        onClick={() => onPlayAt(from === undefined ? para.startMs : words[from].startMs)}
+        data-play={para.id}
+      />
       <div className={`min-w-0 flex-1 ${line ? "" : "max-w-[46rem]"}`}>
         <p className="break-words" style={{ fontSize: size, lineHeight: `${lineH}px` }}>
           {para.sentences.map((s) => {

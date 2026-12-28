@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 17:17（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：逐字稿可以調字的大小，多了一句一行和只亮現在這句
+// 最後更新：2026-12-28 17:28（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：預設只亮現在這句、加行距、每一列前面有播放鈕、縮放以播放線為中心
 // 介面外觀狀態（右側欄分頁 / 寬度 / 密度）。存 localStorage —— 這些是「習慣」，
 // 不是專案內容，不該進專案檔、也不該跟著檔案走。
 import { create } from "zustand";
@@ -16,6 +16,8 @@ export type WorkProfile = "podcast" | "music" | "repair" | "convert" | "record";
 export type TextView = "para" | "line" | "focus";
 /** 逐字稿的字級（px）。 */
 export const TEXT_SIZE = { min: 14, max: 44, normal: 16 };
+/** 逐字稿的行距，相對於原本的（%）。 */
+export const TEXT_GAP = { min: 70, max: 160, normal: 100 };
 
 /** 密度 → 根字級縮放。CSS 變數 --ui-scale 由 applyDensity 寫到 <html>。 */
 export const DENSITY_SCALE: Record<Density, number> = {
@@ -39,10 +41,12 @@ interface Persisted {
   hintsSeen: string[];
   textSize: number;
   textView: TextView;
+  textGap: number;
 }
 
 const PROFILES: WorkProfile[] = ["podcast", "music", "repair", "convert", "record"];
-const DEFAULTS: Persisted = { tab: "decisions", railOpen: true, railWidth: 320, density: "normal", mode: "pro", profile: null, hintsSeen: [], textSize: TEXT_SIZE.normal, textView: "para" };
+const DEFAULTS: Persisted = { tab: "decisions", railOpen: true, railWidth: 320, density: "normal", mode: "pro", profile: null, hintsSeen: [], textSize: TEXT_SIZE.normal, textView: "focus", textGap: TEXT_GAP.normal };
+const fitGap = (v: number) => Math.max(TEXT_GAP.min, Math.min(TEXT_GAP.max, Math.round(v)));
 const fitText = (px: number) => Math.max(TEXT_SIZE.min, Math.min(TEXT_SIZE.max, Math.round(px)));
 
 /**
@@ -62,7 +66,8 @@ export function parsePersisted(raw: string | null): Persisted {
       profile: PROFILES.includes(v.profile as WorkProfile) ? (v.profile as WorkProfile) : null,
       hintsSeen: Array.isArray(v.hintsSeen) ? v.hintsSeen.filter((x): x is string => typeof x === "string") : [],
       textSize: fitText(Number(v.textSize) || TEXT_SIZE.normal),
-      textView: v.textView === "line" || v.textView === "focus" ? v.textView : "para",
+      textView: v.textView === "line" || v.textView === "para" ? v.textView : "focus",
+      textGap: fitGap(Number(v.textGap) || TEXT_GAP.normal),
     };
   } catch {
     return DEFAULTS;
@@ -105,6 +110,7 @@ interface UiStore extends Persisted {
   setDensity: (d: Density) => void;
   setTextSize: (px: number) => void;
   setTextView: (v: TextView) => void;
+  setTextGap: (v: number) => void;
   setMode: (m: UiMode) => void;
   toggleMode: () => void;
   setProfile: (p: WorkProfile | null) => void;
@@ -121,7 +127,7 @@ export const useUi = create<UiStore>((set, get) => {
   const init = load();
   const persist = () => {
     const s = get();
-    save({ tab: s.tab, railOpen: s.railOpen, railWidth: s.railWidth, density: s.density, mode: s.mode, profile: s.profile, hintsSeen: s.hintsSeen, textSize: s.textSize, textView: s.textView });
+    save({ tab: s.tab, railOpen: s.railOpen, railWidth: s.railWidth, density: s.density, mode: s.mode, profile: s.profile, hintsSeen: s.hintsSeen, textSize: s.textSize, textView: s.textView, textGap: s.textGap });
   };
   return {
     ...init,
@@ -167,6 +173,10 @@ export const useUi = create<UiStore>((set, get) => {
     },
     setTextView: (textView) => {
       set({ textView });
+      persist();
+    },
+    setTextGap: (v) => {
+      set({ textGap: fitGap(v) });
       persist();
     },
     setMode: (mode) => {

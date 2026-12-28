@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 17:17（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：逐字稿可以調字的大小，多了一句一行和只亮現在這句
+// 最後更新：2026-12-28 17:28（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：預設只亮現在這句、加行距、每一列前面有播放鈕、縮放以播放線為中心
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -272,7 +272,7 @@ const en: Catalog = {
   "不剪（保留）": "Keep (don't cut)",
   "人聲 + 伴奏（2 軌）": "Vocals + accompaniment (2 stems)",
   "人聲 / 鼓 / 貝斯 / 其他（4 軌）": "Vocals / drums / bass / other (4 stems)",
-  "以游標為中心縮放 / 放大後水平捲動": "Zoom around the pointer / scroll horizontally when zoomed in",
+  "以播放線為中心縮放 / 放大後水平捲動": "Zoom around the playhead / scroll horizontally when zoomed in",
   "先開一個 mp3 / wav / m4a": "Open an mp3 / wav / m4a first",
   "全選": "Select all",
   "全長": "Full length",
@@ -2210,6 +2210,9 @@ const en: Catalog = {
   "字小一點": "Smaller text",
   "字大一點": "Larger text",
   "選這一句": "Select this sentence",
+  "行距": "Line spacing",
+  "行距小一點": "Tighter lines",
+  "行距大一點": "Looser lines",
 };
 
 

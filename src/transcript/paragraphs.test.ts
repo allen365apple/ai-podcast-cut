@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 17:17（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：逐字稿可以調字的大小，多了一句一行和只亮現在這句
+// 最後更新：2026-12-28 17:28（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：預設只亮現在這句、加行距、每一列前面有播放鈕、縮放以播放線為中心
 import { describe, expect, it } from "vitest";
 import type { Sentence, Word } from "../analysis/types";
 import { cutWordIds } from "../analysis/cuts";
@@ -46,6 +46,11 @@ describe("併成段落", () => {
   it("字 16px 的時候行高跟以前一樣是兩倍，放大之後沒有那麼鬆", () => {
     expect(lineHeight(16)).toBe(32);
     expect(lineHeight(44) / 44).toBeLessThan(1.75);
+  });
+  it("行距可以調鬆調緊，再緊也比字高", () => {
+    expect(lineHeight(16, 150)).toBe(48);
+    expect(lineHeight(16, 70)).toBe(22);
+    expect(lineHeight(40, 10)).toBe(46);
   });
 });
 

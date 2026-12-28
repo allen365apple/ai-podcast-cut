@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 17:17（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：逐字稿可以調字的大小，多了一句一行和只亮現在這句
+// 最後更新：2026-12-28 17:28（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：預設只亮現在這句、加行距、每一列前面有播放鈕、縮放以播放線為中心
 import type { Word } from "../analysis/types";
 import type { CutBarInfo, NudgeCut } from "./CutBar";
 import { picked, type CutRun, type Para } from "./paragraphs";
@@ -11,6 +11,8 @@ export interface RowProps {
   para: Para;
   /** 字級（px）。變了要重畫，列高才會重量。 */
   size: number;
+  /** 一行多高（px）。 */
+  lineH: number;
   /** 只亮現在這句的時候，別的句子淡下去。 */
   dim: boolean;
   /** 這一段在剪完之後的哪裡。 */
@@ -31,6 +33,8 @@ export interface RowProps {
   hearingId: number;
   selection: { startMs: number; endMs: number } | null;
   onParaClick: (p: Para) => void;
+  /** 從主錄音的這個時間開始播。 */
+  onPlayAt: (srcMs: number) => void;
   onCutToggle: (r: CutRun) => void;
   onCutRestore: (r: CutRun) => void;
   onCutHear: (r: CutRun) => void;
@@ -51,11 +55,13 @@ export function sameRow(a: RowProps, b: RowProps): boolean {
     a.para !== b.para ||
     a.words !== b.words ||
     a.size !== b.size ||
+    a.lineH !== b.lineH ||
     a.dim !== b.dim ||
     Math.floor(a.atMs / 1000) !== Math.floor(b.atMs / 1000) ||
     a.activeWordId !== b.activeWordId ||
     a.caretWordId !== b.caretWordId ||
     a.onParaClick !== b.onParaClick ||
+    a.onPlayAt !== b.onPlayAt ||
     a.onCutToggle !== b.onCutToggle ||
     a.onCutRestore !== b.onCutRestore ||
     a.onCutHear !== b.onCutHear ||
