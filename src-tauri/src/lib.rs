@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 20:47（台北時間）
+// 最後更新：2026-12-29 04:14（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：匯入別的軟體的剪接（DaVinci .drt、Final Cut Pro 7 XML）：註冊讀檔指令
+// 修改摘要：新增：團隊共用的詞表與規則包從 GitHub 抓最新的：註冊兩個指令
 mod agent;
 mod agy;
 mod ai_setup;
@@ -29,6 +29,7 @@ mod sound;
 mod spectrum;
 mod stems;
 mod store;
+mod team;
 mod timeline;
 mod web;
 mod web_dialog;
@@ -119,6 +120,8 @@ pub fn run() {
             commands::client_log,
             commands::dev_env,
             commands::paths_exist,
+            commands::team_read,
+            commands::team_sync,
             commands::settings_get,
             commands::settings_set,
             commands::app_paths,

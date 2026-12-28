@@ -1,8 +1,8 @@
-// 最後更新：2026-12-29 01:44（台北時間）
+// 最後更新：2026-12-29 04:16（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：詞表的測試（名字都是編的），含匯入不蓋掉原本的標記
+// 修改摘要：新增：共用詞表換新版時怎麼跟的測試
 import { describe, expect, it } from "vitest";
-import { applyFixes, findFixes, fromSettings, importGlossary, mergeGlossary, parseGlossary, promptCount, serializeGlossary, tally, toSettings, type Entry } from "./glossary";
+import { applyFixes, findFixes, followGlossary, fromSettings, importGlossary, mergeGlossary, parseGlossary, promptCount, serializeGlossary, tally, toSettings, type Entry } from "./glossary";
 import { normText } from "./normalize";
 import type { Transcript } from "./types";
 
@@ -209,5 +209,32 @@ describe("匯入別人的表格：不自動改", () => {
     expect(g.map((e) => e.right)).toEqual(["山海之間"]);
     const st = toSettings(g);
     expect(fromSettings(st.hotwords, st.corrections)).toEqual(g);
+  });
+});
+
+describe("共用詞表換了新的一版", () => {
+  const e = (right: string, ...wrongs: string[]): Entry => ({ right, wrongs: wrongs.map((w) => ({ text: w.replace(/\?$/, ""), ask: w.endsWith("?") })) });
+  const show = (list: Entry[]) => list.map((x) => `${x.right}=${x.wrongs.map((w) => w.text + (w.ask ? "?" : "")).join("、")}`);
+  const old = [e("阿土伯", "阿土柏", "阿吐伯"), e("山海之間", "山海之堅"), e("大橋頭", "大橋投?")];
+
+  it("新版拿掉的詞和錯字跟著拿掉，新加的加進來", () => {
+    const next = [e("阿土伯", "阿土柏"), e("大橋頭", "大橋投?"), e("夜班", "夜斑")];
+    expect(show(followGlossary(old, old, next))).toEqual(["阿土伯=阿土柏", "大橋頭=大橋投?", "夜班=夜斑"]);
+  });
+
+  it("新版改了標記就跟著改；錯字搬到別的詞就跟著搬", () => {
+    const next = [e("阿土伯", "阿土柏?"), e("山海之間"), e("大橋頭", "大橋投?", "山海之堅")];
+    expect(show(followGlossary(old, old, next))).toEqual(["阿土伯=阿土柏?", "山海之間=", "大橋頭=大橋投?、山海之堅"]);
+  });
+
+  it("自己加的詞、自己加的錯字、自己調過的標記都不動", () => {
+    const mine = [e("阿土伯", "阿土柏?", "阿吐伯", "阿土薄"), e("山海之間", "山海之堅", "三海之間"), e("大橋頭", "大橋投?"), e("小巷口", "小向口")];
+    const next = [e("阿土伯", "阿土柏"), e("大橋頭", "大橋投")];
+    expect(show(followGlossary(mine, old, next))).toEqual(["阿土伯=阿土柏?、阿土薄", "山海之間=三海之間", "大橋頭=大橋投", "小巷口=小向口"]);
+  });
+
+  it("沒有上一版（第一次帶入）就只加不減", () => {
+    const mine = [e("小巷口", "小向口"), e("阿土伯", "阿土柏?")];
+    expect(show(followGlossary(mine, [], old))).toEqual(["小巷口=小向口", "阿土伯=阿土柏?、阿吐伯", "山海之間=山海之堅", "大橋頭=大橋投?"]);
   });
 });

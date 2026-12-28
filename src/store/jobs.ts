@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 02:30（台北時間）
+// 最後更新：2026-12-29 04:17（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：工作種類多一個「寫上架文案」
+// 修改摘要：工作多一個記號：這次是匯入現成的逐字稿（畫面上寫「對時間」，不寫「語音辨識」）
 import { create } from "zustand";
 
 export type JobKind = "prepare" | "waveform" | "analyze" | "render" | "separate" | "verify" | "convert" | "merge" | "align" | "outline" | "join" | "stems" | "proof" | "shownotes";
@@ -18,6 +18,8 @@ export interface Job {
   pct: number | null;
   message: string;
   phase?: JobPhase;
+  /** 匯入現成的逐字稿：不辨識，只把字對到音檔上（小清單的字跟著換）。 */
+  imported?: boolean;
   status: JobStatus;
   error?: string;
   startedAt: number;

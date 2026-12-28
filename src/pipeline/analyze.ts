@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 01:09（台北時間）
+// 最後更新：2026-12-29 04:17（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：辨識完、匯入完照詞表把人名和專有名詞改回來
+// 修改摘要：匯入逐字稿時畫面寫「準備音檔」「對時間」，不再寫成轉檔、語音辨識
 // 分析流程狀態機：probe → [本機波形/響度（waveform.ts，開檔時多半已好）∥ prepare → 本機轉寫] → normalize → 存 store / 專案。
 import { listen } from "@tauri-apps/api/event";
 import { api, errMessage, errKind, type SpeechEvent } from "../api";
@@ -62,6 +62,7 @@ export async function runAnalyze(mediaId: string, opts: AnalyzeOptions = {}): Pr
     step: t("準備中"),
     pct: null,
     status: "running",
+    imported: !!opts.subtitlePath,
     cancel: () => {
       ac.abort();
       void api.mediaCancel(jobId).catch(() => {});
@@ -80,7 +81,8 @@ export async function runAnalyze(mediaId: string, opts: AnalyzeOptions = {}): Pr
 
     // 1) 本機波形 + 響度（開檔時通常已算好；這裡只是確保）∥ 2) 轉成辨識用的 opus（快取）→ 3) 本機轉寫
     const localTask = ensureLocalAnalysis(mediaId);
-    step(t("轉檔"), null, "", "prepare");
+    // 轉的是音檔（給辨識或對時間用的小檔），不是逐字稿
+    step(t("準備音檔"), null, "", "prepare");
     const prep = await api.mediaPrepare(media.path, fp);
     checkAbort(ac.signal);
 

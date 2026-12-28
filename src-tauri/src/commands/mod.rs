@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 20:47（台北時間）
+// 最後更新：2026-12-29 04:14（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：匯入別的軟體的剪接（DaVinci .drt、Final Cut Pro 7 XML）：讀檔指令
+// 修改摘要：新增：團隊共用的詞表與規則包從 GitHub 抓最新的：註冊兩個指令
 //! Tauri command 薄層：`AppState` + 設定 / ffmpeg / 媒體 / 專案 / 開啟路徑。
 use std::path::PathBuf;
 use std::collections::HashMap;
@@ -691,6 +691,18 @@ pub fn open_external(url: String) -> AppResult<()> {
     }
     crate::proc::open_url(u);
     Ok(())
+}
+
+/// 團隊共用的詞表與上架規則包：手上現有的那一份（不連網路）。
+#[tauri::command]
+pub async fn team_read(app: AppHandle) -> AppResult<crate::team::Files> {
+    Ok(crate::team::read(&crate::team::dir(&app)?).await)
+}
+
+/// 去抓最新的共用詞表與規則包；有變才寫檔。沒設定來源的電腦什麼都不抓。
+#[tauri::command]
+pub async fn team_sync(app: AppHandle) -> AppResult<crate::team::Synced> {
+    Ok(crate::team::sync(&crate::team::dir(&app)?).await)
 }
 
 /// 一批路徑存不存在（轉檔輸出 / 錄音 take / 對齊檔撞名用）。前端在決定檔名前先問一次，

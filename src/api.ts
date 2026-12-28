@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 01:09（台北時間）
+// 最後更新：2026-12-29 04:16（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：設定多一欄：詞表的錯字寫法
+// 修改摘要：新增：讀共用詞表與規則包、去 GitHub 抓最新的兩個指令
 import { invoke } from "@tauri-apps/api/core";
 import type { Heard } from "./sound/spec";
 import type { RenderFxRegion, RenderRangeFx } from "./analysis/fx/regions";
@@ -474,6 +474,8 @@ export function errKind(e: unknown): string | null {
   return isAppError(e) ? e.kind : null;
 }
 
+export type TeamSync = "none" | "same" | "updated" | "failed";
+
 export const api = {
   showMainWindow: () => invoke<void>("show_main_window"),
   clientLog: (msg: string) => invoke<void>("client_log", { msg }),
@@ -548,6 +550,10 @@ export const api = {
   timelineFileRead: (path: string) => invoke<{ name: string; text: string }[]>("timeline_file_read", { path }),
   /** 一批路徑存不存在（轉檔輸出 / 錄音 take 撞名用）。後端指令 paths_exist；還沒有時呼叫端要自己退回。 */
   pathsExist: (paths: string[]) => invoke<boolean[]>("paths_exist", { paths }),
+  /** 團隊共用的詞表與上架規則包：手上現有的那一份（不連網路）。舊的主程式沒有這個指令，呼叫端要自己退回。 */
+  teamRead: () => invoke<{ glossary: string | null; pack: string | null }>("team_read"),
+  /** 去 GitHub 抓最新的共用詞表與規則包；updated = 換了新的一份。 */
+  teamSync: () => invoke<{ glossary: TeamSync; pack: TeamSync }>("team_sync"),
   openPath: (path: string) => invoke<void>("open_path", { path }),
   openExternal: (url: string) => invoke<void>("open_external", { url }),
   claudeDetect: () => invoke<ClaudeStatus>("claude_detect"),

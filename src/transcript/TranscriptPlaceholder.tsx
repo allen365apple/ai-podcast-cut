@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:02（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：語音辨識旁邊選模型；缺什麼先準備
+// 最後更新：2026-12-29 04:17（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：匯入逐字稿時小清單寫「準備音檔」「對時間」
 import { useEffect, useRef, useState } from "react";
 import { Download, FileText } from "lucide-react";
 import { api } from "../api";
@@ -46,9 +46,10 @@ export default function TranscriptPlaceholder({ mediaId, onAnalyze, onImport }: 
     };
   }, [fingerprint, media?.analysis]);
   const phaseLabels: Record<JobPhase, string> = {
-    prepare: t("轉檔"),
+    prepare: t("準備音檔"),
     setup: t("準備模型"),
-    transcribe: t("語音辨識"),
+    // 匯入現成的逐字稿不辨識：文字照匯入的，只算每個字在音檔的哪裡
+    transcribe: job?.imported ? t("對時間") : t("語音辨識"),
     normalize: t("整理逐字稿"),
   };
   const phases: JobPhase[] = job && setup.current === job.id ? ["prepare", "setup", "transcribe", "normalize"] : ["prepare", "transcribe", "normalize"];

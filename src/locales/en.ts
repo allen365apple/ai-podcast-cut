@@ -2587,6 +2587,9 @@ const en: Catalog = {
   "逐字稿還有 {n} 種可能聽錯的字": "{n} possibly misheard spellings remain in the transcript",
   "AI 會被提醒照右邊的寫。要改逐字稿本身，回剪輯台用「照詞表檢查逐字稿」。": "The AI is told to use the spelling on the right. To fix the transcript itself, go back to the editor and use “Check transcript against glossary”.",
   "帶入共用詞表：{n} 個詞": "Loaded the shared glossary: {n} terms",
+  "準備音檔": "Preparing audio",
+  "對時間": "Aligning to audio",
+  "共用詞表更新了": "Shared glossary updated",
 };
 
 
