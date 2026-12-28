@@ -1,8 +1,8 @@
-// 最後更新：2026-12-28 13:26（台北時間）
+// 最後更新：2026-12-28 15:03（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：手動增益時直接寫會輸出多大聲；播放中按警示的時間也會接著播
+// 修改摘要：磁吸、自動接合、縮放、輸出換成比較好認的圖示
 import { useEffect, useMemo, useState } from "react";
-import { ArrowRight, FileMusic, FolderOpen, Play, Scissors } from "lucide-react";
+import { ArrowDownToLine, ArrowRight, FolderOpen, Play, Scissors } from "lucide-react";
 import { api, errMessage, type RenderDone, type RenderProgress } from "../api";
 import type { CutRange } from "../analysis/cuts";
 import { Button, Field, FormGrid, Input, Modal, Select } from "../ui/index";
@@ -182,7 +182,7 @@ export default function RenderDialog({
       open
       onClose={busy ? () => {} : onClose}
       title={t("輸出")}
-      icon={FileMusic}
+      icon={ArrowDownToLine}
       size="md"
       footer={
         <>

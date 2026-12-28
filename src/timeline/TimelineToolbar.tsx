@@ -1,7 +1,7 @@
-// 最後更新：2026-12-28 13:20（台北時間）
+// 最後更新：2026-12-28 15:03（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：符合畫面再按一次回到剛才的大小；自動接合加說明
-import { Maximize2, Trash2, ZoomIn, ZoomOut } from "lucide-react";
+// 修改摘要：磁吸、自動接合、縮放、輸出換成比較好認的圖示
+import { Maximize2, Minus, Plus, Trash2 } from "lucide-react";
 import { commandLabel } from "../commands/menuModel";
 import { command, runCommand, useCommandTick } from "../commands/registry";
 import { formatShortcut } from "../commands/shortcut";
@@ -38,7 +38,7 @@ export default function TimelineToolbar() {
     const on = c.checked?.();
     const what = id === "edit.undo" ? undo : id === "edit.redo" ? redo : undefined;
     const label = `${commandLabel(c)}${what ? `：${t(what)}` : ""}${c.shortcuts?.length ? `（${formatShortcut(c.shortcuts[0])}）` : ""}${id === "edit.autoJoin" ? `\n${t("刪掉、搬走片段之後，後面自動補上")}` : ""}${en.ok ? "" : `\n${t(en.why)}`}`;
-    return <IconButton icon={icon} label={label} disabled={!en.ok} active={on} aria-pressed={on} className={on ? "text-accent" : ""} data-cmd={id} onClick={() => void runCommand(id, "toolbar")} />;
+    return <IconButton icon={icon} label={label} disabled={!en.ok} active={on} aria-pressed={on} className={on ? "!bg-accent/15 !text-accent" : ""} data-cmd={id} onClick={() => void runCommand(id, "toolbar")} />;
   };
 
   return (
@@ -57,7 +57,7 @@ export default function TimelineToolbar() {
       {button("view.snap")}
       {button("edit.autoJoin")}
       <Line />
-      <IconButton icon={ZoomOut} label={`${t("縮小")}（${formatShortcut("Ctrl+-")}）`} onClick={() => zoomBy(1 / ZOOM_STEP)} disabled={fitted} />
+      <IconButton icon={Minus} label={`${t("縮小")}（${formatShortcut("Ctrl+-")}）`} onClick={() => zoomBy(1 / ZOOM_STEP)} disabled={fitted} />
       <Slider
         label={t("時間軸縮放")}
         min={0}
@@ -66,7 +66,7 @@ export default function TimelineToolbar() {
         step={0.5}
         onChange={(v) => setPxPerSec(fitPx * Math.exp((v / STEPS) * range))}
       />
-      <IconButton icon={ZoomIn} label={`${t("放大")}（${formatShortcut("Ctrl+=")}）`} onClick={() => zoomBy(ZOOM_STEP)} />
+      <IconButton icon={Plus} label={`${t("放大")}（${formatShortcut("Ctrl+=")}）`} onClick={() => zoomBy(ZOOM_STEP)} />
       <IconButton icon={Maximize2} label={`${fitted ? t("放大到剛才的大小") : t("符合畫面")}（${formatShortcut("Shift+Z")}）`} active={fitted} onClick={toggleFit} />
     </div>
   );

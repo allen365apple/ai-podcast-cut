@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 14:54（台北時間）
+// 最後更新：2026-12-28 15:03（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補上軌道選單的整條選取、收掉空白、刪除空的音軌，? 開快捷鍵說明
+// 修改摘要：磁吸、自動接合、縮放、輸出換成比較好認的圖示
 import {
   ArchiveRestore,
   ArrowLeftToLine,
@@ -23,7 +23,6 @@ import {
   Languages,
   Layers,
   ListTree,
-  Magnet,
   MoveHorizontal,
   Music,
   Palette,
@@ -38,7 +37,6 @@ import {
   ClipboardPaste,
   ArrowUpToLine,
   ArrowDownToLine,
-  Link2,
   ListPlus,
   SkipBack,
   SkipForward,
@@ -64,6 +62,7 @@ import { useTheme } from "../theme";
 import { THEMES } from "../themes";
 import * as T from "../timeline/actions";
 import { toast } from "../ui";
+import { JoinIcon, SnapIcon } from "../ui/icons";
 import { canSwitchWindow, isAppWindow } from "../web/window";
 import { t } from "../i18n";
 import * as A from "./appActions";
@@ -113,7 +112,7 @@ export const CORE_COMMANDS: Command[] = [
   { id: "file.new", title: "新專案", group: "file", section: "檔案", icon: FilePlus, enabled: () => OK, run: () => A.newProject() },
   { id: "file.save", title: "儲存專案", group: "file", section: "檔案", icon: Save, shortcuts: ["Ctrl+S"], surfaces: ["menu", "palette", "toolbar"], badge: () => useProject.getState().dirty, enabled: () => OK, run: () => A.saveProject() },
   { id: "file.saveAs", title: "另存專案…", group: "file", section: "檔案", icon: Save, shortcuts: ["Ctrl+Shift+S"], enabled: () => OK, run: () => A.saveProject({ as: true }) },
-  { id: "file.export", title: "輸出", group: "file", section: "輸出", icon: FileMusic, shortcuts: ["Ctrl+E"], surfaces: ["menu", "palette", "toolbar", "simple"], simple: true, simpleLabel: "輸出 mp3", simpleHint: "把剪好的結果存成 mp3 檔", simpleOrder: 8, keywords: ["export", "render"], enabled: needsMedia, run: () => A.openRender(null) },
+  { id: "file.export", title: "輸出", group: "file", section: "輸出", icon: ArrowDownToLine, shortcuts: ["Ctrl+E"], surfaces: ["menu", "palette", "toolbar", "simple"], simple: true, simpleLabel: "輸出 mp3", simpleHint: "把剪好的結果存成 mp3 檔", simpleOrder: 8, keywords: ["export", "render"], enabled: needsMedia, run: () => A.openRender(null) },
   { id: "file.convert", title: "轉檔・抽聲軌…", group: "file", section: "輸出", icon: FileMusic, surfaces: ["menu", "palette", "simple"], simple: true, simpleLabel: "轉檔", simpleHint: "把音檔或影片換成 mp3 / wav / flac…，幾個一起選就是批次", keywords: ["convert", "transcode", "extract", "batch", "flac", "opus"], enabled: () => OK, run: () => openDialog("convert", {}) },
   { id: "file.merge", title: "合併檔案…", group: "file", section: "輸出", icon: Layers, surfaces: ["menu", "palette", "simple"], simple: true, simpleLabel: "合併檔案", simpleHint: "把幾個音檔接成一個", keywords: ["merge", "join", "concat", "append"], enabled: () => OK, run: () => openDialog("merge") },
   {
@@ -221,7 +220,7 @@ export const CORE_COMMANDS: Command[] = [
     title: "主軌自動接合",
     group: "edit",
     section: "軌道",
-    icon: Link2,
+    icon: JoinIcon,
     checked: () => {
       const id = useProject.getState().activeMediaId;
       return !!id && timelineOf(id).autoJoin;
@@ -273,7 +272,7 @@ export const CORE_COMMANDS: Command[] = [
   { id: "playback.shuttle", title: "轉盤：倒退 / 停 / 前進", group: "playback", section: "跳轉", icon: MoveHorizontal, shortcuts: ["J", "K", "L"], shortcutManual: true, surfaces: [], enabled: needsMedia, run: () => {} },
 
   // ---- 檢視 ----
-  { id: "view.snap", title: "吸附", group: "view", section: "波形", icon: Magnet, shortcuts: ["N"], checked: () => useTimeline.getState().snap, enabled: () => OK, run: () => useTimeline.getState().toggleSnap() },
+  { id: "view.snap", title: "吸附", group: "view", section: "波形", icon: SnapIcon, shortcuts: ["N"], checked: () => useTimeline.getState().snap, enabled: () => OK, run: () => useTimeline.getState().toggleSnap() },
   { id: "view.skim", title: "滑過波形就聽得到（skimming）開關", group: "view", section: "波形", icon: Volume2, shortcuts: ["Shift+S"], checked: () => useTimeline.getState().skim, enabled: () => OK, run: () => useTimeline.getState().toggleSkim() },
   { id: "view.loudness", title: "顯示響度（即時表 + 整集形狀）", group: "view", section: "波形", icon: Volume2, keywords: ["loudness", "lufs", "meter", "quiet"], checked: () => useTimeline.getState().showLoudness, enabled: () => OK, run: () => useTimeline.getState().toggleLoudness() },
   { id: "view.follow", title: "跟隨播放線：翻頁 / 置中 / 關", group: "view", section: "波形", icon: MoveHorizontal, enabled: () => OK, run: () => usePlayback.getState().cycleFollow() },
