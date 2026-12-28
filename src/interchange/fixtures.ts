@@ -1,4 +1,4 @@
-// 最後更新：2026-12-28 20:47（台北時間）
+// 最後更新：2026-12-28 20:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
 // 修改摘要：新增：測試用的假時間軸檔（照實際匯出的樣子做，內容是編的）
 // 測試用的假時間軸檔。樣子照 DaVinci Resolve 實際匯出的做（欄位、順序、淡接旁邊寫 -1 的習慣），
@@ -58,13 +58,13 @@ function f64(v: number, littleEndian: boolean): Uint8Array {
   return b;
 }
 
-/** DaVinci .drt 解開後的幾份 XML。tracks：每條軌的片段；fades：每條軌幾個淡接。 */
-export function drt(o: { fps?: number; ver?: string; tracks: FakeDrtClip[][]; fades?: number[] }): { name: string; text: string }[] {
+/** DaVinci .drt 解開後的幾份 XML。tracks：每條軌的片段；fades：每條軌的淡化，[從第幾格, 幾格長]。 */
+export function drt(o: { fps?: number; ver?: string; tracks: FakeDrtClip[][]; fades?: [number, number][][] }): { name: string; text: string }[] {
   const fps = o.fps ?? 24;
   const clip = (c: FakeDrtClip) =>
     `<Element><Sm2TiAudioClip DbId="c"><FieldsBlob>0000</FieldsBlob><Name>${c.file}</Name><Start>${c.start}</Start><Duration>${c.dur}</Duration><Flags>0</Flags>${c.in === undefined ? "<In/>" : `<In>${c.in}</In>`}<MediaRef>ref-${c.file}</MediaRef><MediaStartTime>0</MediaStartTime><MediaFilePath>/rec/第一集/${c.file}</MediaFilePath><MediaFrameRate>${hex(f64(fps, true))}0000000000000000</MediaFrameRate><MediaTimemapBA>${c.sec === null ? "0300112233445566778899aabb" : `02${hex(f64(c.sec ?? 100, false))}`}</MediaTimemapBA><MediaTrackIdx>0</MediaTrackIdx></Sm2TiAudioClip></Element>`;
-  const fade = `<Element><Sm2TiTransition DbId="t"><Name>Cross Fade 0dB</Name><Start>1</Start><Duration>4</Duration></Sm2TiTransition></Element>`;
-  const track = (t: FakeDrtClip[], i: number) => `<Element><Sm2TiTrack DbId="k${i}"><FieldsBlob>00</FieldsBlob><Sequence>s</Sequence><Items>${t.map(clip).join("")}${fade.repeat(o.fades?.[i] ?? 0)}</Items><Type>1</Type></Sm2TiTrack></Element>`;
+  const fade = ([start, dur]: [number, number]) => `<Element><Sm2TiTransition DbId="t"><Name>Cross Fade 0dB</Name><Start>${start}</Start><Duration>${dur}</Duration><AlignmentType>2</AlignmentType></Sm2TiTransition></Element>`;
+  const track = (t: FakeDrtClip[], i: number) => `<Element><Sm2TiTrack DbId="k${i}"><FieldsBlob>00</FieldsBlob><Sequence>s</Sequence><Items>${t.map(clip).join("")}${(o.fades?.[i] ?? []).map(fade).join("")}</Items><Type>1</Type></Sm2TiTrack></Element>`;
   return [
     { name: "project.xml", text: `<?xml version="1.0" encoding="UTF-8"?>\n<SM_Project DbId="p"><Name>假專案</Name></SM_Project>` },
     {

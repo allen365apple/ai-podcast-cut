@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 20:47（台北時間）
+// 最後更新：2026-12-28 20:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補匯入別的軟體的剪接的翻譯
+// 修改摘要：補匯入別的軟體的剪接的翻譯（含淡化）
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2299,7 +2299,8 @@ const en: Catalog = {
   "・另外 {n} 條軌的剪法不一樣，沒有匯入": "• {n} other track(s) are cut differently and were not imported",
   "・{n} 段沒有匯入（用的是別的檔案，或有變速）": "• {n} clip(s) not imported (another file, or retimed)",
   "・中間有 {n} 個空白，匯入後前後會接起來": "• {n} gap(s) will be closed up",
-  "・那邊加的 {n} 個交叉淡化不照搬：這裡每個接點本來就會自動淡接": "• The {n} crossfade(s) aren't copied: every join here is crossfaded automatically",
+  "・{n} 個淡化照那邊的長度帶過來（其他接點這裡會自動淡接）": "• {n} fade(s) carried over at the same length (other joins are crossfaded automatically here)",
+  "・{n} 個淡化帶不過來（旁邊的片段沒有匯入，或頭尾沒有多的聲音可以疊）": "• {n} fade(s) could not be carried over (a neighbouring clip wasn't imported, or there's no spare audio to overlap)",
   "・那邊的效果、EQ、壓縮器不會帶過來": "• Effects, EQ and compressor settings are not carried over",
   "時間軸檔（XML / DRT）": "Timeline file (XML / DRT)",
   "匯入別的軟體的剪接": "Import cuts from another editor",

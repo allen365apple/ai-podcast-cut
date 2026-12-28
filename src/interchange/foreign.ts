@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 20:47（台北時間）
+// 最後更新：2026-12-28 20:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：把 DaVinci 的 .drt 與 Final Cut Pro 7 XML 讀成同一種「別人的時間軸」
+// 修改摘要：新增：把 DaVinci 的 .drt 與 Final Cut Pro 7 XML 讀成同一種「別人的時間軸」（片段與淡化）
 // 別的剪輯軟體的時間軸，讀成同一種樣子：哪幾條軌、每條上面有哪幾段（用哪個檔的哪裡、放在哪裡）。
 // 兩種來源：
 // - Final Cut Pro 7 XML（xmeml）：公開的格式，Premiere、DaVinci 都能匯出。
@@ -30,10 +30,15 @@ export interface ForeignClip {
   warp?: boolean;
 }
 
+/** 那邊加的淡化：在時間軸的哪裡到哪裡。夾在兩段中間的是交叉淡化，只靠著一段的是淡入或淡出。 */
+export interface ForeignFade {
+  startMs: number;
+  endMs: number;
+}
+
 export interface ForeignTrack {
   clips: ForeignClip[];
-  /** 這條軌上有幾個交叉淡化。 */
-  fades: number;
+  fades: ForeignFade[];
 }
 
 export interface Foreign {
@@ -121,7 +126,11 @@ function readXmeml(root: XmlNode, fallbackName: string): Foreign {
   const tracks: ForeignTrack[] = [];
   for (const track of kids(kid(kid(seq, "media"), "audio"), "track")) {
     const items = track.kids.filter((k) => k.tag === "clipitem" || k.tag === "transitionitem");
-    const out: ForeignTrack = { clips: [], fades: items.filter((k) => k.tag === "transitionitem").length };
+    const out: ForeignTrack = { clips: [], fades: [] };
+    for (const x of items) {
+      const [a, b] = [num(x, "start"), num(x, "end")];
+      if (x.tag === "transitionitem" && a !== null && b !== null && b > a) out.fades.push({ startMs: ms(a, fps), endMs: ms(b, fps) });
+    }
     items.forEach((c, i) => {
       if (c.tag !== "clipitem") return;
       const file = kid(c, "file");
@@ -198,7 +207,8 @@ function readDrt(docs: readonly Doc[], roots: readonly (XmlNode | null)[], fallb
   const tracks: ForeignTrack[] = [];
   let fps: number | null = null;
   for (const track of all(vec, "Sm2TiTrack")) {
-    const out: ForeignTrack = { clips: [], fades: all(track, "Sm2TiTransition").length };
+    const out: ForeignTrack = { clips: [], fades: [] };
+    const fades = all(track, "Sm2TiTransition").map((x) => [num(x, "Start"), num(x, "Duration")]);
     for (const c of all(track, "Sm2TiAudioClip")) {
       const [start, dur, rate] = [num(c, "Start"), num(c, "Duration"), drtFps(val(c, "MediaFrameRate"))];
       // 從頭開始用的片段，In 是空的
@@ -212,6 +222,9 @@ function readDrt(docs: readonly Doc[], roots: readonly (XmlNode | null)[], fallb
       out.clips.push({ source: id, inMs: ms(inF, rate), outMs: ms(inF + dur, rate), startMs: ms(start, rate), ...(sec ? {} : { warp: true }) });
     }
     out.clips.sort((a, b) => a.startMs - b.startMs);
+    // 淡化的格數跟片段用同一個每秒幾格；這條軌沒有片段就沒有東西可以淡
+    const rate = fps;
+    if (rate) for (const [a, d] of fades) if (a !== null && d !== null && d > 0) out.fades.push({ startMs: ms(a, rate), endMs: ms(a + d, rate) });
     tracks.push(out);
   }
   if (!fps) throw new ForeignError(tracks.length ? E_EMPTY : E_DRT, { ver });

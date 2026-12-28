@@ -1,8 +1,8 @@
-// 最後更新：2026-12-28 20:47（台北時間）
+// 最後更新：2026-12-28 20:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
 // 修改摘要：新增：匯入別的軟體的剪接（選檔 → 對位 → 問一聲 → 換掉主軌的剪接，一筆復原）
 // 匯入別的軟體的剪接：把 DaVinci、Premiere 剪到一半的進度接過來繼續剪。
-// 只帶剪接點（哪幾段留著、順序、片段音量）。那邊的效果、EQ、壓縮器不帶：在這裡的「聲音」面板重設。
+// 只帶剪接點（哪幾段留著、順序）、淡化、XML 裡的片段音量。那邊的效果、EQ、壓縮器不帶：在這裡的「聲音」面板重設。
 import { api, errMessage } from "../api";
 import { t } from "../i18n";
 import { selectActiveMedia, useProject } from "../store/project";
@@ -46,7 +46,8 @@ export function summary(name: string, p: Placed, sourceMs: number): string {
   if (p.others) lines.push(t("・另外 {n} 條軌的剪法不一樣，沒有匯入", { n: p.others }));
   if (p.skipped) lines.push(t("・{n} 段沒有匯入（用的是別的檔案，或有變速）", { n: p.skipped }));
   if (p.gaps) lines.push(t("・中間有 {n} 個空白，匯入後前後會接起來", { n: p.gaps }));
-  if (p.fades) lines.push(t("・那邊加的 {n} 個交叉淡化不照搬：這裡每個接點本來就會自動淡接", { n: p.fades }));
+  if (p.fades) lines.push(t("・{n} 個淡化照那邊的長度帶過來（其他接點這裡會自動淡接）", { n: p.fades }));
+  if (p.lostFades) lines.push(t("・{n} 個淡化帶不過來（旁邊的片段沒有匯入，或頭尾沒有多的聲音可以疊）", { n: p.lostFades }));
   lines.push(t("・那邊的效果、EQ、壓縮器不會帶過來"));
   return lines.join("\n");
 }

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 20:47（台北時間）
+// 最後更新：2026-12-28 20:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：把別人的時間軸對到現在開著的這份錄音上，變成主軌的片段
+// 修改摘要：新增：把別人的時間軸對到這份錄音上，變成主軌的片段；淡化照那邊的長度帶過來
 // 別人的時間軸 → 這裡主軌的片段。
 //
 // 難的不是讀檔，是「對位」：對方剪的常是錄音機的原始檔（一集好幾個），這裡開的是接好的一份。
@@ -28,7 +28,10 @@ export interface Placed {
   skipped: number;
   /** 片段之間的空白（匯入後前後接起來）。 */
   gaps: number;
+  /** 照那邊的長度帶過來的淡化：兩段之間的交叉淡化、頭尾的淡入淡出。 */
   fades: number;
+  /** 帶不過來的淡化：旁邊的片段沒匯入，或片段的頭尾沒有多的聲音可以疊。 */
+  lostFades: number;
 }
 
 export const E_MISSING = "找不到「{name}」，算不出它在這份錄音的哪一段。把它放回原本的位置，或放到這份錄音旁邊，再匯入一次";
@@ -97,6 +100,8 @@ export function place(f: Foreign, target: Target, lens: Readonly<Record<string, 
   const mine = shape(main);
   const others = new Set(f.tracks.filter((t) => t.clips.length).map(shape)).size - (mine ? 1 : 0);
   const clips: Clip[] = [];
+  /** 每一段在對方時間軸上從哪到哪、前面是不是空白（淡化要靠這個找到是哪個接點）。 */
+  const there: { from: number; to: number; gap: boolean }[] = [];
   // 時間一律整數毫秒
   const total = Math.round(target.durationMs);
   let [skipped, gaps] = [0, 0];
@@ -125,8 +130,10 @@ export function place(f: Foreign, target: Target, lens: Readonly<Record<string, 
     // 來源連著的兩段（只切開、沒剪掉東西）合成一段
     if (last && !gap && last.outMs === inMs && (last.gainDb ?? 0) === gainDb && !!last.muted === !!c.off) {
       last.outMs = outMs;
+      there[there.length - 1].to = end(c);
       continue;
     }
+    there.push({ from: c.startMs, to: end(c), gap });
     clips.push({ id: newId(), mediaId: target.mediaId, inMs, outMs, startMs: 0, ...(gainDb ? { gainDb } : {}), ...(c.off ? { muted: true } : {}) });
   }
   if (!clips.length) throw new ForeignError(E_NONE);
@@ -135,5 +142,29 @@ export function place(f: Foreign, target: Target, lens: Readonly<Record<string, 
     c.startMs = at;
     at += c.outMs - c.inMs;
   }
-  return { clips, keptMs: at, others, skipped, gaps, fades: main.fades };
+  // 淡化：那邊設多長這裡就多長。交叉淡化是兩段各往外多用一點、疊在一起（那邊也是這樣做的）。
+  const near = f.frameMs / 2 + 0.5;
+  const len = (c: Clip) => c.outMs - c.inMs;
+  let fades = 0;
+  for (const fade of main.fades) {
+    const ms = fade.endMs - fade.startMs;
+    const j = there.findIndex((x, i) => i > 0 && !x.gap && x.from >= fade.startMs - near && x.from <= fade.endMs + near);
+    if (j > 0) {
+      const [a, b] = [clips[j - 1], clips[j]];
+      const half = a.muted || b.muted ? 0 : Math.floor(Math.min(ms / 2, total - a.outMs, b.inMs, len(a) / 3, len(b) / 3));
+      if (half < 1) continue;
+      a.outMs += half;
+      b.inMs -= half;
+      b.startMs -= half;
+      fades++;
+      continue;
+    }
+    const head = there.findIndex((x, i) => (i === 0 || x.gap) && Math.abs(x.from - fade.startMs) <= near);
+    const tail = there.findIndex((x, i) => (i === there.length - 1 || there[i + 1].gap) && Math.abs(x.to - fade.endMs) <= near);
+    if (head >= 0) clips[head].fadeInMs = Math.round(Math.min(ms, len(clips[head]) / 2));
+    else if (tail >= 0) clips[tail].fadeOutMs = Math.round(Math.min(ms, len(clips[tail]) / 2));
+    else continue;
+    fades++;
+  }
+  return { clips, keptMs: at, others, skipped, gaps, fades, lostFades: main.fades.length - fades };
 }

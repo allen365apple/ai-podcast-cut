@@ -1,4 +1,4 @@
-// 最後更新：2026-12-28 20:47（台北時間）
+// 最後更新：2026-12-28 20:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
 // 修改摘要：測試：別人的時間軸對到這份錄音上
 import { describe, expect, it } from "vitest";
@@ -15,11 +15,12 @@ const TARGET = made("a", "b", "c");
 const A = made("a");
 const AB = made("a", "b");
 const clip = (source: string, inF: number, outF: number, startF: number, more: Partial<ForeignClip> = {}): ForeignClip => ({ source, inMs: inF * F, outMs: outF * F, startMs: startF * F, ...more });
-const foreign = (tracks: ForeignClip[][], fades = 0): Foreign => ({
+/** fades：第一條軌上的淡化，[從第幾格, 到第幾格]。 */
+const foreign = (tracks: ForeignClip[][], fades: [number, number][] = []): Foreign => ({
   from: "xmeml",
   name: "t",
   frameMs: F,
-  tracks: tracks.map((clips, i) => ({ clips, fades: i ? 0 : fades })),
+  tracks: tracks.map((clips, i) => ({ clips, fades: i ? [] : fades.map(([a, b]) => ({ startMs: a * F, endMs: b * F })) })),
   // 檔案自己說的長度只準到一格（往下取）
   sources: [
     { id: "c", name: "REC003.WAV", durMs: 1200 * F },
@@ -86,12 +87,12 @@ describe("對到現在開的這份錄音", () => {
   });
 
   it("中間的空白接起來並算個數；片段沒照順序也照時間軸排", () => {
-    const p = place(foreign([[clip("a", 480, 720, 600), clip("a", 0, 240, 0)]], 2), A, REAL, ids());
+    const p = place(foreign([[clip("a", 480, 720, 600), clip("a", 0, 240, 0)]]), A, REAL, ids());
     expect(p.clips.map((c) => [c.inMs, c.outMs, c.startMs])).toEqual([
       [0, 10_000, 0],
       [20_000, 30_000, 10_000],
     ]);
-    expect([p.gaps, p.fades, p.skipped, p.others]).toEqual([1, 2, 0, 0]);
+    expect([p.gaps, p.fades, p.lostFades, p.skipped, p.others]).toEqual([1, 0, 0, 0, 0]);
   });
 
   it("好幾條軌：剪法一樣的當同一份（音量不同不算），不一樣的算個數", () => {
@@ -151,6 +152,51 @@ describe("對到現在開的這份錄音", () => {
   });
 });
 
+describe("淡化照那邊的長度帶過來", () => {
+  const two = [clip("a", 240, 480, 0), clip("a", 600, 840, 240)];
+
+  it("兩段之間的交叉淡化：兩段各往外多用一半、疊在一起，整條長度不變", () => {
+    const p = place(foreign([two], [[234, 246]]), A, REAL, ids());
+    expect(p.clips.map((c) => [c.inMs, c.outMs, c.startMs])).toEqual([
+      [10_000, 20_250, 0],
+      [24_750, 35_000, 9_750],
+    ]);
+    // 第一段的結尾超過第二段的開頭 500 毫秒 = 淡化的長度
+    expect(p.clips[0].startMs + p.clips[0].outMs - p.clips[0].inMs - p.clips[1].startMs).toBe(500);
+    expect([p.keptMs, p.fades, p.lostFades]).toEqual([20_000, 1, 0]);
+  });
+
+  it("頭尾的淡入、淡出變成片段自己的淡化", () => {
+    const p = place(foreign([two], [[0, 24], [456, 480]]), A, REAL, ids());
+    expect(p.clips.map((c) => [c.fadeInMs, c.fadeOutMs, c.startMs])).toEqual([
+      [1000, undefined, 0],
+      [undefined, 1000, 10_000],
+    ]);
+    expect([p.fades, p.lostFades]).toEqual([2, 0]);
+  });
+
+  it("疊不了的不硬疊：沒有多的聲音、片段太短、其中一段是關掉的、接點已經合起來、旁邊是空白", () => {
+    // 第二段從檔頭開始，前面沒有聲音可以用
+    expect(place(foreign([[clip("b", 240, 480, 0), clip("a", 0, 240, 240)]], [[238, 242]]), AB, REAL, ids()).lostFades).toBe(1);
+    // 最多用到片段的三分之一
+    const short = place(foreign([[clip("a", 240, 480, 0), clip("a", 600, 606, 240)]], [[216, 264]]), A, REAL, ids());
+    expect(short.clips.map((c) => [c.inMs, c.outMs, c.startMs])).toEqual([
+      [10_000, 20_083, 0],
+      [24_917, 25_250, 9_917],
+    ]);
+    expect(place(foreign([[two[0], { ...two[1], off: true }]], [[238, 242]]), A, REAL, ids()).lostFades).toBe(1);
+    // 只切開沒剪掉的兩段合成一段了，中間的淡化沒有意義
+    const merged = place(foreign([[clip("a", 0, 240, 0), clip("a", 240, 480, 240)]], [[238, 242]]), A, REAL, ids());
+    expect([merged.clips.length, merged.fades, merged.lostFades]).toEqual([1, 0, 1]);
+    // 空白旁邊的是淡出和淡入，不是交叉淡化
+    const gap = place(foreign([[two[0], clip("a", 600, 840, 300)]], [[228, 240], [300, 312]]), A, REAL, ids());
+    expect(gap.clips.map((c) => [c.inMs, c.outMs, c.startMs, c.fadeInMs, c.fadeOutMs])).toEqual([
+      [10_000, 20_000, 0, undefined, 500],
+      [25_000, 35_000, 10_000, 500, undefined],
+    ]);
+  });
+});
+
 describe("從檔案一路到片段", () => {
   const files = { "REC001.WAV": 2400, "REC002.WAV": 2400, "REC003.WAV": 1200 };
   const lens = (f: Foreign) => Object.fromEntries(sourcesToMeasure(f, TARGET).map((s, i) => [s.id, [REAL.a, REAL.b, REAL.c][i]]));
@@ -165,13 +211,14 @@ describe("從檔案一路到片段", () => {
         }),
       },
     ]);
-    const d = readForeign(drt({ tracks: [[{ file: "REC001.WAV", start: 0, dur: 240, in: 240 }, { file: "REC001.WAV", start: 240, dur: 1800, in: 600 }, { file: "REC002.WAV", start: 2040, dur: 2400 }, { file: "REC003.WAV", start: 4440, dur: 1200 }]], fades: [1] }));
+    const d = readForeign(drt({ tracks: [[{ file: "REC001.WAV", start: 0, dur: 240, in: 240 }, { file: "REC001.WAV", start: 240, dur: 1800, in: 600 }, { file: "REC002.WAV", start: 2040, dur: 2400 }, { file: "REC003.WAV", start: 4440, dur: 1200 }]], fades: [[[238, 4]]] }));
     const [a, b] = [place(x, TARGET, lens(x), ids()), place(d, TARGET, lens(d), ids())];
     expect(a).toEqual(b);
+    // 4 格的交叉淡化：兩段各往外多用 2 格（83 毫秒），疊在一起
     expect(a.clips.map((c) => [c.inMs, c.outMs, c.startMs])).toEqual([
-      [10_000, 20_000, 0],
-      [25_000, 250_095, 10_000],
+      [10_000, 20_083, 0],
+      [24_917, 250_095, 9_917],
     ]);
-    expect([a.fades, a.gaps, a.skipped, a.others]).toEqual([1, 0, 0, 0]);
+    expect([a.keptMs, a.fades, a.lostFades, a.gaps, a.skipped, a.others]).toEqual([235_095, 1, 0, 0, 0, 0]);
   });
 });

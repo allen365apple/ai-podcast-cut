@@ -1,4 +1,4 @@
-// 最後更新：2026-12-28 20:47（台北時間）
+// 最後更新：2026-12-28 20:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
 // 修改摘要：測試：兩種時間軸檔讀出來的樣子
 import { describe, expect, it } from "vitest";
@@ -10,6 +10,8 @@ const FILES = { "REC001.WAV": 1000, "REC002.WAV": 800 };
 const read = (text: string) => readForeign([{ name: "t.xml", text }], "備用名");
 /** 每一段：[用到來源的第幾格到第幾格, 放在時間軸第幾格]，換回格數好讀。 */
 const frames = (f: Foreign, track = 0) => f.tracks[track].clips.map((c) => [Math.round(c.inMs / f.frameMs), Math.round(c.outMs / f.frameMs), Math.round(c.startMs / f.frameMs)]);
+/** 每條軌的淡化：[從第幾格, 到第幾格]。 */
+const fadesOf = (f: Foreign) => f.tracks.map((t) => t.fades.map((x) => [Math.round(x.startMs / f.frameMs), Math.round(x.endMs / f.frameMs)]));
 const fail = (fn: () => unknown) => {
   try {
     fn();
@@ -49,7 +51,7 @@ describe("Final Cut Pro 7 XML", () => {
     const f = read(xmeml({ files: FILES, tracks: [withFades, plain] }));
     expect(frames(f, 0)).toEqual([[100, 148, 0], [200, 272, 48], [400, 480, 120]]);
     expect(frames(f, 0)).toEqual(frames(f, 1));
-    expect(f.tracks.map((t) => t.fades)).toEqual([2, 0]);
+    expect(fadesOf(f)).toEqual([[[46, 50], [118, 122]], []]);
   });
 
   it("照規格寫的（片段一路算到淡接結束）也得到同一個接點", () => {
@@ -110,12 +112,12 @@ describe("DaVinci .drt", () => {
     { file: "REC002.WAV", start: 48, dur: 72 },
   ];
 
-  it("讀出每條軌的片段；In 是空的就是從頭；淡接只算個數", () => {
-    const f = readForeign(drt({ tracks: [two, two], fades: [1, 0] }), "我的時間軸");
+  it("讀出每條軌的片段和淡化；In 是空的就是從頭", () => {
+    const f = readForeign(drt({ tracks: [two, two], fades: [[[46, 4]], []] }), "我的時間軸");
     expect([f.from, f.name, f.frameMs]).toEqual(["drt", "我的時間軸", F]);
     expect(frames(f, 0)).toEqual([[100, 148, 0], [0, 72, 48]]);
     expect(frames(f, 1)).toEqual(frames(f, 0));
-    expect(f.tracks.map((t) => t.fades)).toEqual([1, 0]);
+    expect(fadesOf(f)).toEqual([[[46, 50]], []]);
     expect(f.sources).toEqual([
       { id: "ref-REC001.WAV", name: "REC001.WAV", path: "/rec/第一集/REC001.WAV", durMs: 41500 },
       { id: "ref-REC002.WAV", name: "REC002.WAV", path: "/rec/第一集/REC002.WAV", durMs: 100000 },
