@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 03:13（台北時間）
+// 最後更新：2026-12-29 05:27（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：useWebLink 多記一件事：最後接手的是剪輯台還是上架台
+// 修改摘要：useWebLink 多記一件事：正在換新版
 import { create } from "zustand";
 
 declare global {
@@ -28,6 +28,8 @@ interface WebLink {
   boots: number;
   /** 最後打開的另一頁是哪一種（它會接手後端）。沒有別頁就是 null。 */
   taker: Role | null;
+  /** 正在換新版：主程式會關掉重開，等它回來這一頁就重新整理。 */
+  updating: boolean;
 }
 
-export const useWebLink = create<WebLink>(() => ({ state: "ok", updated: false, boots: 0, taker: null }));
+export const useWebLink = create<WebLink>(() => ({ state: "ok", updated: false, boots: 0, taker: null, updating: false }));

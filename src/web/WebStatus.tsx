@@ -1,8 +1,8 @@
-// 最後更新：2026-12-29 03:20（台北時間）
+// 最後更新：2026-12-29 05:27（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：另一頁接手時分清楚是上架台還是剪輯台；接回來之前先請對方存好
+// 修改摘要：換新版時顯示「正在換上新版」；程式沒開的說明不再寫死程式名稱
 import { useEffect, useState } from "react";
-import { MonitorOff, PlugZap, Send } from "lucide-react";
+import { Download, MonitorOff, PlugZap, Send } from "lucide-react";
 import { useT } from "../i18n";
 import { useJobs } from "../store/jobs";
 import { toast, useUi as useToasts } from "../ui";
@@ -16,7 +16,7 @@ const UPDATE_TOAST_MS = 10 * 60 * 1000;
 /** 後端沒開、另一個分頁接手、介面有新版 —— 這三件事只有瀏覽器版會發生。 */
 export default function WebStatus() {
   const t = useT();
-  const { state, updated, taker } = useWebLink();
+  const { state, updated, taker, updating } = useWebLink();
   const [asking, setAsking] = useState(false);
   const publish = isPublishPage();
   /** 剪輯台接回去了：上架台這一頁的事做完了。 */
@@ -74,10 +74,19 @@ export default function WebStatus() {
       </Modal>
     );
   }
+  // 換版時主程式會關掉一下，那不是「沒有在執行」
+  if (updating)
+    return (
+      <Modal onClose={() => {}} dismissOnBackdrop={false} size="sm" zClass="z-[120]" icon={Download} title={t("正在換上新版")}>
+        <p className="text-sm text-fg/70" data-testid="web-updating">
+          {t("大約一分鐘。換好之後這一頁會自己接回來，請先不要關掉。")}
+        </p>
+      </Modal>
+    );
   if (state === "offline")
     return (
       <Modal onClose={() => {}} dismissOnBackdrop={false} size="sm" zClass="z-[120]" icon={PlugZap} title={t("剪輯程式沒有在執行")}>
-        <p className="text-sm text-fg/70">{t("重新打開「AI Podcast Cut 網頁版」，這一頁就會自動接回來。請先不要關掉這個分頁。")}</p>
+        <p className="text-sm text-fg/70">{t("重新打開剪輯台的程式，這一頁就會自動接回來。請先不要關掉這個分頁。")}</p>
       </Modal>
     );
   return null;

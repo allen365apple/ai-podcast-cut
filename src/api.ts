@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 04:16（台北時間）
+// 最後更新：2026-12-29 05:27（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：讀共用詞表與規則包、去 GitHub 抓最新的兩個指令
+// 修改摘要：新增：檢查更新、換上新版的兩個指令
 import { invoke } from "@tauri-apps/api/core";
 import type { Heard } from "./sound/spec";
 import type { RenderFxRegion, RenderRangeFx } from "./analysis/fx/regions";
@@ -476,6 +476,13 @@ export function errKind(e: unknown): string | null {
 
 export type TeamSync = "none" | "same" | "updated" | "failed";
 
+/** current = 手上這一版（null = 這一版不檢查更新）；newer = GitHub 上有比它新的。 */
+export interface UpdateStatus {
+  current: string | null;
+  latest: string | null;
+  newer: boolean;
+}
+
 export const api = {
   showMainWindow: () => invoke<void>("show_main_window"),
   clientLog: (msg: string) => invoke<void>("client_log", { msg }),
@@ -554,6 +561,10 @@ export const api = {
   teamRead: () => invoke<{ glossary: string | null; pack: string | null }>("team_read"),
   /** 去 GitHub 抓最新的共用詞表與規則包；updated = 換了新的一份。 */
   teamSync: () => invoke<{ glossary: TeamSync; pack: TeamSync }>("team_sync"),
+  /** 有沒有比手上更新的一版（發給夥伴的版本才會真的去問）。 */
+  updateCheck: () => invoke<UpdateStatus>("update_check"),
+  /** 換上最新的一版：主程式會關掉再打開。 */
+  updateApply: () => invoke<void>("update_apply"),
   openPath: (path: string) => invoke<void>("open_path", { path }),
   openExternal: (url: string) => invoke<void>("open_external", { url }),
   claudeDetect: () => invoke<ClaudeStatus>("claude_detect"),

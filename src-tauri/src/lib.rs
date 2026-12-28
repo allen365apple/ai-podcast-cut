@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 04:14（台北時間）
+// 最後更新：2026-12-29 05:27（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：團隊共用的詞表與規則包從 GitHub 抓最新的：註冊兩個指令
+// 修改摘要：註冊更新檢查的兩個指令；Windows 也把使用者資料夾的 .local\bin 加進 PATH；更新完重開不多開分頁
 mod agent;
 mod agy;
 mod ai_setup;
@@ -30,6 +30,7 @@ mod spectrum;
 mod stems;
 mod store;
 mod team;
+mod update;
 mod timeline;
 mod web;
 mod web_dialog;
@@ -39,11 +40,11 @@ use tauri::Manager;
 use commands::AppState;
 
 /// 從 Dock / Finder 開的 App 只有系統預設的 PATH，找不到 Homebrew 的 ffmpeg、python 與 claude。
-#[cfg(target_os = "macos")]
+/// Windows 上各家 AI 的官方安裝程式也把東西放在使用者資料夾的 `.local\bin`，不一定有加進 PATH。
 fn extend_path() {
-    let cur = std::env::var("PATH").unwrap_or_default();
+    let cur = std::env::var_os("PATH").unwrap_or_default();
     let mut dirs: Vec<std::path::PathBuf> = std::env::split_paths(&cur).collect();
-    let mut extra = vec!["/opt/homebrew/bin".into(), "/usr/local/bin".into()];
+    let mut extra: Vec<std::path::PathBuf> = if cfg!(target_os = "macos") { vec!["/opt/homebrew/bin".into(), "/usr/local/bin".into()] } else { Vec::new() };
     if let Some(h) = proc::home_dir() {
         extra.push(h.join(".local/bin"));
     }
@@ -57,7 +58,6 @@ fn extend_path() {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    #[cfg(target_os = "macos")]
     extend_path();
     let web_mode = web::enabled();
     if web_mode && web::handoff() {
@@ -100,7 +100,10 @@ pub fn run() {
                 let port = web::start(&handle)?;
                 eprintln!("[web] http://localhost:{port}/");
                 let _ = port_slot.set(port);
-                web::open_page(port);
+                // 更新完重開的那一次不開新分頁：原本那一頁會自己接回來
+                if std::env::var_os("AICUT_UPDATE").is_none() {
+                    web::open_page(port);
+                }
                 return Ok(());
             }
             // 保險絲：視窗以 visible:false 啟動，正常由前端骨架屏呼叫 show_main_window；
@@ -122,6 +125,8 @@ pub fn run() {
             commands::paths_exist,
             commands::team_read,
             commands::team_sync,
+            commands::update_check,
+            commands::update_apply,
             commands::settings_get,
             commands::settings_set,
             commands::app_paths,
