@@ -1,6 +1,6 @@
-# 最後更新：2026-12-29 05:36（台北時間）
+# 最後更新：2026-12-29 06:39（台北時間）
 # 誰幫忙的：Claude Code（Claude Fable 5.2）
-# 修改摘要：新增：自動編出發給夥伴的 Mac（Apple 晶片、Intel）與 Windows 版
+# 修改摘要：Windows 試裝那一步的指令改成只有英數字（PowerShell 5.1 讀到中文會解析失敗）
 name: partner-release
 
 # 發給夥伴的瀏覽器版。跟原本的 release.yml（桌面版安裝檔，v 開頭的標籤）分開。
@@ -178,7 +178,11 @@ jobs:
           Copy-Item src-tauri/resources/ffmpeg/* dist-partner/pkg/resources/ffmpeg/
           Compress-Archive -Path dist-partner/pkg/* -DestinationPath dist-partner/cut-windows-x64.zip
 
-      # 用 Windows 內建的 PowerShell 5.1、跟夥伴一樣貼一行指令的方式裝起來
+      # 用 Windows 內建的 PowerShell 5.1、跟夥伴一樣貼一行指令的方式裝起來。
+      # 這一步的指令只能有英數字：PowerShell 5.1 讀沒有 BOM 的檔案會把中文拆成亂碼，有些還會被當成引號。
+      # 後半段模擬從剪輯台裡按「更新」：另外開一個 PowerShell，站在安裝資料夾裡，帶著程式會給的那幾個變數；
+      # 要能關掉正在跑的那一份、搬得動資料夾、換上新的、再打開。
+      # 等安裝程式結束不用 -Wait：它會連安裝程式開起來的剪輯台一起等，永遠等不完。
       - name: 裝起來試一次
         shell: powershell
         run: |
@@ -195,7 +199,7 @@ jobs:
           $env:AICUT_NO_OPEN = '1'
           irm http://127.0.0.1:8765/install.ps1 | iex
           $exe = Join-Path $env:AICUT_INSTALL_DIR 'ai-podcast-cut.exe'
-          if (-not (Test-Path $exe)) { throw '沒有裝進去' }
+          if (-not (Test-Path $exe)) { throw 'not installed' }
           & (Join-Path $env:AICUT_INSTALL_DIR 'resources\ffmpeg\ffmpeg.exe') -hide_banner -version | Select-Object -First 1
           $env:AICUT_WEB_PORT = '5760'
           $env:AICUT_WEB_NO_OPEN = '1'
@@ -205,27 +209,25 @@ jobs:
           foreach ($i in 1..30) {
             try { $r = Invoke-WebRequest -UseBasicParsing http://localhost:5760/api/ping; if ($r.StatusCode -eq 200) { $ok = $true; break } } catch { Start-Sleep 1 }
           }
-          if (-not $ok) { Get-Content $log -ErrorAction SilentlyContinue; throw '主程式沒有開起來' }
+          if (-not $ok) { Get-Content $log -ErrorAction SilentlyContinue; throw 'the app did not start' }
           $page = (Invoke-WebRequest -UseBasicParsing http://localhost:5760/).Content
-          if ($page -notmatch 'assets/index-') { throw '頁面沒有出來' }
-          # 模擬從剪輯台裡按「更新」：另外開一個 PowerShell，站在安裝資料夾裡，帶著程式會給的那幾個變數。
-          # 要能關掉正在跑的那一份、搬得動資料夾、換上新的、再打開。
+          if ($page -notmatch 'assets/index-') { throw 'the page was not served' }
+          # in-app update
           $old = (Get-Process -Name 'ai-podcast-cut' | Where-Object { $_.Path -eq $exe } | Select-Object -First 1).Id
           Remove-Item Env:AICUT_NO_OPEN
           $env:AICUT_UPDATE = '1'
           $env:AICUT_APP_PID = "$old"
-          # 不用 -Wait：它會連安裝程式開起來的剪輯台一起等，永遠等不完
           $ps = Start-Process powershell -WorkingDirectory $env:AICUT_INSTALL_DIR -PassThru -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'irm http://127.0.0.1:8765/install.ps1 | iex'
-          if (-not $ps.WaitForExit(180000)) { throw '安裝程式跑了三分鐘還沒結束' }
-          if (Get-Process -Id $old -ErrorAction SilentlyContinue) { throw '更新時沒有關掉正在跑的那一份' }
+          if (-not $ps.WaitForExit(180000)) { throw 'the installer did not finish in 3 minutes' }
+          if (Get-Process -Id $old -ErrorAction SilentlyContinue) { throw 'the running copy was not stopped' }
           $ok = $false
           foreach ($i in 1..30) {
             try { $r = Invoke-WebRequest -UseBasicParsing http://localhost:5760/api/ping; if ($r.StatusCode -eq 200) { $ok = $true; break } } catch { Start-Sleep 1 }
           }
-          if (-not $ok) { throw '更新之後主程式沒有再開起來' }
+          if (-not $ok) { throw 'the app did not come back after the update' }
           $new = (Get-Process -Name 'ai-podcast-cut' | Where-Object { $_.Path -eq $exe } | Select-Object -First 1).Id
           Write-Host "before $old, after $new"
-          if (-not $new -or $new -eq $old) { throw '更新之後跑的還是原本那一份' }
+          if (-not $new -or $new -eq $old) { throw 'still the old process after the update' }
           Get-Content $log -ErrorAction SilentlyContinue
 
       - uses: actions/upload-artifact@v4

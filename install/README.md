@@ -1,5 +1,5 @@
 <!--
-最後更新：2026-12-29 06:25（台北時間）
+最後更新：2026-12-29 06:40（台北時間）
 誰幫忙的：Claude Code（Claude Fable 5.2）
 修改摘要：補上不能放註解的檔案的修改紀錄（Windows 內建的 ffmpeg 換成還下載得到的版本）
 -->
@@ -51,6 +51,6 @@ irm https://github.com/allen365apple/ai-podcast-cut/releases/latest/download/ins
 
 這兩個檔不能放中文註解，修改紀錄記在這裡。
 
-- 最後更新：2026-12-29 06:25（台北時間）
+- 最後更新：2026-12-29 06:40（台北時間）
 - 誰幫忙的：Claude Code（Claude Fable 5.2）
-- 修改摘要：Windows 內建的 ffmpeg 從 n8.1.2（下載連結已失效）換成 n8.1.3，來源改用 BtbN 會長期保留的月底版本
+- 修改摘要：Windows 內建的 ffmpeg 從 n8.1.2（下載連結已失效）換成 n8.1.3，來源改用 BtbN 會長期保留的月底版本；授權寫成它實際的 LGPL v3，授權全文跟著執行檔一起放
