@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 17:58（台北時間）
+// 最後更新：2026-12-29 06:29（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：視窗或面板變寬變窄時重量列高，逐字稿不會空一塊
+// 修改摘要：捲到某一列時可以指定一律對準列裡面的那個東西（exact）
 // windowFor 的 React 外殼：量視窗、量列高、跟著捲動更新。
 //
 // 列高用 key（不是索引）記，篩選讓清單重排時量過的高度才不會錯位。
@@ -24,8 +24,9 @@ export interface Virtual {
    * block="page" 翻頁：放到上面五分之一的地方，前面留幾句，後面還有大半頁可以讀。
    *
    * inner：那一列比畫面還高的時候，改成對準列裡面的這個東西，不然它可能還在畫面外。
+   * exact：不管列高，一律對準 inner（逐字稿跟著播放走：要留在中段的是正在唸的那一句，不是整段）。
    */
-  scrollToKey: (key: string, opts?: { block?: "nearest" | "center" | "page"; inner?: string }) => void;
+  scrollToKey: (key: string, opts?: { block?: "nearest" | "center" | "page"; inner?: string; exact?: boolean }) => void;
 }
 
 /** 換了排法、列高全變的時候，讓某一列裡的某個東西留在離容器上緣 y 的地方。 */
@@ -132,20 +133,20 @@ export function useVirtual(keys: string[], estimate: number, overscan = 6, hold:
     const off = topOf(row.querySelector(hold.inner) ?? row) - topOf(box) - hold.y;
     if (Math.abs(off) > 1) box.scrollTop += off;
   });
-  const aimAt = useCallback((key: string, part: number, inner?: string) => {
+  const aimAt = useCallback((key: string, part: number, inner?: string, exact = false) => {
     const box = scrollRef.current;
     const row = els.current.get(key);
     if (!box || !row) return false;
-    const el = (inner && row.offsetHeight > box.clientHeight && row.querySelector<HTMLElement>(inner)) || row;
+    const el = (inner && (exact || row.offsetHeight > box.clientHeight) && row.querySelector<HTMLElement>(inner)) || row;
     const off = el.getBoundingClientRect().top - box.getBoundingClientRect().top - (box.clientHeight - el.offsetHeight) / part;
     if (Math.abs(off) > 1) box.scrollTop += off;
     return true;
   }, []);
-  const settle = useCallback((key: string, part: number, inner?: string) => {
+  const settle = useCallback((key: string, part: number, inner?: string, exact = false) => {
     cancelAnimationFrame(aim.current);
     let left = 6;
     const step = () => {
-      aimAt(key, part, inner);
+      aimAt(key, part, inner, exact);
       if (--left > 0) aim.current = requestAnimationFrame(step);
     };
     aim.current = requestAnimationFrame(step);
@@ -153,7 +154,7 @@ export function useVirtual(keys: string[], estimate: number, overscan = 6, hold:
   useEffect(() => () => cancelAnimationFrame(aim.current), []);
 
   const scrollToKey = useCallback(
-    (key: string, opts?: { block?: "nearest" | "center" | "page"; inner?: string }) => {
+    (key: string, opts?: { block?: "nearest" | "center" | "page"; inner?: string; exact?: boolean }) => {
       const el = scrollRef.current;
       if (!el) return;
       const idx = keys.indexOf(key);
@@ -165,8 +166,8 @@ export function useVirtual(keys: string[], estimate: number, overscan = 6, hold:
       if (opts?.block === "center" || opts?.block === "page") {
         const part = opts.block === "page" ? 5 : 2;
         // 已經在畫面附近就照它真正的位置走；用估的會先跳錯地方再修回來，看起來閃一下
-        if (!aimAt(key, part, opts.inner)) el.scrollTop = Math.max(0, top - (el.clientHeight - height) / part);
-        settle(key, part, opts.inner);
+        if (!aimAt(key, part, opts.inner, opts.exact)) el.scrollTop = Math.max(0, top - (el.clientHeight - height) / part);
+        settle(key, part, opts.inner, opts.exact);
         return;
       }
       // 已經看得到就不要動（鍵盤連按時清單一直跳很難用）

@@ -1,17 +1,15 @@
-// 最後更新：2026-12-28 17:17（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：逐字稿可以調字的大小，多了一句一行和只亮現在這句
+// 最後更新：2026-12-29 06:29（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：正在播的句子維持在中段；回去的鈕在暫停時捲走也出現
 import { useEffect, useRef, useState } from "react";
 import { usePlayback } from "../store/playback";
-import { catchUp, followMove, FREE, grab, type Hold, type Seen } from "./follow";
+import { catchUp, followMove, FREE, grab, seenOf, type Hold, type Seen } from "./follow";
 import { onScrollbar } from "./useWordDrag";
 
 function seenIn(box: HTMLElement | null, key: string): Seen {
   const row = box?.querySelector(`[data-sid="${key}"]`)?.getBoundingClientRect();
   if (!box || !row) return "out";
-  const b = box.getBoundingClientRect();
-  if (row.bottom <= b.top || row.top >= b.bottom) return "out";
-  return row.top >= b.top && row.bottom <= b.bottom ? "full" : "part";
+  return seenOf(row, box.getBoundingClientRect());
 }
 
 /** 點完字之後多久內畫面不動：夠按下連點的第二下。 */
@@ -24,12 +22,15 @@ const QUIET_MS = 500;
  * 拖著選字會自動捲、篩選會把位置夾回來，那些都不是他要離開。
  *
  * 播放中才會放手；停下來畫面本來就不會自己動，所以一停、一播都重新開始。
+ *
+ * 放手之後怎麼回來：正在播的那句還看得到，手停一下就自己接回去；
+ * 捲到看不到的地方就留在那裡，右下角出現「回到正在播的地方」（暫停時捲走也有）。
  */
 export function useFollow(
   v: {
     scrollRef: React.RefObject<HTMLElement>;
     /** 把某一句所在的段落捲進來。 */
-    scrollTo: (key: string, opts: { block: "center" | "page" }) => void;
+    scrollTo: (key: string, opts: { block: "center" | "page"; exact?: boolean }) => void;
   },
   active: string | null,
   opts: {
@@ -50,10 +51,36 @@ export function useFollow(
   const last = useRef({ key: null as string | null, playing, jumps });
   const quietAt = useRef(-Infinity);
   const [away, setAway] = useState(false);
+  /** 現在這一句不在畫面裡（不管有沒有在播）。 */
+  const [lost, setLost] = useState(false);
   const set = (h: Hold) => {
     hold.current = h;
     setAway(h.on);
   };
+  const nowKeyRef = useRef(opts.nowKey);
+  nowKeyRef.current = opts.nowKey;
+  // 每次重畫（播到下一句、捲動時清單換了一批列）都看一次；捲動但清單沒換的時候靠下面的捲動事件
+  const look = useRef(() => {
+    const key = nowKeyRef.current();
+    setLost(!!key && seenIn(v.scrollRef.current, key) === "out");
+  }).current;
+  useEffect(look);
+  useEffect(() => {
+    const el = v.scrollRef.current;
+    if (!el) return;
+    let raf = 0;
+    const onScroll = () => {
+      raf ||= requestAnimationFrame(() => {
+        raf = 0;
+        look();
+      });
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+      cancelAnimationFrame(raf);
+    };
+  }, [v.scrollRef, look]);
 
   useEffect(() => {
     const was = last.current;
@@ -79,7 +106,8 @@ export function useFollow(
     }
     if (hold.current.on) set(catchUp(hold.current, seen, performance.now()));
     const move = hold.current.on ? "none" : followMove(mode, seen, jumped);
-    if (move !== "none") v.scrollTo(key, { block: move });
+    // 翻頁時對準正在唸的那一句：一段很長的時候，留在中段的要是這一句，不是整段的開頭
+    if (move !== "none") v.scrollTo(key, { block: move, exact: move === "page" });
   });
 
   const take = (how: "scroll" | "pick") => {
@@ -97,12 +125,12 @@ export function useFollow(
     return () => window.removeEventListener("keydown", onKey);
   }, [v.scrollRef]);
   return {
-    /** 畫面停在別處、聲音還在走：給一個回去的按鈕。 */
-    away: away && playing && mode !== "off",
+    /** 畫面停在別處：聲音還在走而他把畫面拿去用了，或現在這一句根本不在畫面裡（暫停時捲走也算）。給一個回去的按鈕。 */
+    away: (away && playing && mode !== "off") || lost,
     back: () => {
       set(FREE);
       const key = opts.nowKey();
-      if (key) v.scrollTo(key, { block: "center" });
+      if (key) v.scrollTo(key, { block: "center", exact: true });
     },
     /** 掛在捲動容器上。 */
     on: {

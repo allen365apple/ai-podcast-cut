@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 04:44（台北時間）
+// 最後更新：2026-12-29 06:29（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：搜尋跳到的那一筆一定捲進畫面，沒開「跟著播放走」也一樣
+// 修改摘要：回到正在播的地方那顆鈕做顯眼，暫停時捲走也有；跟著播放走時對準正在唸的那一句
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LocateFixed, Play } from "lucide-react";
 import type { Cut } from "../analysis/cuts";
@@ -161,7 +161,7 @@ export default function TranscriptEditor({
 
   const { scrollToKey } = v;
   const scrollToSentence = useCallback(
-    (key: string, opts: { block: "center" | "page" }) => scrollToKey(look + (paraOf.get(key) ?? key), { ...opts, inner: `[data-sid="${key}"]` }),
+    (key: string, opts: { block: "center" | "page"; exact?: boolean }) => scrollToKey(look + (paraOf.get(key) ?? key), { ...opts, inner: `[data-sid="${key}"]` }),
     [scrollToKey, paraOf, look],
   );
   // 停頓的時候沒有正在唸的字：回到剛唸完的那一句
@@ -348,8 +348,17 @@ export default function TranscriptEditor({
       <div style={{ height: v.padBottom }} />
       {follow.away && (
         // 晚一點才淡入：點一個字的時候也會放手一瞬間，不要閃一下
-        <div className="sticky bottom-0 z-10 flex h-0 items-end justify-end [animation:modal-backdrop-in_.14s_.25s_both]">
-          <IconButton icon={LocateFixed} label={t("回到正在播的地方")} onClick={follow.back} className="border border-fg/10 bg-elevated shadow-e2" data-testid="follow-back" />
+        <div className="sticky bottom-1 z-10 flex h-0 items-end justify-end [animation:modal-backdrop-in_.14s_.25s_both]">
+          <IconButton
+            icon={LocateFixed}
+            iconSize={18}
+            box="h-9 w-9"
+            label={t("回到正在播的地方")}
+            onMouseDown={keepFocus}
+            onClick={follow.back}
+            className="!rounded-full !bg-accent !text-on-accent shadow-e2 hover:brightness-110"
+            data-testid="follow-back"
+          />
         </div>
       )}
     </div>
