@@ -1,7 +1,7 @@
 <!--
-最後更新：2026-12-28 11:44（台北時間）
+最後更新：2026-12-28 13:30（台北時間）
 誰幫忙的：Claude Code（Claude Opus 5.6）
-修改摘要：逐字稿的操作改成跟編輯文件一樣
+修改摘要：加上剪接處可以早一點、晚一點
 -->
 # 架構
 
@@ -11,7 +11,7 @@
 │   shell/   Toolbar · Sidebar(媒體+工作) · MainArea · StatusBar                  │
 │   timeline/ wavesurfer 7.12.11 + Regions/Timeline/Hover（peaks 由 Rust 預算）    │
 │             選取工具 / 候選拉邊界 / 效果 region / 右鍵選單 / SelectionBar         │
-│   transcript/ 段落（像編輯文件：拖選、Delete；剪掉的收成 ⋯，點開聽／放回來）      │
+│   transcript/ 段落（像編輯文件：拖選、Delete；剪掉的收成 ⋯，點開聽／微調／放回來） │
 │   decisions/ 候選面板（篩選 / 批次 / 激進度 / 預聽）                             │
 │   assistant/ Claude 聊天（工具呼叫列）+ tools.ts（MCP 工具目錄與 handler）        │
 │   analysis/  純函式：normalize → rules → llm(judge) → edl → loudness → effects │
