@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 18:22（台北時間）
+// 最後更新：2026-12-29 07:52（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：在時間軸上點一下也會關掉選單（改聽 pointerdown）
+// 修改摘要：選單半透明、淡入，項目的亮起來那一塊內縮成圓角
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { Check, ChevronRight } from "lucide-react";
@@ -314,14 +314,14 @@ function Panel({ items, onClose, anchor, level = 0, onCloseSub, autoFocus = fals
         aria-activedescendant={hi >= 0 ? `menu-${level}-${hi}` : undefined}
         tabIndex={-1}
         onKeyDown={onKeyDown}
-        className={`fixed z-50 ${minWidthClass} py-1 rounded-md bg-elevated border border-fg/10 shadow-e3 text-[13px] select-none outline-none`}
+        className={`glass fade-in fixed z-50 ${minWidthClass} p-1 rounded-md border border-fg/10 shadow-e3 text-[13px] select-none outline-none`}
         style={{ left: pos.left, top: pos.top }}
         onContextMenu={(e) => e.preventDefault()}
         onMouseLeave={clearHover}
       >
         {items.map((it, i) =>
           it.separator ? (
-            <div key={i} className="my-1 h-px bg-fg/10" />
+            <div key={i} className="mx-2 my-1 h-px bg-fg/10" />
           ) : (
             <button
               key={i}
@@ -348,7 +348,7 @@ function Panel({ items, onClose, anchor, level = 0, onCloseSub, autoFocus = fals
                 }
               }}
               onClick={() => activate(i)}
-              className={`w-full flex items-center gap-2 px-3 h-7 text-left disabled:opacity-40 disabled:cursor-default ${
+              className={`w-full flex items-center gap-2 px-2.5 h-7 rounded text-left disabled:opacity-40 disabled:cursor-default ${
                 it.danger ? "text-danger hover:bg-danger/12" : "text-fg/85 hover:bg-fg/10"
               } ${it.muted ? "opacity-45" : ""} ${hi === i && !it.disabled ? (it.danger ? "bg-danger/12" : "bg-fg/10") : ""}`}
             >

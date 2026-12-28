@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 00:13（台北時間）
+// 最後更新：2026-12-29 07:52（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：註解跟上：照章節切開換掉的那份分析，復原拿得回來
+// 修改摘要：「接上 AI」「分析章節」改成描邊：粉紅實心只留給輸出
 import { Fragment, useEffect, useMemo, useRef } from "react";
 import { ArchiveRestore, Bot, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ListOrdered, MessagesSquare, Paintbrush, Play, RefreshCw, Trash2, WandSparkles } from "lucide-react";
 import { coverage, type Cut, type CutRange } from "../analysis/cuts";
@@ -118,7 +118,7 @@ export default function ChaptersPanel() {
         <div className="min-h-0 flex-1 overflow-y-auto pb-4">
           {stale && !busy && (
             <div className="px-3 pb-1 pt-2">
-              <Button variant="primary" className="w-full" onClick={noAi ? () => setTimeout(() => useUi.getState().setAiMenu(true)) : run}>
+              <Button variant="accent" className="w-full" onClick={noAi ? () => setTimeout(() => useUi.getState().setAiMenu(true)) : run}>
                 <Icon icon={noAi ? Bot : WandSparkles} size={14} />
                 {noAi ? t("接上 AI") : t("照顏色分析章節")}
               </Button>
@@ -138,12 +138,12 @@ export default function ChaptersPanel() {
           action={
             busy ? undefined : noAi ? (
               // 選單是「點外面就關」，等這一下放開再打開
-              <Button variant="primary" onClick={() => setTimeout(() => useUi.getState().setAiMenu(true))}>
+              <Button variant="accent" onClick={() => setTimeout(() => useUi.getState().setAiMenu(true))}>
                 {t("接上 AI")}
               </Button>
             ) : (
               <span className="flex gap-2">
-                <Button variant="primary" onClick={run}>
+                <Button variant="accent" onClick={run}>
                   {t("分析章節")}
                 </Button>
                 {job?.status === "error" && <Button onClick={() => setTimeout(() => useUi.getState().setAiMenu(true))}>{t("換 AI")}</Button>}

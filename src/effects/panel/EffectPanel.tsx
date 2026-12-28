@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 20:26（台北時間）
+// 最後更新：2026-12-29 07:52（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：每個效果：箭頭在左、開關在右；群組裡的項目往內縮一格
+// 修改摘要：「套用」改成描邊：粉紅實心只留給輸出
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, MousePointerClick, Pause, Play, X } from "lucide-react";
 import { effectLabel, type AudioEffect } from "../../analysis/effects";
@@ -272,7 +272,7 @@ function VolumeBody({ spec, mediaId, ctx }: { spec: EffectSpec; mediaId: string;
             {t("拉滿")}
           </Button>
         )}
-        <Button size="sm" variant="primary" className="ml-auto" disabled={!en.ok || db === 0} title={en.ok ? (db === 0 ? t("先拉到要加減多少") : undefined) : t(en.why)} onClick={() => void apply()} data-testid="fx-apply">
+        <Button size="sm" variant="accent" className="ml-auto" disabled={!en.ok || db === 0} title={en.ok ? (db === 0 ? t("先拉到要加減多少") : undefined) : t(en.why)} onClick={() => void apply()} data-testid="fx-apply">
           {t("套用")}
         </Button>
       </div>

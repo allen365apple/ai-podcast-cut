@@ -1,12 +1,12 @@
-// 最後更新：2026-12-25 22:42（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：主要按鈕的文字改用主題的對比色
+// 最後更新：2026-12-29 07:52（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：多一種描邊的重點色按鈕
 import type { ButtonHTMLAttributes } from "react";
 import type { LucideIcon } from "lucide-react";
 import { Loader2 } from "lucide-react";
 import Icon from "./Icon";
 
-export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "dangerSolid";
+export type ButtonVariant = "primary" | "accent" | "secondary" | "ghost" | "danger" | "dangerSolid";
 export type ButtonSize = "sm" | "md";
 
 const base =
@@ -20,8 +20,10 @@ const sizes: Record<ButtonSize, string> = {
 };
 
 // primary 用 bg-accent + on-accent（主題依對比度選深或淺）；其餘用語意表面色，含 :active 按壓變深。
+// accent 是描邊的重點色：面板裡「建議你按這顆」用它，實心的粉紅只留給整個畫面最主要的那一顆（輸出、自動調整）。
 const variants: Record<ButtonVariant, string> = {
   primary: "bg-accent text-on-accent hover:bg-accent/90 active:bg-accent/80",
+  accent: "border border-accent/55 text-accent hover:bg-accent/10 active:bg-accent/[0.16]",
   secondary: "bg-fg/5 border border-fg/10 text-fg/90 hover:bg-fg/10 active:bg-fg/[0.14]",
   ghost: "text-fg/70 hover:bg-fg/10 active:bg-fg/[0.14]",
   danger: "bg-danger/15 text-danger hover:bg-danger/25 active:bg-danger/30",

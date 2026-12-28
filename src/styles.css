@@ -1,6 +1,6 @@
-/* 最後更新：2026-12-29 06:46（台北時間） */
+/* 最後更新：2026-12-29 07:52（台北時間） */
 /* 誰幫忙的：Claude Code（Claude Fable 5.2） */
-/* 修改摘要：所有按鈕用鍵盤移到時都是同一種框 */
+/* 修改摘要：圓角放大一級、字體算法跟 macOS 一致、選單和提示框半透明、面板淡入 */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -23,10 +23,10 @@
   --c-shadow: 0 0 0;
   --shadow-strength: 0.5;
 
-  --r-xs: 3px;
-  --r-sm: 5px;
-  --r-md: 8px;
-  --r-lg: 12px;
+  --r-xs: 4px;
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 14px;
   --r-full: 9999px;
 
   --e-0: none;
@@ -92,6 +92,9 @@
   font-family: "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI",
     "PingFang TC", "Microsoft JhengHei", sans-serif;
   font-feature-settings: "cv05", "cv08";
+  /* 跟 macOS 自己的程式一樣的字體算法：深色底上的字比較細、比較俐落 */
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 html, body, #root {
@@ -165,6 +168,36 @@ input[type="range"]:focus-visible {
 :where(button):focus-visible {
   outline: 2px solid rgb(var(--c-accent) / 0.6);
   outline-offset: 1px;
+}
+
+/* ---- 材質與動態：浮在上面的小東西（選單、提示框）半透明，出現時淡入。
+   只動透明度，不動位置和大小：逐字稿、時間軸不會因為動畫重排。
+   不要套在裡面還會再開選單的東西上（backdrop-filter 會讓裡面 fixed 的東西定位跑掉）。 ---- */
+.glass {
+  background-color: rgb(var(--c-elevated) / 0.82);
+  -webkit-backdrop-filter: blur(22px) saturate(1.6);
+  backdrop-filter: blur(22px) saturate(1.6);
+}
+.fade-in {
+  animation: fade-in 0.12s ease-out;
+}
+/* 面板打開、換分頁翻到前面的那一塊 */
+.panel-in {
+  animation: fade-in 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.panel-in[data-behind] {
+  animation: none;
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fade-in,
+  .panel-in {
+    animation: none;
+  }
 }
 
 /* 圖示線寬全站一致 */

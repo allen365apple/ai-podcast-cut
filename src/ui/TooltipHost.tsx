@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 06:23（台北時間）
+// 最後更新：2026-12-29 07:52（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：滑鼠在裡面移動時才出現、換掉或消失的 title 也接得到（總覽條上的章節名）；被點擊收掉的提示換字不會再跳出來
+// 修改摘要：提示框半透明、淡入
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { splitTip, type Tip } from "./tip";
 
@@ -140,7 +140,7 @@ export default function TooltipHost() {
     <div
       ref={ref}
       role="tooltip"
-      className="pointer-events-none fixed z-[130] w-max max-w-[260px] rounded-sm border border-fg/12 bg-elevated px-2 py-1 text-xs leading-5 text-fg shadow-e3"
+      className={`glass pointer-events-none fixed z-[130] w-max max-w-[260px] rounded border border-fg/12 px-2 py-1 text-xs leading-5 text-fg shadow-e3 ${pos ? "fade-in" : ""}`}
       style={pos ?? { left: 0, top: 0, visibility: "hidden" }}
     >
       <div className="flex items-center gap-2">

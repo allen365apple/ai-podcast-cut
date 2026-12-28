@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 07:42（台北時間）
+// 最後更新：2026-12-29 07:52（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：章節、聲音、效果、AI 對話可以疊在同一欄，標題變成分頁；抓著分頁拖出去就拆開
+// 修改摘要：章節、聲音、效果、AI 對話可以疊在同一欄，標題變成分頁；面板出現和換分頁時淡入
 // 版面：媒體、逐字稿、章節、聲音、效果、時間軸、AI 對話都可以拖著換位置。
 // 抓著每一塊最上面那一列拖：靠到視窗左右邊、或拖到別塊的左右邊，出現框框時放開就停進去；其他地方放開就浮著。
 // 章節、聲音、效果、AI 對話拖到彼此的中間放開，就疊在同一欄、用分頁切換；抓著分頁拖出去就拆開。
@@ -260,7 +260,7 @@ export function DockLayout({ shown, panels }: { shown: ReadonlySet<PanelId>; pan
               data-behind={behind || undefined}
               aria-hidden={behind || undefined}
               // 浮著的照先後疊：後面碰的在上面
-              className={`absolute flex min-h-0 min-w-0 flex-col ${float ? "overflow-hidden rounded-md border border-fg/15 bg-panel shadow-2xl" : id === "timeline" ? "" : "overflow-hidden"}`}
+              className={`panel-in absolute flex min-h-0 min-w-0 flex-col ${float ? "overflow-hidden rounded-md border border-fg/15 bg-panel shadow-2xl" : id === "timeline" ? "" : "overflow-hidden"}`}
               style={{ left: r.left, top: r.top, width: r.width, height: r.height, zIndex: float ? 30 + layout.floating.indexOf(id) : undefined, visibility: behind ? "hidden" : undefined }}
               onPointerDownCapture={float && layout.floating[layout.floating.length - 1] !== id ? () => useDock.getState().set((l) => floated(l, id)) : undefined}
             >
@@ -277,7 +277,7 @@ export function DockLayout({ shown, panels }: { shown: ReadonlySet<PanelId>; pan
       {/* 拖的時候蓋一層：底下的東西不會跟著亮、跳提示 */}
       {drag && <div aria-hidden className="absolute inset-0 z-[59] cursor-grabbing" />}
       {drag?.target && (
-        <div aria-hidden data-testid="dock-drop" data-area={drag.target.area} data-tab={drag.target.tab} className="pointer-events-none absolute z-[60] overflow-hidden rounded-sm border border-fg/60 bg-fg/15" style={{ left: drag.target.rect.left, top: drag.target.rect.top, width: drag.target.rect.width, height: drag.target.rect.height }}>
+        <div aria-hidden data-testid="dock-drop" data-area={drag.target.area} data-tab={drag.target.tab} className="pointer-events-none absolute z-[60] overflow-hidden rounded border border-fg/60 bg-fg/15 transition-[left,top,width,height] duration-150 ease-out motion-reduce:transition-none" style={{ left: drag.target.rect.left, top: drag.target.rect.top, width: drag.target.rect.width, height: drag.target.rect.height }}>
           {/* 疊成分頁：整塊框起來，最上面那一列比較亮（放開之後分頁會出現在這裡） */}
           {drag.target.tab && <div className="h-9 bg-fg/25" />}
         </div>

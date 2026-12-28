@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 23:48（台北時間）
+// 最後更新：2026-12-29 07:52（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：窗格一開就先問 ChatGPT／Gemini 用哪個模型；不再冒出假的「換了 AI」
+// 修改摘要：「接上 AI」改成描邊：粉紅實心只留給輸出
 // AI 對話窗格：跟自己接的 AI（Claude、ChatGPT、Gemini、API 金鑰）聊這一集，也能請它動手剪。
 // 預設開在最右邊，跟其他面板一樣可以拖走或浮著。右上角的機器人就是它的開關。
 //
@@ -136,7 +136,7 @@ export default function AiPanel() {
           ) : !ready ? (
             <div className="px-1 pt-6 text-center">
               <p className="text-[13px] leading-relaxed text-fg/65">{t("還沒接上 AI。接上你自己的 Claude、ChatGPT 或 Gemini 就能開始。")}</p>
-              <Button variant="primary" className="mt-3" onClick={() => useUi.getState().setAiMenu(true)} data-testid="ai-connect">
+              <Button variant="accent" className="mt-3" onClick={() => useUi.getState().setAiMenu(true)} data-testid="ai-connect">
                 {t("接上 AI")}
               </Button>
             </div>
