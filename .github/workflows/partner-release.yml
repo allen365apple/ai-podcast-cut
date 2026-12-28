@@ -1,6 +1,6 @@
-# 最後更新：2026-12-29 06:43（台北時間）
+# 最後更新：2026-12-29 06:52（台北時間）
 # 誰幫忙的：Claude Code（Claude Fable 5.2）
-# 修改摘要：Mac 的 Intel 版改到 Intel 的機器上編和測（Apple 晶片的機器排不到）
+# 修改摘要：Mac 更新測試最後那行的變數加上大括號（後面直接接中文會被讀成變數名稱的一部分）
 name: partner-release
 
 # 發給夥伴的瀏覽器版。跟原本的 release.yml（桌面版安裝檔，v 開頭的標籤）分開。
@@ -125,7 +125,7 @@ jobs:
           for i in $(seq 1 30); do curl -fs http://localhost:5480/api/ping >/dev/null && break; sleep 1; done
           curl -fs http://localhost:5480/api/ping
           NEW="$(pgrep -f "$RUNNER_TEMP/apps/.*/Contents/MacOS/ai-podcast-cut" | head -1)"
-          echo "原本 $OLD，現在 $NEW"
+          echo "before ${OLD}, after ${NEW}"
           [ -n "$NEW" ] && [ "$NEW" != "$OLD" ]
           ! kill -0 "$OLD" 2>/dev/null
 
