@@ -1,6 +1,6 @@
-# 最後更新：2026-12-29 06:52（台北時間）
+# 最後更新：2026-12-29 07:01（台北時間）
 # 誰幫忙的：Claude Code（Claude Fable 5.2）
-# 修改摘要：Mac 更新測試最後那行的變數加上大括號（後面直接接中文會被讀成變數名稱的一部分）
+# 修改摘要：Mac 的安裝測試：測試機連不上自己開的下載站時，改成直接讀資料夾，不再整關失敗
 name: partner-release
 
 # 發給夥伴的瀏覽器版。跟原本的 release.yml（桌面版安裝檔，v 開頭的標籤）分開。
@@ -96,9 +96,21 @@ jobs:
           mkdir -p "$RUNNER_TEMP/srv" "$RUNNER_TEMP/apps" "$RUNNER_TEMP/home"
           cp dist-partner/cut-macos-${{ matrix.arch }}.tar.gz install/install.sh "$RUNNER_TEMP/srv/"
           ( cd "$RUNNER_TEMP/srv" && shasum -a 256 cut-macos-*.tar.gz > SHA256SUMS )
-          python3 -m http.server 8765 --directory "$RUNNER_TEMP/srv" >/dev/null 2>&1 &
-          sleep 2
-          curl -fsSL http://127.0.0.1:8765/install.sh | AICUT_BASE=http://127.0.0.1:8765 AICUT_INSTALL_DIR="$RUNNER_TEMP/apps" AICUT_NO_OPEN=1 bash
+          # 測試機上開一個小的下載站。有的測試機連自己的 127.0.0.1 都連不上（Intel 那台遇過，等到逾時），
+          # 連不上就改成直接讀資料夾（file://），安裝程式走的還是同一段流程。
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory "$RUNNER_TEMP/srv" > "$RUNNER_TEMP/srv.log" 2>&1 &
+          BASE=""
+          for i in $(seq 1 15); do
+            if curl -fs --max-time 2 -o /dev/null http://127.0.0.1:8765/SHA256SUMS; then BASE=http://127.0.0.1:8765; break; fi
+            sleep 1
+          done
+          if [ -z "$BASE" ]; then
+            echo "::warning::local http server unreachable, using file://"
+            cat "$RUNNER_TEMP/srv.log" || true
+            BASE="file://$RUNNER_TEMP/srv"
+          fi
+          echo "AICUT_TEST_BASE=$BASE" >> "$GITHUB_ENV"
+          curl -fsSL "$BASE/install.sh" | AICUT_BASE="$BASE" AICUT_INSTALL_DIR="$RUNNER_TEMP/apps" AICUT_NO_OPEN=1 bash
           APP="$(ls -d "$RUNNER_TEMP"/apps/*.app)"
           codesign --verify --deep --strict "$APP"
           "$APP/Contents/Resources/resources/ffmpeg/ffmpeg" -hide_banner -version | head -1
@@ -121,7 +133,7 @@ jobs:
           for i in $(seq 1 30); do curl -fs http://localhost:5480/api/ping >/dev/null && break; sleep 1; done
           OLD="$(pgrep -f "$RUNNER_TEMP/apps/.*/Contents/MacOS/ai-podcast-cut" | head -1)"
           [ -n "$OLD" ]
-          env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin AICUT_BASE=http://127.0.0.1:8765 AICUT_UPDATE=1 AICUT_APP_PATH="$APP" AICUT_APP_PID="$OLD" bash install/install.sh
+          env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin AICUT_BASE="$AICUT_TEST_BASE" AICUT_UPDATE=1 AICUT_APP_PATH="$APP" AICUT_APP_PID="$OLD" bash install/install.sh
           for i in $(seq 1 30); do curl -fs http://localhost:5480/api/ping >/dev/null && break; sleep 1; done
           curl -fs http://localhost:5480/api/ping
           NEW="$(pgrep -f "$RUNNER_TEMP/apps/.*/Contents/MacOS/ai-podcast-cut" | head -1)"
