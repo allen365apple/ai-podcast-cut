@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 01:32（台北時間）
+// 最後更新：2026-12-29 02:30（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：確認 AI 的對話框也給 AI 校對用
+// 修改摘要：多一個「上架台」；確認 AI 的對話框也給寫上架文案用
 import { create } from "zustand";
 import type { CutRange } from "../analysis/cuts";
 
@@ -29,7 +29,8 @@ export type DialogId =
   | "merge"
   | "aiPick"
   | "glossary"
-  | "glossaryCheck";
+  | "glossaryCheck"
+  | "publish";
 
 /** 有參數的對話框；沒列在這裡的就是沒有參數。 */
 export interface DialogPropMap {
@@ -40,8 +41,8 @@ export interface DialogPropMap {
   /** ranges：做在主要錄音的哪幾段。 */
   effect: { specId: string; initial?: Record<string, number | string | boolean>; ranges?: CutRange[] };
   palette: { query?: string };
-  /** 分析章節之前確認 AI。free：不看顏色，AI 自己從頭分。task = "proof"：改成確認用哪個 AI 校對逐字稿。 */
-  aiPick: { free?: boolean; task?: "proof" };
+  /** 分析章節之前確認 AI。free：不看顏色，AI 自己從頭分。task = "proof"：改成確認用哪個 AI 校對逐字稿；"shownotes"：寫上架文案。 */
+  aiPick: { free?: boolean; task?: "proof" | "shownotes" };
 }
 
 export type DialogProps<K extends DialogId> = K extends keyof DialogPropMap ? DialogPropMap[K] : Record<string, never>;

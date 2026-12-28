@@ -1,8 +1,10 @@
-// 最後更新：2026-12-28 18:40（台北時間）
+// 最後更新：2026-12-29 02:30（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：輸出後的驗收用設定裡的限制器上限
+// 修改摘要：整集輸出好之後多一顆「去上架」，直接進上架台
 import { useEffect, useMemo, useState } from "react";
-import { ArrowDownToLine, ArrowRight, FolderOpen, Play, Scissors } from "lucide-react";
+import { openDialog } from "../store/dialogs";
+import { useTranscript } from "../store/transcript";
+import { ArrowDownToLine, ArrowRight, FolderOpen, Play, Scissors, Send } from "lucide-react";
 import { api, errMessage, type RenderDone, type RenderProgress } from "../api";
 import type { CutRange } from "../analysis/cuts";
 import { Button, Field, FormGrid, Input, Modal, Select } from "../ui/index";
@@ -101,6 +103,9 @@ export default function RenderDialog({
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<RenderProgress | null>(null);
   const [done, setDone] = useState<RenderDone | null>(null);
+  // 整集輸出好了、也有逐字稿：下一步就是上架（只輸出一段的不算）
+  const hasWords = useTranscript((s) => (s.byMedia[mediaId]?.sentences.length ?? 0) > 0);
+  const next = !!done?.ok && !range && hasWords;
 
   useEffect(() => {
     if (!media) return;
@@ -198,9 +203,23 @@ export default function RenderDialog({
               </Button>
             </>
           )}
-          <Button variant="primary" onClick={() => void start()} loading={busy} disabled={!built || blocked || !outPath.trim()} data-testid="render-go">
+          <Button variant={next ? "secondary" : "primary"} onClick={() => void start()} loading={busy} disabled={!built || blocked || !outPath.trim()} data-testid="render-go">
             {t("輸出")}
           </Button>
+          {next && (
+            <Button
+              variant="primary"
+              icon={Send}
+              title={t("成品存好了。下一步：寫標題、簡介、章節和貼文")}
+              onClick={() => {
+                onClose();
+                openDialog("publish");
+              }}
+              data-testid="render-publish"
+            >
+              {t("去上架")}
+            </Button>
+          )}
         </>
       }
     >

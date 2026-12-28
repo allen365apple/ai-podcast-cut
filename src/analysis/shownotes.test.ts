@@ -1,0 +1,254 @@
+// 最後更新：2026-12-29 02:30（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：新增：上架台核心的測試（時間標記、章節換成成品時間、整理 AI 的回答、組文案、規則包）
+import { describe, expect, it } from "vitest";
+import type { Keep } from "../tracks/derive";
+import type { Cue } from "./captions";
+import type { OutlinePart } from "./outline";
+import {
+  assemble,
+  chapterHints,
+  cjkNumber,
+  composeDescription,
+  EMPTY_META,
+  episodeLabel,
+  GENERIC_PACK,
+  markerTime,
+  normalizeShownotes,
+  PACK_FORMAT,
+  parsePack,
+  parseTime,
+  sanitizeShownotes,
+  shownotesPrompt,
+  teaserAtStart,
+  timedTranscript,
+  type Draft,
+  type Pack,
+} from "./shownotes";
+import type { Transcript, Word } from "./types";
+
+const cue = (startMs: number, endMs: number, text: string): Cue => ({ index: 0, startMs, endMs, text });
+const keep = (id: number, srcStartMs: number, srcEndMs: number, outStartMs: number): Keep => ({ id, clipId: `c${id}`, srcStartMs, srcEndMs, outStartMs, outEndMs: outStartMs + srcEndMs - srcStartMs });
+
+/** 每句一個字、每句 1 秒，第 i 句在來源的 i 秒。 */
+function transcript(n: number): Transcript {
+  const words: Word[] = Array.from({ length: n }, (_, i) => ({ id: i, segId: 0, text: `句${i}`, norm: `句${i}`, startMs: i * 1000, endMs: i * 1000 + 900, prob: 1 }));
+  return { words, segments: [], sentences: words.map((w) => ({ id: w.id, wordIds: [w.id], startMs: w.startMs, endMs: w.endMs, endsWithQuestion: false })), vad: [], durationMs: n * 1000, language: "zh", model: "" };
+}
+
+const part = (id: string, from: number, to: number, title = id, points: OutlinePart["points"] = []): OutlinePart => ({ id, title, summary: "", from, to, points });
+
+const draft = (over: Partial<Draft> = {}): Draft => ({
+  titles: [{ label: "直述", text: "EP5 山海之間的夜班" }],
+  intro: "阿土伯聊夜班。",
+  chapters: [
+    { time: "00:00", title: "開場" },
+    { time: "00:31", title: "夜班的規矩" },
+  ],
+  mentions: [],
+  sponsor: "",
+  igBody: "夜班的事。",
+  hashtags: ["#夜班"],
+  coverMain: "夜班",
+  coverSub: "山海之間",
+  confirmations: [],
+  ...over,
+});
+
+const pack = (over: Partial<Pack> = {}): Pack => ({ ...GENERIC_PACK, rules: "標題要短。", ...over });
+
+describe("時間寫法", () => {
+  it("一小時內 MM:SS，破一小時 HH:MM:SS", () => {
+    expect(markerTime(0)).toBe("00:00");
+    expect(markerTime(740.9)).toBe("12:20");
+    expect(markerTime(3820)).toBe("01:03:40");
+  });
+  it("讀得回來，亂寫的不收", () => {
+    expect(parseTime("12:20")).toBe(740);
+    expect(parseTime("[01:03:40]")).toBe(3820);
+    expect(parseTime("63:00")).toBe(3780);
+    expect(parseTime("12:75")).toBeNull();
+    expect(parseTime("大約十分鐘")).toBeNull();
+  });
+});
+
+describe("timedTranscript", () => {
+  it("第一句一定有標記；超過 20 秒一定另起一行；10 秒以上遇到停頓才另起", () => {
+    const cues = [cue(0, 4000, "甲"), cue(4000, 9000, "乙"), cue(9000, 12000, "丙"), cue(13000, 15000, "丁"), cue(15000, 34000, "戊"), cue(34000, 36000, "己")];
+    const r = timedTranscript(cues);
+    // 丁：離上一個標記 13 秒、前面停了 1 秒 → 另起；己：離丁 21 秒 → 一定另起
+    expect(r.marks).toEqual([0, 13, 34]);
+    expect(r.text.split("\n").slice(2)).toEqual(["[00:00]甲乙丙", "[00:13]丁戊", "[00:34]己"]);
+    expect(r.totalSec).toBe(36);
+  });
+  it("章節起點一定另起一行，落在一則字幕中間就用那一則的開頭", () => {
+    const cues = [cue(0, 3000, "甲"), cue(3000, 6000, "乙"), cue(6000, 9000, "丙")];
+    const r = timedTranscript(cues, [4500, 6000]);
+    expect(r.marks).toEqual([0, 3, 6]);
+    expect(r.forced).toEqual([3, 6]);
+  });
+  it("排在最後一句後面的章節起點算在最後一行；沒有字幕就什麼都沒有", () => {
+    expect(timedTranscript([cue(0, 2000, "甲")], [9000]).forced).toEqual([0]);
+    expect(timedTranscript([], [1000])).toEqual({ text: "", marks: [], totalSec: 0, forced: [] });
+  });
+});
+
+describe("teaserAtStart", () => {
+  it("開頭那段的來源後面又出現一次 = 剪進來的精華", () => {
+    const keeps = [keep(0, 50_000, 58_000, 0), keep(1, 0, 60_000, 8_000)];
+    expect(teaserAtStart(keeps)).toEqual({ endMs: 8_000 });
+  });
+  it("精華是好幾小段接起來的，一路算到最後一段", () => {
+    const keeps = [keep(0, 50_000, 54_000, 0), keep(1, 80_000, 85_000, 4_000), keep(2, 0, 100_000, 9_000)];
+    expect(teaserAtStart(keeps)).toEqual({ endMs: 9_000 });
+  });
+  it("照順序剪的沒有精華", () => {
+    expect(teaserAtStart([keep(0, 0, 10_000, 0), keep(1, 20_000, 30_000, 10_000)])).toBeNull();
+    expect(teaserAtStart([])).toBeNull();
+  });
+});
+
+describe("chapterHints", () => {
+  const t = transcript(60);
+  it("換成成品時間：前面剪掉 10 秒，後面的章節就早 10 秒", () => {
+    const keeps = [keep(0, 0, 10_000, 0), keep(1, 20_000, 60_000, 10_000)];
+    const hints = chapterHints([part("a", 0, 9), part("b", 20, 39), part("c", 40, 59)], t, keeps);
+    expect(hints.map((h) => h.ms)).toEqual([0, 10_000, 30_000]);
+  });
+  it("整段被剪掉的不列；開頭被剪掉一點的，從第一句留下來的算", () => {
+    const keeps = [keep(0, 0, 10_000, 0), keep(1, 25_000, 60_000, 10_000)];
+    const hints = chapterHints([part("a", 0, 9), part("gone", 10, 19), part("b", 20, 59)], t, keeps);
+    expect(hints.map((h) => h.title)).toEqual(["a", "b"]);
+    expect(hints[1].ms).toBe(10_000);
+  });
+  it("精華裡的那一份不算，章節指的是正片裡的位置", () => {
+    // 第 40–44 句複製到最前面當精華，正片從 5 秒開始
+    const keeps = [keep(0, 40_000, 45_000, 0), keep(1, 0, 60_000, 5_000)];
+    const hints = chapterHints([part("a", 0, 39), part("b", 40, 59)], t, keeps);
+    expect(hints.map((h) => h.ms)).toEqual([5_000, 45_000]);
+  });
+  it("小重點一起換；閒聊的不列", () => {
+    const keeps = [keep(0, 0, 60_000, 0)];
+    const hints = chapterHints([part("a", 0, 59, "a", [{ id: "p1", title: "正題", chat: false, from: 5, to: 9 }, { id: "p2", title: "試音", chat: true, from: 0, to: 4 }])], t, keeps);
+    expect(hints[0].points).toEqual([{ ms: 5_000, title: "正題" }]);
+  });
+});
+
+describe("shownotesPrompt", () => {
+  const timed = timedTranscript([cue(0, 3000, "大家好")]);
+  it("規則、補充資料、逐字稿都在；沒填的寫沒有提供", () => {
+    const p = shownotesPrompt({ pack: pack(), meta: { ...EMPTY_META, episodeNo: "5" }, timed });
+    expect(p).toContain("標題要短。");
+    expect(p).toContain("- 集數：5");
+    expect(p).toContain("- 來賓（含頭銜、社群帳號）：（沒有提供）");
+    expect(p).toContain("[00:00]大家好");
+    expect(p).not.toContain("開頭判斷");
+    expect(p).not.toContain("剪輯時分好的章節");
+  });
+  it("規則包自己有輸出要求就用它的；開頭判斷照規則包取的名字", () => {
+    const p = shownotesPrompt({ pack: pack({ spec: "# 我們的格式", teaser: "精華", plain: "開頭" }), meta: EMPTY_META, timed, teaser: true });
+    expect(p).toContain("# 我們的格式");
+    expect(p).not.toContain("只回一個 JSON 物件");
+    expect(p).toContain("第一條章節（00:00）的 title 請寫「精華」");
+  });
+  it("剪輯時分好的章節連同小重點一起給", () => {
+    const p = shownotesPrompt({ pack: pack(), meta: EMPTY_META, timed, hints: [{ ms: 65_000, title: "大橋頭", summary: "夜班的規矩", points: [{ ms: 90_000, title: "交班" }] }] });
+    expect(p).toContain("- [01:05] 大橋頭：夜班的規矩");
+    expect(p).toContain("  - [01:30] 交班");
+  });
+});
+
+describe("normalizeShownotes", () => {
+  it("沒有標題或簡介就不算數", () => {
+    expect(normalizeShownotes({ titles: [], intro: "有" })).toBeNull();
+    expect(normalizeShownotes({ titles: [{ label: "a", text: "b" }], intro: " " })).toBeNull();
+    expect(normalizeShownotes("不是物件")).toBeNull();
+  });
+  it("壞掉的條目略過；hashtag 補 #、去重；簡介不換行", () => {
+    const d = normalizeShownotes({
+      titles: [{ label: "直述", text: " 標題一 " }, { label: "空的", text: "" }, "亂"],
+      intro: "第一行\n第二行",
+      chapters: [{ time: "00:00", title: "開場" }, { time: "01:00" }],
+      mentions: [{ name: "一本書", url: "https://example.com/a", clue: "x" }, { url: "沒名字" }],
+      hashtags: ["夜班", "#夜班", "# 山 海"],
+      ig_body: "貼文",
+      cover_main: "主\n標",
+    });
+    expect(d?.titles).toEqual([{ label: "直述", text: "標題一" }]);
+    expect(d?.intro).toBe("第一行第二行");
+    expect(d?.chapters).toEqual([{ time: "00:00", title: "開場" }]);
+    expect(d?.mentions).toEqual([{ name: "一本書", url: "https://example.com/a" }]);
+    expect(d?.hashtags).toEqual(["#夜班", "#山海"]);
+    expect(d?.coverMain).toBe("主 標");
+  });
+});
+
+describe("assemble", () => {
+  const marks = [0, 13, 30, 61];
+  it("章節時間對到標記上：差 2 秒以內拉過去，對不上的留著並指出來", () => {
+    const r = assemble(draft({ chapters: [{ time: "00:00", title: "開場" }, { time: "00:31", title: "近的" }, { time: "00:45", title: "遠的" }, { time: "亂寫", title: "壞的" }] }), EMPTY_META, pack(), marks);
+    expect(r.chapters).toEqual([{ time: "00:00", title: "開場" }, { time: "00:30", title: "近的" }, { time: "00:45", title: "遠的" }]);
+    expect(r.confirmations.some((c) => c.includes("遠的") && c.includes("00:45"))).toBe(true);
+    expect(r.confirmations.some((c) => c.includes("壞的"))).toBe(true);
+    expect(r.confirmations.some((c) => c.includes("近的"))).toBe(false);
+  });
+  it("AI 自己寫的網址丟掉，使用者給的留著；沒連結的寫待補並提醒", () => {
+    const meta = { ...EMPTY_META, links: "書：https://example.com/book" };
+    const r = assemble(draft({ mentions: [{ name: "甲書", url: "https://example.com/book" }, { name: "乙書", url: "https://made-up.example/x" }] }), meta, pack(), marks);
+    expect(r.description).toContain("- 甲書：https://example.com/book");
+    expect(r.description).toContain("- 乙書：待補");
+    expect(r.description).not.toContain("made-up");
+    expect(r.confirmations.some((c) => c.includes("待補"))).toBe(true);
+  });
+  it("固定段落由程式接上；一定要有的 hashtag 補在前面", () => {
+    const r = assemble(draft(), EMPTY_META, pack({ descTail: "喜歡請留言", postTail: "完整節目見主頁", hashtags: ["#節目名"] }), marks);
+    expect(r.description.endsWith("喜歡請留言")).toBe(true);
+    expect(r.description).toContain("章節：\n00:00 開場\n00:30 夜班的規矩");
+    expect(r.post).toBe("夜班的事。\n\n完整節目見主頁\n\n#節目名 #夜班");
+  });
+  it("AI 把固定段落也寫進去、用了不該用的詞，都指出來", () => {
+    const r = assemble(draft({ intro: "記得留言。這集質量很高。" }), EMPTY_META, pack({ leak: ["記得留言"], banned: ["質量"] }), marks);
+    expect(r.confirmations.some((c) => c.includes("記得留言"))).toBe(true);
+    expect(r.confirmations.some((c) => c.includes("質量"))).toBe(true);
+  });
+  it("第一條不是 00:00 會說；封面集數照規則包的寫法", () => {
+    const r = assemble(draft({ chapters: [{ time: "00:13", title: "直接開始" }] }), { ...EMPTY_META, episodeNo: "#64" }, pack({ coverEpisode: "第{cjk}話" }), marks);
+    expect(r.confirmations.some((c) => c.includes("00:00"))).toBe(true);
+    expect(r.cover).toEqual({ episode: "第六十四話", main: "夜班", sub: "山海之間" });
+  });
+  it("存進專案檔再讀回來是同一份；壞掉的整份不要", () => {
+    const r = assemble(draft(), EMPTY_META, pack(), marks, { madeAt: "2026-01-01T00:00:00.000Z", by: "某 AI" });
+    expect(sanitizeShownotes(JSON.parse(JSON.stringify(r)))).toEqual(r);
+    expect(sanitizeShownotes({ titles: [], description: "x" })).toBeNull();
+    expect(sanitizeShownotes(null)).toBeNull();
+  });
+});
+
+describe("composeDescription", () => {
+  it("沒有章節、工商、提到的東西時只有簡介和固定段落", () => {
+    expect(composeDescription({ intro: "簡介", chapters: [], sponsor: "", mentions: [] }, pack({ descTail: "尾巴" }))).toBe("簡介\n\n——\n\n尾巴");
+  });
+});
+
+describe("集數寫法", () => {
+  it("國字", () => {
+    expect([10, 14, 20, 64, 100, 105, 110, 999].map(cjkNumber)).toEqual(["十", "十四", "二十", "六十四", "一百", "一百零五", "一百一十", "九百九十九"]);
+  });
+  it("沒填集數就是空的；預設 EP 加數字", () => {
+    expect(episodeLabel("", "")).toBe("");
+    expect(episodeLabel("", "第 7 集")).toBe("EP7");
+  });
+});
+
+describe("parsePack", () => {
+  const ok = { format: PACK_FORMAT, name: "某節目", rules: "標題要短。", descTail: "尾巴", hashtags: ["節目名"], coverEpisode: "第{cjk}話" };
+  it("讀得進來，沒寫的用一般的叫法", () => {
+    const r = parsePack(JSON.stringify(ok));
+    expect("pack" in r && r.pack).toMatchObject({ name: "某節目", rules: "標題要短。", descTail: "尾巴", hashtags: ["#節目名"], chaptersHead: "章節：", pending: "待補", coverEpisode: "第{cjk}話" });
+  });
+  it("不是規則包、沒有規則的都不收", () => {
+    expect(parsePack("不是 JSON")).toHaveProperty("error");
+    expect(parsePack(JSON.stringify({ rules: "有規則但不是這種檔" }))).toHaveProperty("error");
+    expect(parsePack(JSON.stringify({ ...ok, rules: "  " }))).toHaveProperty("error");
+  });
+});

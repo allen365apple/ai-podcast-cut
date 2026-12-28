@@ -1,7 +1,7 @@
-// 最後更新：2026-12-29 01:14（台北時間）
+// 最後更新：2026-12-29 02:30（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：多兩個指令：詞表、照詞表檢查逐字稿
-import { ArchiveRestore, ArrowLeftToLine, BookMarked, Bot, ListChecks, ArrowRightToLine, AppWindow, PanelTop, Captions, ChevronsLeft, ChevronsRight, Cog, Crop, FileInput, FileMusic, FilePlus, FileText, Flag, FolderOpen, History, Info, Keyboard, Languages, Layers, LayoutPanelTop, ListOrdered, MoveHorizontal, Music, Palette, Play, Redo2, Save, Scissors, Search, FileDown, Copy, CopyPlus, ClipboardPaste, ArrowUpToLine, ArrowDownToLine, ListPlus, SkipBack, SkipForward, Slice, SquareDashed, Undo2, Volume2, ScanText, ZoomIn, ZoomOut, AudioLines } from "lucide-react";
+// 修改摘要：多一個指令「上架台」
+import { Send, ArchiveRestore, ArrowLeftToLine, BookMarked, Bot, ListChecks, ArrowRightToLine, AppWindow, PanelTop, Captions, ChevronsLeft, ChevronsRight, Cog, Crop, FileInput, FileMusic, FilePlus, FileText, Flag, FolderOpen, History, Info, Keyboard, Languages, Layers, LayoutPanelTop, ListOrdered, MoveHorizontal, Music, Palette, Play, Redo2, Save, Scissors, Search, FileDown, Copy, CopyPlus, ClipboardPaste, ArrowUpToLine, ArrowDownToLine, ListPlus, SkipBack, SkipForward, Slice, SquareDashed, Undo2, Volume2, ScanText, ZoomIn, ZoomOut, AudioLines } from "lucide-react";
 import { LANGUAGES, useLang } from "../i18n";
 import { importTimeline } from "../interchange/import";
 import { playAround, playRange, seek, togglePlayback } from "../engine/player";
@@ -120,6 +120,7 @@ export const CORE_COMMANDS: Command[] = [
     enabled: needsMedia,
     run: () => void importTimeline(),
   },
+  { id: "file.publish", title: "上架台：寫標題、簡介、章節與貼文", group: "file", section: "交付", icon: Send, surfaces: ["menu", "palette", "toolbar"], keywords: ["publish", "shownotes", "上架", "文案", "標題", "簡介", "貼文", "封面"], enabled: needsAnalysis, run: () => openDialog("publish") },
   { id: "file.captions", title: "字幕與逐字稿（SRT / VTT / Markdown）", group: "file", section: "交付", icon: Captions, enabled: needsAnalysis, run: () => openDialog("captions") },
 
   // ---- 編輯 ----

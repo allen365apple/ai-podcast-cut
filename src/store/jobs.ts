@@ -1,9 +1,9 @@
-// 最後更新：2026-12-29 01:32（台北時間）
+// 最後更新：2026-12-29 02:30（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：工作種類多了 AI 校對
+// 修改摘要：工作種類多一個「寫上架文案」
 import { create } from "zustand";
 
-export type JobKind = "prepare" | "waveform" | "analyze" | "render" | "separate" | "verify" | "convert" | "merge" | "align" | "outline" | "join" | "stems" | "proof";
+export type JobKind = "prepare" | "waveform" | "analyze" | "render" | "separate" | "verify" | "convert" | "merge" | "align" | "outline" | "join" | "stems" | "proof" | "shownotes";
 /** 分析 job 的穩定階段（UI 的小清單靠它，不比對 step 字串）。 */
 export type JobPhase = "prepare" | "setup" | "transcribe" | "normalize";
 export type JobStatus = "queued" | "running" | "done" | "error" | "canceled";

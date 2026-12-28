@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 17:44（台北時間）
+// 最後更新：2026-12-29 02:30（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：左上角加節目標誌與名稱；效果與修復從選單搬到右上角的效果面板
+// 修改摘要：輸出旁邊多一顆「上架台」
 import { commandLabel } from "../commands/menuModel";
 import { command, runCommand, useCommandTick } from "../commands/registry";
 import { formatShortcut } from "../commands/shortcut";
@@ -84,6 +84,7 @@ export default function Toolbar() {
         {button("view.webWindow")}
         <ModelMenu />
         {button("file.export", true)}
+        {button("file.publish")}
       </span>
     </div>
   );

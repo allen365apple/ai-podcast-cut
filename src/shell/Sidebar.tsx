@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 01:32（台北時間）
+// 最後更新：2026-12-29 02:30（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：工作名稱多了 AI 校對
+// 修改摘要：工作清單多一個「上架文案」
 import { useMemo } from "react";
 import { AudioLines, Check, ListX, Music, Plus, ScanText, Trash, TriangleAlert, X } from "lucide-react";
 import Icon from "../ui/Icon";
@@ -39,6 +39,7 @@ const KIND_LABEL: Record<JobKind, string> = {
   join: "接順",
   stems: "分軌",
   proof: "AI 校對",
+  shownotes: "上架文案",
 };
 
 export default function Sidebar() {
