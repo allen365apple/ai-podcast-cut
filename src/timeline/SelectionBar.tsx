@@ -1,8 +1,8 @@
-// 最後更新：2026-12-29 00:22（台北時間）
+// 最後更新：2026-12-29 00:25（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：拿掉淡入、淡出的按鈕（片段角落的圓點自己拉就好；右鍵選單還在）
+// 修改摘要：拿掉「縮放到選取」的放大鏡（跟右邊的縮放重疊；按 Z 和右鍵選單還在）
 import { useMemo } from "react";
-import { ArchiveRestore, FileDown, VolumeX, X, ZoomIn } from "lucide-react";
+import { ArchiveRestore, FileDown, VolumeX, X } from "lucide-react";
 import { useT } from "../i18n";
 import { openDialog } from "../store/dialogs";
 import { useProject } from "../store/project";
@@ -17,7 +17,7 @@ export const Line = () => <span className="mx-1.5 h-4 w-px shrink-0 bg-fg/10" ar
 
 /**
  * 接在工具列左邊那排後面，選了東西才出現。剪掉、上色、播放旁邊本來就有，這裡不重複
- * （只播選的這段：右鍵選單或 ⌥/）。淡入淡出拉片段角落的圓點，也不放在這裡。
+ * （只播選的這段：右鍵選單或 ⌥/）。淡入淡出拉片段角落的圓點、縮放到選取按 Z，也不放在這裡。
  * 長度放最後面：它的寬度會變，放前面會把按鈕推來推去。
  */
 export default function SelectionBar() {
@@ -27,7 +27,6 @@ export default function SelectionBar() {
   const clips = useTimeline((s) => s.clips);
   const range = useTimeline((s) => s.range);
   const words = useTimeline((s) => s.words);
-  const zoomToSelection = useTimeline((s) => s.zoomToSelection);
   const clearSelection = useTimeline((s) => s.clearSelection);
   // d 也是「剪輯變了」的訊號
   const sel = useMemo(() => {
@@ -45,7 +44,6 @@ export default function SelectionBar() {
         <>
           <IconButton icon={VolumeX} label={sel.muted ? t("取消靜音") : t("靜音這段")} active={sel.muted} onClick={() => void muteSelected()} />
           <IconButton icon={FileDown} label={`${t("只輸出這一段")}\n${t("把選的這段單獨存成一個檔（原檔不動）")}`} onClick={() => openDialog("render", { range: r })} />
-          <IconButton icon={ZoomIn} label={t("縮放到選取（Z）")} onClick={zoomToSelection} />
         </>
       )}
       {cut && <IconButton icon={ArchiveRestore} label={t("放回來（R）")} onClick={() => void restoreSelected()} data-cmd="edit.restore" />}
