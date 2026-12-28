@@ -1,10 +1,10 @@
-// 最後更新：2026-12-28 04:32（台北時間）
+// 最後更新：2026-12-28 11:33（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：段落、剪掉的記號、反白規則的測試
+// 修改摘要：加上「放回來又剪掉」的測試
 import { describe, expect, it } from "vitest";
 import type { Sentence, Word } from "../analysis/types";
 import { cutWordIds } from "../analysis/cuts";
-import { caretAt, cutRuns, paragraphs, picked, spaced, stillOpen } from "./paragraphs";
+import { caretAt, cutRuns, keepOpen, paragraphs, picked, spaced, stillOpen } from "./paragraphs";
 
 /** 每句 n 個字、每字 100 ms，後面停 gap 毫秒。 */
 function make(list: [n: number, gap: number][]): Sentence[] {
@@ -49,10 +49,19 @@ describe("剪掉的字", () => {
   });
   it("點開的那一串：放回來一部分還開著，旁邊又剪了就收起來", () => {
     const run = (from: number, to: number) => ({ from, to, startMs: 0, endMs: 0 });
-    expect(stillOpen(run(5, 10), { from: 5, to: 10 })).toBe(true);
-    expect(stillOpen(run(7, 10), { from: 5, to: 10 })).toBe(true);
-    expect(stillOpen(run(5, 14), { from: 5, to: 10 })).toBe(false);
+    const opened = new Set([5, 6, 7, 8, 9, 10]);
+    expect(stillOpen(run(5, 10), opened)).toBe(true);
+    expect(stillOpen(run(7, 10), opened)).toBe(true);
+    expect(stillOpen(run(5, 14), opened)).toBe(false);
     expect(stillOpen(run(5, 10), null)).toBe(false);
+  });
+  it("放回來的字又剪掉：要收起來，不是一剪就攤開", () => {
+    const opened = new Set([5, 6, 7, 8]);
+    const left = keepOpen(opened, new Set([7, 8, 20]));
+    expect([...(left ?? [])]).toEqual([7, 8]);
+    expect(stillOpen({ from: 5, to: 8, startMs: 0, endMs: 0 }, left)).toBe(false);
+    expect(keepOpen(opened, new Set([5, 6, 7, 8, 9]))).toBe(opened);
+    expect(keepOpen(opened, new Set([20]))).toBeNull();
   });
   it("停著的游標：剪掉的字跳過，落在停頓裡就是下一個字", () => {
     const w = [word(0, 0, 250), word(1, 300, 550), word(2, 600, 850), word(3, 900, 1150)];

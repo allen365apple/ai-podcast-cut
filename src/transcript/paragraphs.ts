@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 04:32（台北時間）
+// 最後更新：2026-12-28 11:33（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：把短句併成段落、把剪掉的字收成一段一段
+// 修改摘要：放回來的字又剪掉時會照樣收起來
 // 逐字稿的排版資料。純函式，不碰 DOM。
 import type { Sentence, Word } from "../analysis/types";
 
@@ -72,7 +72,17 @@ export function cutRuns(words: readonly Word[], cut: ReadonlySet<number>): CutRu
 }
 
 /** 點開的那一串還開著嗎：放回來一部分之後剩下的照樣開著；又多剪了別的字就收起來，不然剛刪的字會攤在那裡。 */
-export const stillOpen = (r: CutRun, opened: { from: number; to: number } | null): boolean => !!opened && r.from >= opened.from && r.to <= opened.to;
+export function stillOpen(r: CutRun, opened: ReadonlySet<number> | null): boolean {
+  if (!opened) return false;
+  for (let id = r.from; id <= r.to; id++) if (!opened.has(id)) return false;
+  return true;
+}
+
+/** 放回來的字不再算「點開來看的」：之後又剪掉它，要照樣收起來。都放回來了就回 null。 */
+export function keepOpen(opened: ReadonlySet<number>, cut: ReadonlySet<number>): ReadonlySet<number> | null {
+  const left = [...opened].filter((id) => cut.has(id));
+  return left.length === opened.size ? opened : left.length ? new Set(left) : null;
+}
 
 /** 停著的時候游標在第幾個字前面：剪掉的字跳過，落在停頓裡就是下一個字。後面沒有字了回 -1。 */
 export function caretAt(words: readonly Word[], idx: number, ms: number, cut: ReadonlySet<number>): number {

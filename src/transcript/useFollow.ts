@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 04:41（台北時間）
+// 最後更新：2026-12-28 11:34（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：點完字半秒內畫面不動，連點的第二下才不會落在別的字上
+// 修改摘要：按暫停的那一下畫面留在原地
 import { useEffect, useRef, useState } from "react";
 import { usePlayback } from "../store/playback";
 import { catchUp, followMove, FREE, grab, type Hold, type Seen } from "./follow";
@@ -67,7 +67,8 @@ export function useFollow(
     if (!jumped && seen !== "out" && performance.now() - quietAt.current < QUIET_MS) return;
     if (!playing) {
       // 停著的時候已經看得到就不要動 —— 點一個字整頁就跳走的話，連點的第二下會落在別的字上。
-      if (seen === "out") v.scrollTo(key, { block: "center" });
+      // 只是按了暫停也不動：停在兩句之間時游標會落到下一句，那不是他要去的地方
+      if (seen === "out" && (jumped || !was.playing)) v.scrollTo(key, { block: "center" });
       return;
     }
     if (hold.current.on) set(catchUp(hold.current, seen, performance.now()));
