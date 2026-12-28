@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 04:34（台北時間）
+// 最後更新：2026-12-29 06:36（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：多一顆搜尋；行距和字的大小收成兩顆圖示，點了才有滑桿
+// 修改摘要：三種排法的按鈕包成一組（三選一），跟右邊各自開關的按鈕分開
 import { useCallback, useState } from "react";
 import { AArrowDown, AArrowUp, ALargeSmall, AlignLeft, BookMarked, Focus, FoldVertical, List, Search, UnfoldVertical, type LucideIcon } from "lucide-react";
 import { formatShortcut } from "../commands/shortcut";
@@ -68,9 +68,12 @@ function Controls({ open, onToggle }: { open: Knob | null; onToggle: (kind: Knob
   const setSearching = useUi((s) => s.setTranscriptSearch);
   return (
     <>
-      {VIEWS.map((v) => (
-        <IconButton key={v.id} icon={v.icon} label={t(v.label)} active={view === v.id} aria-pressed={view === v.id} onClick={() => setView(v.id)} data-view={v.id} />
-      ))}
+      {/* 三選一：包成一組，跟右邊各自開關的按鈕分得出來 */}
+      <span className="flex shrink-0 items-center gap-0.5 rounded-md bg-inset p-0.5" data-testid="view-modes">
+        {VIEWS.map((v) => (
+          <IconButton key={v.id} icon={v.icon} label={t(v.label)} box="h-6 w-7" active={view === v.id} aria-pressed={view === v.id} onClick={() => setView(v.id)} data-view={v.id} />
+        ))}
+      </span>
       <span className="flex-1" />
       <IconButton icon={Search} label={`${t("在逐字稿裡找字")}（${formatShortcut("Ctrl+F")}）`} active={searching} aria-pressed={searching} onClick={() => setSearching(!searching)} data-testid="open-search" />
       <KnobButton kind="gap" open={open === "gap"} onToggle={onToggle} />

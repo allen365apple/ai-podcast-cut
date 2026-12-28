@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 05:45（台北時間）
+// 最後更新：2026-12-29 06:37（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：大小聲差距改存在聲音設定裡（跟壓縮器同一筆復原）
+// 修改摘要：拉桿跟上面兩條對齊；「目標」跟「整體」兩個小標對齊；最下面那行小字放大一級
 import { useRef } from "react";
 import { LOUDNESS_TARGETS } from "../../analysis/exportPresets";
 import { SILENCE_LUFS } from "../../analysis/meter";
@@ -77,7 +77,7 @@ export default function Loudness({ mediaId }: { mediaId: string }) {
           </div>
         </div>
         <label className="ml-auto w-[10rem]" title={t("目標響度")}>
-          <span className="block h-4 text-[11px] text-fg/55">{t("目標")}</span>
+          <span className="mb-1 block h-4 text-[11px] text-fg/55">{t("目標")}</span>
           <Select
             aria-label={t("目標響度")}
             value={String(target)}
@@ -149,7 +149,7 @@ function LevelRange({ mediaId }: { mediaId: string }) {
       title={t("大小聲差距\n說話最小聲和最大聲最多差幾 dB\n先靠逐段平衡，不夠的由壓縮器補上（會改壓縮器的設定）\n0＝不指定：每一段盡量拉齊，壓縮器回到原本的樣子\n（每 3 秒量一次；特別大、特別小的頭尾各 5% 不算）")}
     >
       {/* 每抓一次滑桿是一筆復原 */}
-      <div onPointerDownCapture={regrab} className={`grid h-7 grid-cols-[4.5rem_minmax(0,1fr)_3.75rem] items-center gap-2 transition-opacity ${on ? "" : "pointer-events-none opacity-45"}`}>
+      <div onPointerDownCapture={regrab} className={`grid h-7 grid-cols-[5.5rem_minmax(0,1fr)_3.75rem] items-center gap-2 transition-opacity ${on ? "" : "pointer-events-none opacity-45"}`}>
         <span className="cursor-default select-none truncate text-xs text-fg/65" onDoubleClick={() => setRange(0)}>
           {t("大小聲差距")}
         </span>
@@ -159,7 +159,7 @@ function LevelRange({ mediaId }: { mediaId: string }) {
         <NumberBox label={t("大小聲差距")} value={range} range={LEVEL_RANGE} unit="dB" onChange={setRange} />
       </div>
       {spread && (
-        <div data-testid="sound-spread" className="mono -mt-0.5 text-right text-[10px] leading-4 tabular-nums text-fg/50">
+        <div data-testid="sound-spread" className="mono -mt-0.5 text-right text-[11px] leading-4 tabular-nums text-fg/55">
           {on ? t("原本差 {a} dB，調完約差 {b} dB", { a: spread.before.toFixed(1), b: spread.after.toFixed(1) }) : t("原本差 {a} dB", { a: spread.before.toFixed(1) })}
         </div>
       )}

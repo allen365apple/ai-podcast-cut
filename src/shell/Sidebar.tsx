@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 02:30（台北時間）
+// 最後更新：2026-12-29 06:37（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：工作清單多一個「上架文案」
+// 修改摘要：面板標題的字跟其他面板對齊；音檔長度的字調亮一點
 import { useMemo } from "react";
 import { AudioLines, Check, ListX, Music, Plus, ScanText, Trash, TriangleAlert, X } from "lucide-react";
 import Icon from "../ui/Icon";
@@ -106,7 +106,7 @@ export default function Sidebar() {
     <div className="flex min-h-0 w-full flex-1 flex-col bg-panel text-sm" data-testid="media">
       <div {...dragHandle("media")} className="flex h-9 shrink-0 cursor-grab select-none items-center gap-1 border-b border-fg/8 pl-1 pr-1.5 active:cursor-grabbing">
         <Grip />
-        <span className="flex-1 text-[13px] font-medium text-fg/80">{t("媒體")}</span>
+        <span className="min-w-0 flex-1 truncate text-[13px] font-medium leading-normal text-fg/80">{t("媒體")}</span>
         <IconButton icon={Plus} label={t("開啟音檔")} iconSize={15} onClick={onOpen} />
       </div>
       <div className="flex-1 min-h-0 overflow-auto">
@@ -135,7 +135,7 @@ export default function Sidebar() {
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-fg/90">{m.name}</div>
-                  <div className="text-[11px] text-fg/50 mono truncate">{m.probe ? formatDuration(m.probe.duration_ms) : "—"}</div>
+                  <div className="text-[11px] text-fg/55 mono truncate">{m.probe ? formatDuration(m.probe.duration_ms) : "—"}</div>
                 </div>
                 {rowStatus(m, active)}
                 <IconButton

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 05:20（台北時間）
+// 最後更新：2026-12-29 06:37（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：壓縮器、補償、限制器放在同一塊，曲線圖上看得到補償抬多高、限制器壓在哪
+// 修改摘要：限制器的拉桿跟補償、大小聲差距的拉桿左右對齊
 import { useRef } from "react";
 import { heardLevels } from "../../engine/player";
 import { useT } from "../../i18n";
@@ -67,7 +67,7 @@ export default function Dynamics({ mediaId, spec }: { mediaId: string; spec: Sou
         </span>
         <NumberBox label={t("補償")} value={gain} range={LIMITS.gain} digits={1} unit="dB" onChange={setGain} />
       </div>
-      <div data-testid="sound-limiter" className="grid h-7 grid-cols-[2.75rem_minmax(0,1fr)_3.75rem] items-center gap-2" title={t("限制器（一直開著）\n防破音，不用自己開\n突然大聲的地方壓在這條線下；平台建議 −1 到 −2")}>
+      <div data-testid="sound-limiter" className="grid h-7 grid-cols-[5.5rem_minmax(0,1fr)_3.75rem] items-center gap-2" title={t("限制器（一直開著）\n防破音，不用自己開\n突然大聲的地方壓在這條線下；平台建議 −1 到 −2")}>
         <span
           className="relative cursor-default select-none truncate text-xs text-fg/65"
           onDoubleClick={() => {

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 06:09（台北時間）
+// 最後更新：2026-12-29 06:36（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：剪輯那一組多一顆交叉淡化：按一下加在選著的接點，也可以拖到接點上
+// 修改摘要：分成兩排時，下面那排的第一顆對齊上面那排的第一顆
 import { Maximize2, Minus, Plus, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
@@ -171,7 +171,7 @@ export function ViewTools() {
 /** 分兩行時下面那一行：左邊剪輯，右邊磁吸與縮放。排成一行的見 TimelineBars。 */
 export default function TimelineToolbar() {
   return (
-    <div className="flex h-9 shrink-0 items-center gap-0.5 border-b border-fg/10 bg-panel px-2" data-testid="timeline-toolbar">
+    <div className="flex h-9 shrink-0 items-center gap-0.5 border-b border-fg/10 bg-panel pl-6 pr-2" data-testid="timeline-toolbar">
       <EditTools />
       <ViewTools />
     </div>
