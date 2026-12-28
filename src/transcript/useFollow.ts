@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 11:34（台北時間）
+// 最後更新：2026-12-28 11:43（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：按暫停的那一下畫面留在原地
+// 修改摘要：在逐字稿上聽接起來的樣子時，畫面留在原地
 import { useEffect, useRef, useState } from "react";
 import { usePlayback } from "../store/playback";
 import { catchUp, followMove, FREE, grab, type Hold, type Seen } from "./follow";
@@ -42,6 +42,7 @@ export function useFollow(
   const mode = usePlayback((s) => s.followMode);
   const playing = usePlayback((s) => s.playing);
   const jumps = usePlayback((s) => s.jumps);
+  const previewing = usePlayback((s) => s.preview !== null);
   const hold = useRef<Hold>(FREE);
   const last = useRef({ key: null as string | null, playing, jumps });
   const quietAt = useRef(-Infinity);
@@ -60,8 +61,10 @@ export function useFollow(
     // 跳到同一句、或跳到沒有人講話的地方也要帶過去：他可能已經捲到別處了
     const key = active ?? (jumped ? opts.nowKey() : null);
     if (!key || (key === was.key && !jumped) || mode === "off" || opts.dragging()) return;
-    if (jumped) quietAt.current = opts.quietJump.current === jumps ? performance.now() : -Infinity;
-    if (jumped && opts.quietJump.current === jumps) return;
+    const quiet = opts.quietJump.current === jumps;
+    if (jumped) quietAt.current = quiet ? performance.now() : -Infinity;
+    // 在逐字稿上按「聽接起來的樣子」：從頭到尾都留在按的地方
+    if (quiet && (jumped || previewing)) return;
     const seen = seenIn(v.scrollRef.current, key);
     // 點在一句的開頭，聲音馬上就跨進那一句；連點的第二下還沒按，畫面不能在這時候跑掉
     if (!jumped && seen !== "out" && performance.now() - quietAt.current < QUIET_MS) return;

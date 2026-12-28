@@ -1,16 +1,19 @@
-// 最後更新：2026-12-28 11:33（台北時間）
+// 最後更新：2026-12-28 11:43（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：選一句、選一段的時候畫面也留在原地
+// 修改摘要：點開剪掉的記號，可以直接聽接起來的樣子
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArchiveRestore, LocateFixed } from "lucide-react";
+import { ArchiveRestore, LocateFixed, Play, Square } from "lucide-react";
 import type { Transcript } from "../analysis/types";
+import { pause, playRange, seek } from "../engine/player";
 import { t, useLang } from "../i18n";
 import { usePlayback } from "../store/playback";
 import { wordIndexAt } from "../store/transcript";
 import { formatMs } from "../time";
+import { derivedOf } from "../tracks/current";
 import { toOut, type Derived } from "../tracks/derive";
 import { caretAt, cutRuns, keepOpen, paragraphs, picked, spaced, stillOpen, type CutRun, type Para } from "./paragraphs";
 import { sameRow, type RowProps } from "./rowEquals";
+import { hearRange } from "./seam";
 import { useFollow } from "./useFollow";
 import { useWordDrag } from "./useWordDrag";
 import { useVirtual } from "../ui/useVirtual";
@@ -152,6 +155,22 @@ export default function TranscriptEditor({
     [onRestore],
   );
 
+  // 聽剪掉之後接起來順不順：播前後幾秒，播完播放線停在接起來的地方。再按一次就停
+  const preview = usePlayback((s) => s.preview);
+  const [heard, setHeard] = useState<{ from: number; preview: object | null }>({ from: -1, preview: null });
+  const hearingId = preview && heard.preview === preview ? heard.from : -1;
+  const { mediaId } = d;
+  const onCutHear = useCallback(
+    (r: CutRun) => {
+      const x = hearRange(derivedOf(mediaId), r);
+      const now = usePlayback.getState().preview;
+      if (now && now.startMs === x.startMs && now.endMs === x.endMs) return pause();
+      quietly(() => playRange(x.startMs, x.endMs, () => quietly(() => seek(x.atMs))));
+      setHeard({ from: r.from, preview: usePlayback.getState().preview });
+    },
+    [quietly, mediaId],
+  );
+
   if (!transcript) return null;
 
   const wordAt = (e: React.MouseEvent) => {
@@ -198,10 +217,12 @@ export default function TranscriptEditor({
             hidden={hidden}
             marks={marks}
             tails={tails}
+            hearingId={hearingId}
             selection={selection}
             onParaClick={onParaClick}
             onCutToggle={onCutToggle}
             onCutRestore={onCutRestore}
+            onCutHear={onCutHear}
             hitWordIds={hitWordIds}
             activeHitWordIds={activeHitWordIds}
           />
@@ -232,10 +253,12 @@ const ParaRow = memo(function ParaRow({
   hidden,
   marks,
   tails,
+  hearingId,
   selection,
   onParaClick,
   onCutToggle,
   onCutRestore,
+  onCutHear,
   hitWordIds,
   activeHitWordIds,
 }: RowProps) {
@@ -263,6 +286,7 @@ const ParaRow = memo(function ParaRow({
             if (!w) return null;
             const run = marks.get(id);
             const off = hidden.has(id);
+            const hearing = id === hearingId;
             if (off && !run) return null;
             const cls = [
               "word-chip",
@@ -292,14 +316,19 @@ const ParaRow = memo(function ParaRow({
                     ⋯
                   </button>
                 )}
+                {run && !off && (
+                  <button type="button" data-hear={run.from} onMouseDown={keepFocus} onClick={() => onCutHear(run)} className="cut-tool cut-tool--main" title={hearing ? t("停止") : t("聽接起來的樣子")} aria-label={hearing ? t("停止") : t("聽接起來的樣子")}>
+                    {hearing ? <Square size={12} fill="currentColor" /> : <Play size={14} fill="currentColor" />}
+                  </button>
+                )}
                 {!off && (
                   <span data-wid={id} className={cls}>
                     {spaced(w.text, id === tail ? undefined : words[id + 1]?.text)}
                   </span>
                 )}
                 {back && (
-                  <button type="button" data-restore={back.to} onMouseDown={keepFocus} onClick={() => onCutRestore(back)} className="cut-restore" title={t("放回來")} aria-label={t("放回來")}>
-                    <ArchiveRestore size={13} />
+                  <button type="button" data-restore={back.to} onMouseDown={keepFocus} onClick={() => onCutRestore(back)} className="cut-tool" title={t("放回來")} aria-label={t("放回來")}>
+                    <ArchiveRestore size={15} />
                   </button>
                 )}
               </Fragment>

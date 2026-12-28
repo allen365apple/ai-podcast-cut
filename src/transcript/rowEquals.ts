@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 04:12（台北時間）
+// 最後更新：2026-12-28 11:43（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：一列改成一段，剪掉的字收成記號
+// 修改摘要：加上正在聽哪一串
 import type { Word } from "../analysis/types";
 import { picked, type CutRun, type Para } from "./paragraphs";
 
@@ -22,10 +22,13 @@ export interface RowProps {
   marks: ReadonlyMap<number, CutRun>;
   /** 同一串，掛在最後一個字上。 */
   tails: ReadonlyMap<number, CutRun>;
+  /** 正在聽哪一串接起來的樣子（它的第一個字）；沒有是 -1。 */
+  hearingId: number;
   selection: { startMs: number; endMs: number } | null;
   onParaClick: (p: Para) => void;
   onCutToggle: (r: CutRun) => void;
   onCutRestore: (r: CutRun) => void;
+  onCutHear: (r: CutRun) => void;
   hitWordIds?: ReadonlySet<number>;
   activeHitWordIds?: ReadonlySet<number>;
 }
@@ -46,7 +49,8 @@ export function sameRow(a: RowProps, b: RowProps): boolean {
     a.caretWordId !== b.caretWordId ||
     a.onParaClick !== b.onParaClick ||
     a.onCutToggle !== b.onCutToggle ||
-    a.onCutRestore !== b.onCutRestore
+    a.onCutRestore !== b.onCutRestore ||
+    a.onCutHear !== b.onCutHear
   ) {
     return false;
   }
@@ -54,6 +58,7 @@ export function sameRow(a: RowProps, b: RowProps): boolean {
   for (const s of a.para.sentences) {
     for (const id of s.wordIds) {
       if (a.cutWordIds.has(id) !== b.cutWordIds.has(id) || a.hidden.has(id) !== b.hidden.has(id)) return false;
+      if ((a.hearingId === id) !== (b.hearingId === id)) return false;
       const m = a.marks.get(id);
       const n = b.marks.get(id);
       if (m?.to !== n?.to || m?.endMs !== n?.endMs || a.tails.get(id)?.from !== b.tails.get(id)?.from) return false;

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 04:14（台北時間）
+// 最後更新：2026-12-28 11:43（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：一列改成一段，剪掉的字收成記號
+// 修改摘要：加上正在聽哪一串
 import { describe, expect, it } from "vitest";
 import { sameRow, type RowProps } from "./rowEquals";
 import type { CutRun, Para } from "./paragraphs";
@@ -32,10 +32,12 @@ function base(over: Partial<RowProps> = {}): RowProps {
     hidden: new Set(),
     marks: new Map(),
     tails: new Map(),
+    hearingId: -1,
     selection: null,
     onParaClick: noop,
     onCutToggle: noop,
     onCutRestore: noop,
+    onCutHear: noop,
     ...over,
   };
 }
@@ -103,13 +105,16 @@ describe("sameRow", () => {
     expect(sameRow(a, { ...a, onParaClick: () => {} })).toBe(false);
     expect(sameRow(a, { ...a, onCutToggle: () => {} })).toBe(false);
     expect(sameRow(a, { ...a, onCutRestore: () => {} })).toBe(false);
+    expect(sameRow(a, { ...a, onCutHear: () => {} })).toBe(false);
+    expect(sameRow(a, { ...a, hearingId: 11 })).toBe(false);
+    expect(sameRow(a, { ...a, hearingId: 20 })).toBe(true);
   });
 
   it("每一個會影響畫面的欄位都被比到（漏一個就是靜默的 UI bug）", () => {
     // 這個測試釘住「欄位清單」：新增 prop 卻忘了進比較器時，這裡會紅。
     const compared = new Set([
-      "para", "atMs", "words", "activeWordId", "caretWordId", "cutWordIds", "hidden", "marks", "tails", "selection",
-      "onParaClick", "onCutToggle", "onCutRestore", "hitWordIds", "activeHitWordIds",
+      "para", "atMs", "words", "activeWordId", "caretWordId", "cutWordIds", "hidden", "marks", "tails", "hearingId", "selection",
+      "onParaClick", "onCutToggle", "onCutRestore", "onCutHear", "hitWordIds", "activeHitWordIds",
     ]);
     const actual = Object.keys(base({ hitWordIds: new Set(), activeHitWordIds: new Set() }));
     for (const k of actual) expect(compared.has(k), `${k} 沒有進 sameRow`).toBe(true);
