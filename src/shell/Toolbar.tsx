@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 02:30（台北時間）
+// 最後更新：2026-12-29 06:36（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：輸出旁邊多一顆「上架台」
+// 修改摘要：頂列左右兩邊的按鈕間距改成一樣；按鈕補上按下去的樣子，不能按的不再有滑過的反應
 import { commandLabel } from "../commands/menuModel";
 import { command, runCommand, useCommandTick } from "../commands/registry";
 import { formatShortcut } from "../commands/shortcut";
@@ -18,7 +18,7 @@ import { useProbeLoop } from "./StatusBar";
 const GROUPS = [["file.open", "file.save"]];
 
 /** 不同類的按鈕中間那條小灰線。 */
-const LINE = <span className="mx-1.5 h-5 w-px shrink-0 bg-fg/10" aria-hidden />;
+const LINE = <span className="mx-1 h-5 w-px shrink-0 bg-fg/10" aria-hidden />;
 
 const BOX = "relative grid h-9 w-9 shrink-0 place-items-center rounded transition-colors focus-visible:outline-2 focus-visible:outline-accent/60";
 
@@ -53,7 +53,7 @@ export default function Toolbar() {
         title={tipOf(c)}
         data-cmd={id}
         onClick={() => void runCommand(id, "toolbar")}
-        className={`${BOX} ${ok ? "" : "opacity-35"} ${primary ? "bg-accent text-on-accent hover:bg-accent/90" : "text-fg/65 hover:bg-fg/10 hover:text-fg"} ${ok && c.checked?.() ? "bg-fg/10" : ""}`}
+        className={`${BOX} ${ok ? (primary ? "bg-accent text-on-accent hover:bg-accent/90 active:bg-accent/80" : "text-fg/65 hover:bg-fg/10 hover:text-fg active:bg-fg/[0.14]") : primary ? "cursor-default bg-accent text-on-accent opacity-40" : "cursor-default text-fg/65 opacity-40"} ${ok && c.checked?.() ? "bg-fg/10" : ""}`}
       >
         <Icon icon={c.icon} size={18} />
         {c.badge?.() && <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-warning" aria-hidden />}
@@ -62,7 +62,7 @@ export default function Toolbar() {
   };
 
   return (
-    <div className="flex h-11 shrink-0 items-center gap-0.5 border-b border-fg/10 bg-bar px-1.5">
+    <div className="flex h-11 shrink-0 items-center gap-1 border-b border-fg/10 bg-bar px-1.5">
       <span className="flex shrink-0 items-center gap-2 pl-1" data-testid="brand">
         <img src={STUDIO_LOGO} alt="" draggable={false} className="h-7 w-7 rounded-md" />
         <span className="hidden whitespace-nowrap text-[13px] font-medium text-fg/85 md:inline">{STUDIO_NAME}</span>
@@ -70,12 +70,12 @@ export default function Toolbar() {
       {LINE}
       <MenuBar />
       {GROUPS.map((g) => (
-        <span key={g[0]} className="flex items-center gap-0.5">
+        <span key={g[0]} className="flex items-center gap-1">
           {LINE}
           {g.map((id) => button(id))}
         </span>
       ))}
-      <span className="ml-auto flex items-center gap-1.5">
+      <span className="ml-auto flex items-center gap-1">
         {/* 開面板的一組，設定的一組，中間用線隔開 */}
         {button("view.sound")}
         {button("view.effects")}

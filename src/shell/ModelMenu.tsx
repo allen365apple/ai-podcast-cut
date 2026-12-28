@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 22:58（台北時間）
+// 最後更新：2026-12-29 06:36（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：機器人按鈕改成開關 AI 對話窗格
+// 修改摘要：按鈕補上按下去的樣子
 // 工具列右上角的機器人：開關最右邊的 AI 對話窗格。小圓點是現在選的 AI 能不能用。
 // 選哪一家、哪個模型在窗格的輸入框下面（assistant/AiPanel.tsx）。
 import { Bot } from "lucide-react";
@@ -28,7 +28,7 @@ export default function ModelMenu() {
       aria-pressed={open}
       aria-label={t("AI 對話")}
       title={`${t("AI 對話")}\n${t("跟你接的 AI 聊這一集，或請它動手剪")}\n${aiLabel(t(aiName(backend)), api ? null : model?.name, effort ? t(EFFORT_LABEL[effort] ?? effort) : null)}`}
-      className={`relative grid h-9 w-9 shrink-0 place-items-center rounded transition-colors focus-visible:outline-2 focus-visible:outline-accent/60 ${open ? "bg-fg/10 text-fg" : "text-fg/65 hover:bg-fg/10 hover:text-fg"}`}
+      className={`relative grid h-9 w-9 shrink-0 place-items-center rounded transition-colors focus-visible:outline-2 focus-visible:outline-accent/60 ${open ? "bg-fg/10 text-fg" : "text-fg/65 hover:bg-fg/10 hover:text-fg active:bg-fg/[0.14]"}`}
       data-testid="ai-toggle"
     >
       <Icon icon={Bot} size={18} />

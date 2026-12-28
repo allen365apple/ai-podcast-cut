@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 17:44（台北時間）
+// 最後更新：2026-12-29 06:36（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：左上角加節目標誌與名稱；效果與修復從選單搬到右上角的效果面板
+// 修改摘要：按鈕補上按下去的樣子
 import { useRef, useState } from "react";
 import { Menu } from "lucide-react";
 import { GROUP_LABEL, groupMenu } from "../commands/menuModel";
@@ -36,7 +36,7 @@ export default function MenuBar() {
         aria-label={t("選單")}
         title={t("選單")}
         data-testid="menubar"
-        className={`grid h-9 w-9 shrink-0 place-items-center rounded transition-colors focus-visible:outline-2 focus-visible:outline-accent/60 ${open ? "bg-fg/10 text-fg" : "text-fg/65 hover:bg-fg/10 hover:text-fg"}`}
+        className={`grid h-9 w-9 shrink-0 place-items-center rounded transition-colors focus-visible:outline-2 focus-visible:outline-accent/60 ${open ? "bg-fg/10 text-fg" : "text-fg/65 hover:bg-fg/10 hover:text-fg active:bg-fg/[0.14]"}`}
       >
         <Icon icon={Menu} size={18} />
       </button>
