@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 13:20（台北時間）
+// 最後更新：2026-12-28 13:26（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：手動增益時，目標響度直接寫會輸出多大聲
+// 修改摘要：手動增益時直接寫會輸出多大聲；播放中按警示的時間也會接著播
 import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, FileMusic, FolderOpen, Play, Scissors } from "lucide-react";
 import { api, errMessage, type RenderDone, type RenderProgress } from "../api";
@@ -27,6 +27,7 @@ import { hasBlocker, preflight } from "../analysis/preflight";
 import { qcFor } from "../pipeline/audioQc";
 import { alreadyRepaired, repairsForQc, type RepairPlan } from "../analysis/fx/repairs";
 import type { AudioEffect } from "../analysis/effects";
+import { usePlayback } from "../store/playback";
 import { useProject } from "../store/project";
 import { useSettings } from "../store/settings";
 import { useSound } from "../store/sound";
@@ -244,7 +245,8 @@ export default function RenderDialog({
                       onClick={() => {
                         seekSrc(Math.max(0, f.atMs! - 1500));
                         onClose();
-                        togglePlayback();
+                        // 本來就在播的話，跳過去會自己接著播
+                        if (!usePlayback.getState().playing) togglePlayback();
                       }}
                     >
                       <Play size={12} aria-hidden />
