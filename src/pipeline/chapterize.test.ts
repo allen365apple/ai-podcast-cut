@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 22:07（台北時間）
+// 最後更新：2026-12-28 22:12（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：分析章節前可以交代 AI：合併、拆開哪幾段，AI 以現在的章節為底去改
+// 修改摘要：交代 AI 之後：合併的那一刀接回去、復原後名字跟著回來、沒改分段時只換名字
 import { beforeEach, describe, expect, it } from "vitest";
 import { normalizeOutline } from "../analysis/outline";
 import type { Transcript } from "../analysis/types";
@@ -11,6 +11,7 @@ import { freeOutlineOf, outlineOf, useOutline } from "../store/outline";
 import { useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { timelineOf } from "../tracks/current";
+import { cutSource } from "../tracks/ops";
 import { chapterize } from "./chapterize";
 
 const M = "m1";
@@ -22,7 +23,7 @@ const outline = (t: Transcript, froms: number[]) => normalizeOutline({ parts: fr
 
 describe("chapterize", () => {
   beforeEach(() => {
-    useOutline.setState({ byMedia: {}, free: {}, view: {} });
+    useOutline.setState({ byMedia: {}, free: {}, view: {}, past: {} });
     useEdits.setState({ past: [], future: [] });
     useEdits.getState().load(M, {});
     useEdits.getState().clear(M);
@@ -83,7 +84,7 @@ describe("chapterize", () => {
 
 describe("chapterize：照交代改過的", () => {
   beforeEach(() => {
-    useOutline.setState({ byMedia: {}, free: {}, view: {} });
+    useOutline.setState({ byMedia: {}, free: {}, view: {}, past: {} });
     useEdits.setState({ past: [], future: [] });
     useEdits.getState().load(M, {});
     useEdits.getState().clear(M);
@@ -109,5 +110,44 @@ describe("chapterize：照交代改過的", () => {
     expect(freeOutlineOf(M)?.parts).toHaveLength(3);
     useEdits.getState().undo();
     expect(useEdits.getState().sections[M]).toEqual(old);
+  });
+
+  it("合起來的那兩段中間那一刀接回去；有剪掉東西的交界不接", () => {
+    const t = useTranscript.getState().byMedia[M];
+    chapterize(M, outline(t, [0, 3, 6]));
+    expect(timelineOf(M).tracks[0].clips).toHaveLength(3);
+    chapterize(M, outline(t, [0, 6]), { revise: true });
+    expect(timelineOf(M).tracks[0].clips.map((c) => [c.inMs, c.outMs])).toEqual([
+      [0, 5900],
+      [5900, 9000],
+    ]);
+    // 拆回三段，再在第二個交界剪掉一小塊：合併時那裡不是連著的，不能硬接
+    chapterize(M, outline(t, [0, 3, 6]), { revise: true });
+    useEdits.getState().commit(M, "剪掉", { timeline: cutSource(timelineOf(M), M, [{ startMs: 5900, endMs: 6100 }]) }, false);
+    chapterize(M, outline(t, [0, 3]), { revise: true });
+    expect(timelineOf(M).tracks[0].clips.map((c) => [c.inMs, c.outMs])).toEqual([
+      [0, 2900],
+      [2900, 5900],
+      [6100, 9000],
+    ]);
+  });
+
+  it("大綱不進 undo：復原之後用回被換掉的那一份，重做再換回來", () => {
+    const t = useTranscript.getState().byMedia[M];
+    // 跟實際流程一樣：AI 的結果先存起來，再照它切開上色
+    useOutline.getState().set(M, outline(t, [0, 3, 6]));
+    chapterize(M, outline(t, [0, 3, 6]));
+    chapterize(M, outline(t, [0, 6]), { revise: true });
+    expect(outlineOf(M)?.parts.map((p) => p.from)).toEqual([0, 6]);
+    useEdits.getState().undo();
+    expect(outlineOf(M)?.parts.map((p) => p.from)).toEqual([0, 3, 6]);
+    expect(outlineOf(M)?.basis).toBe(basisOf(useEdits.getState().sections[M], t));
+    useEdits.getState().redo();
+    expect(outlineOf(M)?.parts.map((p) => p.from)).toEqual([0, 6]);
+    // 一路復原到還沒有章節：用回最早那一份，沒有「照顏色」的記號
+    useEdits.getState().undo();
+    useEdits.getState().undo();
+    expect(useEdits.getState().sections[M] ?? []).toHaveLength(0);
+    expect(outlineOf(M)?.parts).toHaveLength(3);
   });
 });

@@ -1,13 +1,13 @@
-// 最後更新：2026-12-28 22:07（台北時間）
+// 最後更新：2026-12-28 22:12（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：分析章節前可以交代 AI：合併、拆開哪幾段，AI 以現在的章節為底去改
+// 修改摘要：交代 AI 之後：合併的那一刀接回去、復原後名字跟著回來、沒改分段時只換名字
 // 照 AI 分的章節，把時間軸切開、上色（一筆復原）。
 import { basisOf, sentenceBlocks, transcriptKey, type Outline } from "../analysis/outline";
 import { useEdits } from "../store/edits";
 import { freeOutlineOf, useOutline } from "../store/outline";
 import { useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
-import { sectionsOfParts, sectionsOfRevision, splitMainAt } from "../tracks/chapterize";
+import { rejoinMainAt, sectionsOfParts, sectionsOfRevision, splitMainAt } from "../tracks/chapterize";
 import { sourceMs, timelineOf } from "../tracks/current";
 
 /**
@@ -26,8 +26,11 @@ export function chapterize(mediaId: string, outline: Outline, { revise = false }
   const sections = old.length ? sectionsOfRevision(outline.parts, t, sourceMs(mediaId), old) : sectionsOfParts(outline.parts, t, sourceMs(mediaId));
   if (!sections.length) return 0;
   const before = timelineOf(mediaId);
+  // 合併掉的交界：原本切在那裡的那一刀接回去，合起來的章節才是一整段
+  const starts = new Set(sections.map((s) => s.startMs));
+  const gone = old.map((o) => o.section.startMs).filter((ms) => ms > 0 && !starts.has(ms));
   const timeline = splitMainAt(
-    before,
+    gone.length ? rejoinMainAt(before, mediaId, gone) : before,
     mediaId,
     sections.slice(1).map((s) => s.startMs),
   );
@@ -36,6 +39,9 @@ export function chapterize(mediaId: string, outline: Outline, { revise = false }
   useEdits.getState().commit(mediaId, old.length ? "重新分章節" : "照章節切開上色", { sections, ...(timeline === before ? {} : { timeline }) }, false);
   const { basis: _old, ...plain } = outline;
   const store = useOutline.getState();
+  // 大綱不進 undo：被換掉的這份留著，按復原之後面板才找得回對應的名字
+  const replaced = store.byMedia[mediaId];
+  if (replaced) store.keep(mediaId, replaced);
   if (!old.length || !freeOutlineOf(mediaId)) store.setFree(mediaId, plain);
   store.set(mediaId, { ...plain, basis: basisOf(sections, t) });
   store.setView(mediaId, "color");

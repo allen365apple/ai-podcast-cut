@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 21:14（台北時間）
+// 最後更新：2026-12-28 22:13（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：還沒塗過顏色的，分析完自動照章節切開上色
+// 修改摘要：交代 AI 之後：合併的那一刀接回去、復原後名字跟著回來、沒改分段時只換名字
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const claudeStructured = vi.fn();
@@ -27,7 +27,7 @@ describe("runOutline", () => {
   beforeEach(() => {
     claudeStructured.mockReset();
     useJobs.setState({ jobs: [] });
-    useOutline.setState({ byMedia: {}, free: {} });
+    useOutline.setState({ byMedia: {}, free: {}, past: {}, view: {} });
     useEdits.getState().load(M, {});
     useTranscript.setState({ byMedia: { [M]: tr(6) } });
     useSettings.setState({ claude: null, codex: null });
@@ -124,6 +124,49 @@ describe("runOutline", () => {
     await runOutline(M);
     expect(useEdits.getState().sections[M]).toBe(made);
     expect(useEdits.getState().timelines[M].tracks[0].clips).toHaveLength(2);
+  });
+
+  it("有交代：把現在的章節和那段話一起給 AI，改完直接換到時間軸；沒被改到的顏色不變", async () => {
+    const three = { parts: [0, 2, 4].map((from, i) => ({ title: `第${i + 1}段`, summary: "", from, points: [] })) };
+    claudeStructured.mockResolvedValueOnce(three).mockResolvedValueOnce({ parts: [three.parts[0], { ...three.parts[2], title: "合起來" }].map((p, i) => ({ ...p, from: [0, 2][i] })) });
+    await runOutline(M);
+    const before = useEdits.getState().sections[M];
+    expect(before).toHaveLength(3);
+    await runOutline(M, { note: "後面兩段合成一段" });
+    const prompt = claudeStructured.mock.calls[1][0] as string;
+    expect(prompt).toContain("2. 第 2 到 3 句");
+    expect(prompt).toContain("<<<\n後面兩段合成一段\n>>>");
+    expect(prompt).not.toContain("不要合併、不要拆開");
+    const after = useEdits.getState().sections[M];
+    expect(after.map((x) => [x.startMs, x.color])).toEqual([
+      [before[0].startMs, before[0].color],
+      [before[1].startMs, before[1].color],
+    ]);
+    expect(outlineOf(M)?.parts.map((p) => p.title)).toEqual(["第1段", "合起來"]);
+    // 一筆復原：章節和名字一起回到改之前
+    useEdits.getState().undo();
+    expect(useEdits.getState().sections[M]).toEqual(before);
+    expect(outlineOf(M)?.parts.map((p) => p.title)).toEqual(["第1段", "第2段", "第3段"]);
+  });
+
+  it("有交代但分段沒變（只交代名字、語氣）：只換名字，時間軸和復原紀錄都不動", async () => {
+    const two = (a: string, b: string) => ({ parts: [{ title: a, summary: "", from: 0, points: [] }, { title: b, summary: "", from: 3, points: [] }] });
+    claudeStructured.mockResolvedValueOnce(two("前", "後")).mockResolvedValueOnce(two("口語的前", "口語的後"));
+    await runOutline(M);
+    const sections = useEdits.getState().sections[M];
+    const past = useEdits.getState().past.length;
+    await runOutline(M, { note: "標題口語一點" });
+    expect(useEdits.getState().sections[M]).toBe(sections);
+    expect(useEdits.getState().past.length).toBe(past);
+    expect(outlineOf(M)?.parts.map((p) => p.title)).toEqual(["口語的前", "口語的後"]);
+    expect(outlineOf(M)?.basis).toBeDefined();
+  });
+
+  it("沒填交代：跟原本一樣，塗好的邊界照用", async () => {
+    claudeStructured.mockResolvedValue(answer);
+    await runOutline(M);
+    await runOutline(M, { note: "   " });
+    expect(claudeStructured.mock.calls[1][0] as string).toContain("不要合併、不要拆開");
   });
 
   it("不看顏色自己分的那一次，不會動到時間軸", async () => {

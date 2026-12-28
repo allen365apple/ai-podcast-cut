@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 22:07（台北時間）
+// 最後更新：2026-12-28 22:12（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：分析章節前可以交代 AI：合併、拆開哪幾段，AI 以現在的章節為底去改
+// 修改摘要：交代 AI 之後：合併的那一刀接回去、復原後名字跟著回來、沒改分段時只換名字
 // 分析章節：把整份逐字稿交給 AI，要回大段與小重點。
 import { api, errMessage } from "../api";
 import { outputLanguageLine } from "../analysis/lang";
@@ -72,10 +72,16 @@ export async function runOutline(mediaId: string, opts: { auto?: boolean; free?:
     const store = useOutline.getState();
     if (free) store.setFree(mediaId, outline);
     else if (revise && useEdits.getState().sections[mediaId]?.length) {
-      // 照交代改過的分法：時間軸上的章節跟著換；沒被改到的段落顏色和位置留著
-      const n = chapterize(mediaId, outline, { revise: true });
-      if (!n) throw new Error(t("AI 沒有分出章節，再試一次"));
-      toast.success(t("照你說的重新分成 {n} 段了", { n }));
+      if (outline.parts.length === shown.length && outline.parts.every((p, i) => p.from === shown[i].from)) {
+        // 交代的不是怎麼分（人名、標題的語氣…）：分段沒變，只換名字和小重點，時間軸不用動
+        store.set(mediaId, { ...outline, basis: basisOf(useEdits.getState().sections[mediaId], now) });
+        toast.success(t("分段沒變，名字和重點照你交代的更新了"));
+      } else {
+        // 照交代改過的分法：時間軸上的章節跟著換；沒被改到的段落顏色和位置留著
+        const n = chapterize(mediaId, outline, { revise: true });
+        if (!n) throw new Error(t("AI 沒有分出章節，再試一次"));
+        toast.success(t("照你說的重新分成 {n} 段了", { n }));
+      }
     } else {
       // 照顏色重分之前，原本 AI 自己分的那份先留到旁邊，之後還切得回去看
       const old = outlineOf(mediaId);

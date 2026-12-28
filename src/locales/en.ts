@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 22:07（台北時間）
+// 最後更新：2026-12-28 22:12（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：分析章節前可以交代 AI：合併、拆開哪幾段，AI 以現在的章節為底去改
+// 修改摘要：交代 AI 之後：合併的那一刀接回去、復原後名字跟著回來、沒改分段時只換名字
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2350,6 +2350,7 @@ const en: Catalog = {
   "有什麼要交代 AI 的？（可以不填）": "Anything to tell the AI? (optional)",
   "例如：第 2、3 段合成一段；最後兩段合成一段；第 5 段再拆成兩段": "e.g. Merge chapters 2 and 3; merge the last two; split chapter 5 in two",
   "例如：分細一點；來賓的名字是……；業配那一段自己一段": "e.g. Use more chapters; the guest’s name is …; keep the sponsor read as its own chapter",
+  "分段沒變，名字和重點照你交代的更新了": "Chapters unchanged; names and key points updated as you asked",
 };
 
 

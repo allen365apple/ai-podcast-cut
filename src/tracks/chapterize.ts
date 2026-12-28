@@ -1,12 +1,12 @@
-// 最後更新：2026-12-28 22:07（台北時間）
+// 最後更新：2026-12-28 22:12（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：分析章節前可以交代 AI：合併、拆開哪幾段，AI 以現在的章節為底去改
+// 修改摘要：交代 AI 之後：合併的那一刀接回去、復原後名字跟著回來、沒改分段時只換名字
 // AI 分好的大段 → 時間軸上的章節：每一段一個顏色，主軌在段落交界切開。
 // 這裡只算，不碰任何 store。
 import type { OutlinePart } from "../analysis/outline";
 import type { Transcript } from "../analysis/types";
-import { sectionId, type Timeline } from "./model";
-import { splitAt } from "./ops";
+import { continuous, sectionId, type Timeline } from "./model";
+import { mergeWithNext, splitAt } from "./ops";
 import { ORDER, type Section } from "./sections";
 
 /**
@@ -84,6 +84,21 @@ export function splitMainAt(tl: Timeline, mediaId: string, srcMs: readonly numbe
       tried.add(c.id);
       next = splitAt(next, c.startMs + ms - c.inMs, [c.id]);
     }
+  }
+  return next;
+}
+
+/**
+ * 章節合併之後，原本在交界切的那一刀接回去（來源時間）。只接「切開但聽起來還連著」的；
+ * 中間有剪掉東西、音量不一樣、有淡入淡出的不動。主軌鎖著也不動。
+ */
+export function rejoinMainAt(tl: Timeline, mediaId: string, srcMs: readonly number[]): Timeline {
+  if (!tl.tracks[0] || tl.tracks[0].locked) return tl;
+  let next = tl;
+  for (const ms of srcMs) {
+    const clips = next.tracks[0].clips;
+    const i = clips.findIndex((c, k) => c.mediaId === mediaId && c.outMs === ms && !!clips[k + 1] && continuous(c, clips[k + 1]));
+    if (i >= 0) next = mergeWithNext(next, clips[i].id);
   }
   return next;
 }
