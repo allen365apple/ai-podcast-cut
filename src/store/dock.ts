@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 21:48（台北時間）
+// 最後更新：2026-12-28 21:56（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：媒體、逐字稿、章節、聲音／效果、時間軸五塊都可以拖曳換位置或浮動
+// 修改摘要：面板在原位放開不算搬、時間軸有高度下限、浮動視窗不被擠扁、停靠預覽改成中性色
 // 版面：媒體、逐字稿、章節、聲音／效果、時間軸五塊各放在哪裡、多寬。個人習慣，存在 localStorage，不進專案檔。
 //
 // 畫面分成四區加上浮動：最左、最右兩區從上到下佔滿；中間分上排、下排。每一區裡的面板由左到右排。
@@ -57,6 +57,9 @@ const W_LIMIT: Record<PanelId, [number, number]> = {
 
 /** 時間軸上面那兩列按鈕加上總覽的高度；舊版只記波形那一塊多高，要加上這個才是整個下排。 */
 export const TIMELINE_CHROME = 111;
+
+/** 時間軸那一塊至少這麼高：波形 210 加上面的按鈕。 */
+export const TIMELINE_MIN = 210 + TIMELINE_CHROME;
 
 /** 跟改版前一樣：上排是媒體、逐字稿、章節，下排是時間軸，聲音在最右邊。 */
 export const START: Layout = {
@@ -129,7 +132,7 @@ export function readLayout(raw: string | null, old: OldKeys = {}): Layout {
     bottomH = px(old.timelineH, 310) + TIMELINE_CHROME;
     if (old.sound) {
       const o = readPlace(old.sound);
-      box.tools = { ...box.tools, x: o.x, y: Math.max(0, o.y - 44) };
+      box.tools = { ...box.tools, x: o.x, y: Math.max(0, o.y - 44), w: w.tools };
       if (o.dock === "left") areas.left = take(["tools"], () => true);
       else if (o.dock === "float") {
         floating = take(["tools"], () => true);
@@ -155,6 +158,8 @@ export const SPLIT = 4;
 /** 自動撐滿的那一塊至少這麼寬。 */
 const MIN_FILL = 200;
 const MIN_TOP = 120;
+/** 浮著的面板最上面那一列的高度。 */
+const FLOAT_HEAD = 44;
 const MIN_BOTTOM = 200;
 
 /** 可以拉的把手。panel 是拉它會改到誰的寬度；null 是上下兩排中間那一條（改下排的高度）。 */
@@ -239,8 +244,10 @@ export function arrange(l: Layout, W: number, H: number, shown: ReadonlySet<Pane
   };
   if (T.length && B.length) {
     // 視窗變矮時上排至少留四分之一，不會被下排吃光
-    const minTop = Math.max(MIN_TOP, Math.round(H * 0.25));
-    const bh = Math.round(fit(l.bottomH, Math.min(MIN_BOTTOM, H), Math.max(Math.min(MIN_BOTTOM, H), H - minTop - SPLIT)));
+    // 有時間軸的那一排不能矮到波形看不清楚（跟改版前的下限一樣）
+    const minTop = Math.max(T.includes("timeline") ? TIMELINE_MIN : MIN_TOP, Math.round(H * 0.25));
+    const minBottom = Math.min(B.includes("timeline") ? TIMELINE_MIN : MIN_BOTTOM, H);
+    const bh = Math.round(fit(l.bottomH, minBottom, Math.max(minBottom, H - minTop - SPLIT)));
     const th = Math.max(0, H - bh - SPLIT);
     row(T, "top", 0, th);
     bars.push({ key: "bands", rect: { left: centre.left, top: th, width: centre.width, height: SPLIT }, axis: "y", panel: null, sign: -1 });
@@ -253,9 +260,9 @@ export function arrange(l: Layout, W: number, H: number, shown: ReadonlySet<Pane
     const b = l.box[id];
     const width = Math.min(b.w, W);
     const left = Math.round(fit(b.x, 0, Math.max(0, W - width)));
-    // 標題至少要留在畫面裡，才抓得回來
-    const top = Math.round(fit(b.y, 0, Math.max(0, H - 120)));
-    rects[id] = { left, top, width, height: Math.max(Math.min(120, H), Math.min(b.h, H - top)) };
+    // 可以有一部分掉到畫面下面（大小不會被擠扁），但標題那一列要留在畫面裡才抓得回來
+    const top = Math.round(fit(b.y, 0, Math.max(0, H - FLOAT_HEAD)));
+    rects[id] = { left, top, width, height: Math.min(b.h, H) };
     place[id] = "float";
   }
   return { rects, place, bars, centre, rightW: W - x1 };

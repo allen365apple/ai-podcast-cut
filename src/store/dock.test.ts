@@ -1,8 +1,8 @@
-// 最後更新：2026-12-28 21:48（台北時間）
+// 最後更新：2026-12-28 21:56（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：媒體、逐字稿、章節、聲音／效果、時間軸五塊都可以拖曳換位置或浮動
+// 修改摘要：面板在原位放開不算搬、時間軸有高度下限、浮動視窗不被擠扁、停靠預覽改成中性色
 import { beforeEach, describe, expect, it } from "vitest";
-import { arrange, BAND, docked, EDGE, fillOf, floated, homed, readLayout, SPLIT, START, targetAt, TIMELINE_CHROME, useDock, type Layout, type PanelId } from "./dock";
+import { arrange, BAND, docked, EDGE, fillOf, floated, homed, readLayout, SPLIT, START, targetAt, TIMELINE_CHROME, TIMELINE_MIN, useDock, type Layout, type PanelId } from "./dock";
 
 const ALL = new Set<PanelId>(["media", "transcript", "chapters", "tools", "timeline"]);
 const NO_TOOLS = new Set<PanelId>(["media", "transcript", "chapters", "timeline"]);
@@ -113,14 +113,17 @@ describe("arrange", () => {
     const short = arrange({ ...START, bottomH: 900 }, W, 600, NO_TOOLS);
     expect(short.rects.media!.height).toBe(150);
     expect(short.rects.timeline!.height).toBe(600 - 150 - SPLIT);
+    // 有時間軸的那一排有下限
+    expect(arrange({ ...START, bottomH: 50 }, W, H, NO_TOOLS).rects.timeline!.height).toBe(TIMELINE_MIN);
+    expect(arrange({ ...START, bottomH: 50, areas: { ...START.areas, bottom: ["chapters"], top: ["media", "transcript", "timeline"] } }, W, H, NO_TOOLS).rects.timeline!.height).toBeGreaterThanOrEqual(TIMELINE_MIN);
   });
 
-  it("浮著的不會整個跑出畫面外，也不會比畫面大", () => {
+  it("浮著的不會比畫面大；可以有一部分掉到下面，但標題留在畫面裡", () => {
     const l: Layout = { ...floated(START, "chapters"), box: { ...START.box, chapters: { x: 5000, y: 5000, w: 340, h: 2000 } } };
     const r = arrange(l, W, H, ALL).rects.chapters!;
     expect(r.left + r.width).toBeLessThanOrEqual(W);
-    expect(r.top).toBeLessThanOrEqual(H - 120);
-    expect(r.top + r.height).toBeLessThanOrEqual(H);
+    expect(r.top).toBeLessThanOrEqual(H - 44);
+    expect(r.height).toBe(H);
     expect(arrange(l, W, H, ALL).place.chapters).toBe("float");
   });
 });

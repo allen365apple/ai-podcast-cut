@@ -1,13 +1,13 @@
-// 最後更新：2026-12-28 21:48（台北時間）
+// 最後更新：2026-12-28 21:56（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：媒體、逐字稿、章節、聲音／效果、時間軸五塊都可以拖曳換位置或浮動
+// 修改摘要：面板在原位放開不算搬、時間軸有高度下限、浮動視窗不被擠扁、停靠預覽改成中性色
 // 版面：媒體、逐字稿、章節、聲音／效果、時間軸五塊都可以拖著換位置。
 // 抓著每一塊最上面那一列拖：靠到視窗左右邊、或拖到別塊的左右邊，出現框框時放開就停進去；其他地方放開就浮著。
 // 位置都是算出來的（store/dock.ts 的 arrange），每一塊在畫面裡固定是同一個元件，換位置不會重新載入。
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type HTMLAttributes, type PointerEvent, type ReactNode } from "react";
 import { GripVertical, X } from "lucide-react";
 import { useT } from "../i18n";
-import { arrange, docked, fitW, floated, PANELS, targetAt, useDock, type Arranged, type Bar, type PanelId } from "../store/dock";
+import { arrange, docked, fitW, floated, PANELS, targetAt, TIMELINE_MIN, useDock, type Arranged, type Bar, type PanelId } from "../store/dock";
 import { Icon, IconButton } from "../ui/index";
 import Splitter from "./Splitter";
 
@@ -35,10 +35,14 @@ function drag(id: PanelId, e: PointerEvent<HTMLElement>): void {
   let moved = false;
   const spot = (ev: globalThis.PointerEvent) => ({ x: ev.clientX - host.left - dx, y: ev.clientY - host.top - dy });
   const aim = (ev: globalThis.PointerEvent) => (live ? targetAt(ev.clientX - host.left, ev.clientY - host.top, live.a, useDock.getState().layout, live.shown, id, live.W, live.H) : null);
+  // 停著的面板還在自己原本的範圍裡放開＝沒有要搬：手滑一下不會浮起來。要靠到視窗邊得拖得夠遠才算（最左那塊的標題本來就貼著邊）
+  const far = (ev: globalThis.PointerEvent) => Math.hypot(ev.clientX - from.x, ev.clientY - from.y) >= 40;
+  const home = (ev: globalThis.PointerEvent) => !floating && ev.clientX >= box.left && ev.clientX <= box.right && ev.clientY >= box.top && ev.clientY <= box.bottom && !(far(ev) && aim(ev));
   const move = (ev: globalThis.PointerEvent) => {
     if (!moved && Math.hypot(ev.clientX - from.x, ev.clientY - from.y) < 5) return;
     moved = true;
     if (!live) return;
+    if (home(ev)) return setDrag(null);
     const at = spot(ev);
     const target = aim(ev);
     // 浮著的直接跟著走；停著的先留在原位，只有外框跟著游標，放開才真的搬（逐字稿、時間軸搬一次很重）
@@ -52,7 +56,7 @@ function drag(id: PanelId, e: PointerEvent<HTMLElement>): void {
     document.body.style.userSelect = "";
     document.body.style.cursor = "";
     setDrag(null);
-    if (!moved || !live || ev.type === "pointercancel") return;
+    if (!moved || !live || ev.type === "pointercancel" || home(ev)) return;
     const shown = live.shown;
     // 放開的那一點再算一次，不靠最後一次移動
     const target = aim(ev);
@@ -146,7 +150,7 @@ function resize(id: PanelId, e: PointerEvent): void {
   const r = live?.a.rects[id];
   const [w0, h0] = [r?.width ?? b.w, r?.height ?? b.h];
   const from = { x: e.clientX, y: e.clientY };
-  const move = (ev: globalThis.PointerEvent) => set((l) => ({ ...l, box: { ...l.box, [id]: { ...l.box[id], w: Math.round(Math.max(id === "timeline" ? 420 : 240, w0 + ev.clientX - from.x)), h: Math.round(Math.max(id === "timeline" ? 260 : 160, h0 + ev.clientY - from.y)) } } }));
+  const move = (ev: globalThis.PointerEvent) => set((l) => ({ ...l, box: { ...l.box, [id]: { ...l.box[id], w: Math.round(Math.max(id === "timeline" ? 420 : 240, w0 + ev.clientX - from.x)), h: Math.round(Math.max(id === "timeline" ? TIMELINE_MIN : 160, h0 + ev.clientY - from.y)) } } }));
   const up = () => {
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", up);
@@ -215,8 +219,10 @@ export function DockLayout({ shown, panels }: { shown: ReadonlySet<PanelId>; pan
           <Splitter axis={b.axis} onPointerDown={(e) => pull(b, e)} />
         </div>
       ))}
-      {drag?.target && <div aria-hidden data-testid="dock-drop" data-area={drag.target.area} className="pointer-events-none absolute z-[60] rounded-sm border-2 border-accent bg-accent/15" style={{ left: drag.target.rect.left, top: drag.target.rect.top, width: drag.target.rect.width, height: drag.target.rect.height }} />}
-      {drag?.ghost && <div aria-hidden data-testid="dock-ghost" className="pointer-events-none absolute z-[61] rounded-md border border-fg/40 bg-fg/10" style={{ left: drag.ghost.left, top: drag.ghost.top, width: drag.ghost.width, height: drag.ghost.height }} />}
+      {/* 拖的時候蓋一層：底下的東西不會跟著亮、跳提示 */}
+      {drag && <div aria-hidden className="absolute inset-0 z-[59] cursor-grabbing" />}
+      {drag?.target && <div aria-hidden data-testid="dock-drop" data-area={drag.target.area} className="pointer-events-none absolute z-[60] rounded-sm border border-fg/60 bg-fg/15" style={{ left: drag.target.rect.left, top: drag.target.rect.top, width: drag.target.rect.width, height: drag.target.rect.height }} />}
+      {drag?.ghost && <div aria-hidden data-testid="dock-ghost" className="pointer-events-none absolute z-[61] rounded-md border border-fg/30 bg-fg/[0.06]" style={{ left: drag.ghost.left, top: drag.ghost.top, width: drag.ghost.width, height: drag.ghost.height }} />}
     </div>
   );
 }
