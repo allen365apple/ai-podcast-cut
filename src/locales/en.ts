@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 18:09（台北時間）
+// 最後更新：2026-12-28 18:22（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：套了效果的範圍播放時就聽得到
+// 修改摘要：快轉說明改成每次加 0.5 倍
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -492,12 +492,12 @@ const en: Catalog = {
   "不留白（直接對接）": "No pause (butt join)",
   "插入留白 {ms} ms": "Insert {ms} ms pause",
   // R11 轉盤 / 入出點 / 精準修剪器
-  "轉盤：倒退 / 停 / 前進，連按加速 1x → 2x → 4x（J 與 L 互相抵銷；按住 K 再點是 0.5x 慢速）": "Shuttle: reverse / stop / forward, press again to speed up 1x -> 2x -> 4x (J and L cancel each other; hold K and tap for 0.5x)",
+  "轉盤：倒退 / 停 / 前進，連按一次快 0.5 倍：1x → 1.5x → 2x … 5x，再按回到 1x（J 與 L 互相抵銷；按住 K 再點是 0.5x 慢速）": "Shuttle: reverse / stop / forward, each press adds 0.5x: 1x -> 1.5x -> 2x ... 5x, then back to 1x (J and L cancel each other; hold K and tap for 0.5x)",
   "標入點 / 出點（Shift：跳到入點 / 出點；Alt+X 清除）": "Mark in / out (Shift: go to in / out; Alt+X clears)",
   "±1 秒（Shift：±5 秒；Alt：微調 ±10 ms，Alt+Shift：±1 ms）": "±1 s (Shift: ±5 s; Alt: nudge ±10 ms, Alt+Shift: ±1 ms)",
   "上一個 / 下一個候選（精準修剪器開著時：上下一個接縫）": "Previous / next candidate (previous / next seam while the precision trimmer is open)",
   "倒退轉盤（J）—— 再點加速；倒退只移動播放線，沒有聲音": "Reverse shuttle (J) — press again to speed up; reverse moves the playhead silently",
-  "前進轉盤（L）—— 再點加速 1x / 2x / 4x": "Forward shuttle (L) — press again for 1x / 2x / 4x",
+  "前進轉盤（L）—— 再點快 0.5 倍": "Forward shuttle (L) — each press adds 0.5x",
   "暫停（K）": "Pause (K)",
   "倒退轉盤：只移動播放線，沒有聲音": "Reverse shuttle: playhead only, no audio",
   "前進轉盤": "Forward shuttle",
@@ -1875,7 +1875,7 @@ const en: Catalog = {
   "已自動暫存": "Draft saved",
   "往右剪得多，往左剪得少": "Right cuts more, left cuts less",
   "快轉": "Fast forward",
-  "快轉（L）—— 再按加速": "Fast forward (L) — press again to go faster",
+  "快轉（L）—— 再按快 0.5 倍，到 5 倍回 1 倍": "Fast forward (L) — each press adds 0.5x, back to 1x after 5x",
   "找不到 ffmpeg，不能讀音檔也不能輸出": "ffmpeg not found: audio cannot be read or exported",
   "把忽大忽小的段落拉齊，再整體調到目標響度": "Evens out loud and quiet parts, then sets the whole file to the target loudness",
   "把激進度往右調會放寬": "Move the slider right to find more",

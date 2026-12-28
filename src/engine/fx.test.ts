@@ -1,9 +1,9 @@
-// 最後更新：2026-12-28 19:20（台北時間）
+// 最後更新：2026-12-28 18:26（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增測試：播放時把套了效果的範圍換成算好的聲音
+// 修改摘要：補上多算 3 秒與重試的測試
 import { describe, expect, it } from "vitest";
 import type { AudioEffect } from "../analysis/effects";
-import { FX_CHUNK, liveRegions, makeFxReader, type LiveRegion } from "./fx";
+import { FX_CHUNK, FX_LEAD, liveRegions, makeFxReader, type LiveRegion } from "./fx";
 import type { ReadPcm } from "./render";
 
 const CHAIN = [{ kind: "dc" as const, shift: 0 }];
@@ -13,10 +13,13 @@ const tick = () => new Promise((r) => setTimeout(r));
 function setup(regions: LiveRegion[], fail = false) {
   const wet = new Map<string, { len: number; v: number }>();
   const calls: [number, number][] = [];
+  const reads: [string, number][] = [];
+  let clock = 0;
   let woke = 0;
   let failed = 0;
   const read: ReadPcm = (path, at, n, l, r) => {
     const w = wet.get(path);
+    if (w) reads.push([path, at]);
     for (let i = 0; i < n; i++) l[i] = r[i] = w ? (at + i < w.len ? w.v : 0) : 1;
     return true;
   };
@@ -33,13 +36,14 @@ function setup(regions: LiveRegion[], fail = false) {
     },
     wake: () => woke++,
     failed: () => failed++,
+    now: () => clock,
   });
   const take = (at: number, n: number) => {
     const l = new Float32Array(n);
     const ok = fx.readFx("src", at, n, l, new Float32Array(n));
     return { ok, l };
   };
-  return { fx, take, calls, stats: () => ({ woke, failed }) };
+  return { fx, take, calls, reads, stats: () => ({ woke, failed }), later: (ms: number) => (clock += ms) };
 }
 
 describe("播放時換成處理後的聲音", () => {
@@ -97,6 +101,32 @@ describe("播放時換成處理後的聲音", () => {
     expect(ok).toBe(true);
     expect(l[3000]).toBe(1);
     expect(stats()).toEqual({ woke: 1, failed: 1 });
+  });
+
+  it("算不出來的塊過 30 秒會再試一次，不會一直卡在原聲", async () => {
+    const { take, calls, later } = setup([{ a: 1000, b: 5000, chain: CHAIN }], true);
+    take(0, 6000);
+    await tick();
+    take(0, 6000);
+    expect(calls).toHaveLength(1);
+    later(31_000);
+    take(0, 6000);
+    await tick();
+    expect(calls).toHaveLength(2);
+  });
+
+  it("回音、殘響：第二塊起往前多算 3 秒，讀的時候跳過那 3 秒", async () => {
+    const g: LiveRegion = { a: 0, b: FX_CHUNK * 2, chain: [{ kind: "echo", delay_ms: 600, decay: 0.5 }] };
+    const { take, calls, reads } = setup([g]);
+    take(FX_CHUNK + 1000, 10);
+    await tick();
+    expect(calls).toEqual([[FX_CHUNK - FX_LEAD, FX_CHUNK * 2]]);
+    expect(take(FX_CHUNK + 1000, 10).ok).toBe(true);
+    expect(reads[reads.length - 1]).toEqual(["wet1", FX_LEAD + 1000]);
+    // 第一塊前面沒有東西可以多算
+    take(100, 10);
+    await tick();
+    expect(calls[1]).toEqual([0, FX_CHUNK + 480]);
   });
 
   it("兩段效果緊接著的地方不露出原聲", async () => {

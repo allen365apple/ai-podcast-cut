@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 01:52（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：選單加寬，提示顯示現在的模型與強度
+// 最後更新：2026-12-28 18:22（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：在時間軸上點一下也會關掉 AI 選單
 // 工具列上選 AI 的小選單。內容跟設定畫面的「AI」是同一份。
 import { useEffect, useRef } from "react";
 import { Bot } from "lucide-react";
@@ -34,10 +34,10 @@ export default function ModelMenu() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpen(false);
     };
-    window.addEventListener("mousedown", onDown);
+    window.addEventListener("pointerdown", onDown);
     window.addEventListener("keydown", onKey);
     return () => {
-      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("pointerdown", onDown);
       window.removeEventListener("keydown", onKey);
     };
   }, [open, setOpen]);

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 19:10（台北時間）
+// 最後更新：2026-12-28 18:26（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：套了效果的那幾段，播放時換成算好的聲音，不用等輸出才聽得到
+// 修改摘要：回音、殘響的第二塊起往前多算 3 秒讓尾巴接得上；算不出來的塊 30 秒後再試
 // 範圍效果（降噪、去爆音、等化…）的播放：效果是 ffmpeg 的濾鏡，沒辦法邊播邊算，
 // 所以把套了效果的範圍切成 30 秒一塊，播到之前請後端對來源檔算好，讀聲音時換進去。
 //
@@ -25,6 +25,10 @@ const XF = FX_XF_FRAMES;
 const BUSY_MAX = 2;
 /** 記得幾塊算好的在哪裡。 */
 const SLOTS_MAX = 600;
+/** 回音、殘響的尾巴會拖到下一塊：第二塊起往前多算這麼長（算完不播），尾巴才接得上。 */
+export const FX_LEAD = SR * 3;
+/** 算不出來的塊，過這麼久再試一次。 */
+const RETRY_MS = 30_000;
 
 /** 來源檔上套了效果的一段（格）。 */
 export interface LiveRegion {
@@ -33,7 +37,9 @@ export interface LiveRegion {
   chain: RenderRangeFx[];
 }
 
-type Slot = { state: "wait" | "busy" | "failed" } | { state: "ready"; path: string };
+type Slot = { state: "wait" | "busy" } | { state: "failed"; at: number } | { state: "ready"; path: string; skip: number };
+
+const hasTail = (chain: readonly RenderRangeFx[]) => chain.some((f) => f.kind === "echo" || f.kind === "reverb");
 
 export interface FxDeps {
   read: ReadPcm;
@@ -45,6 +51,7 @@ export interface FxDeps {
   wake: () => void;
   failed: (e: unknown) => void;
   busy?: (n: number) => void;
+  now?: () => number;
 }
 
 export function makeFxReader(deps: FxDeps) {
@@ -57,8 +64,9 @@ export function makeFxReader(deps: FxDeps) {
   const span = (g: LiveRegion, k: number) => {
     const s = g.a + k * FX_CHUNK;
     const e = Math.min(g.b, s + FX_CHUNK);
-    return { s, e, upTo: e < g.b ? e + XF : e };
+    return { s, e, upTo: e < g.b ? e + XF : e, lead: k > 0 && hasTail(g.chain) ? FX_LEAD : 0 };
   };
+  const now = deps.now ?? (() => performance.now());
 
   const next = () => {
     deps.busy?.(running + queue.length);
@@ -69,26 +77,26 @@ export function makeFxReader(deps: FxDeps) {
   function slotOf(path: string, g: LiveRegion, k: number): Slot {
     const key = keyOf(path, g, k);
     const hit = slots.get(key);
-    if (hit) return hit;
+    if (hit && !(hit.state === "failed" && now() - hit.at > RETRY_MS)) return hit;
     const slot: Slot = { state: "wait" };
     slots.set(key, slot);
     for (const old of slots.keys()) {
       if (slots.size <= SLOTS_MAX) break;
       slots.delete(old);
     }
-    const { s, upTo } = span(g, k);
+    const { s, upTo, lead } = span(g, k);
     queue.push(() => {
       running++;
       slots.set(key, { state: "busy" });
       deps
-        .render(path, s, upTo, g.chain)
+        .render(path, s - lead, upTo, g.chain)
         .then(
           (wet) => {
-            slots.set(key, { state: "ready", path: wet });
-            deps.preload(wet, 0, upTo - s);
+            slots.set(key, { state: "ready", path: wet, skip: lead });
+            deps.preload(wet, lead, lead + upTo - s);
           },
           (e) => {
-            slots.set(key, { state: "failed" });
+            slots.set(key, { state: "failed", at: now() });
             deps.failed(e);
           },
         )
@@ -110,7 +118,7 @@ export function makeFxReader(deps: FxDeps) {
       for (let k = Math.floor((Math.max(from, g.a) - g.a) / FX_CHUNK); g.a + k * FX_CHUNK < Math.min(to, g.b); k++) {
         const slot = slotOf(path, g, k);
         const { s, e } = span(g, k);
-        if (slot.state === "ready") deps.preload(slot.path, Math.max(0, from - s), Math.min(e, to) - s);
+        if (slot.state === "ready") deps.preload(slot.path, slot.skip + Math.max(0, from - s), slot.skip + Math.min(e, to) - s);
       }
     }
   }
@@ -134,7 +142,7 @@ export function makeFxReader(deps: FxDeps) {
         if (slot.state === "failed") continue;
         const wl = new Float32Array(m);
         const wr = new Float32Array(m);
-        if (slot.state !== "ready" || !deps.read(slot.path, f0 - s, m, wl, wr)) {
+        if (slot.state !== "ready" || !deps.read(slot.path, slot.skip + f0 - s, m, wl, wr)) {
           ready = false;
           continue;
         }
@@ -145,7 +153,7 @@ export function makeFxReader(deps: FxDeps) {
           const c = Math.min(m, XF - j0);
           const pl = new Float32Array(c);
           const pr = new Float32Array(c);
-          if (prev?.state === "ready" && deps.read(prev.path, FX_CHUNK + j0, c, pl, pr)) {
+          if (prev?.state === "ready" && deps.read(prev.path, prev.skip + FX_CHUNK + j0, c, pl, pr)) {
             for (let i = 0; i < c; i++) {
               const t = (j0 + i + 0.5) / XF;
               wl[i] = pl[i] + (wl[i] - pl[i]) * t;

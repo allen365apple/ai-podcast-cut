@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 06:24（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：測試跟著多了章節顏色
+// 最後更新：2026-12-28 18:22（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：補上同一段重套效果的測試
 import { beforeEach, describe, expect, it } from "vitest";
 import { newTimeline } from "../tracks/model";
 import { addTrack } from "../tracks/ops";
@@ -80,6 +80,15 @@ describe("標記與效果", () => {
     expect(s().effects[M]).toEqual([{ id: "e", kind: "denoise", startMs: 0, endMs: 20 }]);
     s().removeEffect(M, "e");
     expect(s().effects[M]).toEqual([]);
+  });
+
+  it("同一段再套一次同一種效果是換掉，不是疊上去；別種效果與別段不受影響", () => {
+    s().addEffects(M, [{ id: "a", kind: "denoise", startMs: 0, endMs: 10, params: { nr: 12 } }], "降噪");
+    s().addEffects(M, [{ id: "c", kind: "eq", startMs: 0, endMs: 10 }, { id: "d", kind: "denoise", startMs: 0, endMs: 5 }], "x");
+    s().addEffects(M, [{ id: "b", kind: "denoise", startMs: 0, endMs: 10, params: { nr: 20 } }], "降噪");
+    expect(s().effects[M].map((e) => e.id).sort()).toEqual(["b", "c", "d"]);
+    s().undo();
+    expect(s().effects[M].map((e) => e.id).sort()).toEqual(["a", "c", "d"]);
   });
 });
 

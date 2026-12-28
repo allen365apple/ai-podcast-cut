@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:53（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：滑過已打開的子選單再點不會關掉；再按一次選單鈕會收起來
+// 最後更新：2026-12-28 18:22（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：在時間軸上點一下也會關掉選單（改聽 pointerdown）
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { Check, ChevronRight } from "lucide-react";
@@ -97,7 +97,9 @@ function MenuRoot(props: MenuPanelProps) {
   });
 
   useEffect(() => {
-    const onDown = (e: MouseEvent) => {
+    // 聽 pointerdown 不聽 mousedown：時間軸在 pointerdown 就 preventDefault，瀏覽器之後不會再送 mousedown，
+    // 選單就會留在畫面上，只能按 Esc。
+    const onDown = (e: PointerEvent) => {
       if (ctx.current.contains(e.target as Node)) return;
       // 按的是打開這張選單的那顆鈕：交給它自己的 onClick 收，這裡先關的話它會再打開一次
       if (e.target instanceof Element && e.target.closest('[aria-haspopup="menu"][aria-expanded="true"]')) return;
@@ -110,12 +112,12 @@ function MenuRoot(props: MenuPanelProps) {
         onClose();
       }
     };
-    window.addEventListener("mousedown", onDown, true);
+    window.addEventListener("pointerdown", onDown, true);
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("wheel", onClose, { once: true, capture: true });
     window.addEventListener("resize", onClose, { once: true });
     return () => {
-      window.removeEventListener("mousedown", onDown, true);
+      window.removeEventListener("pointerdown", onDown, true);
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("wheel", onClose, true);
       window.removeEventListener("resize", onClose);
