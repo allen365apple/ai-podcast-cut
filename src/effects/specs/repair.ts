@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:54（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：舊的修聲收掉，由聲音面板取代
+// 最後更新：2026-12-28 17:54（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：效果面板補上噪音樣本、換一段時量測值跟著更新、效果的圖示改成 fx
 import { MoveVertical, Radio, AudioLines, Waves, Zap } from "lucide-react";
 import { effectId, type AudioEffect, type RangeEffectKind } from "../../analysis/effects";
 import { suggestDenoise } from "../../analysis/levels";
@@ -76,6 +76,7 @@ export const denoiseSpec: EffectSpec = {
     // 量到 0（夠安靜）就照實給 0：summary 會說不建議降噪；以前硬改成 6 dB 是把「不用降」翻成「降一點」
     return { values: { nrDb: s.nrDb, nfDb: s.nfDb }, summary: s.summary, confidence: s.confidence };
   },
+  panelCommands: ["repair.noisePrint"],
   build: denoiseBuild,
   preview: previewOf(denoiseBuild),
 };

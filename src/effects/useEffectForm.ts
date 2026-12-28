@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 17:50（台北時間）
+// 最後更新：2026-12-28 17:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：效果的表單邏輯抽出來，對話框與右邊的效果面板共用
+// 修改摘要：效果面板補上噪音樣本、換一段時量測值跟著更新、效果的圖示改成 fx
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CutRange } from "../analysis/cuts";
 import { useT } from "../i18n";
@@ -36,6 +36,13 @@ export function useEffectForm({ spec, mediaId, ctx, ranges, initial }: { spec: E
   const touched = useRef(false);
   // 目前的值是 suggest / analyze 給的那些 key（底噪…）：點 preset 時沒明確列到就留著，不退回預設
   const measuredKeys = useRef<Set<string>>(new Set(initial ? [] : suggestedKeys(syncSuggestion?.values)));
+  // 使用者親手設過的 key（拉桿、preset 列到的）：換一段時這些留著，其他量出來的跟著新的那一段
+  const userKeys = useRef<Set<string>>(new Set());
+  const retake = (cur: ParamValues, next: Partial<ParamValues> | null | undefined): ParamValues => {
+    const fresh = suggestedKeys(next).filter((k) => !userKeys.current.has(k));
+    for (const k of fresh) measuredKeys.current.add(k);
+    return fresh.length ? resolveValues(spec, null, { ...cur, ...Object.fromEntries(fresh.map((k) => [k, next![k]])) }) : cur;
+  };
 
   const ab = useAbPreview(() => {
     if (!range) throw new Error(t("沒有可以試聽的內容"));
@@ -46,13 +53,16 @@ export function useEffectForm({ spec, mediaId, ctx, ranges, initial }: { spec: E
 
   // 換了一段：試聽的那兩份過期；還沒動過參數就跟著新的建議值
   const seen = useRef(key);
+  const moved = useRef(false);
   useEffect(() => {
     if (seen.current === key) return;
     seen.current = key;
+    moved.current = true;
     ab.invalidate();
     setAsyncSuggestion(null);
     setAnalyzeFailed(false);
-    if (touched.current || initial) return;
+    if (initial) return;
+    if (touched.current) return setValues((cur) => retake(cur, syncSuggestion?.values));
     setValues(resolveValues(spec, null, syncSuggestion?.values ?? null));
     measuredKeys.current = new Set(suggestedKeys(syncSuggestion?.values));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -71,6 +81,10 @@ export function useEffectForm({ spec, mediaId, ctx, ranges, initial }: { spec: E
           setValues(resolveValues(spec, null, s.values));
           for (const k of suggestedKeys(s.values)) measuredKeys.current.add(k);
           ab.invalidate();
+        } else if (moved.current) {
+          // 動過參數、又換了一段：只更新量出來的（嗡聲頻率…），親手設的不動
+          setValues((cur) => retake(cur, s.values));
+          ab.invalidate();
         }
       })
       .catch(() => alive && setAnalyzeFailed(true))
@@ -83,11 +97,13 @@ export function useEffectForm({ spec, mediaId, ctx, ranges, initial }: { spec: E
 
   const set = (id: string, v: ParamValue) => {
     touched.current = true;
+    userKeys.current.add(id);
     setValues((cur) => resolveValues(spec, null, { ...cur, [id]: v }));
     ab.invalidate();
   };
   const applyPreset = (p: EffectPreset) => {
     touched.current = true;
+    for (const k of suggestedKeys(p.values)) userKeys.current.add(k);
     setValues((cur) => applyPresetKeepMeasured(spec, p, cur, measuredKeys.current));
     ab.invalidate();
   };
@@ -100,6 +116,7 @@ export function useEffectForm({ spec, mediaId, ctx, ranges, initial }: { spec: E
   /** 回到一開始的值（建議值，沒有就是預設）。 */
   const reset = () => {
     touched.current = false;
+    userKeys.current.clear();
     setValues(resolveValues(spec, null, suggestion?.values ?? null));
     ab.invalidate();
   };

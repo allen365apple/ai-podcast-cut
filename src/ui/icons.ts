@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 15:03（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新檔：磁吸、自動接合的圖示
+// 最後更新：2026-12-28 17:54（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：效果面板補上噪音樣本、換一段時量測值跟著更新、效果的圖示改成 fx
 // lucide 沒有、或不夠好認的圖示，用同一個 24 格畫法自己補。
 import { createLucideIcon } from "lucide-react";
 
@@ -17,4 +17,12 @@ export const JoinIcon = createLucideIcon("Join", [
   ["path", { d: "M14 12H9.5", key: "s" }],
   ["path", { d: "m11.5 9.5-2.5 2.5 2.5 2.5", key: "h" }],
   ["rect", { x: "15.5", y: "7", width: "6.5", height: "10", rx: "1", key: "b" }],
+]);
+
+/** 效果：剪輯軟體慣用的「fx」兩個字。 */
+export const FxIcon = createLucideIcon("Fx", [
+  ["path", { d: "M10.5 5H9a2.5 2.5 0 0 0-2.5 2.5V19", key: "f" }],
+  ["path", { d: "M3.5 11h6", key: "bar" }],
+  ["path", { d: "m13.5 11 7 8", key: "x1" }],
+  ["path", { d: "m20.5 11-7 8", key: "x2" }],
 ]);

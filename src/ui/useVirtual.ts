@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 17:17（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：逐字稿可以調字的大小，多了一句一行和只亮現在這句
+// 最後更新：2026-12-28 17:58（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：視窗或面板變寬變窄時重量列高，逐字稿不會空一塊
 // windowFor 的 React 外殼：量視窗、量列高、跟著捲動更新。
 //
 // 列高用 key（不是索引）記，篩選讓清單重排時量過的高度才不會錯位。
@@ -91,13 +91,24 @@ export function useVirtual(keys: string[], estimate: number, overscan = 6, hold:
       });
     };
     el.addEventListener("scroll", onScroll, { passive: true });
-    const ro = new ResizeObserver(sync);
+    // 容器變寬變窄，畫著的列會重新換行、高度跟著變；不重量的話視窗是照舊高度算的，畫面會空一大塊
+    const ro = new ResizeObserver(() => {
+      sync();
+      let changed = false;
+      for (const [key, row] of els.current) {
+        const h = row.offsetHeight;
+        if (h <= 0 || Math.abs((heights.current.get(key) ?? -1) - h) < 0.5) continue;
+        heights.current.set(key, h);
+        changed = true;
+      }
+      if (changed) scheduleBump();
+    });
     ro.observe(el);
     return () => {
       el.removeEventListener("scroll", onScroll);
       ro.disconnect();
     };
-  }, []);
+  }, [scheduleBump]);
 
   const heightList = useMemo(() => keys.map((k) => heights.current.get(k)), [keys, view, estimate, measured]); // eslint-disable-line react-hooks/exhaustive-deps
   // 量到第一批就定下來：上面還有上千列沒畫過，平均每變 1px，整頁就會跳掉上千 px

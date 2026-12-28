@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 17:44（台北時間）
+// 最後更新：2026-12-28 17:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：左上角加節目標誌與名稱；效果與修復從選單搬到右上角的效果面板
+// 修改摘要：效果面板補上噪音樣本、換一段時量測值跟著更新、效果的圖示改成 fx
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2222,6 +2222,7 @@ const en: Catalog = {
   "聽套用之後的聲音": "Hear it with the effect",
   "輸出時才處理。平常播放聽不到，先按「處理後」聽": "Applied on export. Normal playback won't play it, so use “Processed” to hear it",
   "{db} dB": "{db} dB",
+  "整集的降噪、壓縮器、EQ 在「聲音」": "Whole-episode noise reduction, compressor and EQ are under Sound",
 };
 
 

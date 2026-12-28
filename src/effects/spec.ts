@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 17:44（台北時間）
+// 最後更新：2026-12-28 17:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：左上角加節目標誌與名稱；效果與修復從選單搬到右上角的效果面板
+// 修改摘要：效果面板補上噪音樣本、換一段時量測值跟著更新、效果的圖示改成 fx
 import type { LucideIcon } from "lucide-react";
 import type { AudioEffect } from "../analysis/effects";
 import type { LocalAnalysis } from "../analysis/peaks";
@@ -106,6 +106,8 @@ export interface EffectSpec {
   /** 覆蓋預設的 A/B 試聽（預設走 runRender preview）。 */
   preview?: (v: ParamValues, range: CutRange, ctx: EffectContext) => Promise<{ dry: string; wet: string }>;
   keywords?: string[];
+  /** 跟這個效果一起用的指令（id），效果面板放在「進階」裡。 */
+  panelCommands?: string[];
   /** 簡易面板格位（有才出現）。 */
   simpleOrder?: number;
 }

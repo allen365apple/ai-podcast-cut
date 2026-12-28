@@ -1,14 +1,16 @@
-// 最後更新：2026-12-28 17:50（台北時間）
+// 最後更新：2026-12-28 17:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：右邊的效果面板，選一段就能直接調、試聽、套用
+// 修改摘要：效果面板補上噪音樣本、換一段時量測值跟著更新、效果的圖示改成 fx
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Gauge, MousePointerClick, Pause, Play, X } from "lucide-react";
 import { effectLabel } from "../../analysis/effects";
 import { needsSelection } from "../../commands/guards";
-import { useCommandTick } from "../../commands/registry";
+import { commandLabel } from "../../commands/menuModel";
+import { command, runCommand, useCommandTick } from "../../commands/registry";
 import { useT } from "../../i18n";
 import { NumberBox } from "../../sound/panel/controls";
 import { useEdits } from "../../store/edits";
+import { useSoundPanel } from "../../store/soundPanel";
 import { useTranscript } from "../../store/transcript";
 import { formatMs } from "../../time";
 import { Button, Icon, IconButton, Select, Slider, Spinner, Switch } from "../../ui/index";
@@ -19,6 +21,8 @@ import { useEffectForm } from "../useEffectForm";
 /** 剪 Podcast 最常用的三個，直接攤在最上面；其他收在下面兩組。 */
 const TOP = ["effect.gain", "repair.denoise", "repair.declick"];
 const NONE: never[] = [];
+/** 上次開著哪一個：切去「聲音」再回來還在原地。 */
+let lastOpen: string | null = TOP[0];
 
 const digitsOf = (step = 1) => (String(step).split(".")[1] ?? "").length;
 
@@ -33,7 +37,8 @@ export default function EffectPanel({ mediaId }: { mediaId: string }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const ctx = useMemo(() => now, [mediaId, key, local, transcript, now.durationMs]);
   const picked = needsSelection().ok;
-  const [openId, setOpenId] = useState<string | null>(TOP[0]);
+  const [openId, setOpen] = useState<string | null>(lastOpen);
+  const setOpenId = (id: string | null) => setOpen((lastOpen = id));
   const [more, setMore] = useState<Record<string, boolean>>({});
 
   const specs = allEffectSpecs();
@@ -80,6 +85,9 @@ export default function EffectPanel({ mediaId }: { mediaId: string }) {
             {more[g.id] && g.list.map(item)}
           </section>
         ))}
+        <button type="button" onClick={() => useSoundPanel.getState().show("sound")} className="mt-1 w-full border-t border-fg/10 px-3 py-2 text-left text-[11px] text-fg/45 hover:text-fg/85" data-testid="effects-to-sound">
+          {t("整集的降噪、壓縮器、EQ 在「聲音」")}
+        </button>
       </div>
     </>
   );
@@ -125,6 +133,7 @@ function Form({ spec, mediaId, ctx }: { spec: EffectSpec; mediaId: string; ctx: 
   const f = useEffectForm({ spec, mediaId, ctx, ranges });
   const { values, ab, suggestion } = f;
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const extras = (spec.panelCommands ?? []).map(command).filter((c): c is NonNullable<typeof c> => !!c);
   const en = enabledFor(spec)();
   const why = en.ok ? undefined : t(en.why);
   // 有聲音可以比才給試聽（配樂片段調音量沒有來源範圍）
@@ -219,13 +228,25 @@ function Form({ spec, mediaId, ctx }: { spec: EffectSpec; mediaId: string; ctx: 
         </div>
       )}
       {f.analyzeFailed && <div className="text-[11px] text-warning">{t("量測失敗，先用預設值")}</div>}
-      {f.advanced.length > 0 && (
+      {(f.advanced.length > 0 || extras.length > 0) && (
         <div>
           <button type="button" aria-expanded={showAdvanced} onClick={() => setShowAdvanced((v) => !v)} className="flex items-center gap-1 text-[11px] text-fg/50 hover:text-fg/85">
             <Icon icon={showAdvanced ? ChevronDown : ChevronRight} size={12} />
             {t("進階")}
           </button>
-          {showAdvanced && <div className="mt-2 space-y-2.5">{f.advanced.map(param)}</div>}
+          {showAdvanced && (
+            <div className="mt-2 space-y-2.5">
+              {f.advanced.map(param)}
+              {extras.map((c) => {
+                const ok = c.enabled();
+                return (
+                  <Button key={c.id} size="sm" variant="secondary" icon={c.icon} disabled={!ok.ok} title={ok.ok ? undefined : t(ok.why)} onClick={() => void runCommand(c.id, "toolbar")}>
+                    {commandLabel(c)}
+                  </Button>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
       <div className="flex items-center gap-1.5 pt-0.5">

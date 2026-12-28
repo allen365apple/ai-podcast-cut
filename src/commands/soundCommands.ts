@@ -1,9 +1,10 @@
-// 最後更新：2026-12-28 17:44（台北時間）
+// 最後更新：2026-12-28 17:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：左上角加節目標誌與名稱；效果與修復從選單搬到右上角的效果面板
-import { AudioWaveform, SlidersVertical, Wand } from "lucide-react";
+// 修改摘要：效果面板補上噪音樣本、換一段時量測值跟著更新、效果的圖示改成 fx
+import { AudioWaveform, SlidersVertical } from "lucide-react";
 import { autoSound } from "../sound/tune";
 import { useSoundPanel, type PanelTab } from "../store/soundPanel";
+import { FxIcon } from "../ui/icons";
 import { needsMedia } from "./guards";
 import type { Command } from "./types";
 
@@ -30,7 +31,7 @@ export const SOUND_COMMANDS: Command[] = [
     title: "效果",
     group: "view",
     section: "側欄",
-    icon: Wand,
+    icon: FxIcon,
     keywords: ["effect", "fx", "repair", "gain", "降噪", "去爆音", "音量", "修復", "回音", "殘響", "等化"],
     checked: () => shown("effect"),
     enabled: needsMedia,
