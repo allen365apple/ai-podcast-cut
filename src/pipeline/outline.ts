@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 19:57（台北時間）
+// 最後更新：2026-12-28 21:14（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：塗了顏色也可以請 AI 不看顏色自己分，兩份分析都留著
+// 修改摘要：還沒塗過顏色的，分析完自動照章節切開上色
 // 分析章節：把整份逐字稿交給 AI，要回大段與小重點。
 import { api, errMessage } from "../api";
 import { outputLanguageLine } from "../analysis/lang";
@@ -12,6 +12,7 @@ import { freeOutlineOf, outlineOf, useOutline } from "../store/outline";
 import { agentBackend, aiState, primaryModel, useSettings } from "../store/settings";
 import { useTranscript } from "../store/transcript";
 import { toast } from "../ui";
+import { chapterize } from "./chapterize";
 
 /** 一集 90 分鐘實測約一分鐘；慢的模型給足時間，不要讀到一半被砍掉。 */
 /** 推理強度開到最高，一集可能要十幾分鐘。 */
@@ -67,6 +68,11 @@ export async function runOutline(mediaId: string, opts: { auto?: boolean; free?:
       const old = outlineOf(mediaId);
       if (outline.basis && old && !old.basis && !freeOutlineOf(mediaId)) store.setFree(mediaId, old);
       store.set(mediaId, outline);
+      // 還沒塗過顏色：分好就直接照章節切開、上色，不用自己一段一段塗
+      if (!useEdits.getState().sections[mediaId]?.length) {
+        const n = chapterize(mediaId, outline);
+        if (n) toast.success(t("照章節切成 {n} 段、上好顏色了", { n }));
+      }
     }
     upsert({ id, status: "done", step: t("完成"), pct: 100, endedAt: Date.now() });
   } catch (e) {

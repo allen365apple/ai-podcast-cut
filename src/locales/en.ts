@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 21:11（台北時間）
+// 最後更新：2026-12-28 21:14（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補上十六個顏色的名字
+// 修改摘要：章節切開上色、確認 AI 的字
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2326,6 +2326,12 @@ const en: Catalog = {
   "橄欖": "Olive",
   "天藍": "Sky",
   "灰": "Gray",
+  "照章節切成 {n} 段、上好顏色了": "Split into {n} chapters and colored",
+  "照這份切開、上色\n會換掉現在的章節顏色，可以復原": "Split and color by this outline\nReplaces the current chapter colors; can be undone",
+  "照這份切開、上色": "Split and color by this outline",
+  "用哪個 AI 分析章節？": "Which AI should analyze the chapters?",
+  "讀完整集大約一分鐘，推理越強越久\n會用到你自己的 AI 額度": "Reading a whole episode takes about a minute; stronger reasoning takes longer\nThis uses your own AI quota",
+  "先在上面登入或設定好這個 AI": "Sign in or set up this AI above first",
 };
 
 

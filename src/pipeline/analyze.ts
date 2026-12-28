@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:02（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：缺程式或模型就先準備好再辨識；可以取消
+// 最後更新：2026-12-28 21:14（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：分析章節前先確認用哪個 AI；辨識完不再自己接著分章節
 // 分析流程狀態機：probe → [本機波形/響度（waveform.ts，開檔時多半已好）∥ prepare → 本機轉寫] → normalize → 存 store / 專案。
 import { listen } from "@tauri-apps/api/event";
 import { api, errMessage, errKind, type SpeechEvent } from "../api";
@@ -16,7 +16,6 @@ import { toast } from "../ui";
 import { restoreEdits, type StoredAnalysis } from "./persist";
 import { ensureLocalAnalysis } from "./waveform";
 import { isAbort } from "./retry";
-import { runOutline } from "./outline";
 
 export interface AnalyzeOptions {
   /** 忽略逐字稿快取，重新轉寫。 */
@@ -130,8 +129,7 @@ export async function runAnalyze(mediaId: string, opts: AnalyzeOptions = {}): Pr
 
     useProject.getState().updateMedia(mediaId, { analysis: "ready", error: undefined });
     jobs.upsert({ id: jobId, status: "done", step: t("完成"), pct: 100, message: t("{n} 字", { n: transcript.words.length }), endedAt: Date.now() });
-    // 逐字稿好了就接著分章節；不等它，剪輯可以先開始
-    void runOutline(mediaId, { auto: true });
+    // 分章節不自己接著跑：要用到使用者的 AI 額度，等他在章節面板按了、確認過用哪個 AI 才開始
   } catch (e) {
     // 波形那一半先失敗時，辨識還在跑：一起停掉，不要沒人要了還在佔電腦
     void api.mediaCancel(jobId).catch(() => {});

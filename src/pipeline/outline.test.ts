@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 19:57（台北時間）
+// 最後更新：2026-12-28 21:14（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：測試：塗了顏色之後，照顏色分的與 AI 自己分的兩份都留著
+// 修改摘要：還沒塗過顏色的，分析完自動照章節切開上色
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const claudeStructured = vi.fn();
@@ -107,6 +107,32 @@ describe("runOutline", () => {
     expect(outlineOf(M)?.parts.map((p) => p.title)).toEqual(["照顏色"]);
     expect(freeOutlineOf(M)).toMatchObject({ parts: [{ title: "前" }, { title: "後" }] });
     expect(freeOutlineOf(M)?.basis).toBeUndefined();
+  });
+
+  it("還沒塗過顏色：分好就照章節切開、上色；塗過的不動", async () => {
+    claudeStructured.mockResolvedValue(answer);
+    await runOutline(M);
+    const made = useEdits.getState().sections[M];
+    expect(made.map((s) => [s.startMs, s.endMs])).toEqual([
+      [0, 2900],
+      [2900, 6000],
+    ]);
+    expect(made[0].color).not.toBe(made[1].color);
+    expect(useEdits.getState().timelines[M].tracks[0].clips).toHaveLength(2);
+    expect(outlineOf(M)?.basis).toBe("0-2,3-5");
+    // 再分析一次是照顏色補名字，邊界和片段都不會再變
+    await runOutline(M);
+    expect(useEdits.getState().sections[M]).toBe(made);
+    expect(useEdits.getState().timelines[M].tracks[0].clips).toHaveLength(2);
+  });
+
+  it("不看顏色自己分的那一次，不會動到時間軸", async () => {
+    const mine = [{ id: "a", startMs: 0, endMs: 2000, color: 1, title: "" }];
+    useEdits.getState().load(M, { sections: mine });
+    claudeStructured.mockResolvedValue(answer);
+    await runOutline(M, { free: true });
+    expect(useEdits.getState().sections[M]).toBe(mine);
+    expect(useEdits.getState().timelines[M]).toBeUndefined();
   });
 
   it("自己跑的那一次：沒有裝 AI 就安靜跳過", async () => {

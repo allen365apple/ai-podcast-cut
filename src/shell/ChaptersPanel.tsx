@@ -1,18 +1,19 @@
-// 最後更新：2026-12-28 21:09（台北時間）
+// 最後更新：2026-12-28 21:14（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：章節預設全部收合，標題旁加全部收合／全部展開
+// 修改摘要：分析前先確認 AI；AI 自己分的可以一鍵切開上色
 import { Fragment, useEffect, useMemo, useRef } from "react";
-import { ArchiveRestore, Bot, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ListOrdered, MessagesSquare, Play, RefreshCw, Trash2, WandSparkles } from "lucide-react";
+import { ArchiveRestore, Bot, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ListOrdered, MessagesSquare, Paintbrush, Play, RefreshCw, Trash2, WandSparkles } from "lucide-react";
 import { coverage, type Cut, type CutRange } from "../analysis/cuts";
 import { joinedSentences, joinSpot } from "../analysis/join";
 import { basisOf, cutRangeOf, sentenceText, spanOf, type OutlinePoint, type ShownPart } from "../analysis/outline";
 import type { Transcript } from "../analysis/types";
 import { playRange, seekSrc } from "../engine/player";
 import { useT } from "../i18n";
+import { chapterize } from "../pipeline/chapterize";
 import { runJoin } from "../pipeline/join";
-import { runOutline } from "../pipeline/outline";
 import { openChapters, useChapterFold } from "../store/chapterFold";
 import { useChapters } from "../store/chapters";
+import { useDialogs } from "../store/dialogs";
 import { useJobs } from "../store/jobs";
 import { useOutline } from "../store/outline";
 import { usePlayback } from "../store/playback";
@@ -28,6 +29,7 @@ import { toOut, type Derived } from "../tracks/derive";
 import { heardIn } from "../tracks/sections";
 import { Button, EmptyState, IconButton, Segmented, Spinner } from "../ui/index";
 import Icon from "../ui/Icon";
+import { toast } from "../ui";
 
 /** 剪掉九成以上就當作整塊不要了（頭尾可能留了一點呼吸）。 */
 const GONE = 0.9;
@@ -55,8 +57,8 @@ export default function ChaptersPanel({ width }: { width: number }) {
 
   if (!mediaId || !transcript) return <div className="shrink-0 border-l border-fg/10 bg-panel" style={{ width }} />;
 
-  // 看哪一種就重分哪一種，另一種留著
-  const run = () => void runOutline(mediaId, { free: view === "free" });
+  // 看哪一種就重分哪一種，另一種留著。每次都先讓他確認用哪個 AI，按了開始才跑
+  const run = () => useDialogs.getState().open("aiPick", { free: view === "free" });
   const foldable = parts.filter((p) => p.points.length > 0).map((p) => p.id);
   const anyOpen = foldable.some((id) => opened.has(id));
 
@@ -71,6 +73,18 @@ export default function ChaptersPanel({ width }: { width: number }) {
             iconSize={14}
             data-testid="chapters-fold-all"
             onClick={() => useChapterFold.getState().setAll(mediaId, anyOpen ? [] : foldable)}
+          />
+        )}
+        {view === "free" && outline && !busy && (
+          <IconButton
+            icon={Paintbrush}
+            label={sections.length ? t("照這份切開、上色\n會換掉現在的章節顏色，可以復原") : t("照這份切開、上色")}
+            iconSize={14}
+            data-testid="chapters-apply"
+            onClick={() => {
+              const n = chapterize(mediaId, outline);
+              if (n) toast.success(t("照章節切成 {n} 段、上好顏色了", { n }));
+            }}
           />
         )}
         {busy ? <Spinner size={14} className="mx-1.5 text-accent" /> : outline && !stale && <IconButton icon={RefreshCw} label={t("重新分析章節")} iconSize={14} onClick={run} />}

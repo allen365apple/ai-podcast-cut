@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:54（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：舊的修聲收掉，由聲音面板取代
+// 最後更新：2026-12-28 21:14（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：分析章節前先確認用哪個 AI；辨識完不再自己接著分章節
 import { create } from "zustand";
 import type { CutRange } from "../analysis/cuts";
 
@@ -26,7 +26,8 @@ export type DialogId =
   | "effect"
   | "introOutro"
   | "convert"
-  | "merge";
+  | "merge"
+  | "aiPick";
 
 /** 有參數的對話框；沒列在這裡的就是沒有參數。 */
 export interface DialogPropMap {
@@ -37,6 +38,8 @@ export interface DialogPropMap {
   /** ranges：做在主要錄音的哪幾段。 */
   effect: { specId: string; initial?: Record<string, number | string | boolean>; ranges?: CutRange[] };
   palette: { query?: string };
+  /** 分析章節之前確認 AI。free：不看顏色，AI 自己從頭分。 */
+  aiPick: { free?: boolean };
 }
 
 export type DialogProps<K extends DialogId> = K extends keyof DialogPropMap ? DialogPropMap[K] : Record<string, never>;
