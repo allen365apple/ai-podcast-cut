@@ -1,8 +1,8 @@
-// 最後更新：2026-12-26 07:54（台北時間）
+// 最後更新：2026-12-28 12:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：聲音面板
+// 修改摘要：加：推算整集響度
 import { describe, expect, it } from "vitest";
-import { packSound, PARAM_LEN, readSound, savedSound, START, suggest } from "./spec";
+import { outlook, packSound, PARAM_LEN, readSound, savedSound, START, suggest } from "./spec";
 
 describe("聲音設定", () => {
   it("給運算核心的順序固定，關掉的歸零", () => {
@@ -19,6 +19,17 @@ describe("聲音設定", () => {
     const steady = suggest({ floor_db: -50, voice_db: -28, steady_db: -14, spread_db: 3 });
     expect([steady.comp.ratio, steady.comp.threshold, steady.denoise.db]).toEqual([2, -16, 18]);
     expect(suggest({ floor_db: -90, voice_db: -20, steady_db: -16, spread_db: 3 }).denoise.db).toBe(6);
+  });
+
+  it("還沒量完先推算：動增益整集跟著差一樣多，按回自動就是目標", () => {
+    const last = { gain_db: 9, lufs: -14.2, target: -14, auto: true };
+    // 沒動過就是量到的，不自己修正那 0.2
+    expect(outlook(null, last, -14)).toEqual({ gain: 9, lufs: -14.2 });
+    expect(outlook(8, last, -14)).toEqual({ gain: 8, lufs: -15.2 });
+    expect(outlook(null, last, -16).gain).toBeCloseTo(7.2);
+    expect(outlook(null, { gain_db: 8, lufs: -15.2, target: -14, auto: false }, -14)).toEqual({ gain: 9.2, lufs: -14 });
+    expect(outlook(null, undefined, -14)).toEqual({ gain: 0, lufs: -Infinity });
+    expect(outlook(3, undefined, -14)).toEqual({ gain: 3, lufs: -Infinity });
   });
 
   it("讀檔：缺的補、離譜的夾回來、不是設定的不要", () => {

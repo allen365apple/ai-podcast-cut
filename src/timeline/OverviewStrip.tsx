@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:54（台北時間）
+// 最後更新：2026-12-28 12:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：跟著逐段平衡的新做法改
+// 修改摘要：要不要顯示改由 Workspace 決定
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { editedBars, editedLine, scrollTargetMs, viewportOf, xFromMs } from "../analysis/overview";
 import { addLines, gainLine, loudnessFraction, loudnessLine, loudnormOffset, quietShare, shiftLine } from "../analysis/loudnessLine";
@@ -19,7 +19,7 @@ import { sectionRuns } from "../tracks/sections";
 
 /**
  * 時間軸放大時下面那條縮圖：剪完之後整集的樣子，框起來的是現在看到的範圍。
- * 點一下或拖曳就捲過去。看全長時跟時間軸是同一張圖，所以不顯示。
+ * 點一下或拖曳就捲過去。看全長時跟時間軸是同一張圖，由 Workspace 收起來。
  */
 
 // 主題是 CSS 變數，畫的當下才讀
@@ -30,7 +30,8 @@ function cssRgb(varName: string, alpha = 1): string {
   return `rgb(${cssTriple(varName).split(/\s+/).join(" ")} / ${alpha})`;
 }
 
-const HEIGHT = 34;
+export const OVERVIEW_H = 34;
+const HEIGHT = OVERVIEW_H;
 
 export default function OverviewStrip({ mediaId }: { mediaId: string | null }) {
   const t = useT();
@@ -52,7 +53,7 @@ export default function OverviewStrip({ mediaId }: { mediaId: string | null }) {
   const local = useTranscript((s) => (mediaId ? s.local[mediaId] : undefined));
   const markers = useEdits((s) => (mediaId ? s.markers[mediaId] : undefined));
   const sections = useEdits((s) => (mediaId ? s.sections[mediaId] : undefined));
-  // callback ref 而不是 useEffect([])：這條在整段適配時整個不渲染，
+  // callback ref 而不是 useEffect([])：還沒有長度時整個不渲染，
   // 用 effect 的話第一次跑時 ref 還是 null，之後元素出現也不會再跑一次 ——
   // 寬度就永遠是 0，畫布不會被調整、點擊換算還會除到 0。
   const attach = useCallback((el: HTMLDivElement | null) => {
@@ -114,7 +115,7 @@ export default function OverviewStrip({ mediaId }: { mediaId: string | null }) {
     return usePlayback.subscribe((s, p) => {
       if (s.outMs !== p.outMs) move();
     });
-  }, [durationMs, w, vp.full]);
+  }, [durationMs, w]);
 
   useEffect(() => {
     const cv = canvasRef.current;
@@ -188,10 +189,9 @@ export default function OverviewStrip({ mediaId }: { mediaId: string | null }) {
       g.fillStyle = colorOf(m.color);
       g.fillRect(xFromMs(toOut(d, m.ms), w, durationMs) - 1, 0, 2, 6);
     }
-  }, [bars, d, markers, sections, w, durationMs, loud, after, targetLufs, vp.full]);
+  }, [bars, d, markers, sections, w, durationMs, loud, after, targetLufs]);
 
-  // 整段適配時這條跟上面的波形是同一張圖，留著只是佔高度
-  if (!mediaId || !durationMs || vp.full) return null;
+  if (!mediaId || !durationMs) return null;
 
   const jump = (clientX: number) => {
     const el = wrapRef.current;

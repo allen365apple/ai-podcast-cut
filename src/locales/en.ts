@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 04:13（台北時間）
+// 最後更新：2026-12-28 12:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：逐字稿改成段落後的翻譯
+// 修改摘要：加：播放速率切換的說明
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2177,6 +2177,8 @@ const en: Catalog = {
   "中低": "Low mid",
   "中高": "High mid",
   "高音": "Treble",
+  "換成 {rate}×": "Switch to {rate}×",
+  "右鍵選別的速率": "Right-click for other rates",
 };
 
 

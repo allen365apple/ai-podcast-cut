@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 08:01（台北時間）
+// 最後更新：2026-12-28 12:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：沒調過聲音的節目，播放也跟輸出一樣大聲；響度固定在面板最下面
+// 修改摘要：還沒量完先用推算的增益
 // 聲音設定 → 播放器與後端要的數字。設定變了就重量一次響度，總音量才會一直對著目標。
 import { api, errMessage, type SoundJob, type SoundPlan } from "../api";
 import { TRUE_PEAK_DBTP } from "../analysis/loudness/compliance";
@@ -14,7 +14,7 @@ import { useTranscript } from "../store/transcript";
 import { derivedOf } from "../tracks/current";
 import type { Derived } from "../tracks/derive";
 import { coreReady, loadCore, type LevelPoint, type RackSettings } from "./rack";
-import { packSound, START, type SoundSpec } from "./spec";
+import { outlook, packSound, START, type SoundSpec } from "./spec";
 
 const active = () => useProject.getState().activeMediaId;
 /** 沒動過聲音的節目也照輸出的樣子播：逐段平衡、對準目標響度。 */
@@ -80,7 +80,7 @@ export function rackFor(mediaId: string): RackSettings | null {
   // 處理前：還是走同一條路，切換的時候才接得起來，響度計也看得到
   if (useSound.getState().dry) return { params: [], noise: [], gainDb: 0, ceilingDb: OPEN, channels, level: [] };
   const plan = planOf(mediaId);
-  return { ...plan, noise: spec.denoise.on && spec.denoise.db > 0 ? noiseOf(mediaId) : [], gainDb: spec.gainDb ?? useSound.getState().fits[mediaId]?.gain_db ?? 0, ceilingDb: TRUE_PEAK_DBTP, channels };
+  return { ...plan, noise: spec.denoise.on && spec.denoise.db > 0 ? noiseOf(mediaId) : [], gainDb: outlook(spec.gainDb, useSound.getState().fits[mediaId], targetOf()).gain, ceilingDb: TRUE_PEAK_DBTP, channels };
 }
 
 // ---- 量響度 ----
@@ -111,7 +111,7 @@ async function measureNow(): Promise<void> {
     measured = key;
     useSound.setState((s) => {
       const fits = { ...s.fits };
-      if (fit) fits[id] = fit;
+      if (fit) fits[id] = { ...fit, target: ask[1], auto: ask[2] === null };
       else delete fits[id];
       return { fits };
     });

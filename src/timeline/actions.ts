@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 04:14（台北時間）
+// 最後更新：2026-12-28 12:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拿掉連點兩下就剪字
+// 修改摘要：⌘[、⌘] 關著自動接合也會補上
 // 在時間軸上做的每一件事：剪、切、修、搬、貼、音量、接點、標記。
 // 直接操作 store，滑鼠、快捷鍵、選單、逐字稿、章節共用。鎖住的軌道動不了時講一聲。
 import { baseOf, coverage, cutWordIds, wordCut, wordRestore, type Cut, type CutRange } from "../analysis/cuts";
@@ -188,7 +188,10 @@ export const splitClip = (id: string, ms: number): boolean => {
   return !!media && change("分割", (x) => ops.splitAt(x, ms, [id]), true, tracksWith(timelineOf(media), [id]));
 };
 
-/** 剪掉播放線到這一段開頭（before）或結尾（after）之間的內容。 */
+/**
+ * 剪掉播放線到這一段開頭（before）或結尾（after）之間的內容。
+ * 主軌一定補上，不看「自動接合」：按這個鍵就是要剪掉一段再接起來。
+ */
 export function trimToPlayhead(side: "before" | "after"): boolean {
   const id = active();
   if (!id) return false;
@@ -198,7 +201,8 @@ export function trimToPlayhead(side: "before" | "after"): boolean {
   if (!c) return false;
   const row = findClip(tl, c.id)!.track;
   const dur = sourceMs(c.mediaId);
-  return change("修剪", (x) => (side === "before" ? ops.trim(x, c.id, "head", at - c.startMs, dur) : ops.trim(x, c.id, "tail", at - endOf(c), dur)), true, [row]) || !!row.locked;
+  const join = row.kind === "main";
+  return change("修剪", (x) => (side === "before" ? ops.trim(x, c.id, "head", at - c.startMs, dur, join) : ops.trim(x, c.id, "tail", at - endOf(c), dur, join)), true, [row]) || !!row.locked;
 }
 
 // ---- 複製、貼上、換軌 ----

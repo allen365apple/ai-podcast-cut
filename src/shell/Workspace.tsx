@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 06:24（台北時間）
+// 最後更新：2026-12-28 12:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：右鍵選單加章節顏色
+// 修改摘要：放大縮小時上面的按鈕跟逐字稿不再跳動
 import { useEffect, useMemo, useState } from "react";
 import { ArchiveRestore, AudioLines, Flag, FoldHorizontal, ListPlus, Palette, Play, Slice, SquareDashed, Trash, Undo2, WandSparkles, ZoomIn } from "lucide-react";
 import { errMessage } from "../api";
@@ -19,12 +19,12 @@ import { ensureLocalAnalysis } from "../pipeline/waveform";
 import TransportBar from "../preview/TransportBar";
 import { useEdits } from "../store/edits";
 import { selectActiveMedia, useProject } from "../store/project";
-import { useTimeline } from "../store/timeline";
+import { pxPerSecOf, useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { formatMs } from "../time";
 import * as T from "../timeline/actions";
 import { chapterColorItems } from "../timeline/chapterMenu";
-import OverviewStrip from "../timeline/OverviewStrip";
+import OverviewStrip, { OVERVIEW_H } from "../timeline/OverviewStrip";
 import Timeline, { type WaveMenuInfo } from "../timeline/Timeline";
 import TimelineToolbar from "../timeline/TimelineToolbar";
 import WaveContextMenu, { type MenuItem } from "../timeline/WaveContextMenu";
@@ -53,6 +53,10 @@ export default function Workspace() {
   const markers = useEdits((s) => (mediaId ? s.markers[mediaId] ?? EMPTY_MK : EMPTY_MK));
   const [menu, setMenu] = useState<WaveMenuInfo | null>(null);
   const box = useResizable({ storageKey: "aicut:timelineProH", initial: 310, min: 210, max: () => window.innerHeight * 0.6, axis: "y", invert: true });
+
+  // 看全長時不用總覽，那一條的高度給時間軸：放大縮小時，上面的按鈕跟逐字稿才不會跟著跳
+  const whole = useTimeline((s) => (s.viewWidth / pxPerSecOf(s)) * 1000 >= d.outMs - 1);
+  const height = box.size + (whole ? OVERVIEW_H : 0);
 
   // 用到的每個音檔都要有波形。算不出來會留在工作清單，畫面上看得到
   const used = useMemo(() => [...new Set([mediaId, ...d.tl.tracks.flatMap((x) => x.clips.map((c) => c.mediaId))])], [mediaId, d.tl]);
@@ -147,11 +151,11 @@ export default function Workspace() {
       <Splitter axis="y" onPointerDown={box.onPointerDown} />
       <TransportBar />
       <TimelineToolbar />
-      <div className="relative shrink-0 bg-well border-b border-fg/10" style={{ height: box.size }} data-testid="timeline-box">
+      <div className="relative shrink-0 bg-well border-b border-fg/10" style={{ height }} data-testid="timeline-box">
         <Timeline
           mediaId={mediaId}
           d={d}
-          height={box.size}
+          height={height}
           transcript={transcript}
           effects={effects}
           markers={markers}
@@ -161,7 +165,7 @@ export default function Workspace() {
         />
         {menu && <WaveContextMenu x={menu.x} y={menu.y} items={menuItems(menu)} onClose={() => setMenu(null)} />}
       </div>
-      <OverviewStrip mediaId={mediaId} />
+      {!whole && <OverviewStrip mediaId={mediaId} />}
     </>
   );
 }

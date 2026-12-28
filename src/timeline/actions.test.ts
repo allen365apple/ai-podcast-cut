@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 04:14（台北時間）
+// 最後更新：2026-12-28 12:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：連點兩下剪字拿掉了，改測從記號放回來
+// 修改摘要：加：關著自動接合時剪到播放線
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const info = vi.fn();
@@ -55,6 +55,17 @@ describe("分割、刪除、修剪", () => {
 
   it("剪到播放線：頭、尾", () => {
     split(10_000, 20_000);
+    at = 13_000;
+    T.trimToPlayhead("before");
+    expect(rows()[0]).toBe("0-10000@0 13000-20000@10000 20000-60000@17000");
+    at = 12_000;
+    T.trimToPlayhead("after");
+    expect(rows()[0]).toBe("0-10000@0 13000-15000@10000 20000-60000@12000");
+  });
+
+  it("剪到播放線：關著自動接合也補上，拉邊緣才留空白", () => {
+    split(10_000, 20_000);
+    T.toggleAutoJoin();
     at = 13_000;
     T.trimToPlayhead("before");
     expect(rows()[0]).toBe("0-10000@0 13000-20000@10000 20000-60000@17000");

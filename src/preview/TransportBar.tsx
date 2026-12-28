@@ -1,9 +1,11 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-28 12:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：播放鍵改接新的播放器
+// 修改摘要：速率按一下在 1× 和快速之間切換，右鍵選別的
+import { useState } from "react";
 import { Crosshair, FastForward, Pause, Play, Rewind, Target, Unlink } from "lucide-react";
 import { setRate, setShuttle, togglePlayback } from "../engine/player";
 import { IconButton, Spinner } from "../ui/index";
+import MenuPanel from "../ui/MenuPanel";
 import { useT } from "../i18n";
 import { usePlayback } from "../store/playback";
 import { useProject } from "../store/project";
@@ -12,7 +14,7 @@ import { useDerived } from "../tracks/current";
 import LoudnessMeter from "./LoudnessMeter";
 import { nextShuttle, shuttleLabel, SHUTTLE_STOPPED } from "./shuttle";
 
-const RATES = [1, 1.25, 1.5, 2];
+const FASTER = [1.25, 1.5, 2];
 
 export default function TransportBar() {
   const t = useT();
@@ -24,6 +26,9 @@ export default function TransportBar() {
   const followMode = usePlayback((s) => s.followMode);
   const cycleFollow = usePlayback((s) => s.cycleFollow);
   const d = useDerived(useProject((s) => s.activeMediaId));
+  // 找要剪的地方用快的，聽準一點用 1×：兩個之間按一下就換
+  const [fast, setFast] = useState(rate === 1 ? 2 : rate);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   return (
     <div className="min-h-10 shrink-0 flex flex-wrap items-center gap-x-1 gap-y-0.5 px-2 py-1 border-b border-fg/10 bg-panel min-w-0">
       <IconButton
@@ -51,9 +56,32 @@ export default function TransportBar() {
           {shuttleLabel(shuttle)}
         </span>
       )}
-      <button type="button" onClick={() => setRate(RATES[(RATES.indexOf(rate) + 1) % RATES.length] ?? 1)} title={t("播放速率")} className="h-7 px-2 rounded-sm text-xs mono text-fg/70 hover:bg-fg/5">
+      <button
+        type="button"
+        onClick={() => setRate(rate === 1 ? fast : 1)}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          setMenu({ x: e.clientX, y: e.clientY });
+        }}
+        title={`${t("播放速率")}：${t("換成 {rate}×", { rate: rate === 1 ? fast : 1 })}\n${t("右鍵選別的速率")}`}
+        className={`h-7 min-w-9 px-2 rounded-sm text-xs mono hover:bg-fg/5 ${rate === 1 ? "text-fg/70" : "text-accent"}`}
+      >
         {rate}×
       </button>
+      {menu && (
+        <MenuPanel
+          anchor={menu}
+          onClose={() => setMenu(null)}
+          items={FASTER.map((x) => ({
+            label: `${x}×`,
+            checked: x === fast,
+            onClick: () => {
+              setFast(x);
+              setRate(x);
+            },
+          }))}
+        />
+      )}
       <span
         className="mono text-xs text-fg/70 ml-2 mr-auto tabular-nums whitespace-nowrap"
         title={`${t("現在位置 / 剪完的長度")}\n${t("原始錄音 {len}", { len: formatMs(d.srcMs, { millis: false }) })}`}
