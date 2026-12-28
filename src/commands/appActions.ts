@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 06:51（台北時間）
+// 最後更新：2026-12-29 07:15（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：選著分軌其中一條的一段時，放回來沒東西可還原的提示
+// 修改摘要：分軌拆開來修：打開前先跳視窗講清楚 Delete 這些鍵的差別
 import { api, errMessage } from "../api";
 import { MEDIA_EXTENSIONS } from "../brand";
 import { t } from "../i18n";
@@ -22,6 +22,7 @@ import { useTranscript } from "../store/transcript";
 import { onSeam, restoreSelected, splitAtPlayhead, trimToPlayhead } from "../timeline/actions";
 import { attachStems, byName, MULTI, openMulti, outPaths } from "../stems/import";
 import { pickOpenFile, pickOpenFiles, pickSaveFile, toast, uiConfirm } from "../ui";
+import { keysInText } from "./shortcut";
 import { isWeb } from "../web/env";
 import { earlierProject, isDraftPath } from "../web/session";
 import { openPublishPage } from "../web/publish";
@@ -255,6 +256,27 @@ export function openRender(range?: { startMs: number; endMs: number } | null): v
 export function restoreWithToast(): void {
   const lane = !!useTimeline.getState().lane;
   if (!restoreSelected()) toast.info(t(lane ? "這一段沒有改過" : "這裡沒有剪掉的東西"));
+}
+
+/**
+ * 分軌拆開來修。拆開之後 Delete、R、點和拖的意思都跟平常不一樣，所以打開前先講清楚（可以勾「下次不用再提醒」）；
+ * 連回去不用問。
+ */
+export async function toggleUnlinkLanes(): Promise<void> {
+  if (useTimeline.getState().unlinked) return useTimeline.getState().toggleUnlinked();
+  const lines = [
+    t("拆開之後，這幾件事跟平常不一樣："),
+    `・${t("在混音或某支麥克風上點、拖：選到的只有那一條（平常是整個片段）")}`,
+    `・${t("Delete：只讓那一條在那裡沒聲音，片段還在、後面不會補上來（平常是剪掉）")}`,
+    `・${t("R：那一段回到沒改過（平常是把剪掉的放回來）")}`,
+    `・${t("片段不能用拖的搬位置")}`,
+    `・${t("第一次改某支麥克風，會自動改成聽各支麥克風（聽混音的話聽不出差別）")}`,
+    "",
+    t("照舊的：切一刀、拉片段的邊緣、逐字稿刪字，都還是每一條一起。"),
+    t("要剪掉整段：按著 Ctrl 點片段再按 Delete，或再按一次 U 連回去。改過的會留著。"),
+  ];
+  const ok = await uiConfirm(keysInText(lines.join("\n")), { title: t("分軌拆開來修"), confirmText: t("拆開"), skipKey: "aicut:unlinkHint" });
+  if (ok && !useTimeline.getState().unlinked) useTimeline.getState().toggleUnlinked();
 }
 
 // ---- 播放線 ----

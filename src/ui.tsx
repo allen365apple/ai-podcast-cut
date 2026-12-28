@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 19:09（台北時間）
+// 最後更新：2026-12-29 07:15（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：確認視窗的另一顆按鈕可以換字
+// 修改摘要：確認視窗可以多一個「下次不用再提醒」
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { open, save } from "@tauri-apps/plugin-dialog";
@@ -62,7 +62,17 @@ interface ConfirmReq {
   confirmText?: string;
   /** 另一顆按鈕不是「取消」的時候（例如「留著」）。 */
   cancelText?: string;
+  /** 給了就多一個「下次不用再提醒」：勾了按確定，之後同一個 skipKey 直接當作按了確定。 */
+  skipKey?: string;
   resolve: (ok: boolean) => void;
+}
+
+function skipped(key: string | undefined): boolean {
+  try {
+    return !!key && localStorage.getItem(key) === "1";
+  } catch {
+    return false;
+  }
 }
 
 interface PromptReq {
@@ -133,8 +143,9 @@ export const toast = {
 /** 以 Promise 取代瀏覽器 confirm()，配合 <UiHost /> 的樣式化對話框。 */
 export function uiConfirm(
   message: string,
-  opts?: { title?: string; danger?: boolean; confirmText?: string; cancelText?: string }
+  opts?: { title?: string; danger?: boolean; confirmText?: string; cancelText?: string; skipKey?: string }
 ): Promise<boolean> {
+  if (skipped(opts?.skipKey)) return Promise.resolve(true);
   return new Promise((resolve) => {
     useUi.getState().requestConfirm({ message, resolve, ...opts });
   });
@@ -217,6 +228,7 @@ export async function pickSaveFile(defaultPath?: string, filters?: Filter[]): Pr
 export function UiHost() {
   const t = useT();
   const { toasts, dismissToast, confirmReq, resolveConfirm, promptReq, resolvePrompt } = useUi();
+  const skipBox = useRef<HTMLInputElement>(null);
 
   // Esc 取消最上層的 confirm / prompt：用 capture 階段，先於 Modal 的 bubble 監聽並 stopPropagation，
   // 避免 Esc 關掉底下的對話框（confirm/prompt 不在 Modal 堆疊內，否則會被 Modal 攔走）。
@@ -296,7 +308,13 @@ export function UiHost() {
             <div className="p-5 text-sm text-fg/80 whitespace-pre-wrap break-words">
               {confirmReq.message}
             </div>
-            <div className="px-5 py-3 border-t border-fg/10 flex justify-end gap-2">
+            <div className="px-5 py-3 border-t border-fg/10 flex items-center justify-end gap-2">
+              {confirmReq.skipKey && (
+                <label className="mr-auto flex items-center gap-1.5 text-xs text-fg/70">
+                  <input ref={skipBox} type="checkbox" data-testid="confirm-skip" />
+                  {t("下次不用再提醒")}
+                </label>
+              )}
               <button
                 type="button"
                 onClick={() => resolveConfirm(false)}
@@ -306,7 +324,17 @@ export function UiHost() {
               </button>
               <button
                 type="button"
-                onClick={() => resolveConfirm(true)}
+                data-testid="confirm-ok"
+                onClick={() => {
+                  if (confirmReq.skipKey && skipBox.current?.checked) {
+                    try {
+                      localStorage.setItem(confirmReq.skipKey, "1");
+                    } catch {
+                      // 無痕視窗不能存，下次再問一次就好
+                    }
+                  }
+                  resolveConfirm(true);
+                }}
                 className={`px-3 py-1.5 text-sm rounded ${
                   confirmReq.danger ? "bg-danger text-white hover:bg-danger/90" : "bg-accent text-on-accent hover:bg-accent/90"
                 }`}

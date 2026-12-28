@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 06:54（台北時間）
+// 最後更新：2026-12-29 07:15（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補分軌拆開來修的字串
+// 修改摘要：補分軌拆開前說明視窗的字串
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2629,6 +2629,16 @@ const en: Catalog = {
   "靜音這一條的這一段": "Mute part of one stem",
   "還原這一條的這一段": "Reset part of one stem",
   "這一條這一段的音量": "Volume of part of one stem",
+  "下次不用再提醒": "Don't remind me again",
+  "拆開": "Separate",
+  "拆開之後，這幾件事跟平常不一樣：": "While stems are separated, these work differently:",
+  "在混音或某支麥克風上點、拖：選到的只有那一條（平常是整個片段）": "Click or drag on the mix or a mic: only that stem is selected (normally the whole clip)",
+  "Delete：只讓那一條在那裡沒聲音，片段還在、後面不會補上來（平常是剪掉）": "Delete: only silences that stem there; the clip stays and nothing closes up (normally it cuts)",
+  "R：那一段回到沒改過（平常是把剪掉的放回來）": "R: resets that part (normally it puts back what was cut)",
+  "片段不能用拖的搬位置": "Clips can't be moved by dragging",
+  "第一次改某支麥克風，會自動改成聽各支麥克風（聽混音的話聽不出差別）": "The first change to a mic switches listening to the individual mics (it can't be heard in the mix)",
+  "照舊的：切一刀、拉片段的邊緣、逐字稿刪字，都還是每一條一起。": "Unchanged: splitting, trimming clip edges and deleting words in the transcript still affect every stem together.",
+  "要剪掉整段：按著 Ctrl 點片段再按 Delete，或再按一次 U 連回去。改過的會留著。": "To cut a whole clip: Ctrl-click the clip and press Delete, or press U again to link the stems back. Your changes stay.",
 };
 
 

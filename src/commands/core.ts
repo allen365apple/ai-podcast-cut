@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 07:06（台北時間）
+// 最後更新：2026-12-29 07:15（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增指令：分軌拆開來修（U）；選著其中一條的一段時，剪掉、放回來、播放選取、縮放到選取都是對那一段
+// 修改摘要：新增指令：分軌拆開來修（U），打開前先說明；選著其中一條的一段時，剪掉、放回來、播放選取、縮放到選取都是對那一段
 import { Send, Unlink2, ArchiveRestore, Blend, PanelBottom, ArrowLeftToLine, BookMarked, Bot, ListChecks, ArrowRightToLine, AppWindow, PanelTop, Captions, ChevronsLeft, ChevronsRight, Cog, Crop, FileInput, FileMusic, FilePlus, FileText, Flag, FolderOpen, History, Info, Keyboard, Languages, Layers, LayoutPanelTop, ListOrdered, MoveHorizontal, Music, Palette, Play, Redo2, Save, Scissors, Search, FileDown, Copy, CopyPlus, ClipboardPaste, ArrowUpToLine, ArrowDownToLine, ListPlus, SkipBack, SkipForward, Slice, SquareDashed, Undo2, Volume2, ScanText, ZoomIn, ZoomOut, AudioLines } from "lucide-react";
 import { LANGUAGES, useLang } from "../i18n";
 import { importTimeline } from "../interchange/import";
@@ -217,7 +217,7 @@ export const CORE_COMMANDS: Command[] = [
     keywords: ["unlink", "detach", "link", "stems", "lane", "分離", "連結"],
     checked: () => useTimeline.getState().unlinked,
     enabled: needsStems,
-    run: () => useTimeline.getState().toggleUnlinked(),
+    run: () => void A.toggleUnlinkLanes(),
   },
   { id: "edit.chapter", title: "上色分章節（沒選就塗到播放線）", group: "edit", section: "標記", icon: Palette, shortcuts: ["C"], keywords: ["chapter", "color", "colour", "section"], enabled: needsMedia, run: () => T.paintSelected() },
   { id: "edit.marker", title: "在播放線下標記", group: "edit", section: "標記", icon: Flag, shortcuts: ["M"], enabled: needsMedia, run: () => void T.addMarkerAtPlayhead() },
