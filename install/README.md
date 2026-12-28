@@ -1,7 +1,7 @@
 <!--
-最後更新：2026-12-29 05:36（台北時間）
+最後更新：2026-12-29 06:25（台北時間）
 誰幫忙的：Claude Code（Claude Fable 5.2）
-修改摘要：新增：說明發給夥伴的安裝方式；install.ps1 不能放中文註解，它的修改紀錄記在這裡
+修改摘要：補上不能放註解的檔案的修改紀錄（Windows 內建的 ffmpeg 換成還下載得到的版本）
 -->
 
 # 安裝程式
@@ -46,3 +46,11 @@ irm https://github.com/allen365apple/ai-podcast-cut/releases/latest/download/ins
 - 最後更新：2026-12-29 05:36（台北時間）
 - 誰幫忙的：Claude Code（Claude Fable 5.2）
 - 修改摘要：新增：Windows 的安裝程式，第一次安裝和之後更新都是同一支
+
+## 修改紀錄：scripts/ffmpeg-manifest.json、THIRD-PARTY-NOTICES.txt
+
+這兩個檔不能放中文註解，修改紀錄記在這裡。
+
+- 最後更新：2026-12-29 06:25（台北時間）
+- 誰幫忙的：Claude Code（Claude Fable 5.2）
+- 修改摘要：Windows 內建的 ffmpeg 從 n8.1.2（下載連結已失效）換成 n8.1.3，來源改用 BtbN 會長期保留的月底版本
