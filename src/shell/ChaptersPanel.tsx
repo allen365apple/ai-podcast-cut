@@ -1,8 +1,8 @@
-// 最後更新：2026-12-28 13:12（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：手動調過的接點照樣可以請 AI 接順
+// 最後更新：2026-12-28 17:47（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：章節的圖示換成編號清單
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { ArchiveRestore, Bot, ChevronDown, ChevronRight, ListTree, MessagesSquare, Play, RefreshCw, Trash2, WandSparkles } from "lucide-react";
+import { ArchiveRestore, Bot, ChevronDown, ChevronRight, ListOrdered, MessagesSquare, Play, RefreshCw, Trash2, WandSparkles } from "lucide-react";
 import { coverage, type Cut, type CutRange } from "../analysis/cuts";
 import { joinedSentences, joinSpot } from "../analysis/join";
 import { basisOf, cutRangeOf, sentenceText, spanOf, type OutlinePoint, type ShownPart } from "../analysis/outline";
@@ -85,7 +85,7 @@ export default function ChaptersPanel({ width }: { width: number }) {
         <EmptyState
           compact
           className="flex-1"
-          icon={noAi ? Bot : ListTree}
+          icon={noAi ? Bot : ListOrdered}
           title={busy ? t("AI 正在讀逐字稿") : noAi ? t("分析章節要先接上 AI") : job?.status === "error" ? <span className="break-words text-danger">{job.error}</span> : t("還沒有章節")}
           hint={busy ? t("一集大約一分鐘，推理越強越久") : undefined}
           action={

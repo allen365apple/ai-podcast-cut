@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:54（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：舊的修聲收掉，由聲音面板取代
+// 最後更新：2026-12-28 17:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：左上角加節目標誌與名稱；效果與修復從選單搬到右上角的效果面板
 import { needsMedia, needsSelection, needsVoice } from "../commands/guards";
 import type { Command, Enabled } from "../commands/types";
 import { withUndoToast } from "../commands/undoToast";
@@ -65,7 +65,7 @@ export function buildFor(spec: EffectSpec, values: ParamValues, ranges: readonly
   }) };
 }
 
-function enabledFor(spec: EffectSpec): () => Enabled {
+export function enabledFor(spec: EffectSpec): () => Enabled {
   return spec.scope !== "selection" ? needsMedia : spec.anyClip ? needsSelection : needsVoice;
 }
 

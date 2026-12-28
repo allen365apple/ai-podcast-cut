@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：效果改套在片段上
+// 最後更新：2026-12-28 17:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：左上角加節目標誌與名稱；效果與修復從選單搬到右上角的效果面板
 import { Gauge, Maximize2 } from "lucide-react";
 import { matchLoudnessGainDb, peakNormalizeGainDb } from "../../analysis/levels";
 import type { EffectApplication, EffectSpec } from "../spec";
@@ -23,6 +23,7 @@ export const peakNormalizeSpec: EffectSpec = {
   params: [{ id: "target", label: "目標峰值", kind: "slider", min: -12, max: 0, step: 1, unit: "dBFS", default: -1, primary: true }],
   presets: [],
   scope: "selection",
+  live: true,
   keywords: ["normalize", "maximize", "peak"],
   suggest: (ctx, range) => {
     const s = peakNormalizeGainDb(ctx.local, range.startMs, range.endMs, -1);
@@ -61,6 +62,7 @@ export const matchLoudnessSpec: EffectSpec = {
   ],
   presets: [],
   scope: "selection",
+  live: true,
   keywords: ["match", "loudness", "lufs", "level"],
   suggest: (ctx, range) => {
     const s = matchLoudnessGainDb(ctx.local, range.startMs, range.endMs, "episode");

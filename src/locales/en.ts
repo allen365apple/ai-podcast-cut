@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 17:28（台北時間）
+// 最後更新：2026-12-28 17:44（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：預設只亮現在這句、加行距、每一列前面有播放鈕、縮放以播放線為中心
+// 修改摘要：左上角加節目標誌與名稱；效果與修復從選單搬到右上角的效果面板
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2213,6 +2213,15 @@ const en: Catalog = {
   "行距": "Line spacing",
   "行距小一點": "Tighter lines",
   "行距大一點": "Looser lines",
+  "更多修復": "More repairs",
+  "更多效果": "More effects",
+  "選的這一段": "This selection",
+  "先在時間軸選一段": "Select a range on the timeline first",
+  "已套用": "Applied",
+  "聽這一段原本的聲音": "Hear this part as it was",
+  "聽套用之後的聲音": "Hear it with the effect",
+  "輸出時才處理。平常播放聽不到，先按「處理後」聽": "Applied on export. Normal playback won't play it, so use “Processed” to hear it",
+  "{db} dB": "{db} dB",
 };
 
 

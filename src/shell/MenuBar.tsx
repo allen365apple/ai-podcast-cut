@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:40（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：整排文字選單收成一顆 ☰，子選單照舊
+// 最後更新：2026-12-28 17:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：左上角加節目標誌與名稱；效果與修復從選單搬到右上角的效果面板
 import { useRef, useState } from "react";
 import { Menu } from "lucide-react";
 import { GROUP_LABEL, groupMenu } from "../commands/menuModel";
@@ -10,8 +10,8 @@ import { useT } from "../i18n";
 import Icon from "../ui/Icon";
 import MenuPanel, { type MenuItem } from "../ui/MenuPanel";
 
-/** 選單的順序（一般桌面軟體的慣例）。沒有任何指令的群組不畫。 */
-const GROUPS: CommandGroup[] = ["file", "edit", "select", "playback", "effect", "repair", "tool", "ai", "view", "help"];
+/** 選單的順序（一般桌面軟體的慣例）。沒有任何指令的群組不畫。效果與修復搬到右上角的「效果」面板，這裡不重複。 */
+const GROUPS: CommandGroup[] = ["file", "edit", "select", "playback", "tool", "ai", "view", "help"];
 
 /** 所有指令的入口：一顆 ☰，內容全部由指令註冊表的 group / section 長出來。 */
 export default function MenuBar() {

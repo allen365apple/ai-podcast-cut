@@ -1,6 +1,12 @@
+// 最後更新：2026-12-28 17:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：左上角加節目標誌與名稱；效果與修復從選單搬到右上角的效果面板
 // 產品名 v0.108 起改成 AI Podcast Cut（原名 AI Music Cut）。GitHub repo 網址、部落格工具頁 slug、
 // bundle identifier、keychain service 都刻意留舊值：改了會讓舊連結失效、使用者的設定 / API key 找不到。
 export const APP_NAME = "AI Podcast Cut";
+/** 左上角顯示的名字與標誌。APP_NAME 會寫進專案檔，所以另外放，不去動它。 */
+export const STUDIO_NAME = "直男戰士剪輯台";
+export const STUDIO_LOGO = "/studio-logo.png";
 export const REPO_URL = "https://github.com/markku636/ai-music-cut";
 
 /**

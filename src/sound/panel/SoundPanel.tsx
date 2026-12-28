@@ -1,8 +1,9 @@
-// 最後更新：2026-12-26 08:01（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：沒調過聲音的節目，播放也跟輸出一樣大聲；響度固定在面板最下面
-import { useEffect, type PointerEvent } from "react";
+// 最後更新：2026-12-28 17:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：左上角加節目標誌與名稱；效果與修復從選單搬到右上角的效果面板
+import { useEffect, type PointerEvent, type ReactNode } from "react";
 import { GripVertical, RotateCcw, WandSparkles, X } from "lucide-react";
+import EffectPanel from "../../effects/panel/EffectPanel";
 import { useT } from "../../i18n";
 import Splitter from "../../shell/Splitter";
 import { useResizable } from "../../shell/useResizable";
@@ -61,11 +62,11 @@ function drag(e: PointerEvent<HTMLElement>): void {
 /** 面板的寬度，停在哪一邊都一樣寬。 */
 export const useSoundWidth = () => useResizable({ storageKey: "aicut:soundW", initial: 320, min: 288, max: 460, axis: "x", invert: useSoundPanel((s) => s.dock) !== "left" });
 
-/** 聲音面板。放在畫面最右邊，也可以拖成浮動的、或停到左邊。 */
+/** 右邊的面板：「聲音」或「效果」其中一頁。放在畫面最右邊，也可以拖成浮動的、或停到左邊。 */
 export default function SoundPanel({ at, size }: { at: Dock; size: ReturnType<typeof useResizable> }) {
   const t = useT();
   const open = useSoundPanel((s) => s.open && s.dock === at);
-  const { x, y, drop } = useSoundPanel();
+  const { x, y, drop, tab } = useSoundPanel();
   const mediaId = useProject((s) => s.activeMediaId);
   const room = at === "right" && open && mediaId ? size.size : 0;
   useEffect(() => {
@@ -78,12 +79,19 @@ export default function SoundPanel({ at, size }: { at: Dock; size: ReturnType<ty
   const float = at === "float";
   const panel = (
     <aside
-      data-testid="sound"
-      aria-label={t("聲音")}
+      data-testid={tab === "effect" ? "effects" : "sound"}
+      aria-label={tab === "effect" ? t("效果") : t("聲音")}
       className={`flex min-h-0 shrink-0 flex-col bg-panel ${float ? "fixed z-30 overflow-hidden rounded-md border border-fg/15 shadow-2xl" : at === "right" ? "border-l border-fg/10" : "border-r border-fg/10"}`}
       style={{ width: size.size, ...(float ? { left: `clamp(0px, ${x}px, calc(100vw - ${size.size}px))`, top: `clamp(${TOP}px, ${y}px, calc(100vh - 120px))`, maxHeight: `calc(100vh - ${Math.max(TOP, y) + 8}px)` } : {}) }}
     >
-      <Panel mediaId={mediaId} />
+      {tab === "effect" ? (
+        <>
+          <PanelHeader title={t("效果")} />
+          <EffectPanel mediaId={mediaId} />
+        </>
+      ) : (
+        <Panel mediaId={mediaId} />
+      )}
     </aside>
   );
   return (
@@ -93,6 +101,30 @@ export default function SoundPanel({ at, size }: { at: Dock; size: ReturnType<ty
       {at === "left" && <Splitter axis="x" onPointerDown={size.onPointerDown} />}
       {float && drop && <div aria-hidden className={`pointer-events-none fixed bottom-0 z-20 border-accent bg-accent/15 ${drop === "left" ? "left-0 border-r-2" : "right-0 border-l-2"}`} style={{ top: TOP, width: size.size }} />}
     </>
+  );
+}
+
+/** 面板最上面那一列：抓著拖、點兩下浮起來或停回去；children 是關閉鈕前面的按鈕。 */
+function PanelHeader({ title, children }: { title: string; children?: ReactNode }) {
+  const t = useT();
+  return (
+    <header
+      onPointerDown={drag}
+      onDoubleClick={(e) => {
+        if ((e.target as Element).closest("button")) return;
+        const s = useSoundPanel.getState();
+        s.place({ dock: s.dock === "float" ? "right" : "float" });
+        s.keep();
+      }}
+      className="flex h-9 shrink-0 cursor-grab select-none items-center gap-1 pl-1.5 pr-1.5 active:cursor-grabbing"
+    >
+      <span className="flex flex-1 items-center gap-1" title={t("拖曳可以移動\n拖到左右兩邊就停在那裡")}>
+        <Icon icon={GripVertical} size={14} className="text-fg/35" />
+        <span className="text-[13px] font-medium text-fg/80">{title}</span>
+      </span>
+      {children}
+      <IconButton icon={X} label={t("關閉")} iconSize={15} onClick={() => useSoundPanel.getState().toggle()} />
+    </header>
   );
 }
 
@@ -109,23 +141,9 @@ function Panel({ mediaId }: { mediaId: string }) {
 
   return (
     <>
-      <header
-        onPointerDown={drag}
-        onDoubleClick={(e) => {
-          if ((e.target as Element).closest("button")) return;
-          const s = useSoundPanel.getState();
-          s.place({ dock: s.dock === "float" ? "right" : "float" });
-          s.keep();
-        }}
-        className="flex h-9 shrink-0 cursor-grab select-none items-center gap-1 pl-1.5 pr-1.5 active:cursor-grabbing"
-      >
-        <span className="flex flex-1 items-center gap-1" title={t("拖曳可以移動\n拖到左右兩邊就停在那裡")}>
-          <Icon icon={GripVertical} size={14} className="text-fg/35" />
-          <span className="text-[13px] font-medium text-fg/80">{t("聲音")}</span>
-        </span>
+      <PanelHeader title={t("聲音")}>
         <IconButton icon={RotateCcw} label={t("全部關掉，增益回到自動")} iconSize={14} disabled={!saved} onClick={clearSound} />
-        <IconButton icon={X} label={t("關閉")} iconSize={15} onClick={() => useSoundPanel.getState().toggle()} />
-      </header>
+      </PanelHeader>
       <div className="flex shrink-0 items-center gap-2 px-3 pb-2.5">
         <Button variant={saved ? "secondary" : "primary"} icon={WandSparkles} loading={listening} onClick={() => void autoSound()} title={t("聽一遍整集，自動設好降噪、壓縮器、EQ 和響度")} className="flex-1" data-testid="sound-auto">
           {t("自動調整")}

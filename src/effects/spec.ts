@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:54（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：舊的修聲收掉，由聲音面板取代
+// 最後更新：2026-12-28 17:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：左上角加節目標誌與名稱；效果與修復從選單搬到右上角的效果面板
 import type { LucideIcon } from "lucide-react";
 import type { AudioEffect } from "../analysis/effects";
 import type { LocalAnalysis } from "../analysis/peaks";
@@ -46,6 +46,8 @@ export interface EffectPreset {
   /** zh key（可帶 {db} 之類的參數）。 */
   label: string;
   labelParams?: Readonly<Record<string, string | number>>;
+  /** 面板上那顆小按鈕用的短名稱（zh key，跟 label 用同一組參數）；沒有就用 label。 */
+  short?: string;
   values: Partial<ParamValues>;
   hint?: string;
 }
@@ -90,6 +92,8 @@ export interface EffectSpec {
   scope: "selection" | "file" | "either";
   /** 配樂、音效的片段也能用（不用量主要的錄音）。 */
   anyClip?: boolean;
+  /** 調的是片段的音量：套用後平常播放就聽得到。其他效果要輸出（或試聽）才處理。 */
+  live?: boolean;
   suggest?: (ctx: EffectContext, range: CutRange) => Suggestion | null;
   /**
    * 要真的去量（解碼、算頻譜）才給得出的建議：對話框開啟後跑，結果蓋過 suggest。

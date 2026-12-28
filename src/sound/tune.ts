@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 14:29（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：自動調整蓋掉手動設定時，給一顆復原
+// 最後更新：2026-12-28 17:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：左上角加節目標誌與名稱；效果與修復從選單搬到右上角的效果面板
 // 聲音面板的動作：改設定、自動調整。每一次拖曳是一筆復原。
 import { api, errMessage } from "../api";
 import { withUndoToast } from "../commands/undoToast";
@@ -41,7 +41,7 @@ export function clearSound(): void {
 export async function autoSound(): Promise<void> {
   const { activeMediaId: id, leveling } = useProject.getState();
   if (!id || useSound.getState().listening) return;
-  useSoundPanel.getState().show();
+  useSoundPanel.getState().show("sound");
   useSound.setState({ listening: true });
   try {
     const heard = await api.soundListen(jobOf(id, { params: [], level: leveling ? levelOf(id) : [] }));

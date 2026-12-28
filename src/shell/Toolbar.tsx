@@ -1,10 +1,11 @@
-// 最後更新：2026-12-26 07:54（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上聲音面板的按鈕
+// 最後更新：2026-12-28 17:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：左上角加節目標誌與名稱；效果與修復從選單搬到右上角的效果面板
 import { commandLabel } from "../commands/menuModel";
 import { command, runCommand, useCommandTick } from "../commands/registry";
 import { formatShortcut } from "../commands/shortcut";
 import type { Command } from "../commands/types";
+import { STUDIO_LOGO, STUDIO_NAME } from "../brand";
 import { useT } from "../i18n";
 import { useProject } from "../store/project";
 import Icon from "../ui/Icon";
@@ -15,6 +16,9 @@ import { useProbeLoop } from "./StatusBar";
 
 /** 每一組中間畫一條線。輸出是唯一的主要動作，單獨放最右邊。 */
 const GROUPS = [["file.open", "file.save"]];
+
+/** 不同類的按鈕中間那條小灰線。 */
+const LINE = <span className="mx-1.5 h-5 w-px shrink-0 bg-fg/10" aria-hidden />;
 
 const BOX = "relative grid h-9 w-9 shrink-0 place-items-center rounded transition-colors focus-visible:outline-2 focus-visible:outline-accent/60";
 
@@ -59,16 +63,24 @@ export default function Toolbar() {
 
   return (
     <div className="flex h-11 shrink-0 items-center gap-0.5 border-b border-fg/10 bg-bar px-1.5">
+      <span className="flex shrink-0 items-center gap-2 pl-1" data-testid="brand">
+        <img src={STUDIO_LOGO} alt="" draggable={false} className="h-7 w-7 rounded-md" />
+        <span className="hidden whitespace-nowrap text-[13px] font-medium text-fg/85 md:inline">{STUDIO_NAME}</span>
+      </span>
+      {LINE}
       <MenuBar />
       {GROUPS.map((g) => (
         <span key={g[0]} className="flex items-center gap-0.5">
-          <span className="mx-1.5 h-5 w-px bg-fg/10" aria-hidden />
+          {LINE}
           {g.map((id) => button(id))}
         </span>
       ))}
       <span className="ml-auto flex items-center gap-1.5">
+        {/* 開面板的一組，設定的一組，中間用線隔開 */}
         {button("view.sound")}
+        {button("view.effects")}
         {button("view.railToggle")}
+        {LINE}
         {button("view.webWindow")}
         <ModelMenu />
         {button("file.export", true)}

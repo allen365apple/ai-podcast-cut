@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 15:03（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：磁吸、自動接合、縮放、輸出換成比較好認的圖示
+// 最後更新：2026-12-28 17:47（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：章節的圖示換成編號清單
 import {
   ArchiveRestore,
   ArrowLeftToLine,
@@ -22,7 +22,7 @@ import {
   Keyboard,
   Languages,
   Layers,
-  ListTree,
+  ListOrdered,
   MoveHorizontal,
   Music,
   Palette,
@@ -294,7 +294,7 @@ export const CORE_COMMANDS: Command[] = [
         } satisfies Command,
       ]
     : []),
-  { id: "view.railToggle", title: "章節", group: "view", section: "側欄", icon: ListTree, checked: () => useUi.getState().railOpen, enabled: () => OK, run: () => useUi.getState().setRailOpen(!useUi.getState().railOpen) },
+  { id: "view.railToggle", title: "章節", group: "view", section: "側欄", icon: ListOrdered, checked: () => useUi.getState().railOpen, enabled: () => OK, run: () => useUi.getState().setRailOpen(!useUi.getState().railOpen) },
   ...DENSITIES.map<Command>((d) => ({
     id: `view.density.${d.id}`,
     title: d.title,

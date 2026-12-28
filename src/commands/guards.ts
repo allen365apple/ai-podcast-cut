@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:54（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：聲音面板開關時更新按鈕
+// 最後更新：2026-12-28 17:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：左上角加節目標誌與名稱；效果與修復從選單搬到右上角的效果面板
 import { useEdits } from "../store/edits";
 import { useJobs } from "../store/jobs";
 import { useProject } from "../store/project";
@@ -111,7 +111,7 @@ export function installCommandReactivity(): () => void {
       if (s.tab !== p.tab || s.railOpen !== p.railOpen || s.density !== p.density) bumpCommandTick();
     }),
     useSoundPanel.subscribe((s, p) => {
-      if (s.open !== p.open) bumpCommandTick();
+      if (s.open !== p.open || s.tab !== p.tab) bumpCommandTick();
     }),
   ];
   return () => {
