@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 07:15（台北時間）
+// 最後更新：2026-12-29 07:42（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增指令：分軌拆開來修（U），打開前先說明；選著其中一條的一段時，剪掉、放回來、播放選取、縮放到選取都是對那一段
+// 修改摘要：章節、AI 對話的開關：被別的分頁蓋住時按一下是翻到前面
 import { Send, Unlink2, ArchiveRestore, Blend, PanelBottom, ArrowLeftToLine, BookMarked, Bot, ListChecks, ArrowRightToLine, AppWindow, PanelTop, Captions, ChevronsLeft, ChevronsRight, Cog, Crop, FileInput, FileMusic, FilePlus, FileText, Flag, FolderOpen, History, Info, Keyboard, Languages, Layers, LayoutPanelTop, ListOrdered, MoveHorizontal, Music, Palette, Play, Redo2, Save, Scissors, Search, FileDown, Copy, CopyPlus, ClipboardPaste, ArrowUpToLine, ArrowDownToLine, ListPlus, SkipBack, SkipForward, Slice, SquareDashed, Undo2, Volume2, ScanText, ZoomIn, ZoomOut, AudioLines } from "lucide-react";
 import { LANGUAGES, useLang } from "../i18n";
 import { importTimeline } from "../interchange/import";
@@ -12,7 +12,7 @@ import { useProject } from "../store/project";
 import { useSettings } from "../store/settings";
 import { activeRange, useTimeline, ZOOM_STEP } from "../store/timeline";
 import { timelineOf } from "../tracks/current";
-import { useDock } from "../store/dock";
+import { flipPanel, inFront, useDock } from "../store/dock";
 import { useUi, type Density } from "../store/ui";
 import { useTheme } from "../theme";
 import { THEMES } from "../themes";
@@ -297,8 +297,8 @@ export const CORE_COMMANDS: Command[] = [
         } satisfies Command,
       ]
     : []),
-  { id: "view.railToggle", title: "章節", group: "view", section: "側欄", icon: ListOrdered, checked: () => useUi.getState().railOpen, enabled: () => OK, run: () => useUi.getState().setRailOpen(!useUi.getState().railOpen) },
-  { id: "view.ai", title: "AI 對話", group: "view", section: "側欄", icon: Bot, keywords: ["ai", "chat", "assistant", "claude", "chatgpt", "gemini"], checked: () => useUi.getState().aiOpen, enabled: () => OK, run: () => useUi.getState().setAiOpen(!useUi.getState().aiOpen) },
+  { id: "view.railToggle", title: "章節", group: "view", section: "側欄", icon: ListOrdered, checked: () => inFront("chapters", useUi.getState().railOpen), enabled: () => OK, run: () => flipPanel("chapters", useUi.getState().railOpen, useUi.getState().setRailOpen) },
+  { id: "view.ai", title: "AI 對話", group: "view", section: "側欄", icon: Bot, keywords: ["ai", "chat", "assistant", "claude", "chatgpt", "gemini"], checked: () => inFront("ai", useUi.getState().aiOpen), enabled: () => OK, run: () => flipPanel("ai", useUi.getState().aiOpen, useUi.getState().setAiOpen) },
   { id: "view.resetLayout", title: "版面回到預設", group: "view", section: "側欄", icon: LayoutPanelTop, keywords: ["layout", "reset", "panel", "dock"], enabled: () => OK, run: () => useDock.getState().reset() },
   ...DENSITIES.map<Command>((d) => ({
     id: `view.density.${d.id}`,

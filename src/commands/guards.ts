@@ -1,6 +1,7 @@
-// 最後更新：2026-12-29 07:04（台北時間）
+// 最後更新：2026-12-29 07:42（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：分軌其中一條的一段只算給認得它的指令；新增「有分軌」的條件
+// 修改摘要：換分頁之後右上角的開關跟著更新
+import { useDock } from "../store/dock";
 import { useEdits } from "../store/edits";
 import { useJobs } from "../store/jobs";
 import { useProject } from "../store/project";
@@ -124,7 +125,11 @@ export function installCommandReactivity(): () => void {
       if (s.tab !== p.tab || s.railOpen !== p.railOpen || s.density !== p.density) bumpCommandTick();
     }),
     useSoundPanel.subscribe((s, p) => {
-      if (s.open !== p.open || s.tab !== p.tab) bumpCommandTick();
+      if (s.open !== p.open || s.tab !== p.tab || s.sound !== p.sound || s.effect !== p.effect) bumpCommandTick();
+    }),
+    // 換分頁之後，右上角哪一顆亮著要跟著變
+    useDock.subscribe((s, p) => {
+      if (s.back !== p.back) bumpCommandTick();
     }),
   ];
   return () => {

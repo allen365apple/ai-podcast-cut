@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 07:44（台北時間）
+// 最後更新：2026-12-29 07:42（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：EQ 旁邊寫一句自動調整聽到了什麼
+// 修改摘要：聲音、效果拆成兩塊面板
 import { Ear, RotateCcw, WandSparkles } from "lucide-react";
 import EffectPanel from "../../effects/panel/EffectPanel";
 import { useT } from "../../i18n";
@@ -17,25 +17,30 @@ import { Module, Row } from "./controls";
 import EqGraph from "./EqGraph";
 import Loudness, { Leveling } from "./Loudness";
 
-const close = () => useSoundPanel.getState().toggle();
+const close = () => useSoundPanel.getState().hide("sound");
+const closeEffects = () => useSoundPanel.getState().hide("effect");
 
-/** 「聲音」或「效果」其中一頁。預設在畫面最右邊，可以拖到別的地方停，或浮著。 */
+/** 「聲音」：整集的降噪、壓縮器、EQ、響度。預設在畫面最右邊、跟「效果」疊在同一欄，可以拖到別的地方停，或浮著。 */
 export default function SoundPanel() {
   const t = useT();
-  const tab = useSoundPanel((s) => s.tab);
   const mediaId = useProject((s) => s.activeMediaId);
   if (!mediaId) return null;
-  const title = tab === "effect" ? t("效果") : t("聲音");
   return (
-    <DockFrame label={title} testid={tab === "effect" ? "effects" : "sound"}>
-      {tab === "effect" ? (
-        <>
-          <DockHeader id="tools" title={title} onClose={close} />
-          <EffectPanel mediaId={mediaId} />
-        </>
-      ) : (
-        <Panel mediaId={mediaId} />
-      )}
+    <DockFrame label={t("聲音")} testid="sound">
+      <Panel mediaId={mediaId} />
+    </DockFrame>
+  );
+}
+
+/** 「效果」：選的這一段的效果。自己一塊，可以跟聲音疊在一起，也可以拖開各佔一欄。 */
+export function EffectsPanel() {
+  const t = useT();
+  const mediaId = useProject((s) => s.activeMediaId);
+  if (!mediaId) return null;
+  return (
+    <DockFrame label={t("效果")} testid="effects">
+      <DockHeader id="effects" title={t("效果")} onClose={closeEffects} />
+      <EffectPanel mediaId={mediaId} />
     </DockFrame>
   );
 }

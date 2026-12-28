@@ -1,8 +1,8 @@
-// 最後更新：2026-12-28 22:58（台北時間）
+// 最後更新：2026-12-29 07:44（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：AI 對話面板的位置測試
+// 修改摘要：面板疊成分頁的測試
 import { beforeEach, describe, expect, it } from "vitest";
-import { arrange, BAND, docked, EDGE, fillOf, floated, homed, readLayout, SPLIT, START, targetAt, TIMELINE_CHROME, TIMELINE_MIN, useDock, type Layout, type PanelId } from "./dock";
+import { arrange, BAND, docked, EDGE, fillOf, floated, homed, raised, readLayout, SPLIT, START, targetAt, widened, TIMELINE_CHROME, TIMELINE_MIN, useDock, type Layout, type PanelId } from "./dock";
 
 const ALL = new Set<PanelId>(["media", "transcript", "chapters", "tools", "timeline"]);
 const NO_TOOLS = new Set<PanelId>(["media", "transcript", "chapters", "timeline"]);
@@ -15,16 +15,18 @@ const box = (l: Layout, shown = ALL) => {
 describe("readLayout", () => {
   it("沒存過：跟改版前一樣", () => {
     const l = readLayout(null);
-    expect(l.areas).toEqual({ left: [], top: ["media", "transcript", "chapters"], bottom: ["timeline"], right: ["tools", "ai"] });
+    expect(l.areas).toEqual({ left: [], top: ["media", "transcript", "chapters"], bottom: ["timeline"], right: ["tools", "effects", "ai"] });
+    expect(l.groups).toEqual([["tools", "effects"]]);
     expect(l.floating).toEqual([]);
     expect(l.bottomH).toBe(310 + TIMELINE_CHROME);
   });
 
   it("舊版分開存的寬度、高度、聲音面板的位置都帶過來", () => {
     const l = readLayout(null, { sound: '{"open":true,"dock":"left","x":10,"y":20}', sidebarW: "300", chaptersW: "400", soundW: "350", timelineH: "280" });
-    expect(l.areas.left).toEqual(["tools"]);
+    // 效果跟著聲音走，寬度也一樣
+    expect(l.areas.left).toEqual(["tools", "effects"]);
     expect(l.areas.right).toEqual(["ai"]);
-    expect(l.w).toMatchObject({ media: 300, chapters: 400, tools: 350 });
+    expect(l.w).toMatchObject({ media: 300, chapters: 400, tools: 350, effects: 350 });
     expect(l.bottomH).toBe(280 + TIMELINE_CHROME);
     const f = readLayout(null, { sound: '{"dock":"float","x":300,"y":144}' });
     expect(f.floating).toEqual(["tools"]);
@@ -35,8 +37,9 @@ describe("readLayout", () => {
   it("新的那一份存在就不看舊的", () => {
     const saved = { ...START, areas: { left: ["chapters"], top: ["transcript"], bottom: ["timeline", "media"], right: [] }, floating: ["tools"] };
     const l = readLayout(JSON.stringify(saved), { sound: '{"dock":"left"}', sidebarW: "500" });
-    // 存的時候還沒有 AI 對話這一塊：補在最右邊
-    expect(l.areas).toEqual({ ...saved.areas, right: ["ai"] });
+    // 存的時候還沒有效果、AI 對話這兩塊：補在最右邊。聲音浮著，所以效果自己一塊
+    expect(l.areas).toEqual({ ...saved.areas, right: ["effects", "ai"] });
+    expect(l.groups).toEqual([]);
     expect(l.floating).toEqual(["tools"]);
     expect(l.w.media).toBe(240);
   });
@@ -46,7 +49,7 @@ describe("readLayout", () => {
     expect(readLayout("null")).toEqual(readLayout(null));
     const l = readLayout('{"areas":{"left":["timeline","media","media","x"],"top":"no"},"floating":["media"],"w":{"media":"a","tools":9999},"bottomH":-5}');
     // 時間軸不能放左邊：回下排；媒體只算一次；逐字稿、章節補回上排
-    expect(l.areas).toEqual({ left: ["media"], top: ["transcript", "chapters"], bottom: ["timeline"], right: ["tools", "ai"] });
+    expect(l.areas).toEqual({ left: ["media"], top: ["transcript", "chapters"], bottom: ["timeline"], right: ["tools", "effects", "ai"] });
     expect(l.floating).toEqual([]);
     expect(l.w.media).toBe(240);
     expect(l.w.tools).toBe(460);
@@ -197,7 +200,97 @@ describe("AI 對話那一塊", () => {
     expect(docked(START, "ai", "top", 3, WITH_AI).areas.top).toEqual(["media", "transcript", "chapters", "ai"]);
     const f = floated(START, "ai");
     expect(f.floating).toEqual(["ai"]);
-    expect(homed(f, "ai").areas.right).toEqual(["tools", "ai"]);
+    expect(homed(f, "ai").areas.right).toEqual(["tools", "effects", "ai"]);
+  });
+});
+
+describe("疊在同一欄，用分頁切換", () => {
+  const FX = new Set<PanelId>([...ALL, "effects"]);
+
+  it("預設聲音和效果疊在一起：同一個位置，翻到前面的那塊看得到，另一塊被蓋住", () => {
+    const a = arrange(START, W, H, FX);
+    expect(a.rects.effects).toEqual(a.rects.tools);
+    expect(a.tabs.tools).toEqual(["tools", "effects"]);
+    expect(a.tabs.effects).toEqual(["tools", "effects"]);
+    expect(a.back).toEqual(["effects"]);
+    expect(arrange(raised(START, "effects"), W, H, FX).back).toEqual(["tools"]);
+    // 只開一塊就沒有分頁，位置跟沒分開之前一樣
+    expect(arrange(START, W, H, ALL).tabs).toEqual({});
+    expect(arrange(START, W, H, ALL).rects.tools).toEqual(a.rects.tools);
+    expect(arrange(START, W, H, new Set<PanelId>([...NO_TOOLS, "effects"])).rects.effects).toEqual(a.rects.tools);
+  });
+
+  it("拖到另一塊的中間就疊進去：排在那一組最後、一樣寬、翻到最前面", () => {
+    const a = arrange(START, W, H, FX);
+    const r = a.rects.tools!;
+    const t = targetAt(r.left + r.width / 2, 300, a, START, FX, "chapters", W, H)!;
+    expect(t).toMatchObject({ area: "right", tab: "tools", rect: r });
+    const l = docked(START, "chapters", t.area, t.index, FX, t.tab);
+    expect(l.areas.top).toEqual(["media", "transcript"]);
+    expect(l.areas.right).toEqual(["tools", "effects", "chapters", "ai"]);
+    expect(l.groups).toEqual([["tools", "effects", "chapters"]]);
+    expect(l.w.chapters).toBe(320);
+    const b = arrange(l, W, H, FX);
+    expect(b.tabs.chapters).toEqual(["tools", "effects", "chapters"]);
+    expect(b.back).toEqual(["tools", "effects"]);
+    expect(b.rects.chapters).toEqual(b.rects.tools);
+    // 媒體、逐字稿不能疊：拖到中間還是浮著
+    expect(targetAt(r.left + r.width / 2, 300, a, START, FX, "media", W, H)).toBeNull();
+    const c = a.rects.transcript!;
+    expect(targetAt(c.left + c.width / 2, 200, a, START, FX, "tools", W, H)).toBeNull();
+  });
+
+  it("拖到一組的邊邊是插在旁邊，不會把那一組拆開", () => {
+    const a = arrange(START, W, H, FX);
+    const r = a.rects.tools!;
+    const before = targetAt(r.left + 5, 300, a, START, FX, "chapters", W, H)!;
+    expect(before).toMatchObject({ area: "right", index: 0 });
+    expect(before.tab).toBeUndefined();
+    expect(docked(START, "chapters", "right", before.index, FX).areas.right).toEqual(["chapters", "tools", "effects", "ai"]);
+    const after = targetAt(r.left + r.width - 5, 300, a, START, FX, "chapters", W, H)!;
+    expect(after).toMatchObject({ area: "right", index: 2 });
+    const l = docked(START, "chapters", "right", after.index, FX);
+    expect(l.areas.right).toEqual(["tools", "effects", "chapters", "ai"]);
+    expect(l.groups).toEqual([["tools", "effects"]]);
+    // 只開著效果的時候插在它前面：排在整組（含關著的聲音）前面
+    const onlyFx = new Set<PanelId>([...NO_TOOLS, "effects"]);
+    expect(docked(START, "chapters", "right", 0, onlyFx).areas.right).toEqual(["chapters", "tools", "effects", "ai"]);
+  });
+
+  it("抓著分頁拖出去就拆開；在自己那一欄中間放開不動", () => {
+    expect(floated(START, "effects").groups).toEqual([]);
+    const top = raised(START, "effects");
+    const a = arrange(top, W, H, FX);
+    const r = a.rects.effects!;
+    expect(targetAt(r.left + r.width / 2, 300, a, top, FX, "effects", W, H)).toBeNull();
+    const t = targetAt(r.left + 5, 300, a, top, FX, "effects", W, H)!;
+    expect(t).toMatchObject({ area: "right", index: 0 });
+    const l = docked(top, "effects", t.area, t.index, FX, t.tab);
+    expect(l.areas.right).toEqual(["effects", "tools", "ai"]);
+    expect(l.groups).toEqual([]);
+    expect(arrange(l, W, H, FX).tabs).toEqual({});
+    expect(arrange(l, W, H, FX).rects.effects).not.toEqual(arrange(l, W, H, FX).rects.tools);
+  });
+
+  it("拉寬度：疊在一起的一起變；各自一塊的只變自己", () => {
+    expect(widened(START, "effects", 400).w).toMatchObject({ tools: 400, effects: 400, ai: 380 });
+    expect(widened(START, "ai", 500).w).toMatchObject({ tools: 320, effects: 320, ai: 500 });
+  });
+
+  it("舊存檔沒有效果：跟在聲音後面、疊在一起，畫面不變；存過「拆開」的照存的", () => {
+    const old = { areas: { left: ["tools"], top: ["media", "transcript", "chapters"], bottom: ["timeline"], right: ["ai"] }, floating: [], w: { tools: 350 } };
+    const l = readLayout(JSON.stringify(old));
+    expect(l.areas.left).toEqual(["tools", "effects"]);
+    expect(l.groups).toEqual([["tools", "effects"]]);
+    expect(l.w.effects).toBe(350);
+    const split = readLayout(JSON.stringify({ ...START, groups: [] }));
+    expect(split.groups).toEqual([]);
+    expect(split.areas.right).toEqual(["tools", "effects", "ai"]);
+    // 一組要在同一區、排在一起：存檔裡散開的會排回去，認不得的、不能疊的丟掉
+    const odd = readLayout(JSON.stringify({ ...START, areas: { left: [], top: ["media", "transcript"], bottom: ["timeline"], right: ["chapters", "ai", "tools", "effects"] }, groups: [["chapters", "tools", "media", "x"], ["effects"]], front: ["tools", "x", "tools"] }));
+    expect(odd.areas.right).toEqual(["chapters", "tools", "ai", "effects"]);
+    expect(odd.groups).toEqual([["chapters", "tools"]]);
+    expect(odd.front).toEqual(["tools"]);
   });
 });
 
@@ -205,7 +298,7 @@ describe("docked、floated、homed", () => {
   it("關著的面板留在原位，插入的位置照看得到的算", () => {
     // 聲音關著；章節拖到最右邊的最外側
     const l = docked(START, "chapters", "right", 0, NO_TOOLS);
-    expect(l.areas.right).toEqual(["tools", "ai", "chapters"]);
+    expect(l.areas.right).toEqual(["tools", "effects", "ai", "chapters"]);
     expect(l.areas.top).toEqual(["media", "transcript"]);
     expect(docked(START, "tools", "top", 2, ALL).areas.top).toEqual(["media", "transcript", "tools", "chapters"]);
   });

@@ -1,13 +1,14 @@
-// 最後更新：2026-12-28 21:56（台北時間）
+// 最後更新：2026-12-29 07:42（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：面板在原位放開不算搬、時間軸有高度下限、浮動視窗不被擠扁、停靠預覽改成中性色
-// 版面：媒體、逐字稿、章節、聲音／效果、時間軸五塊都可以拖著換位置。
+// 修改摘要：章節、聲音、效果、AI 對話可以疊在同一欄，標題變成分頁；抓著分頁拖出去就拆開
+// 版面：媒體、逐字稿、章節、聲音、效果、時間軸、AI 對話都可以拖著換位置。
 // 抓著每一塊最上面那一列拖：靠到視窗左右邊、或拖到別塊的左右邊，出現框框時放開就停進去；其他地方放開就浮著。
+// 章節、聲音、效果、AI 對話拖到彼此的中間放開，就疊在同一欄、用分頁切換；抓著分頁拖出去就拆開。
 // 位置都是算出來的（store/dock.ts 的 arrange），每一塊在畫面裡固定是同一個元件，換位置不會重新載入。
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type HTMLAttributes, type PointerEvent, type ReactNode } from "react";
 import { GripVertical, X } from "lucide-react";
 import { useT } from "../i18n";
-import { arrange, docked, fitW, floated, PANELS, targetAt, TIMELINE_MIN, useDock, type Arranged, type Bar, type PanelId } from "../store/dock";
+import { arrange, docked, floated, PANELS, TABBED, targetAt, TIMELINE_MIN, useDock, widened, type Arranged, type Bar, type PanelId } from "../store/dock";
 import { Icon, IconButton } from "../ui/index";
 import Splitter from "./Splitter";
 
@@ -60,7 +61,7 @@ function drag(id: PanelId, e: PointerEvent<HTMLElement>): void {
     const shown = live.shown;
     // 放開的那一點再算一次，不靠最後一次移動
     const target = aim(ev);
-    if (target) set((l) => docked(l, id, target.area, target.index, shown));
+    if (target) set((l) => docked(l, id, target.area, target.index, shown, target.tab));
     else set((l) => floated(l, id, spot(ev)));
     keep();
   };
@@ -86,7 +87,7 @@ export function dragHandle(id: PanelId): Pick<HTMLAttributes<HTMLElement>, "onPo
 export function Grip() {
   const t = useT();
   return (
-    <span className="grid h-6 w-4 shrink-0 cursor-grab place-items-center text-fg/30 active:cursor-grabbing" title={t("拖曳可以移動\n靠到左右邊、或拖到別塊的旁邊，出現框框就能停進去\n點兩下浮起來或停回去")}>
+    <span className="grid h-6 w-4 shrink-0 cursor-grab place-items-center text-fg/30 active:cursor-grabbing" title={t("拖曳可以移動\n靠到左右邊、或拖到別塊的旁邊，出現框框就能停進去\n章節、聲音、效果、AI 對話拖到彼此中間，就疊成分頁\n點兩下浮起來或停回去")}>
       <Icon icon={GripVertical} size={14} />
     </span>
   );
@@ -101,13 +102,51 @@ export function DockFrame({ label, testid, children }: { label: string; testid: 
   );
 }
 
-/** 面板最上面那一列：抓著拖；children 是關閉鈕前面的按鈕。 */
+/** 分頁上寫的名字。 */
+const TAB_TITLE: Partial<Record<PanelId, string>> = { chapters: "章節", tools: "聲音", effects: "效果", ai: "AI 對話" };
+
+/** 疊在同一欄的那幾塊：按一下換過去，抓著拖出去就拆開（拖到別欄中間是搬過去）。 */
+function Tabs({ id, tabs }: { id: PanelId; tabs: readonly PanelId[] }) {
+  const t = useT();
+  return (
+    <div role="tablist" className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden" data-testid="dock-tabs">
+      {tabs.map((p) => (
+        <span
+          key={p}
+          role="tab"
+          tabIndex={p === id ? 0 : -1}
+          aria-selected={p === id}
+          data-dock-tab={p}
+          title={`${t(TAB_TITLE[p] ?? "")}\n${t("抓著拖出去就自己一欄")}`}
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            drag(p, e);
+          }}
+          onClick={() => useDock.getState().raise(p)}
+          onDoubleClick={(e) => {
+            e.stopPropagation();
+            useDock.getState().flip(p);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") useDock.getState().raise(p);
+          }}
+          className={`min-w-0 shrink truncate rounded px-2 py-1 text-[13px] font-medium transition-colors duration-150 ${p === id ? "bg-fg/10 text-fg" : "text-fg/55 hover:bg-fg/5 hover:text-fg/85"}`}
+        >
+          {t(TAB_TITLE[p] ?? "")}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** 面板最上面那一列：抓著拖；children 是關閉鈕前面的按鈕。跟別塊疊在一起時，名字那裡變成分頁。 */
 export function DockHeader({ id, title, onClose, children }: { id: PanelId; title: string; onClose?: () => void; children?: ReactNode }) {
   const t = useT();
+  const tabs = useDock((s) => s.tabs[id]);
   return (
     <header {...dragHandle(id)} className="flex h-9 shrink-0 cursor-grab select-none items-center gap-1 border-b border-fg/8 pl-1 pr-1.5 active:cursor-grabbing">
       <Grip />
-      <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-fg/80">{title}</span>
+      {tabs && tabs.length > 1 ? <Tabs id={id} tabs={tabs} /> : <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-fg/80">{title}</span>}
       {children}
       {onClose && <IconButton icon={X} label={t("關閉")} iconSize={15} onClick={onClose} />}
     </header>
@@ -126,7 +165,7 @@ function pull(b: Bar, e: PointerEvent): void {
   const move = (ev: globalThis.PointerEvent) => {
     const v = from + b.sign * ((b.axis === "x" ? ev.clientX : ev.clientY) - start);
     const panel = b.panel;
-    set((x) => (panel ? { ...x, w: { ...x.w, [panel]: fitW(panel, v) } } : { ...x, bottomH: Math.round(Math.max(200, Math.min(v, H * 0.75 - 4))) }));
+    set((x) => (panel ? widened(x, panel, v) : { ...x, bottomH: Math.round(Math.max(200, Math.min(v, H * 0.75 - 4))) }));
   };
   const up = () => {
     window.removeEventListener("pointermove", move);
@@ -185,6 +224,18 @@ export function DockLayout({ shown, panels }: { shown: ReadonlySet<PanelId>; pan
     live = ref.current ? { a, shown, W: size.w, H: size.h, host: ref.current } : null;
     return () => void (live = null);
   }, [a, shown, size]);
+  // 疊在一起的有哪些、誰被蓋住：標題列的分頁和右上角的開關要看
+  const stacked = JSON.stringify([a.tabs, a.back]);
+  useLayoutEffect(() => {
+    useDock.setState({ tabs: a.tabs, back: a.back });
+  }, [stacked]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 剛打開的那一塊翻到最前面，不然開了卻被同一欄別的分頁蓋住
+  const was = useRef(shown);
+  useEffect(() => {
+    const before = was.current;
+    was.current = shown;
+    for (const id of shown) if (!before.has(id) && TABBED.has(id)) useDock.getState().raise(id);
+  }, [shown]);
   // 右下角的提示訊息要讓開最右邊那一區
   useEffect(() => {
     const root = document.documentElement;
@@ -199,14 +250,18 @@ export function DockLayout({ shown, panels }: { shown: ReadonlySet<PanelId>; pan
           const r = a.rects[id];
           if (!r) return null;
           const float = a.place[id] === "float";
+          // 被同一欄別的分頁蓋住的：留在原位不拆掉（捲到哪、對話內容都還在），只是看不到、點不到
+          const behind = a.back.includes(id);
           return (
             <section
               key={id}
               data-panel={id}
               data-place={a.place[id]}
+              data-behind={behind || undefined}
+              aria-hidden={behind || undefined}
               // 浮著的照先後疊：後面碰的在上面
               className={`absolute flex min-h-0 min-w-0 flex-col ${float ? "overflow-hidden rounded-md border border-fg/15 bg-panel shadow-2xl" : id === "timeline" ? "" : "overflow-hidden"}`}
-              style={{ left: r.left, top: r.top, width: r.width, height: r.height, zIndex: float ? 30 + layout.floating.indexOf(id) : undefined }}
+              style={{ left: r.left, top: r.top, width: r.width, height: r.height, zIndex: float ? 30 + layout.floating.indexOf(id) : undefined, visibility: behind ? "hidden" : undefined }}
               onPointerDownCapture={float && layout.floating[layout.floating.length - 1] !== id ? () => useDock.getState().set((l) => floated(l, id)) : undefined}
             >
               {panels[id]}
@@ -221,7 +276,12 @@ export function DockLayout({ shown, panels }: { shown: ReadonlySet<PanelId>; pan
       ))}
       {/* 拖的時候蓋一層：底下的東西不會跟著亮、跳提示 */}
       {drag && <div aria-hidden className="absolute inset-0 z-[59] cursor-grabbing" />}
-      {drag?.target && <div aria-hidden data-testid="dock-drop" data-area={drag.target.area} className="pointer-events-none absolute z-[60] rounded-sm border border-fg/60 bg-fg/15" style={{ left: drag.target.rect.left, top: drag.target.rect.top, width: drag.target.rect.width, height: drag.target.rect.height }} />}
+      {drag?.target && (
+        <div aria-hidden data-testid="dock-drop" data-area={drag.target.area} data-tab={drag.target.tab} className="pointer-events-none absolute z-[60] overflow-hidden rounded-sm border border-fg/60 bg-fg/15" style={{ left: drag.target.rect.left, top: drag.target.rect.top, width: drag.target.rect.width, height: drag.target.rect.height }}>
+          {/* 疊成分頁：整塊框起來，最上面那一列比較亮（放開之後分頁會出現在這裡） */}
+          {drag.target.tab && <div className="h-9 bg-fg/25" />}
+        </div>
+      )}
       {drag?.ghost && <div aria-hidden data-testid="dock-ghost" className="pointer-events-none absolute z-[61] rounded-md border border-fg/30 bg-fg/[0.06]" style={{ left: drag.ghost.left, top: drag.ghost.top, width: drag.ghost.width, height: drag.ghost.height }} />}
     </div>
   );

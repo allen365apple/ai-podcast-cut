@@ -1,19 +1,22 @@
-// 最後更新：2026-12-28 22:58（台北時間）
+// 最後更新：2026-12-29 07:44（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：面板多一塊 AI 對話，預設在最右邊
-// 版面：媒體、逐字稿、章節、聲音／效果、時間軸、AI 對話六塊各放在哪裡、多寬。個人習慣，存在 localStorage，不進專案檔。
+// 修改摘要：聲音和效果分成兩塊；章節、聲音、效果、AI 對話可以疊在同一欄用分頁切換
+// 版面：媒體、逐字稿、章節、聲音、效果、時間軸、AI 對話七塊各放在哪裡、多寬。個人習慣，存在 localStorage，不進專案檔。
 //
 // 畫面分成四區加上浮動：最左、最右兩區從上到下佔滿；中間分上排、下排。每一區裡的面板由左到右排。
+// 章節、聲音、效果、AI 對話可以疊在同一欄，用分頁切換（groups）；拖開就各佔一欄。
 // 這個檔案上半部只算位置（純函式，測得到），下半部才是 store。
 import { create } from "zustand";
-import { readPlace } from "./soundPanel";
+import { readPlace, useSoundPanel } from "./soundPanel";
 
-/** tools = 聲音／效果那一塊。 */
-export type PanelId = "media" | "transcript" | "chapters" | "tools" | "timeline" | "ai";
+/** tools = 聲音那一塊，effects = 效果那一塊（原本是同一塊的兩頁，所以聲音沿用舊名字，舊存檔才對得上）。 */
+export type PanelId = "media" | "transcript" | "chapters" | "tools" | "effects" | "timeline" | "ai";
 export type Area = "left" | "top" | "bottom" | "right";
 export type Place = Area | "float";
 
-export const PANELS: readonly PanelId[] = ["media", "transcript", "chapters", "tools", "timeline", "ai"];
+export const PANELS: readonly PanelId[] = ["media", "transcript", "chapters", "tools", "effects", "timeline", "ai"];
+/** 可以疊在同一欄、用分頁切換的。媒體、逐字稿、時間軸一直是自己一塊。 */
+export const TABBED: ReadonlySet<PanelId> = new Set<PanelId>(["chapters", "tools", "effects", "ai"]);
 const AREAS: readonly Area[] = ["left", "top", "bottom", "right"];
 
 export interface Rect {
@@ -36,6 +39,10 @@ export interface Layout {
   bottomH: number;
   /** 浮著的時候的位置和大小（相對於工具列下面那一整塊）。 */
   box: Record<PanelId, { x: number; y: number; w: number; h: number }>;
+  /** 疊在同一欄、用分頁切換的面板；每一組至少兩塊，一塊最多在一組裡，而且都在同一區。 */
+  groups: PanelId[][];
+  /** 最近翻到前面的分頁，越後面越新：一組裡看得到、最新的那一塊是現在看的那一頁。 */
+  front: PanelId[];
 }
 
 /** 時間軸太寬，放不進左右兩條直的。 */
@@ -44,6 +51,7 @@ export const ALLOWED: Record<PanelId, readonly Place[]> = {
   transcript: ["left", "top", "bottom", "right", "float"],
   chapters: ["left", "top", "bottom", "right", "float"],
   tools: ["left", "top", "bottom", "right", "float"],
+  effects: ["left", "top", "bottom", "right", "float"],
   timeline: ["top", "bottom", "float"],
   ai: ["left", "top", "bottom", "right", "float"],
 };
@@ -53,6 +61,7 @@ const W_LIMIT: Record<PanelId, [number, number]> = {
   transcript: [280, 1400],
   chapters: [240, 760],
   tools: [288, 460],
+  effects: [288, 460],
   timeline: [420, 1800],
   ai: [300, 760],
 };
@@ -63,18 +72,21 @@ export const TIMELINE_CHROME = 111;
 /** 時間軸那一塊至少這麼高：波形 210 加上面的按鈕。 */
 export const TIMELINE_MIN = 210 + TIMELINE_CHROME;
 
-/** 上排是媒體、逐字稿、章節，下排是時間軸，聲音和 AI 對話在最右邊（AI 在最外側）。 */
+/** 上排是媒體、逐字稿、章節，下排是時間軸，聲音、效果和 AI 對話在最右邊（AI 在最外側）；聲音和效果疊在同一欄。 */
 export const START: Layout = {
-  areas: { left: [], top: ["media", "transcript", "chapters"], bottom: ["timeline"], right: ["tools", "ai"] },
+  areas: { left: [], top: ["media", "transcript", "chapters"], bottom: ["timeline"], right: ["tools", "effects", "ai"] },
   floating: [],
   home: {},
-  w: { media: 240, transcript: 520, chapters: 340, tools: 320, timeline: 720, ai: 380 },
+  groups: [["tools", "effects"]],
+  front: [],
+  w: { media: 240, transcript: 520, chapters: 340, tools: 320, effects: 320, timeline: 720, ai: 380 },
   bottomH: 310 + TIMELINE_CHROME,
   box: {
     media: { x: 80, y: 60, w: 300, h: 420 },
     transcript: { x: 160, y: 60, w: 620, h: 520 },
     chapters: { x: 220, y: 60, w: 340, h: 560 },
     tools: { x: 280, y: 60, w: 320, h: 620 },
+    effects: { x: 300, y: 80, w: 320, h: 620 },
     timeline: { x: 120, y: 160, w: 1000, h: 440 },
     ai: { x: 340, y: 60, w: 400, h: 620 },
   },
@@ -127,11 +139,14 @@ export function readLayout(raw: string | null, old: OldKeys = {}): Layout {
       if (h && (AREAS as readonly string[]).includes(h.area) && ALLOWED[id].includes(h.area)) home[id] = { area: h.area, index: Math.max(0, Math.round(num(h.index, 0))) };
     }
     bottomH = Math.max(120, num(v.bottomH, START.bottomH));
+    // 效果是後來才從聲音分出來的：舊存檔沒記它的寬度，就跟聲音一樣寬
+    if (v.w?.effects === undefined) w.effects = fitW("effects", w.tools);
   } else {
     const px = (s: string | null | undefined, or: number) => num(s == null ? NaN : parseFloat(s), or);
     w.media = fitW("media", px(old.sidebarW, START.w.media));
     w.chapters = fitW("chapters", px(old.chaptersW, START.w.chapters));
     w.tools = fitW("tools", px(old.soundW, START.w.tools));
+    w.effects = fitW("effects", w.tools);
     bottomH = px(old.timelineH, 310) + TIMELINE_CHROME;
     if (old.sound) {
       const o = readPlace(old.sound);
@@ -143,9 +158,56 @@ export function readLayout(raw: string | null, old: OldKeys = {}): Layout {
       }
     }
   }
+  // 舊存檔沒有「效果」：跟在聲音後面，畫面和原本（同一塊的兩頁）一樣
+  const toolsAt = AREAS.find((a) => areas[a].includes("tools"));
+  if (toolsAt && !seen.has("effects") && !!seen.add("effects")) areas[toolsAt] = areas[toolsAt].flatMap((id) => (id === "tools" ? [id, "effects"] : [id]));
   // 沒列到的放回預設的那一區，照預設的先後
   for (const a of AREAS) for (const id of START.areas[a]) if (!seen.has(id) && !!seen.add(id)) areas[a] = [...areas[a], id].sort((x, y) => order(a, x) - order(a, y));
-  return { areas, floating, home, w, bottomH, box };
+  // 疊在一起的：沒存過（舊存檔）就是聲音和效果一組。每一組要在同一區、排在一起，剩不到兩塊就不算一組
+  const grouped = new Set<PanelId>();
+  const groups: PanelId[][] = [];
+  for (const g of Array.isArray(v?.groups) ? v.groups : START.groups) {
+    const list = Array.isArray(g) ? g.filter((id): id is PanelId => isPanel(id) && TABBED.has(id) && !grouped.has(id)) : [];
+    const a = AREAS.find((x) => list.some((id) => areas[x].includes(id)));
+    const here = a ? areas[a].filter((id) => list.includes(id)) : [];
+    if (!a || here.length < 2) continue;
+    for (const id of here) grouped.add(id);
+    const at = areas[a].indexOf(here[0]);
+    const rest = areas[a].filter((id) => !here.includes(id));
+    const before = areas[a].slice(0, at).filter((id) => !here.includes(id)).length;
+    areas[a] = [...rest.slice(0, before), ...here, ...rest.slice(before)];
+    groups.push(here);
+  }
+  const front = Array.isArray(v?.front) ? [...new Set(v.front.filter(isPanel))] : [];
+  return { areas, floating, home, w, bottomH, box, groups, front };
+}
+
+/** 這一塊跟誰疊在一起（含自己）；沒疊就只有自己。 */
+export function groupOf(l: Layout, id: PanelId): readonly PanelId[] {
+  return l.groups.find((g) => g.includes(id)) ?? [id];
+}
+
+/** 一區裡看得到的面板，疊在一起的算一格。每格第一塊決定這一格多寬。`skip` 是正在拖的那一塊。 */
+function slotsOf(l: Layout, area: Area, shown: ReadonlySet<PanelId>, skip?: PanelId): PanelId[][] {
+  const out: PanelId[][] = [];
+  const of = new Map<PanelId[], PanelId[]>();
+  for (const id of l.areas[area]) {
+    if (!shown.has(id) || id === skip) continue;
+    const g = l.groups.find((x) => x.includes(id));
+    const slot = g && of.get(g);
+    if (slot) slot.push(id);
+    else {
+      const s = [id];
+      out.push(s);
+      if (g) of.set(g, s);
+    }
+  }
+  return out;
+}
+
+/** 一格裡現在看的是哪一頁：最近翻到前面的那塊，都沒翻過就是第一塊。 */
+function frontOf(l: Layout, slot: readonly PanelId[]): PanelId {
+  return slot.reduce((best, id) => (l.front.lastIndexOf(id) > l.front.lastIndexOf(best) ? id : best));
 }
 
 /** 預設裡這一塊排第幾；不在這一區的排在它原本的位置之後。 */
@@ -183,6 +245,10 @@ export interface Arranged {
   centre: Rect;
   /** 最右邊那一區佔多寬。 */
   rightW: number;
+  /** 疊在一起、而且不只一塊看得到的：每一塊 → 同一欄看得到的那幾塊（分頁的順序）。 */
+  tabs: Partial<Record<PanelId, PanelId[]>>;
+  /** 開著、但被同一欄別的分頁蓋住的（位置和前面那塊一樣，只是看不到）。 */
+  back: PanelId[];
 }
 
 /** 一排裡誰自動撐滿：時間軸（越寬越好用），沒有就逐字稿，再沒有就最後一塊。 */
@@ -192,7 +258,13 @@ export function fillOf(list: readonly PanelId[]): PanelId | undefined {
 
 /** 每一塊看得到的面板放在哪、多大；`shown` 是現在開著的。座標相對於工具列下面那一整塊。 */
 export function arrange(l: Layout, W: number, H: number, shown: ReadonlySet<PanelId>): Arranged {
-  const vis = (a: Area) => l.areas[a].filter((id) => shown.has(id));
+  // 疊在一起的算一格，位置用每格第一塊去算，最後再讓同一格的都拿到同一個位置
+  const slots: PanelId[][] = [];
+  const vis = (a: Area) => {
+    const s = slotsOf(l, a, shown);
+    slots.push(...s);
+    return s.map((x) => x[0]);
+  };
   const rects: Arranged["rects"] = {};
   const place: Arranged["place"] = {};
   const bars: Bar[] = [];
@@ -268,7 +340,19 @@ export function arrange(l: Layout, W: number, H: number, shown: ReadonlySet<Pane
     rects[id] = { left, top, width, height: Math.min(b.h, H) };
     place[id] = "float";
   }
-  return { rects, place, bars, centre, rightW: W - x1 };
+  const tabs: Arranged["tabs"] = {};
+  const back: PanelId[] = [];
+  for (const s of slots) {
+    if (s.length < 2) continue;
+    const top = frontOf(l, s);
+    for (const id of s) {
+      rects[id] = rects[s[0]];
+      place[id] = place[s[0]];
+      tabs[id] = s;
+      if (id !== top) back.push(id);
+    }
+  }
+  return { rects, place, bars, centre, rightW: W - x1, tabs, back };
 }
 
 // ---- 拖到哪裡會停進去 ----
@@ -286,32 +370,40 @@ export interface Target {
   index: number;
   /** 預覽框。 */
   rect: Rect;
+  /** 有值＝不是插在旁邊，而是跟這一塊疊在同一欄變成分頁。 */
+  tab?: PanelId;
 }
 
 /** 把 `id` 拖到 (x, y) 放開會停到哪；都不是就回 null（浮著）。座標跟 arrange 的一樣。 */
 export function targetAt(x: number, y: number, a: Arranged, l: Layout, shown: ReadonlySet<PanelId>, id: PanelId, W: number, H: number): Target | null {
   const can = (p: Place) => ALLOWED[id].includes(p);
-  const vis = (area: Area) => l.areas[area].filter((p) => shown.has(p) && p !== id);
+  const vis = (area: Area) => slotsOf(l, area, shown, id);
+  const count = (area: Area) => vis(area).reduce((n, s) => n + s.length, 0);
   const w = Math.min(fitW(id, l.w[id]), Math.round(W / 2));
   if (x < EDGE) return can("left") ? { area: "left", index: 0, rect: { left: 0, top: 0, width: w, height: H } } : null;
-  if (x > W - EDGE) return can("right") ? { area: "right", index: vis("right").length, rect: { left: W - w, top: 0, width: w, height: H } } : null;
+  if (x > W - EDGE) return can("right") ? { area: "right", index: count("right"), rect: { left: W - w, top: 0, width: w, height: H } } : null;
   const c = a.centre;
   const inCentre = x >= c.left && x <= c.left + c.width;
   const strip = Math.min(180, Math.round(H / 2));
   if (inCentre && can("bottom") && !vis("bottom").length && y > H - BAND) return { area: "bottom", index: 0, rect: { left: c.left, top: H - strip, width: c.width, height: strip } };
   if (inCentre && can("top") && !vis("top").length && y < BAND) return { area: "top", index: 0, rect: { left: c.left, top: 0, width: c.width, height: strip } };
-  for (const p of PANELS) {
-    const r = a.rects[p];
-    const area = a.place[p];
-    if (!r || p === id || !area || area === "float") continue;
-    if (x < r.left || x > r.left + r.width || y < r.top || y > r.top + r.height) continue;
-    if (!can(area)) return null;
-    const snap = Math.min(SNAP, r.width * 0.3);
-    const i = vis(area).indexOf(p);
-    const pw = Math.min(w, Math.round(r.width / 2));
-    if (x < r.left + snap) return { area, index: i, rect: { left: r.left, top: r.top, width: pw, height: r.height } };
-    if (x > r.left + r.width - snap) return { area, index: i + 1, rect: { left: r.left + r.width - pw, top: r.top, width: pw, height: r.height } };
-    return null;
+  for (const area of AREAS) {
+    // 前面看得到幾塊：插在一格的前面或後面，疊在一起的那一格不會被拆開
+    let i = 0;
+    for (const slot of vis(area)) {
+      const r = a.rects[slot[0]];
+      const at = i;
+      i += slot.length;
+      if (!r || x < r.left || x > r.left + r.width || y < r.top || y > r.top + r.height) continue;
+      if (!can(area)) return null;
+      const snap = Math.min(SNAP, r.width * 0.3);
+      const pw = Math.min(w, Math.round(r.width / 2));
+      if (x < r.left + snap) return { area, index: at, rect: { left: r.left, top: r.top, width: pw, height: r.height } };
+      if (x > r.left + r.width - snap) return { area, index: at + slot.length, rect: { left: r.left + r.width - pw, top: r.top, width: pw, height: r.height } };
+      // 拖到中間：兩邊都是能疊的就疊成分頁；本來就疊在這一格的不用動
+      if (TABBED.has(id) && TABBED.has(slot[0]) && !groupOf(l, id).includes(slot[0])) return { area, index: at + slot.length, rect: r, tab: slot[0] };
+      return null;
+    }
   }
   return null;
 }
@@ -320,16 +412,34 @@ export function targetAt(x: number, y: number, a: Arranged, l: Layout, shown: Re
 function without(l: Layout, id: PanelId): Layout {
   const areas = { ...l.areas };
   for (const a of AREAS) if (areas[a].includes(id)) areas[a] = areas[a].filter((p) => p !== id);
-  return { ...l, areas, floating: l.floating.filter((p) => p !== id) };
+  return { ...l, areas, floating: l.floating.filter((p) => p !== id), groups: l.groups.map((g) => g.filter((p) => p !== id)).filter((g) => g.length > 1) };
 }
 
-/** 停進 `area`，排在「看得到的」第 `index` 個前面。不能放的地方不動。 */
-export function docked(l: Layout, id: PanelId, area: Area, index: number, shown: ReadonlySet<PanelId>): Layout {
+/**
+ * 停進 `area`，排在「看得到的」第 `index` 個前面。不能放的地方不動。
+ * 給了 `tab` 就是跟那一塊疊在同一欄變成分頁：排在那一組最後面、寬度跟那一欄一樣、翻到最前面。
+ */
+export function docked(l: Layout, id: PanelId, area: Area, index: number, shown: ReadonlySet<PanelId>, tab?: PanelId): Layout {
   if (!ALLOWED[id].includes(area)) return l;
   const next = without(l, id);
   const list = next.areas[area];
-  const before = list.filter((p) => shown.has(p))[index];
-  const at = before ? list.indexOf(before) : list.length;
+  if (tab && tab !== id && TABBED.has(id) && TABBED.has(tab) && list.includes(tab)) {
+    const g = groupOf(next, tab);
+    const at = Math.max(...g.map((p) => list.indexOf(p))) + 1;
+    const lead = g.find((p) => shown.has(p)) ?? tab;
+    return {
+      ...next,
+      areas: { ...next.areas, [area]: [...list.slice(0, at), id, ...list.slice(at)] },
+      groups: [...next.groups.filter((x) => !x.includes(tab)), [...g, id]],
+      w: { ...next.w, [id]: fitW(id, next.w[lead]) },
+      front: [...next.front.filter((p) => p !== id), id],
+    };
+  }
+  const seen = list.filter((p) => shown.has(p));
+  const [before, prev] = [seen[index], seen[index - 1]];
+  const where = (p: PanelId) => groupOf(next, p).map((x) => list.indexOf(x)).filter((i) => i >= 0);
+  // 排在一整組（含關著的）前面或後面，不會插進一組的中間；排最後面時緊跟著前一塊，不會跑到關著的面板外側
+  const at = before ? Math.min(...where(before)) : prev ? Math.max(...where(prev)) + 1 : list.length;
   return { ...next, areas: { ...next.areas, [area]: [...list.slice(0, at), id, ...list.slice(at)] } };
 }
 
@@ -339,6 +449,18 @@ export function floated(l: Layout, id: PanelId, at?: { x: number; y: number }): 
   const home = from ? { ...l.home, [id]: { area: from, index: l.areas[from].indexOf(id) } } : l.home;
   const next = without(l, id);
   return { ...next, home, floating: [...next.floating, id], box: at ? { ...l.box, [id]: { ...l.box[id], x: Math.round(at.x), y: Math.round(at.y) } } : l.box };
+}
+
+/** 把這一塊的分頁翻到最前面。 */
+export function raised(l: Layout, id: PanelId): Layout {
+  return l.front[l.front.length - 1] === id ? l : { ...l, front: [...l.front.filter((p) => p !== id), id] };
+}
+
+/** 拉寬度：疊在一起的每一塊都記同一個寬度，換分頁、拆開的時候不會忽寬忽窄。 */
+export function widened(l: Layout, id: PanelId, w: number): Layout {
+  const next = { ...l.w };
+  for (const p of groupOf(l, id)) next[p] = fitW(p, w);
+  return { ...l, w: next };
 }
 
 /** 浮著的停回原本的地方（沒記到就回預設那一區）。 */
@@ -371,6 +493,12 @@ interface DockStore {
   reset: () => void;
   /** 記住現在的版面。 */
   keep: () => void;
+  /** 現在畫面上疊在一起的（arrange 算的；DockLayout 放進來，標題列的分頁和右上角的開關要看）。 */
+  tabs: Arranged["tabs"];
+  /** 開著、但被同一欄別的分頁蓋住的。 */
+  back: PanelId[];
+  /** 把這一塊的分頁翻到最前面。 */
+  raise: (id: PanelId) => void;
 }
 
 const KEY = "aicut:layout";
@@ -385,6 +513,15 @@ const stored = (key: string) => {
 export const useDock = create<DockStore>((set, get) => ({
   layout: readLayout(stored(KEY), { sound: stored("aicut:soundPanel"), sidebarW: stored("aicut:sidebarW"), chaptersW: stored("aicut:chaptersW"), soundW: stored("aicut:soundW"), timelineH: stored("aicut:timelineProH") }),
   drag: null,
+  tabs: {},
+  back: [],
+  raise: (id) => {
+    const was = get().layout;
+    const layout = raised(was, id);
+    if (layout === was) return;
+    set({ layout });
+    get().keep();
+  },
   set: (fn) => set((s) => ({ layout: fn(s.layout) })),
   setDrag: (drag) => set({ drag }),
   flip: (id) => {
@@ -403,3 +540,18 @@ export const useDock = create<DockStore>((set, get) => ({
     }
   },
 }));
+
+/** 右上角的開關要不要亮：開著，而且沒被同一欄別的分頁蓋住。 */
+export const inFront = (id: PanelId, open: boolean): boolean => open && !useDock.getState().back.includes(id);
+
+/** 右上角的開關按下去：關著就打開；開著但被別的分頁蓋住就翻到前面；已經在前面才關掉。 */
+export function flipPanel(id: PanelId, open: boolean, setOpen: (v: boolean) => void): void {
+  const { back, raise } = useDock.getState();
+  if (open && back.includes(id)) raise(id);
+  else setOpen(!open);
+}
+
+// 「叫聲音／效果出來」（自動調整、套效果的時候）：已經開著、被別的分頁蓋住的也要翻到前面
+useSoundPanel.subscribe((s, p) => {
+  if (s.nonce !== p.nonce) useDock.getState().raise(s.tab === "effect" ? "effects" : "tools");
+});

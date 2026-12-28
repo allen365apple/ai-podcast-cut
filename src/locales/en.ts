@@ -1,6 +1,6 @@
 // 最後更新：2026-12-29 07:44（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：自動調整聽到的音色：EQ 旁邊那一句
+// 修改摘要：補面板分頁、頂列、播放列的字串
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2340,6 +2340,8 @@ const en: Catalog = {
   "不看顏色，AI 自己從頭分一份。時間軸先不動，要用這一份再按旁邊的刷子。": "The AI ignores your colors and makes its own outline from scratch. The timeline stays as is; press the brush next to it to use this outline.",
   "你分好的段落和顏色不動，AI 只補上名字和裡面的小重點。想讓 AI 重新分段，先切到「AI 自己分」。": "Your chapters and colors stay; the AI only fills in names and key points. To let the AI re-divide, switch to “AI decides” first.",
   "拖曳可以移動\n靠到左右邊、或拖到別塊的旁邊，出現框框就能停進去\n點兩下浮起來或停回去": "Drag to move\nDrag to the left or right edge, or beside another panel, and drop when the outline appears\nDouble-click to float or dock back",
+  "拖曳可以移動\n靠到左右邊、或拖到別塊的旁邊，出現框框就能停進去\n章節、聲音、效果、AI 對話拖到彼此中間，就疊成分頁\n點兩下浮起來或停回去": "Drag to move\nDrag to the left or right edge, or beside another panel, and drop when the outline appears\nDrop Chapters, Sound, Effects or AI chat onto the middle of one another to stack them as tabs\nDouble-click to float or dock back",
+  "抓著拖出去就自己一欄": "Drag it out to give it its own column",
   "拉這裡調整大小": "Drag to resize",
   "版面回到預設": "Reset layout",
   "照你說的重新分成 {n} 段了": "Re-divided into {n} chapters as you asked",
