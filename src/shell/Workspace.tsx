@@ -1,9 +1,9 @@
-// 最後更新：2026-12-29 06:24（台北時間）
+// 最後更新：2026-12-29 06:53（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：右鍵下標記也閃一下
+// 修改摘要：分軌拆開來修：在其中一條上按右鍵，是那一條的靜音與還原
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArchiveRestore, AudioLines, Blend, Eraser, Flag, FoldHorizontal, ListPlus, Palette, Play, Slice, SquareDashed, Trash, Undo2, WandSparkles, ZoomIn } from "lucide-react";
-import { dropEmptyLanes } from "../stems/actions";
+import { ArchiveRestore, AudioLines, Blend, Eraser, Flag, FoldHorizontal, ListPlus, Palette, Play, Slice, SquareDashed, Trash, Undo2, VolumeX, WandSparkles, ZoomIn } from "lucide-react";
+import { clearSelectedLane, dropEmptyLanes, laneState, patchSelectedLane } from "../stems/actions";
 import { emptyStems } from "../stems/model";
 import { errMessage } from "../api";
 import { effectLabel, type AudioEffect } from "../analysis/effects";
@@ -137,6 +137,18 @@ export default function Workspace() {
   const menuItems = (info: WaveMenuInfo): MenuItem[] => {
     const seam = info.seam ? seamItems(info.seam) : [];
     if (seam.length) return seam;
+    // 分軌拆開來修，點在其中一條上：只有那一條的事
+    const lane = info.lane ? useTimeline.getState().lane : null;
+    if (lane) {
+      const st = laneState(mediaId, lane);
+      return [
+        { label: st.muted ? t("這一段取消靜音") : t("只有這一條的這一段靜音"), icon: VolumeX, shortcut: st.muted ? undefined : "Delete", onClick: () => void patchSelectedLane(st.muted ? "clear" : null, st.muted ? "還原這一條的這一段" : "靜音這一條的這一段") },
+        { label: t("這一段回到沒改過"), icon: ArchiveRestore, shortcut: "R", disabled: !st.any, onClick: () => void clearSelectedLane() },
+        { separator: true },
+        { label: t("只播這一段"), icon: Play, onClick: () => playRange(lane.startMs, lane.endMs) },
+        fit,
+      ];
+    }
     // 主軌的空白處放音檔會變成插進節目裡，所以一律放到別條軌
     const empties = emptyStems(stems).length;
     // 空的聲道不會每次都有，有的時候才出現

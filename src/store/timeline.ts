@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 06:24（台北時間）
+// 最後更新：2026-12-29 06:51（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：多記：總覽條開關、剛切一刀或下標記的位置
+// 修改摘要：選取多一種：分軌拆開時其中一條上的一段；多一個「分軌拆開來修」的開關
 import { create } from "zustand";
 import type { CutRange } from "../analysis/cuts";
 import { derivedOf, timelineOf } from "../tracks/current";
@@ -20,7 +20,13 @@ export interface GapSelection extends CutRange {
   track: string;
 }
 
-/** 選取的東西，五種只會有一種。 */
+/** 分軌拆開時選的：某一條（混音或某支麥克風）上的一段，剪完之後的時間。 */
+export interface LaneSelection extends CutRange {
+  lane: string;
+  track: string;
+}
+
+/** 選取的東西，六種只會有一種。 */
 interface Selection {
   /** 片段的 id。 */
   clips: string[];
@@ -32,9 +38,11 @@ interface Selection {
   words: CutRange | null;
   /** 接點上的交叉淡化：接點後面那一段的 id。 */
   seam: string | null;
+  /** 分軌其中一條上的一段。不算在 activeRange 裡：剪掉、搬動那些是對整個片段做的，這個只改那一條。 */
+  lane: LaneSelection | null;
 }
 
-const NOTHING: Selection = { clips: [], gap: null, range: null, words: null, seam: null };
+const NOTHING: Selection = { clips: [], gap: null, range: null, words: null, seam: null, lane: null };
 
 interface TimelineStore extends Selection {
   /** null = 看全長。 */
@@ -84,6 +92,10 @@ interface TimelineStore extends Selection {
   setClips: (ids: string[]) => void;
   setGap: (g: GapSelection) => void;
   setSeam: (rightClip: string) => void;
+  setLaneRange: (l: LaneSelection) => void;
+  /** 分軌拆開來修：開著的時候在其中一條上拖，選的是那一條，不是整個片段。不存進專案，每次開都是連著的。 */
+  unlinked: boolean;
+  toggleUnlinked: () => void;
   setRange: (r: CutRange | null) => void;
   setWords: (r: CutRange) => void;
   clearSelection: () => void;
@@ -223,6 +235,12 @@ export const useTimeline = create<TimelineStore>((set, get) => ({
   setClips: (clips) => set({ ...NOTHING, pendingIn: null, pendingOut: null, clips }),
   setGap: (gap) => set({ ...NOTHING, pendingIn: null, pendingOut: null, gap }),
   setSeam: (seam) => set({ ...NOTHING, pendingIn: null, pendingOut: null, seam }),
+  setLaneRange: (l) => {
+    const [a, b] = [Math.max(0, Math.round(Math.min(l.startMs, l.endMs))), Math.round(Math.max(l.startMs, l.endMs))];
+    set({ ...NOTHING, pendingIn: null, pendingOut: null, lane: b - a < MIN_RANGE_MS ? null : { lane: l.lane, track: l.track, startMs: a, endMs: b } });
+  },
+  unlinked: false,
+  toggleUnlinked: () => set((s) => ({ unlinked: !s.unlinked, lane: null })),
   setRange: (r) => {
     const a = r ? Math.max(0, Math.round(Math.min(r.startMs, r.endMs))) : 0;
     const b = r ? Math.round(Math.max(r.startMs, r.endMs)) : 0;
@@ -265,7 +283,7 @@ export const useTimeline = create<TimelineStore>((set, get) => ({
   },
   zoomToSelection: () =>
     set((s) => {
-      const r = activeRange(s);
+      const r = s.lane ?? activeRange(s);
       if (!r) return {};
       const len = Math.max(50, r.endMs - r.startMs);
       const pxPerSec = clampZoom((s.viewWidth * 800) / len, s.fitPxPerSec);

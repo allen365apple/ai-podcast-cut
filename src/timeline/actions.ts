@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 06:24（台北時間）
+// 最後更新：2026-12-29 06:51（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：切一刀、下標記之後閃一下；選著接點時交叉淡化加在那個接點
+// 修改摘要：分軌拆開時：Delete 只靜音選到的那一條、R 還原
 // 在時間軸上做的每一件事：剪、切、修、搬、貼、音量、接點、標記。
 // 直接操作 store，滑鼠、快捷鍵、選單、逐字稿、章節共用。鎖住的軌道動不了時講一聲。
 import { baseOf, coverage, cutWordIds, wordCut, wordRestore, type Cut, type CutRange } from "../analysis/cuts";
@@ -21,6 +21,7 @@ import { clipAtMs, clipId, endOf, findClip, lenOf, MIN_CLIP_MS, type Clip, type 
 import * as ops from "../tracks/ops";
 import { erase, heardIn, moveEdge, nextColor, paint, sectionRuns, SLIVER_MS, upTo, type Heard, type Section } from "../tracks/sections";
 import { toast } from "../ui";
+import { clearSelectedLane, muteSelectedLane } from "../stems/actions";
 
 const active = () => useProject.getState().activeMediaId;
 const transcriptOf = (id: string) => useTranscript.getState().byMedia[id] ?? null;
@@ -101,6 +102,8 @@ export function deleteSelected(): boolean {
   const s = sel();
   if (!id) return false;
   const tl = timelineOf(id);
+  // 分軌拆開時選的是其中一條的一段：只有那一條在那裡沒聲音，片段不動、後面不補上來
+  if (s.lane) return muteSelectedLane();
   let done: boolean;
   // 選著交叉淡化：拿掉的是淡化，兩邊的片段不動
   if (s.seam) done = change("拿掉交叉淡化", (x) => ops.setXfade(x, s.seam!, null), false, tracksWith(tl, [s.seam]));
@@ -164,6 +167,7 @@ export function restoreSelected(): boolean {
   const id = active();
   const words = !!sel().words;
   if (!id) return false;
+  if (sel().lane) return clearSelectedLane();
   const done = selectedSource().reduce((d, r) => restoreRange(id, r, { words }) || d, false);
   if (done) sel().clearSelection();
   return done;

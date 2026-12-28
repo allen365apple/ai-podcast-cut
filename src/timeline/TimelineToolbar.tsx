@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 06:36（台北時間）
+// 最後更新：2026-12-29 06:53（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：分成兩排時，下面那排的第一顆對齊上面那排的第一顆
+// 修改摘要：有分軌的錄音，工具列多一顆「分軌拆開來修」
 import { Maximize2, Minus, Plus, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
@@ -9,6 +9,7 @@ import { command, runCommand, useCommandTick } from "../commands/registry";
 import { formatShortcut } from "../commands/shortcut";
 import { useT } from "../i18n";
 import { useEdits } from "../store/edits";
+import { useProject } from "../store/project";
 import { MAX_PX_PER_SEC, pxPerSecOf, useTimeline, ZOOM_STEP } from "../store/timeline";
 import { Icon, IconButton, Slider } from "../ui/index";
 import SelectionBar, { Line } from "./SelectionBar";
@@ -30,7 +31,7 @@ function useCmdButton() {
     const en = c.enabled();
     const on = c.checked?.();
     const what = id === "edit.undo" ? undo : id === "edit.redo" ? redo : undefined;
-    const label = `${commandLabel(c)}${what ? `：${t(what)}` : ""}${c.shortcuts?.length ? `（${formatShortcut(c.shortcuts[0])}）` : ""}${id === "edit.autoJoin" ? `\n${t("刪掉、搬走片段之後，後面自動補上")}` : ""}${en.ok ? "" : `\n${t(en.why)}`}`;
+    const label = `${commandLabel(c)}${what ? `：${t(what)}` : ""}${c.shortcuts?.length ? `（${formatShortcut(c.shortcuts[0])}）` : ""}${id === "edit.autoJoin" ? `\n${t("刪掉、搬走片段之後，後面自動補上")}` : ""}${id === "edit.unlinkLanes" ? `\n${t("開著的時候，在混音或某支麥克風上拖，選到的只有那一條；Delete 只讓那一條在那裡沒聲音。再按一次連回去，改過的留著")}` : ""}${en.ok ? "" : `\n${t(en.why)}`}`;
     return <IconButton icon={icon} label={label} disabled={!en.ok} active={on} aria-pressed={on} className={on ? "!bg-accent/15 !text-accent" : ""} data-cmd={id} onClick={() => void runCommand(id, "toolbar")} />;
   };
 }
@@ -119,6 +120,9 @@ function XfadeButton() {
 /** 剪輯那一組：復原、切、剪掉、交叉淡化、加軌、上色；選了東西就在後面接著長，佔掉剩下的寬度。 */
 export function EditTools() {
   const button = useCmdButton();
+  const mediaId = useProject((s) => s.activeMediaId);
+  // 沒有分軌的錄音用不到「拆開」，不佔位置
+  const stems = useEdits((s) => !!(mediaId && s.stems[mediaId]?.list.length));
   return (
     <>
       {button("edit.undo")}
@@ -127,6 +131,7 @@ export function EditTools() {
       {button("edit.blade")}
       {button("edit.cut", Trash2)}
       <XfadeButton />
+      {stems && button("edit.unlinkLanes")}
       <Line />
       {button("edit.addTrack")}
       {button("edit.chapter")}

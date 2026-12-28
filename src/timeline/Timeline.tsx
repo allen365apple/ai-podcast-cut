@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 06:08（台北時間）
+// 最後更新：2026-12-29 06:52（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：點兩段的接點可以選起來；工具列的交叉淡化可以拖到接點上；切一刀閃一下
+// 修改摘要：分軌拆開來修：在其中一條上拖是選那一條的一段，點一下選那一條在這個片段裡的全部
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { CutRange } from "../analysis/cuts";
 import type { AudioEffect } from "../analysis/effects";
@@ -27,7 +27,7 @@ import CutFlash from "./CutFlash";
 import { drawTimeline, lengthText, sentenceAt, type Scene } from "./draw";
 import ChapterStrip from "./ChapterStrip";
 import { follow } from "./follow";
-import { CAPTION_H, clipsIn, dividerAt, hitAt, joinNear, layoutRows, mainMinH, pullDivider, rowAt, RULER_H, snapBy, snapPoints, STRIP_H, type Grip, type Hit, type SeamHit } from "./geometry";
+import { CAPTION_H, clipsIn, dividerAt, hitAt, joinNear, laneAt, layoutRows, mainMinH, pullDivider, rowAt, RULER_H, snapBy, snapPoints, STRIP_H, type Grip, type Hit, type SeamHit } from "./geometry";
 import MarkerOverlay from "./MarkerOverlay";
 import PlayheadOverlay from "./PlayheadOverlay";
 import TimelinePlaceholder from "./TimelinePlaceholder";
@@ -57,6 +57,8 @@ export interface WaveMenuInfo {
   /** 點在跟下一段的接縫上。 */
   seam: Clip | null;
   gap: (CutRange & { track: string }) | null;
+  /** 分軌拆開來修，而且點在其中一條上（那一段已經選起來了）。 */
+  lane: boolean;
   effectId: string | null;
 }
 
@@ -132,7 +134,7 @@ export default function Timeline(props: TimelineProps) {
   const lanes = useMemo(() => {
     const all = lanesOf(mediaId, stems);
     const on = new Set(audible(all, solo).map((l) => l.id));
-    return all.map((l) => ({ mediaId: l.mediaId, gainDb: l.gainDb, on: on.has(l.id) }));
+    return all.map((l) => ({ id: l.id, mediaId: l.mediaId, gainDb: l.gainDb, on: on.has(l.id), patches: l.patches }));
   }, [mediaId, stems, solo]);
   const mainMin = mainMinH(lanes.length);
   const { rows, height: rowsH } = useMemo(() => layoutRows(shown.tracks, stageH - top, heights, mainMin), [shown.tracks, stageH, top, heights, mainMin]);
@@ -190,6 +192,8 @@ export default function Timeline(props: TimelineProps) {
         divider: m.divider,
         gap: s.gap,
         seam: s.seam,
+        unlinked: s.unlinked,
+        lanePick: s.lane,
         seamHot: m.seamHot,
         seamDrop: m.seamDrop,
         // 選的字畫在它現在的位置；那幾個字剪掉了就沒有寬度
@@ -542,6 +546,49 @@ export default function Timeline(props: TimelineProps) {
     );
   };
 
+  /** 分軌拆開來修的時候，滑鼠在主錄音片段的哪一條上（空的聲道、鎖住的軌不算）。 */
+  const laneUnder = (h: Hit, p: { rowY: number }): string | null => {
+    if (!useTimeline.getState().unlinked || !h.clip || !h.track || h.track.locked || h.clip.mediaId !== mediaId || !lanes.length) return null;
+    const i = laneAt(rows[h.row].h, lanes.length, p.rowY - rows[h.row].top);
+    return i !== null && lanes[i].mediaId ? lanes[i].id : null;
+  };
+
+  /** 分軌拆開來修：在其中一條上按住拖 = 選那一條的一段；點一下 = 選那一條在這個片段裡的全部，播放線也過去。 */
+  const laneDrag = (e: ReactPointerEvent, h: Hit & { clip: Clip }, lane: string) => {
+    const p0 = at(e);
+    const trackId = h.track!.id;
+    const c = h.clip;
+    const before = useTimeline.getState().lane;
+    const snaps = points(() => false);
+    const from = Math.min(d.outMs, Math.max(0, p0.out));
+    let dragged = false;
+    track(
+      e,
+      (ev) => {
+        const p = at(ev);
+        if (!dragged && Math.abs(p.x - p0.x) < DRAG_PX) return;
+        dragged = true;
+        let to = Math.min(d.outMs, Math.max(0, p.out));
+        const near = snapBy(snaps, [to], SNAP_PX / p.pxPerMs);
+        if (near) to += near.by;
+        const s = useTimeline.getState();
+        if (Math.abs(to - from) < 20) s.clearSelection();
+        else s.setLaneRange({ lane, track: trackId, startMs: Math.min(from, to), endMs: Math.max(from, to) });
+        live.current.snapMs = near?.at ?? null;
+        live.current.tip = { text: `${(Math.abs(to - from) / 1000).toFixed(2)}s`, x: p.x, y: p.y };
+        canvasRef.current!.style.cursor = "text";
+      },
+      (ok) => {
+        canvasRef.current!.style.cursor = "";
+        const s = useTimeline.getState();
+        if (!ok) return before ? s.setLaneRange(before) : s.clearSelection();
+        if (dragged) return;
+        s.setLaneRange({ lane, track: trackId, startMs: c.startMs, endMs: endOf(c) });
+        seek(from);
+      },
+    );
+  };
+
   /** 空的地方：點一下清掉選取（或選到那段空白），按住拖曳是框選。 */
   const emptyDrag = (e: ReactPointerEvent, h: Hit) => {
     const s = useTimeline.getState();
@@ -587,6 +634,7 @@ export default function Timeline(props: TimelineProps) {
     const h = hit(p);
     if (h.seam) seamDrag(e, h.seam);
     else if (h.clip && h.grip && !e.shiftKey && !e.metaKey && !e.ctrlKey) gripDrag(e, h.clip, h.grip);
+    else if (h.clip && !e.shiftKey && !e.metaKey && !e.ctrlKey && laneUnder(h, p)) laneDrag(e, { ...h, clip: h.clip }, laneUnder(h, p)!);
     else if (h.clip) clipDrag(e, { ...h, clip: h.clip });
     else emptyDrag(e, h);
   };
@@ -603,7 +651,9 @@ export default function Timeline(props: TimelineProps) {
       live.current = { ...was, grip, divider, seamHot };
       redraw();
     }
-    canvasRef.current!.style.cursor = seamHot ? (seamHot.edge ? "ew-resize" : "pointer") : grip ? CURSOR[grip.grip] : divider !== null ? "row-resize" : "";
+    // 分軌拆開來修：在其中一條上是選一段，游標跟選字一樣
+    const onLane = !!h && !seamHot && !grip && !!laneUnder(h, p);
+    canvasRef.current!.style.cursor = seamHot ? (seamHot.edge ? "ew-resize" : "pointer") : grip ? CURSOR[grip.grip] : divider !== null ? "row-resize" : onLane ? "text" : "";
     // 滑過就聽得到。正在播的時候不做 —— 那會變成兩個聲音疊在一起
     if (useTimeline.getState().skim && e.buttons === 0 && p.out >= 0 && p.out <= d.outMs) scrub(p.out);
   };
@@ -623,9 +673,14 @@ export default function Timeline(props: TimelineProps) {
     const s = useTimeline.getState();
     const seam = h?.seam ? h.seam.left : h?.grip === "roll" ? h.clip : null;
     const gap = h?.gap && h.track && !h.track.locked ? { ...h.gap, track: h.track.id } : null;
+    const lane = h?.clip && !seam && h.track ? laneUnder(h, p) : null;
     if (h?.seam) s.setSeam(h.seam.right.id);
     else if (gap) s.setGap(gap);
-    else if (h?.clip && !seam && !s.clips.includes(h.clip.id) && !s.range && !s.words) s.setClips([h.clip.id]);
+    else if (lane && h?.clip && h.track) {
+      // 右鍵點在已經選的那一段裡面就留著，不然選那一條在這個片段裡的全部
+      const on = s.lane && s.lane.lane === lane && s.lane.track === h.track.id && ms >= s.lane.startMs && ms <= s.lane.endMs;
+      if (!on) s.setLaneRange({ lane, track: h.track.id, startMs: h.clip.startMs, endMs: endOf(h.clip) });
+    } else if (h?.clip && !seam && !s.clips.includes(h.clip.id) && !s.range && !s.words) s.setClips([h.clip.id]);
     const src = h?.clip?.mediaId === mediaId ? h.clip.inMs + ms - h.clip.startMs : null;
     props.onContextMenu({
       x: e.clientX,
@@ -634,6 +689,7 @@ export default function Timeline(props: TimelineProps) {
       clip: h?.clip ?? null,
       seam,
       gap,
+      lane: !!lane,
       effectId: src === null ? null : (props.effects.find((f) => f.startMs <= src && src <= f.endMs)?.id ?? null),
     });
   };

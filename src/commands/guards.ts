@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 06:02（台北時間）
+// 最後更新：2026-12-29 06:51（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：接點選取、總覽條開關變了也更新指令
+// 修改摘要：分軌其中一條的一段也算選了東西；新增「有分軌」的條件
 import { useEdits } from "../store/edits";
 import { useJobs } from "../store/jobs";
 import { useProject } from "../store/project";
@@ -56,10 +56,17 @@ export function needsVoice(): Enabled {
 
 export const needsClips = (): Enabled => (useTimeline.getState().clips.length ? OK : { ok: false, why: "先選一個片段" });
 
-/** 選了片段、空白、一段範圍、接點上的交叉淡化，或逐字稿的字（剪掉的字也算）。 */
+/** 選了片段、空白、一段範圍、接點上的交叉淡化、分軌其中一條的一段，或逐字稿的字（剪掉的字也算）。 */
 export function needsClipsOrRange(): Enabled {
   const s = useTimeline.getState();
-  return needsMedia().ok && (s.words || s.seam) ? OK : needsSelection();
+  return needsMedia().ok && (s.words || s.seam || s.lane) ? OK : needsSelection();
+}
+
+/** 主錄音有分軌（混音之外還有各支麥克風）。 */
+export function needsStems(): Enabled {
+  const m = needsMedia();
+  if (!m.ok) return m;
+  return useEdits.getState().stems[useProject.getState().activeMediaId ?? ""]?.list.length ? OK : { ok: false, why: "這個錄音沒有分軌" };
 }
 
 export function needsTwoMedia(): Enabled {
@@ -100,10 +107,10 @@ export function installCommandReactivity(): () => void {
       if (s.activeMediaId !== p.activeMediaId || s.media !== p.media || s.dirty !== p.dirty || s.path !== p.path) bumpCommandTick();
     }),
     useEdits.subscribe((s, p) => {
-      if (s.timelines !== p.timelines || s.effects !== p.effects || s.past !== p.past || s.future !== p.future) bumpCommandTick();
+      if (s.timelines !== p.timelines || s.stems !== p.stems || s.effects !== p.effects || s.past !== p.past || s.future !== p.future) bumpCommandTick();
     }),
     useTimeline.subscribe((s, p) => {
-      if (s.clips !== p.clips || s.gap !== p.gap || s.range !== p.range || s.words !== p.words || s.snap !== p.snap || s.skim !== p.skim || s.showLoudness !== p.showLoudness || s.seam !== p.seam || s.showOverview !== p.showOverview || (s.pxPerSec === null) !== (p.pxPerSec === null)) bumpCommandTick();
+      if (s.clips !== p.clips || s.gap !== p.gap || s.range !== p.range || s.words !== p.words || s.snap !== p.snap || s.skim !== p.skim || s.showLoudness !== p.showLoudness || s.seam !== p.seam || s.lane !== p.lane || s.unlinked !== p.unlinked || s.showOverview !== p.showOverview || (s.pxPerSec === null) !== (p.pxPerSec === null)) bumpCommandTick();
     }),
     useSettings.subscribe((s, p) => {
       if (s.ffmpeg !== p.ffmpeg || s.claude !== p.claude || s.s !== p.s) bumpCommandTick();

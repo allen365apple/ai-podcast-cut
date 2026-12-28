@@ -1,10 +1,16 @@
-// 最後更新：2026-12-28 19:09（台北時間）
+// 最後更新：2026-12-29 06:51（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：分軌的改名、音量、靜音、拿掉、改聽麥克風
+// 修改摘要：新增：分軌拆開來修——選到的那一段只在那一條上靜音、加減音量、還原
 // 分軌的操作：改名、音量、靜音、拿掉。都走剪輯的復原紀錄。
+import { t } from "../i18n";
 import { useEdits } from "../store/edits";
+import { useProject } from "../store/project";
 import { useSolo } from "../store/solo";
-import { dropStems, emptyStems, MIX, patchLane, type Stems } from "./model";
+import { useTimeline, type LaneSelection } from "../store/timeline";
+import { timelineOf } from "../tracks/current";
+import { endOf } from "../tracks/model";
+import { toast } from "../ui";
+import { dropStems, emptyStems, lanesOf, MIX, patchIn, patchLane, setPatches, writePatch, type Patch, type Stems } from "./model";
 
 const of = (mediaId: string): Stems | null => useEdits.getState().stems[mediaId] ?? null;
 
@@ -30,12 +36,72 @@ export function dropEmptyLanes(mediaId: string): number {
   return ids.length;
 }
 
+function listening(s: Stems, what: "mix" | "mics"): Stems {
+  let next = patchLane(s, MIX, { muted: what === "mics" });
+  for (const x of s.list) next = patchLane(next, x.id, { muted: what === "mix" });
+  return next;
+}
+
 /** 聽混音，還是聽各支麥克風：兩邊一起開，同一個人的聲音會疊兩次。 */
 export function listenTo(mediaId: string, what: "mix" | "mics"): void {
   const s = of(mediaId);
   if (!s) return;
-  let next = patchLane(s, MIX, { muted: what === "mics" });
-  for (const x of s.list) next = patchLane(next, x.id, { muted: what === "mix" });
-  useEdits.getState().commit(mediaId, what === "mix" ? "改聽混音" : "改聽麥克風", { stems: next }, false);
+  useEdits.getState().commit(mediaId, what === "mix" ? "改聽混音" : "改聽麥克風", { stems: listening(s, what) }, false);
   useSolo.getState().clear(mediaId);
 }
+
+// ---- 只改其中一條的某一段（分軌拆開來修） ----
+
+/** 選到的那一段（剪完之後的時間）在那條軌上蓋到主錄音的哪幾段。 */
+export function laneSource(mediaId: string, sel: LaneSelection): { startMs: number; endMs: number }[] {
+  const track = timelineOf(mediaId).tracks.find((x) => x.id === sel.track);
+  return (track?.clips ?? []).flatMap((c) => {
+    if (c.mediaId !== mediaId) return [];
+    const [a, b] = [Math.max(sel.startMs, c.startMs), Math.min(sel.endMs, endOf(c))];
+    return b > a ? [{ startMs: c.inMs + a - c.startMs, endMs: c.inMs + b - c.startMs }] : [];
+  });
+}
+
+/** 選到的那一段現在的樣子（工具列的按鈕和拉桿要看）。 */
+export function laneState(mediaId: string, sel: LaneSelection): { muted: boolean; gainDb: number; any: boolean } {
+  const lane = lanesOf(mediaId, of(mediaId)).find((l) => l.id === sel.lane);
+  const src = laneSource(mediaId, sel);
+  if (!lane || !src.length) return { muted: false, gainDb: 0, any: false };
+  const each = src.map((r) => patchIn(lane.patches, r));
+  return { muted: each.every((x) => x.muted), gainDb: each[0].gainDb, any: each.some((x) => x.any) };
+}
+
+/**
+ * 把選到的那一段改成 v（null 靜音、數字加減 dB、"clear" 回到沒改過）。回有沒有改到。
+ * 現在聽的是混音、那支麥克風本身關著的話，改了根本聽不出來 —— 同一筆裡改成聽各支麥克風，並講一聲。
+ */
+export function patchSelectedLane(v: number | null | "clear", label: string, merge?: string): boolean {
+  const mediaId = useProject.getState().activeMediaId;
+  const sel = useTimeline.getState().lane;
+  const s = mediaId ? of(mediaId) : null;
+  if (!mediaId || !sel || !s) return false;
+  const lanes = lanesOf(mediaId, s);
+  const lane = lanes.find((l) => l.id === sel.lane);
+  if (!lane) return false;
+  let patches: Patch[] = [...lane.patches];
+  for (const r of laneSource(mediaId, sel)) patches = writePatch(patches, r, v);
+  if (JSON.stringify(patches) === JSON.stringify(lane.patches)) return false;
+  let next = setPatches(s, sel.lane, patches);
+  const mixOn = !lanes[0].muted;
+  const swap = v !== "clear" && lane.muted && sel.lane !== MIX && mixOn;
+  if (swap) next = listening(next, "mics");
+  useEdits.getState().commit(mediaId, label, { stems: next }, false, merge);
+  if (swap) useSolo.getState().clear(mediaId);
+  // 拉音量時一路都在改，同一趟只講一次
+  const once = !merge || said !== merge;
+  said = merge ?? "";
+  if (swap && once) toast.info(t("改成聽各支麥克風了：聽混音的話，只改一支麥克風是聽不出來的"));
+  else if (v !== "clear" && lane.muted && once) toast.info(t("這一條現在是靜音的，改了也聽不到"));
+  return true;
+}
+let said = "";
+
+/** Delete：選到的那一段在那一條上靜音（已經靜音就不動）。 */
+export const muteSelectedLane = (): boolean => patchSelectedLane(null, "靜音這一條的這一段");
+/** R：選到的那一段回到沒改過。 */
+export const clearSelectedLane = (): boolean => patchSelectedLane("clear", "還原這一條的這一段");

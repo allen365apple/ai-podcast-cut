@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 06:02（台北時間）
+// 最後更新：2026-12-29 06:51（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：找某條軌上離滑鼠最近的接點
+// 修改摘要：新增：分軌的片段裡，滑鼠落在第幾條
 // 時間軸的版面：每條軌在哪裡、滑鼠指著什麼、磁吸貼到哪。純函式。
 import type { CutRange } from "../analysis/cuts";
 import { seamOf } from "../engine/mix";
@@ -121,6 +121,22 @@ export function joinNear(track: Track, ms: number, tolMs: number, ok: (left: Cli
     if (!best || far < Math.abs(best.startMs - ms)) best = b;
   }
   return best;
+}
+
+/** 片段畫在軌道那一列裡：上面留 1px、總共少 3px（draw.ts 的 drawClip 是同一組數字）。 */
+const CLIP_TOP = 1;
+const CLIP_TRIM = 3;
+
+/** 有分軌的片段裡，第 i 條佔那一列的哪一段高度（y 從那一列的頂端算）。 */
+export function laneBand(rowH: number, n: number, i: number): { y: number; h: number } {
+  const h = (rowH - CLIP_TRIM) / Math.max(1, n);
+  return { y: CLIP_TOP + i * h, h };
+}
+
+/** 有分軌的片段裡，y（從那一列的頂端算）落在第幾條。貼著上下邊緣的算最近的那一條；沒有分軌回 null。 */
+export function laneAt(rowH: number, n: number, y: number): number | null {
+  if (n < 1 || rowH <= CLIP_TRIM) return null;
+  return Math.min(n - 1, Math.max(0, Math.floor(((y - CLIP_TOP) / (rowH - CLIP_TRIM)) * n)));
 }
 
 const ROLL_PX = 3;

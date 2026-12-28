@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 05:05（台北時間）
+// 最後更新：2026-12-29 06:48（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：剪接點不再自動加 0.2 秒交叉淡化，要的自己加；加上去的可以定長度
+// 修改摘要：分軌裡只改其中一條的段落（靜音、加減音量）寫進那一條的音量曲線
 // 軌道與片段 → 混音清單。播放（render.ts）與輸出（src-tauri/src/timeline.rs）吃同一份清單，
 // 所以剪接點、淡化、音量在兩邊是同一個樣子。
 import {
@@ -12,6 +12,7 @@ import {
   type Track,
 } from "../tracks/model";
 import { planDuck, type GainPoint, type Region } from "./duck";
+import { patchPoints, type Patch } from "../stems/model";
 
 export const SR = 48_000;
 export const FRAMES_PER_MS = SR / 1000;
@@ -35,13 +36,13 @@ export interface MixClip {
 export interface MixInput {
   /** 主錄音。 */
   mediaId: string;
-  /** lanes：這個音檔有分軌時，實際要放的是哪幾條（各自的檔案與音量）；空的 = 全部靜音。 */
+  /** lanes：這個音檔有分軌時，實際要放的是哪幾條（各自的檔案、音量、只改這一條的段落）；空的 = 全部靜音。 */
   source: (
     mediaId: string,
   ) => {
     path: string;
     durationMs: number;
-    lanes?: readonly { path: string; gainDb: number }[];
+    lanes?: readonly { path: string; gainDb: number; patches?: readonly Patch[] }[];
   } | null;
   /** 成品時間裡有人說話的區間；要自動壓低的軌道用。 */
   voice?: readonly Region[];
@@ -170,8 +171,9 @@ function mixTrack(t: Track, input: MixInput): MixClip[] {
       before ? p.map((x) => ({ ms: x.ms + before, db: x.db })) : p;
     const duck =
       t.duck && input.voice ? planDuck(input.voice, c.startMs, lenOf(c)) : [];
-    // 有分軌：同一段每一條各放一份，位置、淡化都一樣，只有檔案和音量不同
-    return (src.lanes ?? [{ path: src.path, gainDb: 0 }]).map((lane) => ({
+    // 有分軌：同一段每一條各放一份，位置、淡化都一樣，只有檔案、音量、各自改過的段落不同
+    const lanes: readonly { path: string; gainDb: number; patches?: readonly Patch[] }[] = src.lanes ?? [{ path: src.path, gainDb: 0 }];
+    return lanes.map((lane) => ({
       path: lane.path,
       src: (c.inMs - before) * FRAMES_PER_MS,
       out: (c.startMs - before) * FRAMES_PER_MS,
@@ -181,7 +183,7 @@ function mixTrack(t: Track, input: MixInput): MixClip[] {
       fade_out: Math.min(fadeOut, len) * FRAMES_PER_MS,
       linear_in: head ? head.linear || (c.fadeInMs ?? 0) > head.fadeMs : true,
       linear_out: tail ? tail.linear || (c.fadeOutMs ?? 0) > tail.fadeMs : true,
-      points: shift(duck),
+      points: add(shift(duck), lane.patches?.length ? patchPoints(lane.patches, c.inMs - before, len) : []),
       bed: c.mediaId !== input.mediaId,
     }));
   });

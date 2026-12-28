@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 06:10（台北時間）
+// 最後更新：2026-12-29 06:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補時間軸新字串：總覽條開關、交叉淡化拖放提示
+// 修改摘要：補分軌拆開來修的字串
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2613,6 +2613,22 @@ const en: Catalog = {
   "聲音太薄": "Too thin",
   "電話、線上來賓": "Phone / remote guest",
   "不調": "Flat",
+  "這一段沒有改過": "Nothing has been changed here",
+  "分軌拆開來修": "Edit stems separately",
+  "分離": "detach",
+  "這個錄音沒有分軌": "This recording has no stems",
+  "這一段取消靜音": "Unmute this part",
+  "只有這一條的這一段靜音": "Mute this part on this stem only",
+  "這一段回到沒改過": "Reset this part",
+  "只播這一段": "Play this part only",
+  "改成聽各支麥克風了：聽混音的話，只改一支麥克風是聽不出來的": "Switched to the individual mics: a change to one mic can't be heard while listening to the mix",
+  "這一條現在是靜音的，改了也聽不到": "This stem is muted, so the change won't be heard",
+  "只改這一條，其他條和片段本身不動": "Only this stem changes; the other stems and the clip stay as they are",
+  "只有這一條的這一段音量": "Volume of this part on this stem only",
+  "開著的時候，在混音或某支麥克風上拖，選到的只有那一條；Delete 只讓那一條在那裡沒聲音。再按一次連回去，改過的留著": "While on, dragging on the mix or a mic selects only that stem; Delete silences just that stem there. Press again to link them back; your changes stay",
+  "靜音這一條的這一段": "Mute part of one stem",
+  "還原這一條的這一段": "Reset part of one stem",
+  "這一條這一段的音量": "Volume of part of one stem",
 };
 
 

@@ -1,9 +1,10 @@
-// 最後更新：2026-12-29 05:05（台北時間）
+// 最後更新：2026-12-29 06:49（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補自己定交叉淡化長度的測試
+// 修改摘要：補分軌裡只改其中一條某一段的測試
 import { describe, expect, it } from "vitest";
 import type { Clip, Timeline, Track } from "../tracks/model";
-import { joinsNear, mixOf, ownXfade, seamOf, sliceMix, xfadeRoom, type MixInput } from "./mix";
+import { FRAMES_PER_MS, joinsNear, mixOf, ownXfade, seamOf, sliceMix, xfadeRoom, type MixInput } from "./mix";
+import type { Patch } from "../stems/model";
 import { gainAt } from "./render";
 
 const c = (id: string, inMs: number, outMs: number, startMs: number, o: Partial<Clip> = {}): Clip => ({ id, mediaId: "m", inMs, outMs, startMs, ...o });
@@ -34,7 +35,7 @@ describe("兩段之間怎麼接", () => {
 });
 
 describe("分軌", () => {
-  const lanes = (list: { path: string; gainDb: number }[]): MixInput => ({ mediaId: "m", source: (id) => ({ path: `/${id}`, durationMs: DUR, ...(id === "m" ? { lanes: list } : {}) }) });
+  const lanes = (list: { path: string; gainDb: number; patches?: Patch[] }[]): MixInput => ({ mediaId: "m", source: (id) => ({ path: `/${id}`, durationMs: DUR, ...(id === "m" ? { lanes: list } : {}) }) });
   const main = [c("a", 0, 5000, 0, { gainDb: -3 }), c("b", 8000, 12_000, 5000)];
   it("每一條各出一份，位置和淡化跟主錄音一模一樣，音量是片段的加上那一條的", () => {
     const plain = mixOf(tl(main), input);
@@ -47,6 +48,31 @@ describe("分軌", () => {
   });
   it("一條都聽不到就是沒有聲音，不會退回去放混音", () => {
     expect(mixOf(tl(main), lanes([]))).toEqual([]);
+  });
+  it("只改其中一條的某一段：那一條在那裡沒聲音，其他條和其他地方原樣", () => {
+    // 錄音的 9–10 秒只把 mic1 靜音；b 讀的是錄音的 8–12 秒
+    const out = mixOf(tl(main), lanes([{ path: "/mic1", gainDb: 0, patches: [{ startMs: 9000, endMs: 10_000, gainDb: null }] }, { path: "/mic2", gainDb: 0 }]));
+    const [a1, a2, b1, b2] = out;
+    expect([a1.path, a2.path, b1.path, b2.path]).toEqual(["/mic1", "/mic2", "/mic1", "/mic2"]);
+    expect(a1.points).toEqual([]);
+    expect(b2.points).toEqual([]);
+    // 片段前面借了一點來接（before），曲線的時間也要跟著算
+    const srcMs = (k: number) => (b1.src + k) / FRAMES_PER_MS;
+    const frame = (ms: number) => Math.round(ms * FRAMES_PER_MS - b1.src);
+    expect(srcMs(frame(9500))).toBe(9500);
+    for (const ms of [9000, 9500, 9999]) expect(gainAt(b1, frame(ms))).toBe(0);
+    for (const ms of [8500, 8990, 10_010, 11_000]) expect(gainAt(b1, frame(ms))).toBeCloseTo(gainAt(b2, frame(ms)), 9);
+    expect(gainAt(b2, frame(9500))).toBe(1);
+  });
+  it("前面再剪一刀、把片段搬走，靜音的還是錄音上的那幾秒", () => {
+    const moved = [c("a", 2000, 5000, 0), c("b2", 9500, 12_000, 20_000)];
+    const out = mixOf(tl(moved), lanes([{ path: "/mic1", gainDb: 0, patches: [{ startMs: 9000, endMs: 10_000, gainDb: null }] }]));
+    const b = out[1];
+    const frame = (ms: number) => Math.round(ms * FRAMES_PER_MS - b.src);
+    expect(gainAt(b, frame(9700))).toBe(0);
+    expect(gainAt(b, frame(9999))).toBe(0);
+    expect(gainAt(b, frame(10_500))).toBe(1);
+    expect(out[0].points).toEqual([]);
   });
   it("別條軌上的同一個錄音也照分軌出", () => {
     const out = mixOf(tl([], { clips: [c("x", 0, 1000, 0)] }), lanes([{ path: "/mic1", gainDb: 0 }]));

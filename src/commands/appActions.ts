@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 03:20（台北時間）
+// 最後更新：2026-12-29 06:51（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：開上架台那一頁（手上有工作在跑就先不去）；存檔的動作開放給它共用
+// 修改摘要：選著分軌其中一條的一段時，放回來沒東西可還原的提示
 import { api, errMessage } from "../api";
 import { MEDIA_EXTENSIONS } from "../brand";
 import { t } from "../i18n";
@@ -253,7 +253,8 @@ export function openRender(range?: { startMs: number; endMs: number } | null): v
 }
 
 export function restoreWithToast(): void {
-  if (!restoreSelected()) toast.info(t("這裡沒有剪掉的東西"));
+  const lane = !!useTimeline.getState().lane;
+  if (!restoreSelected()) toast.info(t(lane ? "這一段沒有改過" : "這裡沒有剪掉的東西"));
 }
 
 // ---- 播放線 ----

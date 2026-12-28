@@ -1,9 +1,9 @@
-// 最後更新：2026-12-29 06:10（台北時間）
+// 最後更新：2026-12-29 06:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補「找最近的接點」的測試
+// 修改摘要：補分軌裡滑鼠在第幾條的測試
 import { describe, expect, it } from "vitest";
 import type { Clip, Timeline } from "../tracks/model";
-import { clipsIn, dividerAt, fadeDots, hitAt, joinNear, LANE_MIN_H, layoutRows, mainMinH, MIN_ROW_H, pullDivider, rowAt, seamBand, seamBox, snapBy, snapPoints } from "./geometry";
+import { clipsIn, dividerAt, fadeDots, hitAt, joinNear, LANE_MIN_H, layoutRows, mainMinH, MIN_ROW_H, pullDivider, rowAt, seamBand, seamBox, snapBy, snapPoints, laneAt, laneBand } from "./geometry";
 
 const c = (id: string, inMs: number, outMs: number, startMs: number): Clip => ({ id, mediaId: "m", inMs, outMs, startMs });
 /** 主軌 a 0–1000、b 1000–2000（相連）、d 3000–4000；第二軌 x 500–1500。0.1 px / ms → 每段 100 px。 */
@@ -182,5 +182,19 @@ describe("交叉淡化的記號", () => {
   });
   it("只是切開的接點沒有記號", () => {
     expect(seamBox(c("p", 0, 1000, 0), c("q", 1000, 2000, 1000), PX, len)).toBeNull();
+  });
+});
+
+describe("分軌的片段裡滑鼠在第幾條", () => {
+  it("四條平分片段的高度（上面 1px、下面 2px 是片段外面的邊）", () => {
+    // 列高 83 → 片段高 80，每條 20
+    expect([1, 20.9, 21, 41, 61, 80.9].map((y) => laneAt(83, 4, y))).toEqual([0, 0, 1, 2, 3, 3]);
+    expect(laneBand(83, 4, 2)).toEqual({ y: 41, h: 20 });
+  });
+  it("貼著上下邊緣算最近的那一條；沒有分軌、列太矮就沒有", () => {
+    expect(laneAt(83, 4, 0)).toBe(0);
+    expect(laneAt(83, 4, 82.5)).toBe(3);
+    expect(laneAt(83, 0, 10)).toBeNull();
+    expect(laneAt(3, 4, 1)).toBeNull();
   });
 });

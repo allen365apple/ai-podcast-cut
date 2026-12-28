@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 06:37（台北時間）
+// 最後更新：2026-12-29 06:59（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：「空的」兩個字放大一級、調亮
+// 修改摘要：分軌的預設名字給選取列也用
 import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { ArrowDown, ArrowUp, AudioLines, Captions, Ellipsis, Eraser, FoldHorizontal, Headphones, Lock, LockOpen, Palette, Pencil, Plus, SquareDashed, Trash2, TrendingDown, TriangleAlert, Volume2, VolumeX, type LucideIcon } from "lucide-react";
 import { addStems } from "../commands/appActions";
@@ -286,7 +286,7 @@ function Head({
 }
 
 /** 分軌預設叫什麼：混音，或第幾支麥克風。 */
-function laneLabel(t: ReturnType<typeof useT>, lanes: readonly Lane[], l: Lane): string {
+export function laneLabel(t: ReturnType<typeof useT>, lanes: readonly Lane[], l: Lane): string {
   if (l.name) return l.name;
   if (l.id === MIX) return t("混音");
   return t("麥克風 {n}", { n: lanes.filter((x) => x.id !== MIX).indexOf(l) + 1 });

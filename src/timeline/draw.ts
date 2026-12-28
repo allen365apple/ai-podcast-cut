@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 06:08（台北時間）
+// 最後更新：2026-12-29 06:52（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：選取外框加粗；選著的接點、拖交叉淡化的目標畫出來
+// 修改摘要：分軌：只改其中一條的段落畫出來（靜音蓋掉、加減音量上色），選著的那一段框起來；拆開時每條中間有縫
 // 時間軸的畫面：時間尺、字幕、每條軌的片段與波形、接點、選取。只負責畫，不碰 store。
 import type { CutRange } from "../analysis/cuts";
 import { effectLabel, type AudioEffect } from "../analysis/effects";
@@ -11,7 +11,8 @@ import { formatMs } from "../time";
 import { colorOf } from "../tracks/colors";
 import { endOf, gainOf, lastStartingBy, lenOf, type Clip, type Timeline, type Track } from "../tracks/model";
 import type { Section } from "../tracks/sections";
-import { CAPTION_H, DOT_Y, fadeDots, RULER_H, seamBand, seamBox, type Grip, type Row } from "./geometry";
+import type { Patch } from "../stems/model";
+import { CAPTION_H, DOT_Y, fadeDots, laneBand, RULER_H, seamBand, seamBox, type Grip, type Row } from "./geometry";
 import { levelFor, peakIn, scaleOf, type Wave } from "./wave";
 
 const STEPS_S = [0.1, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
@@ -64,8 +65,12 @@ export interface Scene {
   viewTop: number;
   /** 主錄音。 */
   mediaId: string;
-  /** 主錄音的分軌，由上到下；沒有就是空的。on = 現在聽得到。 */
-  lanes: readonly { mediaId: string | null; gainDb: number; on: boolean }[];
+  /** 主錄音的分軌，由上到下；沒有就是空的。on = 現在聽得到；patches = 只改這一條的段落（錄音的時間）。 */
+  lanes: readonly { id: string; mediaId: string | null; gainDb: number; on: boolean; patches: readonly Patch[] }[];
+  /** 分軌拆開來修：每一條畫成分開的。 */
+  unlinked: boolean;
+  /** 選著其中一條上的一段。 */
+  lanePick: { lane: string; track: string; startMs: number; endMs: number } | null;
   /** 一毫秒幾個像素；左邊捲掉幾個像素（整數，波形捲動時才不會閃）。 */
   pxPerMs: number;
   scroll: number;
@@ -116,6 +121,22 @@ export function drawTimeline(g: CanvasRenderingContext2D, s: Scene): void {
     const row = s.rows[i];
     if (row) drawRow(g, s, t, row, s.top + row.top - s.viewTop, x, fromMs, toMs);
   });
+  // 選著其中一條上的一段：框在那一條的高度裡
+  const pick = s.lanePick;
+  const pickRow = pick ? s.rows[s.tl.tracks.findIndex((t) => t.id === pick.track)] : null;
+  const pickLane = pick ? s.lanes.findIndex((l) => l.id === pick.lane) : -1;
+  if (pick && pickRow && pickLane >= 0) {
+    const band = laneBand(pickRow.h, s.lanes.length, pickLane);
+    const [a, b] = [Math.max(-4, x(pick.startMs)), Math.min(w + 4, x(pick.endMs))];
+    if (b > a) {
+      const y = s.top + pickRow.top - s.viewTop + band.y;
+      g.fillStyle = ink("--c-accent", 0.24);
+      g.fillRect(a, y, b - a, band.h);
+      g.strokeStyle = ink("--c-accent");
+      g.lineWidth = PICK_PX - 1;
+      g.strokeRect(a + 1, y + 1, Math.max(1, b - a - 2), band.h - 2);
+    }
+  }
   const line = s.divider === null ? null : s.rows[s.divider];
   if (line) {
     g.fillStyle = ink("--c-accent");
@@ -268,8 +289,9 @@ function drawClip(g: CanvasRenderingContext2D, s: Scene, t: Track, c: Clip, top:
     lanes.forEach((ln, i) => {
       const by = y + i * bh;
       if (i) {
-        g.fillStyle = "rgb(0 0 0 / 0.3)";
-        g.fillRect(l, Math.round(by), r - l, 1);
+        // 拆開來修的時候，每一條中間是一道看得見的縫
+        g.fillStyle = s.unlinked ? ink("--c-well") : "rgb(0 0 0 / 0.3)";
+        g.fillRect(l, Math.round(by) - (s.unlinked ? 1 : 0), r - l, s.unlinked ? 2 : 1);
         g.fillStyle = paint;
       }
       const wv = ln.mediaId ? s.waveOf(ln.mediaId) : null;
@@ -278,6 +300,31 @@ function drawClip(g: CanvasRenderingContext2D, s: Scene, t: Track, c: Clip, top:
       if (!ln.on) g.globalAlpha = was * 0.28;
       waveIn(g, s, wv, c, x0, l, r, by, bh, gainOf(t, c) + ln.gainDb, 1);
       g.globalAlpha = was;
+      // 只改這一條的段落：靜音的蓋掉（剩一條平的線），加減音量的上一層顏色、寫上幾 dB
+      for (const p of ln.patches) {
+        const [a, b] = [Math.max(p.startMs, c.inMs), Math.min(p.endMs, c.outMs)];
+        if (b <= a) continue;
+        const [pa, pb] = [Math.max(l, x0 + (a - c.inMs) * pxPerMs), Math.min(r, x0 + (b - c.inMs) * pxPerMs)];
+        if (pb <= pa || pb < 0 || pa > w) continue;
+        const top = by + (i ? 1 : 0);
+        if (p.gainDb === null) {
+          g.fillStyle = ink("--c-well", 0.86);
+          g.fillRect(pa, top, pb - pa, bh - (i ? 1 : 0));
+          g.fillStyle = ink("--c-fg", 0.3);
+          g.fillRect(pa, Math.round(by + bh / 2), pb - pa, 1);
+        } else {
+          g.fillStyle = ink("--c-accent", 0.26);
+          g.fillRect(pa, top, pb - pa, bh - (i ? 1 : 0));
+          if (pb - pa > 52 && bh >= 18) {
+            g.fillStyle = "rgb(255 255 255 / 0.95)";
+            g.font = MONO;
+            g.textAlign = "left";
+            g.textBaseline = "middle";
+            g.fillText(`${p.gainDb > 0 ? "+" : "−"}${Math.abs(p.gainDb)} dB`, Math.max(pa, 0) + 4, by + bh / 2 + 0.5);
+          }
+        }
+        g.fillStyle = paint;
+      }
     });
   } else {
     const wave = s.waveOf(c.mediaId);

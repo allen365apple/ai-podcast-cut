@@ -1,7 +1,7 @@
-// 最後更新：2026-12-29 05:01（台北時間）
+// 最後更新：2026-12-29 06:53（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：選取多一種：接點上的交叉淡化
-import { useMemo } from "react";
+// 修改摘要：分軌拆開來修：選著其中一條的一段時，這裡放那一條的靜音、音量、還原
+import { useMemo, useRef } from "react";
 import { ArchiveRestore, FileDown, VolumeX, X } from "lucide-react";
 import { useT } from "../i18n";
 import { openDialog } from "../store/dialogs";
@@ -10,8 +10,12 @@ import { activeRange, selectedClips, useTimeline } from "../store/timeline";
 import { formatMs } from "../time";
 import { useDerived } from "../tracks/current";
 import { lenOf } from "../tracks/model";
-import { IconButton } from "../ui/index";
+import { useEdits } from "../store/edits";
+import { clearSelectedLane, laneState, patchSelectedLane } from "../stems/actions";
+import { GAIN, lanesOf } from "../stems/model";
+import { IconButton, Slider } from "../ui/index";
 import { muteSelected, restoreSelected, selectionHasCut } from "./actions";
+import { laneLabel } from "./TrackHeaders";
 
 export const Line = () => <span className="mx-1.5 h-4 w-px shrink-0 bg-fg/10" aria-hidden />;
 
@@ -31,10 +35,40 @@ export default function SelectionBar() {
   // d 也是「剪輯變了」的訊號
   const sel = useMemo(() => {
     const picked = selectedClips(clips);
-    const r = activeRange({ clips, range, words, gap: null, seam: null });
+    const r = activeRange({ clips, range, words, gap: null, seam: null, lane: null });
     return { r, picked, cut: selectionHasCut(), muted: picked.length > 0 && picked.every((c) => c.muted), len: picked.length ? picked.reduce((sum, c) => sum + lenOf(c), 0) : r ? r.endMs - r.startMs : 0 };
   }, [clips, range, words, d]); // eslint-disable-line react-hooks/exhaustive-deps
   const { r, picked, cut, len } = sel;
+  const lane = useTimeline((s) => s.lane);
+  const stems = useEdits((s) => (mediaId ? s.stems[mediaId] : undefined));
+  const pull = useRef(0);
+  if (mediaId && lane) {
+    // 分軌拆開來修：選的是其中一條上的一段。靜音、音量都只改那一條，片段本身不動
+    const lanes = lanesOf(mediaId, stems);
+    const which = lanes.find((l) => l.id === lane.lane);
+    const st = laneState(mediaId, lane);
+    const span = lane.endMs - lane.startMs;
+    const db = st.muted ? 0 : st.gainDb;
+    return (
+      <div className="flex min-w-0 items-center gap-0.5 overflow-hidden text-xs whitespace-nowrap" data-testid="selection-bar" data-lane={lane.lane}>
+        <Line />
+        <span className="mr-1 max-w-28 truncate text-fg/80" title={t("只改這一條，其他條和片段本身不動")}>
+          {which ? laneLabel(t, lanes, which) : ""}
+        </span>
+        <IconButton icon={VolumeX} label={st.muted ? t("這一段取消靜音") : `${t("只有這一條的這一段靜音")}（Delete）`} active={st.muted} onClick={() => void patchSelectedLane(st.muted ? "clear" : null, st.muted ? "還原這一條的這一段" : "靜音這一條的這一段")} data-testid="lane-mute" />
+        <span className="flex shrink-0 items-center" onPointerDown={() => pull.current++} onDoubleClick={() => void patchSelectedLane(0, "這一條這一段的音量")}>
+          <Slider label={`${t("只有這一條的這一段音量")} ${db > 0 ? "+" : ""}${db} dB\n${t("按兩下歸零")}`} min={GAIN.min} max={GAIN.max} step={GAIN.step} value={db} onChange={(v) => void patchSelectedLane(v, "這一條這一段的音量", `lanefix:${pull.current}`)} className="w-20" />
+        </span>
+        <span className="mono w-12 shrink-0 text-right text-fg/70 tabular-nums">{st.muted ? "−∞" : `${db > 0 ? "+" : ""}${db}`} dB</span>
+        {st.any && <IconButton icon={ArchiveRestore} label={`${t("這一段回到沒改過")}（R）`} onClick={() => void clearSelectedLane()} data-testid="lane-clear" />}
+        <span className="mono ml-2 text-fg/70 tabular-nums" title={t("選取範圍 · 長度")}>
+          {`${formatMs(lane.startMs, { millis: false })}–${formatMs(lane.endMs, { millis: false })}`}
+          <span className="ml-1.5 text-accent">{span < 60_000 ? `${(span / 1000).toFixed(2)}s` : formatMs(span, { millis: false })}</span>
+        </span>
+        <IconButton icon={X} label={t("清除選取（Esc）")} onClick={clearSelection} />
+      </div>
+    );
+  }
   if (!mediaId || !(picked.length || range || words)) return null;
 
   return (

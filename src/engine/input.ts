@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 19:09（台北時間）
+// 最後更新：2026-12-29 06:48（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：主錄音有分軌時，照每一條的靜音、獨聽、音量出聲
+// 修改摘要：分軌裡只改其中一條的段落也帶進混音
 // 混音要用的資料從 store 拿：每個音檔在哪裡、哪裡有人說話。
 import type { Region } from "./duck";
 import { voiceOut } from "./duck";
@@ -31,7 +31,7 @@ export function mixInputOf(mediaId: string, d: Derived = derivedOf(mediaId), opt
       const m = media.find((x) => x.id === id);
       if (!m) return null;
       const lanes = lanesOf(id, stems[id]);
-      const on = lanes.length ? audible(lanes, solo[id]).flatMap((l) => (media.find((x) => x.id === l.mediaId) ? [{ path: media.find((x) => x.id === l.mediaId)!.path, gainDb: l.gainDb }] : [])) : null;
+      const on = lanes.length ? audible(lanes, solo[id]).flatMap((l) => (media.find((x) => x.id === l.mediaId) ? [{ path: media.find((x) => x.id === l.mediaId)!.path, gainDb: l.gainDb, ...(l.patches.length ? { patches: l.patches } : {}) }] : [])) : null;
       return { path: m.path, durationMs: m.probe?.duration_ms ?? 0, ...(on ? { lanes: on } : {}) };
     },
     ...(ducked ? { voice: voiceOut(speech(mediaId), d.keeps) } : {}),

@@ -1,7 +1,7 @@
-// 最後更新：2026-12-29 06:03（台北時間）
+// 最後更新：2026-12-29 06:52（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增指令：顯示總覽條
-import { Send, ArchiveRestore, Blend, PanelBottom, ArrowLeftToLine, BookMarked, Bot, ListChecks, ArrowRightToLine, AppWindow, PanelTop, Captions, ChevronsLeft, ChevronsRight, Cog, Crop, FileInput, FileMusic, FilePlus, FileText, Flag, FolderOpen, History, Info, Keyboard, Languages, Layers, LayoutPanelTop, ListOrdered, MoveHorizontal, Music, Palette, Play, Redo2, Save, Scissors, Search, FileDown, Copy, CopyPlus, ClipboardPaste, ArrowUpToLine, ArrowDownToLine, ListPlus, SkipBack, SkipForward, Slice, SquareDashed, Undo2, Volume2, ScanText, ZoomIn, ZoomOut, AudioLines } from "lucide-react";
+// 修改摘要：新增指令：分軌拆開來修（U）；選著其中一條的一段時「放回來」是還原那一條
+import { Send, Unlink2, ArchiveRestore, Blend, PanelBottom, ArrowLeftToLine, BookMarked, Bot, ListChecks, ArrowRightToLine, AppWindow, PanelTop, Captions, ChevronsLeft, ChevronsRight, Cog, Crop, FileInput, FileMusic, FilePlus, FileText, Flag, FolderOpen, History, Info, Keyboard, Languages, Layers, LayoutPanelTop, ListOrdered, MoveHorizontal, Music, Palette, Play, Redo2, Save, Scissors, Search, FileDown, Copy, CopyPlus, ClipboardPaste, ArrowUpToLine, ArrowDownToLine, ListPlus, SkipBack, SkipForward, Slice, SquareDashed, Undo2, Volume2, ScanText, ZoomIn, ZoomOut, AudioLines } from "lucide-react";
 import { LANGUAGES, useLang } from "../i18n";
 import { importTimeline } from "../interchange/import";
 import { playAround, playRange, seek, togglePlayback } from "../engine/player";
@@ -24,7 +24,7 @@ import { canSwitchWindow, isAppWindow } from "../web/window";
 import { t } from "../i18n";
 import * as A from "./appActions";
 import { withUndoToast } from "./undoToast";
-import { needsAnalysis, needsClips, needsHistory, needsIdle, needsMedia, needsNotAnalyzing, needsClipsOrRange, needsSelection } from "./guards";
+import { needsAnalysis, needsClips, needsHistory, needsIdle, needsMedia, needsNotAnalyzing, needsClipsOrRange, needsSelection, needsStems } from "./guards";
 import { OK } from "./registry";
 import type { Command, Enabled } from "./types";
 
@@ -164,6 +164,8 @@ export const CORE_COMMANDS: Command[] = [
     enabled: () => {
       const m = needsMedia();
       if (!m.ok) return m;
+      // 分軌其中一條的一段：放回來 = 那一條回到沒改過
+      if (useTimeline.getState().lane) return OK;
       return T.selectionHasCut() ? OK : { ok: false, why: "先選一段剪掉的" };
     },
     run: () => A.restoreWithToast(),
@@ -204,6 +206,18 @@ export const CORE_COMMANDS: Command[] = [
     },
     enabled: needsMedia,
     run: () => T.toggleAutoJoin(),
+  },
+  {
+    id: "edit.unlinkLanes",
+    title: "分軌拆開來修",
+    group: "edit",
+    section: "軌道",
+    icon: Unlink2,
+    shortcuts: ["U"],
+    keywords: ["unlink", "detach", "link", "stems", "lane", "分離", "連結"],
+    checked: () => useTimeline.getState().unlinked,
+    enabled: needsStems,
+    run: () => useTimeline.getState().toggleUnlinked(),
   },
   { id: "edit.chapter", title: "上色分章節（沒選就塗到播放線）", group: "edit", section: "標記", icon: Palette, shortcuts: ["C"], keywords: ["chapter", "color", "colour", "section"], enabled: needsMedia, run: () => T.paintSelected() },
   { id: "edit.marker", title: "在播放線下標記", group: "edit", section: "標記", icon: Flag, shortcuts: ["M"], enabled: needsMedia, run: () => void T.addMarkerAtPlayhead() },
