@@ -1,13 +1,13 @@
-// 最後更新：2026-12-28 21:14（台北時間）
+// 最後更新：2026-12-28 22:07（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：照 AI 分的章節把主軌切開、每段上不同的顏色
+// 修改摘要：分析章節前可以交代 AI：合併、拆開哪幾段，AI 以現在的章節為底去改
 // 照 AI 分的章節，把時間軸切開、上色（一筆復原）。
-import { basisOf, transcriptKey, type Outline } from "../analysis/outline";
+import { basisOf, sentenceBlocks, transcriptKey, type Outline } from "../analysis/outline";
 import { useEdits } from "../store/edits";
-import { useOutline } from "../store/outline";
+import { freeOutlineOf, useOutline } from "../store/outline";
 import { useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
-import { sectionsOfParts, splitMainAt } from "../tracks/chapterize";
+import { sectionsOfParts, sectionsOfRevision, splitMainAt } from "../tracks/chapterize";
 import { sourceMs, timelineOf } from "../tracks/current";
 
 /**
@@ -15,11 +15,15 @@ import { sourceMs, timelineOf } from "../tracks/current";
  *
  * 這份大綱同時變成「照顏色」那一份（記下它對應的範圍，面板才不會說顏色變了要重新分析），
  * 原樣的另外留在「AI 自己分」。
+ *
+ * `revise` = 這份是照使用者的交代、從現在的章節改出來的：沒被改到的段落沿用原本的起點、顏色、名字，
+ * 旁邊留著的「AI 自己分」也不蓋掉。
  */
-export function chapterize(mediaId: string, outline: Outline): number {
+export function chapterize(mediaId: string, outline: Outline, { revise = false }: { revise?: boolean } = {}): number {
   const t = useTranscript.getState().byMedia[mediaId];
   if (!t || outline.transcript !== transcriptKey(t)) return 0;
-  const sections = sectionsOfParts(outline.parts, t, sourceMs(mediaId));
+  const old = revise ? sentenceBlocks(useEdits.getState().sections[mediaId] ?? [], t) : [];
+  const sections = old.length ? sectionsOfRevision(outline.parts, t, sourceMs(mediaId), old) : sectionsOfParts(outline.parts, t, sourceMs(mediaId));
   if (!sections.length) return 0;
   const before = timelineOf(mediaId);
   const timeline = splitMainAt(
@@ -29,10 +33,10 @@ export function chapterize(mediaId: string, outline: Outline): number {
   );
   // 切開之後片段的編號變了，原本選的不能留著
   useTimeline.getState().clearSelection();
-  useEdits.getState().commit(mediaId, "照章節切開上色", { sections, ...(timeline === before ? {} : { timeline }) }, false);
+  useEdits.getState().commit(mediaId, old.length ? "重新分章節" : "照章節切開上色", { sections, ...(timeline === before ? {} : { timeline }) }, false);
   const { basis: _old, ...plain } = outline;
   const store = useOutline.getState();
-  store.setFree(mediaId, plain);
+  if (!old.length || !freeOutlineOf(mediaId)) store.setFree(mediaId, plain);
   store.set(mediaId, { ...plain, basis: basisOf(sections, t) });
   store.setView(mediaId, "color");
   return sections.length;

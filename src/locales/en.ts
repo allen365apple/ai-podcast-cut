@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 21:48（台北時間）
+// 最後更新：2026-12-28 22:07（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：媒體、逐字稿、章節、聲音／效果、時間軸五塊都可以拖曳換位置或浮動
+// 修改摘要：分析章節前可以交代 AI：合併、拆開哪幾段，AI 以現在的章節為底去改
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2342,6 +2342,14 @@ const en: Catalog = {
   "拖曳可以移動\n靠到左右邊、或拖到別塊的旁邊，出現框框就能停進去\n點兩下浮起來或停回去": "Drag to move\nDrag to the left or right edge, or beside another panel, and drop when the outline appears\nDouble-click to float or dock back",
   "拉這裡調整大小": "Drag to resize",
   "版面回到預設": "Reset layout",
+  "照你說的重新分成 {n} 段了": "Re-divided into {n} chapters as you asked",
+  "AI 會以現在這份為底，照你交代的去改；改好會照章節把時間軸切開、每段上不同的顏色。": "The AI starts from the current chapters and changes them as you ask. Then the timeline is split at each chapter and every chapter gets its own color.",
+  "AI 會以現在「AI 自己分」的這份為底，照你交代的去改。時間軸先不動，要用這一份再按旁邊的刷子。": "The AI starts from the current “AI decides” version and changes it as you ask. The timeline stays as it is; click the brush next to it to use this version.",
+  "AI 會以現在的章節為底，照你交代的去改，時間軸上的章節跟著換（可以復原）。你沒提到的段落，位置和顏色不動。": "The AI starts from the current chapters and changes them as you ask; the chapters on the timeline change with it (you can undo). Chapters you don’t mention keep their position and color.",
+  "你分好的段落和顏色不動，AI 只補上名字和裡面的小重點。想合併或拆開哪幾段，寫在下面。": "Your chapters and colors stay as they are; the AI only fills in names and key points. To merge or split chapters, write it below.",
+  "有什麼要交代 AI 的？（可以不填）": "Anything to tell the AI? (optional)",
+  "例如：第 2、3 段合成一段；最後兩段合成一段；第 5 段再拆成兩段": "e.g. Merge chapters 2 and 3; merge the last two; split chapter 5 in two",
+  "例如：分細一點；來賓的名字是……；業配那一段自己一段": "e.g. Use more chapters; the guest’s name is …; keep the sponsor read as its own chapter",
 };
 
 

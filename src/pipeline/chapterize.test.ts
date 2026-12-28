@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 21:14（台北時間）
+// 最後更新：2026-12-28 22:07（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：照 AI 分的章節把主軌切開、每段上不同的顏色
+// 修改摘要：分析章節前可以交代 AI：合併、拆開哪幾段，AI 以現在的章節為底去改
 import { beforeEach, describe, expect, it } from "vitest";
 import { normalizeOutline } from "../analysis/outline";
 import type { Transcript } from "../analysis/types";
@@ -78,5 +78,36 @@ describe("chapterize", () => {
     const old = outline(tr(5), [0, 2]);
     expect(chapterize(M, old)).toBe(0);
     expect(useEdits.getState().sections[M] ?? []).toHaveLength(0);
+  });
+});
+
+describe("chapterize：照交代改過的", () => {
+  beforeEach(() => {
+    useOutline.setState({ byMedia: {}, free: {}, view: {} });
+    useEdits.setState({ past: [], future: [] });
+    useEdits.getState().load(M, {});
+    useEdits.getState().clear(M);
+    useTranscript.setState({ byMedia: { [M]: tr(9) } });
+  });
+
+  it("沒被改到的段落顏色不變；一筆復原回到改之前；旁邊留著的「AI 自己分」不蓋掉", () => {
+    const t = useTranscript.getState().byMedia[M];
+    const first = outline(t, [0, 3, 6]);
+    chapterize(M, first);
+    const old = useEdits.getState().sections[M];
+    const past = useEdits.getState().past.length;
+    // 第 1、2 段合起來
+    expect(chapterize(M, outline(t, [0, 6]), { revise: true })).toBe(2);
+    const now = useEdits.getState().sections[M];
+    expect(now.map((s) => [s.startMs, s.endMs, s.color])).toEqual([
+      [0, 5900, old[0].color],
+      [5900, 9000, old[2].color],
+    ]);
+    expect(useEdits.getState().past.length).toBe(past + 1);
+    expect(outlineOf(M)?.parts).toHaveLength(2);
+    expect(outlineOf(M)?.basis).toBe(basisOf(now, t));
+    expect(freeOutlineOf(M)?.parts).toHaveLength(3);
+    useEdits.getState().undo();
+    expect(useEdits.getState().sections[M]).toEqual(old);
   });
 });

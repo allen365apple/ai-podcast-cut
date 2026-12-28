@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 06:24（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：分析章節照使用者塗的顏色分段
+// 最後更新：2026-12-28 22:07（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：分析章節前可以交代 AI：合併、拆開哪幾段，AI 以現在的章節為底去改
 import { describe, expect, it } from "vitest";
 import type { Section } from "../tracks/sections";
 import { applySections, basisOf, cutRangeOf, normalizeOutline, numberedLines, outlinePrompt, sentenceBlocks, sentenceText, transcriptKey } from "./outline";
@@ -86,9 +86,10 @@ describe("給 AI 的逐字稿", () => {
   });
 });
 
+const sec = (id: string, a: number, b: number, title = ""): Section => ({ id, startMs: a * 1000, endMs: b * 1000, color: 0, title });
+
 describe("使用者塗的章節", () => {
   /** 秒；一句 10 秒。 */
-  const sec = (id: string, a: number, b: number, title = ""): Section => ({ id, startMs: a * 1000, endMs: b * 1000, color: 0, title });
   const AI = normalizeOutline({ parts: [part(0, [point(0), point(4)]), part(10, [point(10), point(15)])] }, T)!;
   const view = (list: Section[], o: typeof AI | null = AI) => applySections(o, list, T).map((p) => [p.title, p.from, p.to, p.points.map((x) => [x.title, x.from, x.to])]);
 
@@ -132,5 +133,36 @@ describe("使用者塗的章節", () => {
     const p = outlinePrompt(T, "", [sec("a", 0, 60, "自介"), sec("b", 60, 120)]);
     expect(p).toContain("- 第 0 到 5 句：名字是「自介」，title 照抄\n- 第 6 到 11 句：還沒有名字，由你取");
     expect(outlinePrompt(T)).not.toContain("已經把下面這幾段定好了");
+  });
+});
+
+describe("交代 AI 的話", () => {
+  const now = [
+    { title: "自介", from: 0, to: 5 },
+    { title: "", from: 6, to: 11 },
+    { title: "收尾", from: 12, to: 19 },
+  ];
+
+  it("已經有章節：列出現在的每一段（從 1 編號）和他的話，不再說邊界不能動", () => {
+    const p = outlinePrompt(T, "", [sec("a", 0, 60, "自介")], { note: "  第 2、3 段合成一段  ", parts: now });
+    expect(p).toContain("1. 第 0 到 5 句（0:00 起）：「自介」\n2. 第 6 到 11 句（1:00 起）：還沒有名字\n3. 第 12 到 19 句（2:00 起）：「收尾」");
+    expect(p).toContain("<<<\n第 2、3 段合成一段\n>>>");
+    expect(p).not.toContain("不要合併、不要拆開");
+    expect(p).not.toContain("個大段，每個大段再分成");
+    // 逐字稿很長，最後再提醒一次
+    expect(p.trimEnd().endsWith("記得照剪輯的人交代的那段話去分。）")).toBe(true);
+  });
+
+  it("還沒有章節：照平常的分法，另外附上他的話", () => {
+    const p = outlinePrompt(T, "", [], { note: "來賓叫小明", parts: [] });
+    expect(p).toContain("個大段，每個大段再分成");
+    expect(p).toContain("<<<\n來賓叫小明\n>>>");
+    expect(p).not.toContain("已經分好大段了");
+  });
+
+  it("沒填就跟原本一模一樣；太長的截掉", () => {
+    expect(outlinePrompt(T, "", [sec("a", 0, 60)], { note: "   ", parts: now })).toBe(outlinePrompt(T, "", [sec("a", 0, 60)]));
+    const long = outlinePrompt(T, "", [], { note: "啊".repeat(5000), parts: now });
+    expect(long.split("啊").length - 1).toBe(1000);
   });
 });

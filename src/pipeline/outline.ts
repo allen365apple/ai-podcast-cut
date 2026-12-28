@@ -1,11 +1,12 @@
-// 最後更新：2026-12-28 21:14（台北時間）
+// 最後更新：2026-12-28 22:07（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：還沒塗過顏色的，分析完自動照章節切開上色
+// 修改摘要：分析章節前可以交代 AI：合併、拆開哪幾段，AI 以現在的章節為底去改
 // 分析章節：把整份逐字稿交給 AI，要回大段與小重點。
 import { api, errMessage } from "../api";
 import { outputLanguageLine } from "../analysis/lang";
-import { basisOf, normalizeOutline, OUTLINE_SCHEMA, OUTLINE_SYSTEM, outlinePrompt, transcriptKey } from "../analysis/outline";
+import { applySections, basisOf, normalizeOutline, NOTE_MAX, OUTLINE_SCHEMA, OUTLINE_SYSTEM, outlinePrompt, transcriptKey } from "../analysis/outline";
 import { aiOutputLanguage, t } from "../i18n";
+import { shownChapters } from "../store/chapters";
 import { useEdits } from "../store/edits";
 import { newJobId, useJobs } from "../store/jobs";
 import { freeOutlineOf, outlineOf, useOutline } from "../store/outline";
@@ -31,8 +32,10 @@ function noAi(): boolean {
  *
  * `auto` = 逐字稿剛準備好時自己跑的那一次：沒有 AI 就安靜跳過，失敗也只留在面板上。
  * `free` = 不看使用者塗的顏色，AI 自己從頭分；結果另外存，照顏色分的那份留著。
+ * `note` = 使用者開始前交代 AI 的話（例如「第 2、3 段合成一段」）。有交代而且已經有章節，就把畫面上現在的章節一起給 AI，
+ *   請它以那份為底去改；在「照顏色」那一頁，改完直接換到時間軸上（一筆復原）。
  */
-export async function runOutline(mediaId: string, opts: { auto?: boolean; free?: boolean } = {}): Promise<void> {
+export async function runOutline(mediaId: string, opts: { auto?: boolean; free?: boolean; note?: string } = {}): Promise<void> {
   const tr = useTranscript.getState().byMedia[mediaId];
   if (!tr?.sentences.length || running.has(mediaId)) return;
   // 同一份逐字稿已經分過就不再自動重分：花額度，邊界也會跟已經剪掉的對不上
@@ -47,8 +50,13 @@ export async function runOutline(mediaId: string, opts: { auto?: boolean; free?:
     const painted = useEdits.getState().sections[mediaId] ?? [];
     // 沒塗顏色的時候本來就是 AI 自己分，存在原本的位置
     const free = !!opts.free && painted.length > 0;
-    const sections = free ? [] : painted;
-    const raw = await api.claudeStructured(outlinePrompt(tr, lang, sections), OUTLINE_SCHEMA, primaryModel(), OUTLINE_SYSTEM, TIMEOUT_MS, agentBackend());
+    const note = (opts.note ?? "").trim().slice(0, NOTE_MAX);
+    // 他說的「第幾段」是面板上現在列的那一份：在這裡現抓，等的時候逐字稿被換掉重跑也對得上
+    const main = outlineOf(mediaId);
+    const shown = note ? shownChapters(main, freeOutlineOf(mediaId), painted, free ? "free" : "color", applySections(main, painted, tr)).parts : [];
+    const revise = shown.length > 0;
+    const sections = free || revise ? [] : painted;
+    const raw = await api.claudeStructured(outlinePrompt(tr, lang, sections, { note, parts: shown }), OUTLINE_SCHEMA, primaryModel(), OUTLINE_SYSTEM, TIMEOUT_MS, agentBackend());
     if (canceled) return;
     const now = useTranscript.getState().byMedia[mediaId];
     // 等的時候逐字稿被換掉了：句子編號對不上，這份不能用
@@ -63,7 +71,12 @@ export async function runOutline(mediaId: string, opts: { auto?: boolean; free?:
     if (!outline) throw new Error(t("AI 沒有分出章節，再試一次"));
     const store = useOutline.getState();
     if (free) store.setFree(mediaId, outline);
-    else {
+    else if (revise && useEdits.getState().sections[mediaId]?.length) {
+      // 照交代改過的分法：時間軸上的章節跟著換；沒被改到的段落顏色和位置留著
+      const n = chapterize(mediaId, outline, { revise: true });
+      if (!n) throw new Error(t("AI 沒有分出章節，再試一次"));
+      toast.success(t("照你說的重新分成 {n} 段了", { n }));
+    } else {
       // 照顏色重分之前，原本 AI 自己分的那份先留到旁邊，之後還切得回去看
       const old = outlineOf(mediaId);
       if (outline.basis && old && !old.basis && !freeOutlineOf(mediaId)) store.setFree(mediaId, old);

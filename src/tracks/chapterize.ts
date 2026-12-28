@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 21:14（台北時間）
+// 最後更新：2026-12-28 22:07（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：照 AI 分的章節把主軌切開、每段上不同的顏色
+// 修改摘要：分析章節前可以交代 AI：合併、拆開哪幾段，AI 以現在的章節為底去改
 // AI 分好的大段 → 時間軸上的章節：每一段一個顏色，主軌在段落交界切開。
 // 這裡只算，不碰任何 store。
 import type { OutlinePart } from "../analysis/outline";
@@ -31,6 +31,42 @@ export function sectionsOfParts(parts: readonly Pick<OutlinePart, "from" | "to">
     if (to > startMs) out.push({ id: sectionId(), startMs, endMs: to, color: ORDER[out.length % ORDER.length], title: "" });
   });
   return out;
+}
+
+/** 原本的一段：從第幾句到第幾句，以及它在時間軸上的章節。 */
+export interface OldBlock {
+  from: number;
+  to: number;
+  section: Section;
+}
+
+/**
+ * 照使用者交代重新分過之後的章節。跟 sectionsOfParts 一樣整集蓋滿，但盡量不動沒被改到的：
+ * - 新的一段開頭那一句跟原本某一段一樣：沿用那一段的起點（手拉過的位置留著）和顏色；
+ * - 頭尾都一樣（整段沒變）：名字也沿用；
+ * - 其他（拆出來的後半、新切的地方）才放在兩句中間，拿一個還沒用過的顏色。
+ */
+export function sectionsOfRevision(parts: readonly Pick<OutlinePart, "from" | "to">[], t: Transcript, endMs: number, old: readonly OldBlock[]): Section[] {
+  const s = t.sentences;
+  const list = parts.filter((p) => s[p.from] && s[p.to] && p.to >= p.from);
+  const fresh = sectionsOfParts(list, t, endMs);
+  // 有哪一段沒有長度被丟掉，就對不上了：照全新的算
+  if (fresh.length !== list.length) return fresh;
+  const same = list.map((p) => old.find((o) => o.from === p.from));
+  const taken = new Set(same.flatMap((o) => (o ? [o.section.color] : [])));
+  const spare = ORDER.filter((c) => !taken.has(c));
+  let n = 0;
+  const out: Section[] = [];
+  fresh.forEach((sec, i) => {
+    const o = same[i];
+    // 起點要還夾在前後兩段之間才沿用
+    const lo = out[i - 1]?.startMs ?? -1;
+    const hi = Math.floor((s[list[i].from].startMs + s[list[i].from].endMs) / 2);
+    const startMs = i && o && o.section.startMs > lo && o.section.startMs <= hi ? o.section.startMs : sec.startMs;
+    const color = o ? o.section.color : (spare[n++] ?? ORDER[i % ORDER.length]);
+    out.push({ ...sec, startMs, color, title: o && o.to === list[i].to ? o.section.title : "" });
+  });
+  return out.map((sec, i) => ({ ...sec, endMs: out[i + 1]?.startMs ?? sec.endMs }));
 }
 
 /**
