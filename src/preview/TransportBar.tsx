@@ -1,8 +1,9 @@
-// 最後更新：2026-12-28 12:58（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：速率按一下在 1× 和快速之間切換，右鍵選別的
+// 最後更新：2026-12-28 18:09（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：套了效果的範圍播放時就聽得到
 import { useState } from "react";
 import { Crosshair, FastForward, Pause, Play, Rewind, Target, Unlink } from "lucide-react";
+import { useFxBusy } from "../engine/fx";
 import { setRate, setShuttle, togglePlayback } from "../engine/player";
 import { IconButton, Spinner } from "../ui/index";
 import MenuPanel from "../ui/MenuPanel";
@@ -21,6 +22,7 @@ export default function TransportBar() {
   const playing = usePlayback((s) => s.playing);
   const outMs = usePlayback((s) => s.outMs);
   const preparing = usePlayback((s) => s.preparing);
+  const fxBusy = useFxBusy((s) => s.n > 0);
   const rate = usePlayback((s) => s.rate);
   const shuttle = usePlayback((s) => s.shuttle);
   const followMode = usePlayback((s) => s.followMode);
@@ -88,6 +90,11 @@ export default function TransportBar() {
       >
         <span className="text-lg font-semibold text-fg">{formatMs(outMs)}</span> <span className="text-fg/30">/ {formatMs(d.outMs, { millis: false })}</span>
       </span>
+      {fxBusy && !preparing && (
+        <span title={t("正在算這一段的效果")} className="mr-2 text-fg/50" data-testid="fx-busy">
+          <Spinner size={14} />
+        </span>
+      )}
       {preparing && (
         <span title={t("正在準備聲音")} className="mr-2 text-fg/50">
           <Spinner size={14} />

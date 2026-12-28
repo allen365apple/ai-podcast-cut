@@ -1,10 +1,13 @@
+// 最後更新：2026-12-28 18:09（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：套了效果的範圍播放時就聽得到
 // 區段效果（Wave Editor 式）。時間為來源時間軸（ms）。
 //
 // 兩類：
 // - **增益包絡**（mute / gain / fade_in / fade_out / invert）：Rust 的 Cutter 逐 frame 相乘，
 //   預聽端用 <audio>.volume 走同一套定義（純函式 effectGain）。
 // - **範圍濾波**（denoise / declick / …）：輸出時在成品時間軸上另跑一趟 ffmpeg（R4 的 fx.rs），
-//   即時播放聽不到 —— effectGain 對它們一律回 1。
+//   effectGain 對它們一律回 1；播放時由 engine/fx.ts 把那幾段換成算好的聲音。
 export type GainEffectKind = "mute" | "gain" | "fade_in" | "fade_out" | "invert";
 export type RangeEffectKind = "denoise" | "declick" | "declip" | "hum" | "dc" | "eq" | "compressor" | "echo" | "reverb" | "reverse" | "pitch";
 export type EffectKind = GainEffectKind | RangeEffectKind;

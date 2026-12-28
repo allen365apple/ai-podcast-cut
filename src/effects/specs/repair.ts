@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 17:54（台北時間）
+// 最後更新：2026-12-28 18:09（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：效果面板補上噪音樣本、換一段時量測值跟著更新、效果的圖示改成 fx
+// 修改摘要：套了效果的範圍播放時就聽得到
 import { MoveVertical, Radio, AudioLines, Waves, Zap } from "lucide-react";
 import { effectId, type AudioEffect, type RangeEffectKind } from "../../analysis/effects";
 import { suggestDenoise } from "../../analysis/levels";
@@ -15,7 +15,7 @@ import type { EffectApplication, EffectSpec, ParamValues } from "../spec";
 /**
  * 修復類（GoldWave 的 Restoration）：降噪 / 去爆音 / 去削波 / 去嗡聲 / DC。
  * 全部是**範圍濾波**：存成 params 袋的 AudioEffect，輸出時由 Rust fx.rs 在成品時間軸上 punch-in；
- * 即時播放聽不到，所以每個對話框的 A/B 走 fxPreview（對來源檔直接切一段，< 1 秒）。
+ * 播放時由 engine/fx.ts 換成算好的聲音；對話框的 A/B 走 fxPreview（對來源檔直接切一段，< 1 秒）。
  */
 
 function rangeEffect(kind: RangeEffectKind, range: CutRange, params: Record<string, number>, label: string): EffectApplication {

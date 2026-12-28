@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 17:54（台北時間）
+// 最後更新：2026-12-28 18:09（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：效果面板補上噪音樣本、換一段時量測值跟著更新、效果的圖示改成 fx
+// 修改摘要：套了效果的範圍播放時就聽得到
 import type { LucideIcon } from "lucide-react";
 import type { AudioEffect } from "../analysis/effects";
 import type { LocalAnalysis } from "../analysis/peaks";
@@ -92,8 +92,10 @@ export interface EffectSpec {
   scope: "selection" | "file" | "either";
   /** 配樂、音效的片段也能用（不用量主要的錄音）。 */
   anyClip?: boolean;
-  /** 調的是片段的音量：套用後平常播放就聽得到。其他效果要輸出（或試聽）才處理。 */
+  /** 調的是片段的音量，而且是「再加多少」：面板套用後把拉桿歸零。 */
   live?: boolean;
+  /** 播放時聽不到，輸出時才處理（反轉：跟整段的長度有關，沒辦法切成小塊先算）。 */
+  exportOnly?: boolean;
   suggest?: (ctx: EffectContext, range: CutRange) => Suggestion | null;
   /**
    * 要真的去量（解碼、算頻譜）才給得出的建議：對話框開啟後跑，結果蓋過 suggest。

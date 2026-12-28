@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 08:09（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：從中間開始播也跟整集輸出一樣
+// 最後更新：2026-12-28 18:09（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：套了效果的範圍播放時就聽得到
 // 播放器：直接播時間軸上的片段，剪完馬上聽得到。畫面、快捷鍵都從這裡控制播放。
 //
 // 主執行緒把接下來半秒混好送給音訊執行緒（worklet.ts），它照順序放、回報放到哪裡。
@@ -24,7 +24,8 @@ import { toast } from "../ui";
 import { BLOCK, Feeder } from "./feed";
 import { mixFor } from "./input";
 import { FRAMES_PER_MS, SR, type MixClip } from "./mix";
-import { onPcm, preload, preparePcm, readPcm } from "./pcm";
+import { onFx, preloadFx, readFx } from "./fx";
+import { onPcm, preparePcm, readPcm } from "./pcm";
 import { renderMix } from "./render";
 import workletUrl from "./worklet?worker&url";
 import type { Block, FromWorklet, ToWorklet } from "./worklet";
@@ -156,7 +157,7 @@ function warm(at: number, rate = 1): void {
   for (const c of clips) {
     if (c.out >= to) break;
     if (c.out + c.len <= from) continue;
-    preload(c.path, c.src + Math.max(0, from - c.out), c.src + Math.min(c.len, to - c.out));
+    preloadFx(c.path, c.src + Math.max(0, from - c.out), c.src + Math.min(c.len, to - c.out));
   }
   loadedTo = to;
 }
@@ -193,7 +194,7 @@ function retune(): void {
   // 還沒送出那麼多（剛開始播、或聲音還在讀）：整輪重來
   if (at >= sent) return start(heardMs());
   const from = Math.round(origin + at * old.rate);
-  const next = new Feeder(clips, from, old.stop, old.rate, 1, readPcm, rack(from));
+  const next = new Feeder(clips, from, old.stop, old.rate, 1, readFx, rack(from));
   const first = next.next();
   if (!first) {
     // 要用到的聲音還沒讀進來，舊的先繼續播
@@ -240,7 +241,7 @@ function start(fromMs: number): void {
   played = 0;
   loadedTo = 0;
   origin = from;
-  feed(new Feeder(clips, from, stop, speed, dir, readPcm, dir > 0 ? rack(from) : null));
+  feed(new Feeder(clips, from, stop, speed, dir, readFx, dir > 0 ? rack(from) : null));
   anchor = { at: from, time: null, step: speed * dir };
   usePlayback.setState({ playing: true });
   state().setAt(fromMs);
@@ -411,6 +412,14 @@ function load(): void {
 
 export function installPlayer(): () => void {
   let failedAt = -Infinity;
+  let fxFailedAt = -Infinity;
+  onFx(
+    () => state().playing && pump("push"),
+    (e) => {
+      if (performance.now() - fxFailedAt > 5000) toast.error(t("效果算不出來，這一段先播原本的聲音：{e}", { e }));
+      fxFailedAt = performance.now();
+    },
+  );
   onPcm(
     () => state().playing && pump("push"),
     (e) => {
@@ -429,6 +438,12 @@ export function installPlayer(): () => void {
     useEdits.subscribe((s, p) => {
       const id = active();
       if (id && s.timelines[id] !== p.timelines[id]) refresh();
+      // 加了、拿掉效果：正在播就從現在的位置重來（已經送出去的是舊的），沒在播就先把這附近算好
+      else if (id && s.effects[id] !== p.effects[id]) {
+        const at = heardMs();
+        if (!state().playing) warm(at * FRAMES_PER_MS);
+        else if (!state().preview) start(at);
+      }
     }),
     // 逐字稿到了才知道哪裡有人說話
     useTranscript.subscribe((s, p) => {

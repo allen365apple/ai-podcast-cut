@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：效果改套在片段上
+// 最後更新：2026-12-28 18:09（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：套了效果的範圍播放時就聽得到
 import { ArrowLeftRight, AudioLines, Gauge, Music2, Radio, SlidersHorizontal } from "lucide-react";
 import { effectId, type AudioEffect, type RangeEffectKind } from "../../analysis/effects";
 import { previewRangeEffects } from "../../pipeline/fxPreview";
@@ -154,6 +154,7 @@ export const reverseSpec: EffectSpec = {
   presets: [],
   scope: "selection",
   keywords: ["reverse", "backwards"],
+  exportOnly: true,
   build: reverseBuild,
   preview: previewOf(reverseBuild),
 };

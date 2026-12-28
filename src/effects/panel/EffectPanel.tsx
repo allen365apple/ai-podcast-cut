@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 17:54（台北時間）
+// 最後更新：2026-12-28 18:09（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：效果面板補上噪音樣本、換一段時量測值跟著更新、效果的圖示改成 fx
+// 修改摘要：套了效果的範圍播放時就聽得到
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Gauge, MousePointerClick, Pause, Play, X } from "lucide-react";
 import { effectLabel } from "../../analysis/effects";
@@ -260,7 +260,7 @@ function Form({ spec, mediaId, ctx }: { spec: EffectSpec; mediaId: string; ctx: 
           {t("套用")}
         </Button>
       </div>
-      {!spec.live && <p className="text-[11px] leading-snug text-fg/45">{t("輸出時才處理。平常播放聽不到，先按「處理後」聽")}</p>}
+      {spec.exportOnly && <p className="text-[11px] leading-snug text-fg/45">{t("輸出時才處理。平常播放聽不到，先按「處理後」聽")}</p>}
       <audio ref={ab.audioRef} onEnded={ab.onEnded} className="hidden" />
     </div>
   );
