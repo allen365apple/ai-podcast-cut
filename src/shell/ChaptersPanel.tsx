@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 19:57（台北時間）
+// 最後更新：2026-12-28 20:15（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：塗了顏色之後可以切「照顏色／AI 自己分」
+// 修改摘要：照顏色／AI 自己分的說明先講使用時機
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, Bot, ChevronDown, ChevronRight, ListOrdered, MessagesSquare, Play, RefreshCw, Trash2, WandSparkles } from "lucide-react";
 import { coverage, type Cut, type CutRange } from "../analysis/cuts";
@@ -77,8 +77,8 @@ export default function ChaptersPanel({ width }: { width: number }) {
             value={view}
             onChange={(v) => useOutline.getState().setView(mediaId, v)}
             options={[
-              { value: "color", label: t("照顏色"), title: t("你塗的每一段就是一章\nAI 補上名字和小重點") },
-              { value: "free", label: t("AI 自己分"), title: t("不看顏色，AI 從頭分一次\n兩種都留著，隨時切回來") },
+              { value: "color", label: t("照顏色"), title: t("自己分好段落時用\n塗的每一段就是一章，AI 補名字和小重點") },
+              { value: "free", label: t("AI 自己分"), title: t("想參考 AI 怎麼分時用\n不看顏色從頭分；兩種都留著") },
             ]}
           />
         </div>

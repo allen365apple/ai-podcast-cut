@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 19:57（台北時間）
+// 最後更新：2026-12-28 20:15（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補上效果開關、使用時機、章節兩種分法的翻譯
+// 修改摘要：補效果範圍提示與章節切換說明的翻譯
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2275,9 +2275,7 @@ const en: Catalog = {
   "聲音變高或變低，長度不變；超過 ±3 會像卡通": "Higher or lower voice, same length; beyond ±3 it sounds cartoonish",
   "章節怎麼分": "How chapters are split",
   "照顏色": "By colour",
-  "你塗的每一段就是一章\nAI 補上名字和小重點": "Each part you coloured is a chapter\nAI adds names and key points",
   "AI 自己分": "AI decides",
-  "不看顏色，AI 從頭分一次\n兩種都留著，隨時切回來": "AI splits it from scratch, ignoring colours\nBoth are kept; switch back any time",
   "補償（增益）\n壓縮後變小聲時用\n把音量補回來；自動＝補到目標響度": "Makeup (gain)\nUse when compression made it quieter\nBrings the level back; Auto = up to the loudness target",
   "限制器（一直開著）\n防破音，不用自己開\n突然大聲的地方壓在這條線下；平台建議 −1 到 −2": "Limiter (always on)\nPrevents clipping; nothing to switch on\nSudden loud spots stay under this line; platforms suggest −1 to −2",
   "各段音量差很多時開\n先拉齊各段，再調到目標": "Turn on when parts differ a lot in volume\nEvens out the parts, then moves to the target",
@@ -2286,6 +2284,9 @@ const en: Catalog = {
   "聲音忽大忽小時開\n太大聲的壓小，音量才穩；變小聲的由「補償」補回": "Turn on when the volume jumps up and down\nTames loud spots for a steady level; Makeup brings the level back",
   "聲音悶、不夠清楚時開\n悶就降低音，不清楚就加高音": "Turn on when the voice is muddy or unclear\nMuddy: cut lows. Unclear: add highs",
   "輸出前確認\n整集多大聲；選平台的目標，補償自動補到位": "Check before export\nHow loud the episode is; pick a platform target and Makeup follows",
+  "套在 {range}，開關和數值是整段一起": "On {range}; the switch and values apply to all of it",
+  "自己分好段落時用\n塗的每一段就是一章，AI 補名字和小重點": "Use when you have already split it yourself\nEach coloured part is a chapter; AI adds names and key points",
+  "想參考 AI 怎麼分時用\n不看顏色從頭分；兩種都留著": "Use to see how AI would split it\nSplit from scratch, ignoring colours; both are kept",
 };
 
 

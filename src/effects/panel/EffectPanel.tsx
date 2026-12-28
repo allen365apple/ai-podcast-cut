@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 19:57（台北時間）
+// 最後更新：2026-12-28 20:15（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：每個效果改成一顆開關（關＝原本的聲音、開＝套上去），音量獨立一區；拿掉跟「聲音」重複的項目
+// 修改摘要：效果群組預設收著、欄位一次只攤開一個；連著拉算一筆復原；效果範圍跟選取不同時提示
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, MousePointerClick, Pause, Play, X } from "lucide-react";
 import { effectLabel, type AudioEffect } from "../../analysis/effects";
@@ -25,10 +25,16 @@ const FILL = "effect.normalize";
 /** 剪 Podcast 最常用的直接攤開；其他收在下面兩組。 */
 const TOP = ["repair.declick"];
 const NONE: never[] = [];
-/** 兩組「更多」開著沒：切去「聲音」再回來還在原地。 */
+/** 兩組「更多」開著沒、哪個效果的欄位攤開著：切去「聲音」再回來還在原地。 */
 let lastMore: Record<string, boolean> = {};
+let lastOpen: string | null = null;
 /** 每個效果上次用的數值：關掉再開不用重調。 */
 const kept = new Map<string, ParamValues>();
+
+/** 動了欄位，停手這麼久才套上去：每套一次後端就要重算播放線那一塊，拉的途中不用一直算。 */
+const WRITE_MS = 250;
+/** 拉拉桿時兩次寫入隔這麼久以內算同一趟（復原一次回到拉之前）。 */
+const STROKE_MS = 800;
 
 const digitsOf = (step = 1) => (String(step).split(".")[1] ?? "").length;
 const spotOf = (e: Pick<AudioEffect, "startMs" | "endMs">) => `${e.startMs}-${e.endMs}`;
@@ -64,6 +70,9 @@ export default function EffectPanel({ mediaId }: { mediaId: string }) {
   const picked = needsSelection().ok;
   const [more, setMoreState] = useState(lastMore);
   const setMore = (id: string, open: boolean) => setMoreState((lastMore = { ...lastMore, [id]: open }));
+  // 欄位一次只攤開一個效果的，面板才不會越開越長
+  const [openId, setOpenState] = useState(lastOpen);
+  const setOpen = (id: string | null) => setOpenState((lastOpen = id));
 
   const specs = allEffectSpecs().filter((s) => s.id !== VOLUME && s.id !== FILL);
   const here = all.filter((e) => touches(e, ctx.ranges));
@@ -75,7 +84,7 @@ export default function EffectPanel({ mediaId }: { mediaId: string }) {
   ].filter((g) => g.list.length);
 
   const total = ctx.ranges.reduce((n, r) => n + r.endMs - r.startMs, 0);
-  const item = (spec: EffectSpec) => <Item key={spec.id} spec={spec} mediaId={mediaId} ctx={ctx} mine={mineOf(spec)} />;
+  const item = (spec: EffectSpec) => <Item key={spec.id} spec={spec} mediaId={mediaId} ctx={ctx} mine={mineOf(spec)} open={openId === spec.id} onOpen={(open) => setOpen(open ? spec.id : null)} />;
 
   return (
     <>
@@ -102,8 +111,8 @@ export default function EffectPanel({ mediaId }: { mediaId: string }) {
         {specs.filter((s) => TOP.includes(s.id)).map(item)}
         {groups.map((g) => {
           const lit = g.list.filter((s) => mineOf(s).length).length;
-          // 這一段有開著的就自動攤開，不然會以為沒套
-          const open = more[g.id] ?? lit > 0;
+          // 預設收著，點了才開；裡面有開著的效果看旁邊的數字
+          const open = !!more[g.id];
           return (
             <section key={g.id} className="border-t border-fg/10" data-testid={`effects-more-${g.id}`}>
               <button type="button" aria-expanded={open} onClick={() => setMore(g.id, !open)} className="flex h-8 w-full items-center gap-1.5 px-3 text-xs text-fg/55 hover:bg-fg/5 hover:text-fg/85">
@@ -271,14 +280,15 @@ function VolumeBody({ spec, mediaId, ctx }: { spec: EffectSpec; mediaId: string;
   );
 }
 
-/** 一個效果：一顆開關。關＝這一段原本的聲音，開＝套上去；開著才看得到欄位，動了欄位馬上生效。 */
-function Item({ spec, mediaId, ctx, mine }: { spec: EffectSpec; mediaId: string; ctx: EffectContext; mine: AudioEffect[] }) {
+/** 一個效果：一顆開關。關＝這一段原本的聲音，開＝套上去；開著的點名字攤開欄位，動了欄位馬上生效。 */
+function Item({ spec, mediaId, ctx, mine, open, onOpen }: { spec: EffectSpec; mediaId: string; ctx: EffectContext; mine: AudioEffect[]; open: boolean; onOpen: (open: boolean) => void }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
   const en = enabledFor(spec)();
   const on = mine.length > 0;
   const name = t(spec.simpleLabel ?? spec.title);
   const spots = mine.map(spotOf).join(",");
+  const hasFields = spec.params.length > 0 || !!spec.exportOnly;
 
   const turn = async (next: boolean) => {
     const edits = useEdits.getState();
@@ -305,20 +315,35 @@ function Item({ spec, mediaId, ctx, mine }: { spec: EffectSpec; mediaId: string;
     const err = spec.validate?.(values, ctx);
     if (err) return void toast.info(t(err));
     const app = buildFor(spec, values, ranges, ctx);
-    if (app.kind === "effects") edits.addEffects(mediaId, app.effects, app.label);
+    if (app.kind !== "effects") return;
+    edits.addEffects(mediaId, app.effects, app.label);
+    onOpen(true);
   };
 
   return (
     <section className="border-t border-fg/10" data-testid={`fx-${spec.id}`}>
       <header className="flex h-9 items-center gap-2 px-3">
         <Switch label={name} on={on} disabled={busy || (!on && !en.ok)} title={!on && !en.ok ? t(en.why) : undefined} onChange={(v) => void turn(v)} />
-        <h3 title={tipOf(spec, t)} className={`flex cursor-default items-center gap-1.5 text-[13px] ${on ? "font-medium text-fg" : "text-fg/70"}`}>
-          <Icon icon={spec.icon} size={15} className={on ? "text-accent" : "text-fg/45"} />
-          {name}
-        </h3>
+        {on && hasFields ? (
+          <button type="button" aria-expanded={open} title={tipOf(spec, t)} onClick={() => onOpen(!open)} className="flex h-9 min-w-0 flex-1 items-center gap-1.5 text-left text-[13px] font-medium text-fg" data-testid="fx-open">
+            <Icon icon={spec.icon} size={15} className="text-accent" />
+            {name}
+            <Icon icon={open ? ChevronDown : ChevronRight} size={14} className="ml-auto text-fg/35" />
+          </button>
+        ) : (
+          <h3 title={tipOf(spec, t)} className={`flex cursor-default items-center gap-1.5 text-[13px] ${on ? "font-medium text-fg" : "text-fg/70"}`}>
+            <Icon icon={spec.icon} size={15} className={on ? "text-accent" : "text-fg/45"} />
+            {name}
+          </h3>
+        )}
         {busy && <Spinner size={12} />}
       </header>
-      {on && <Tune key={spots} spec={spec} mediaId={mediaId} ctx={ctx} mine={mine} />}
+      {on && spots !== ctx.ranges.map(spotOf).join(",") && (
+        <p className="px-3 pb-1.5 text-[11px] leading-snug text-fg/45" data-testid="fx-where">
+          {t("套在 {range}，開關和數值是整段一起", { range: mine.length === 1 ? `${formatMs(mine[0].startMs, { millis: false })} – ${formatMs(mine[0].endMs, { millis: false })}` : t("{n} 段", { n: mine.length }) })}
+        </p>
+      )}
+      {on && open && <Tune key={spots} spec={spec} mediaId={mediaId} ctx={ctx} mine={mine} />}
     </section>
   );
 }
@@ -337,6 +362,8 @@ function Tune({ spec, mediaId, ctx, mine }: { spec: EffectSpec; mediaId: string;
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   const dirty = useRef(false);
+  // 連著拉算一筆復原；停手超過這麼久再動，就是新的一筆
+  const stroke = useRef({ n: 0, at: 0 });
   const wrote = useRef(sig);
   const pending = useRef<(() => void) | null>(null);
 
@@ -358,7 +385,10 @@ function Tune({ spec, mediaId, ctx, mine }: { spec: EffectSpec; mediaId: string;
     }
     wrote.current = JSON.stringify(valuesOf(spec, list[0]));
     kept.set(spec.id, v);
-    edits.addEffects(mediaId, list, app.label, `fx:${spec.id}:${spots}`);
+    const now = Date.now();
+    if (now - stroke.current.at > STROKE_MS) stroke.current.n++;
+    stroke.current.at = now;
+    edits.addEffects(mediaId, list, app.label, `fx:${spec.id}:${spots}:${stroke.current.n}`);
   };
 
   // 動了欄位：停手一下就套上去
@@ -366,7 +396,7 @@ function Tune({ spec, mediaId, ctx, mine }: { spec: EffectSpec; mediaId: string;
     if (!dirty.current) return;
     const go = () => write(values);
     pending.current = go;
-    const id = window.setTimeout(go, 150);
+    const id = window.setTimeout(go, WRITE_MS);
     return () => window.clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [values]);

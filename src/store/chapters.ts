@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 19:57（台北時間）
+// 最後更新：2026-12-28 20:15（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：章節面板可以看照顏色的或 AI 自己分的；時間軸一律用照顏色的
+// 修改摘要：把「章節面板列哪一份」抽成可測的函式
 // 畫面上的章節：使用者塗的顏色加上 AI 分的內容。面板與時間軸看同一份。
 import { useMemo } from "react";
 import { applySections, transcriptKey, type Outline, type ShownPart } from "../analysis/outline";
@@ -26,6 +26,20 @@ export interface Chapters {
   view: OutlineView;
 }
 
+/**
+ * 面板要列哪一份。`main` 是主要那份（沒塗顏色時 AI 自己分的，或照顏色分的），`kept` 是另外留著的「AI 自己分的」。
+ * 沒塗顏色：只有一種，有哪份就列哪份。塗了顏色：照使用者選的；選「AI 自己分」而旁邊沒留，主要那份如果本來就沒看顏色也算。
+ */
+export function shownChapters(main: Outline | null, kept: Outline | null, sections: readonly Section[], wanted: OutlineView, byColor: ShownPart[]): Pick<Chapters, "outline" | "parts" | "view"> {
+  const free = kept ?? (main && !main.basis ? main : null);
+  if (!sections.length) {
+    const only = main ?? free;
+    return { outline: only, parts: only?.parts ?? NO_PARTS, view: "free" };
+  }
+  if (wanted === "free") return { outline: free, parts: free?.parts ?? NO_PARTS, view: "free" };
+  return { outline: main, parts: byColor, view: "color" };
+}
+
 export function useChapters(mediaId: string | null): Chapters {
   const transcript = useTranscript((s) => (mediaId ? (s.byMedia[mediaId] ?? null) : null));
   const stored = useOutline((s) => (mediaId ? (s.byMedia[mediaId] ?? null) : null));
@@ -34,13 +48,6 @@ export function useChapters(mediaId: string | null): Chapters {
   const sections = useEdits((s) => (mediaId ? (s.sections[mediaId] ?? NO_SECTIONS) : NO_SECTIONS));
   const ok = (o: Outline | null) => (o && transcript && o.transcript === transcriptKey(transcript) ? o : null);
   const main = ok(stored);
-  // AI 自己分的：另外留著的那份；沒有的話，主要那份如果本來就沒看顏色也算
-  const free = ok(kept) ?? (main && !main.basis ? main : null);
   const byColor = useMemo(() => (transcript ? applySections(main, sections, transcript) : NO_PARTS), [main, sections, transcript]);
-  if (!sections.length) {
-    const only = main ?? free;
-    return { transcript, outline: only, sections, parts: only?.parts ?? NO_PARTS, byColor, view: "free" };
-  }
-  if (wanted === "free") return { transcript, outline: free, sections, parts: free?.parts ?? NO_PARTS, byColor, view: "free" };
-  return { transcript, outline: main, sections, parts: byColor, byColor, view: "color" };
+  return { transcript, sections, byColor, ...shownChapters(main, ok(kept), sections, wanted, byColor) };
 }
