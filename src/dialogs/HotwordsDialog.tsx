@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 01:28（台北時間）
+// 最後更新：2026-12-29 01:44（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
 // 修改摘要：領域詞改成詞表：每個詞可以填常聽錯成什麼、可以匯入詞表檔、可以檢查這一集
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -76,7 +76,9 @@ export default function HotwordsDialog({ onClose }: { onClose: () => void }) {
     const before = entries.length;
     const next = mergeGlossary(entries, got.entries);
     await commit(next);
-    const asks = got.entries.reduce((n, e) => n + e.wrongs.filter((w) => w.ask).length, 0);
+    // 只算這次新加進來的（已經有的錯字照原本的標記，沒有動）
+    const had = new Set(entries.flatMap((e) => e.wrongs.map((w) => w.text.toLowerCase())));
+    const asks = next.reduce((n, e) => n + e.wrongs.filter((w) => w.ask && !had.has(w.text.toLowerCase())).length, 0);
     const parts = [t("匯入 {n} 個詞（新的 {k} 個）", { n: got.entries.length, k: next.length - before })];
     if (asks) parts.push(t("{n} 個錯字寫法標成要看上下文", { n: asks }));
     if (got.skipped) parts.push(t("{n} 列寫法太複雜，只收了正確的寫法", { n: got.skipped }));
@@ -104,7 +106,7 @@ export default function HotwordsDialog({ onClose }: { onClose: () => void }) {
               if (f) void load(f).catch((err) => toast.error(String(err)));
             }}
           />
-          <Button variant="ghost" icon={FileUp} title={t("讀一個詞表檔，加進現在的清單，不會蓋掉原本的。表格（.md）和 .csv 的錯字會先標 ?，不自動改；確定沒問題的再把 ? 拿掉。")} onClick={() => file.current?.click()}>
+          <Button variant="ghost" icon={FileUp} title={t("讀一個詞表檔，加進現在的清單；已經有的詞和標記不會被蓋掉。表格（.md）和 .csv 新加進來的錯字會先標 ?，不自動改；確定沒問題的再把 ? 拿掉。")} onClick={() => file.current?.click()}>
             {t("匯入詞表")}
           </Button>
           <Button variant="ghost" icon={Copy} disabled={!entries.length} title={t("複製整份，貼給夥伴就能用")} onClick={() => void copyToClipboard(serializeGlossary(entries), t("已複製"))}>

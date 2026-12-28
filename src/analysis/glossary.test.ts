@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 01:28（台北時間）
+// 最後更新：2026-12-29 01:44（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：詞表的測試（名字都是編的），含匯入表格一律不自動改
+// 修改摘要：新增：詞表的測試（名字都是編的），含匯入不蓋掉原本的標記
 import { describe, expect, it } from "vitest";
 import { applyFixes, findFixes, fromSettings, importGlossary, mergeGlossary, parseGlossary, promptCount, serializeGlossary, tally, toSettings, type Entry } from "./glossary";
 import { normText } from "./normalize";
@@ -195,8 +195,19 @@ describe("匯入別人的表格：不自動改", () => {
     expect(importGlossary("米蕾 = 米雷", "a.txt").entries[0].wrongs).toEqual([{ text: "米雷", ask: false }]);
   });
 
-  it("已經在詞表裡的錯字，再匯入一張表也會變回要看上下文（寧可多問）", () => {
-    const again = mergeGlossary(G("米蕾 = 米雷"), importGlossary("| 正確 | 錯字 |\n|---|---|\n| 米蕾 | 米雷 |", "a.md").entries);
-    expect(again[0].wrongs).toEqual([{ text: "米雷", ask: true }]);
+  it("已經在詞表裡的錯字照原本的標記，匯入的檔蓋不掉；新的錯字才照檔案的", () => {
+    const again = mergeGlossary(G("米蕾 = 米雷\n大橋頭 = 大橋投?"), importGlossary("| 正確 | 錯字 |\n|---|---|\n| 米蕾 | 米雷、米蕾兒 |\n| 橋頭 | 大橋投 |", "a.md").entries);
+    expect(again).toEqual([
+      { right: "米蕾", wrongs: [{ text: "米雷", ask: false }, { text: "米蕾兒", ask: true }] },
+      { right: "大橋頭", wrongs: [{ text: "大橋投", ask: true }] },
+      { right: "橋頭", wrongs: [] },
+    ]);
+  });
+
+  it("正確寫法裡的逗號拿掉（設定是用逗號分開存的）", () => {
+    const g = importGlossary("| 正確 | 錯字 |\n|---|---|\n| 山海，之間 | 山海隻間 |", "a.md").entries;
+    expect(g.map((e) => e.right)).toEqual(["山海之間"]);
+    const st = toSettings(g);
+    expect(fromSettings(st.hotwords, st.corrections)).toEqual(g);
   });
 });

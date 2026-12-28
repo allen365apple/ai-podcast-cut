@@ -2432,7 +2432,7 @@ const en: Catalog = {
   "匯入 {n} 個詞（新的 {k} 個）": "Imported {n} terms ({k} new)",
   "{n} 個錯字寫法標成要看上下文": "{n} misspellings marked as needing context",
   "{n} 列寫法太複雜，只收了正確的寫法": "{n} rows were too complex; only the correct spelling was kept",
-  "讀一個詞表檔，加進現在的清單，不會蓋掉原本的。表格（.md）和 .csv 的錯字會先標 ?，不自動改；確定沒問題的再把 ? 拿掉。": "Read a glossary file and add it to the current list without overwriting. Misspellings from tables (.md) and .csv are marked ? first and never fixed automatically; remove the ? once you are sure.",
+  "讀一個詞表檔，加進現在的清單；已經有的詞和標記不會被蓋掉。表格（.md）和 .csv 新加進來的錯字會先標 ?，不自動改；確定沒問題的再把 ? 拿掉。": "Read a glossary file and add it to the current list; existing terms and their marks are kept. New misspellings from tables (.md) and .csv are marked ? first and never fixed automatically; remove the ? once you are sure.",
   "匯入詞表": "Import glossary",
   "複製整份，貼給夥伴就能用": "Copy the whole list; paste it to a partner to share",
   "整份編輯": "Edit as text",
@@ -2470,7 +2470,7 @@ const en: Catalog = {
   "請 AI 校對": "Ask AI to proofread",
   "AI 覺得可能聽錯：{n} 處": "AI thinks these may be misheard: {n}",
   "這些是 AI 讀上下文猜的，不一定對。看過再改；之後還會出現的，按書本圖示加進詞表，下一集就自動改。": "These are the AI’s guesses from context and may be wrong. Review before fixing; for ones that will come up again, press the book icon to add them to the glossary so the next episode is fixed automatically.",
-  "加進詞表：以後辨識完自動把「{w}」改成「{r}」": "Add to glossary: from now on “{w}” is fixed to “{r}” after recognition",
+  "加進詞表，下一集遇到同樣的錯字就不用再問 AI": "Add to glossary so the next episode doesn’t need the AI for this one",
   "AI 猜錯了，不用改": "The AI guessed wrong; leave it",
   "AI 也沒有找到別的。": "The AI found nothing else either.",
   "在詞表裡每個詞的右邊，填它常被聽錯成什麼，這裡才找得到。也可以按下面的「請 AI 校對」。": "Fill in what each term is often misheard as (right side of the glossary) so they can be found here. Or press “Ask AI to proofread” below.",
@@ -2478,6 +2478,10 @@ const en: Catalog = {
   "AI 正在校對逐字稿": "AI is proofreading the transcript",
   "AI 沒有找到明顯聽錯的字": "The AI found nothing clearly misheard",
   "AI 列了 {n} 個可能聽錯的寫法": "The AI listed {n} spellings that may be misheard",
+  "加進詞表了：以後出現「{w}」會列出來問你": "Added to glossary: “{w}” will be listed for review from now on",
+  "加進詞表了：以後「{w}」會自動改成「{r}」": "Added to glossary: “{w}” will be fixed to “{r}” automatically",
+  "AI 另外提了 {n} 個，但逐字稿裡找不到它說的那幾個字": "The AI suggested {n} more, but the words it quoted are not in the transcript",
+  "AI 沒有照抄逐字稿的字，程式對不到位置。滑到這一行可以看它提了什麼。": "The AI did not quote the transcript exactly, so the spot cannot be located. Hover this line to see what it suggested.",
 };
 
 

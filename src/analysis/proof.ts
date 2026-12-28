@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 01:32（台北時間）
+// 最後更新：2026-12-29 01:44（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
 // 修改摘要：新增：請 AI 校對逐字稿——AI 只提「哪個字可能錯、應該是什麼」，程式去找位置，改不改由人決定
 // 請 AI 校對：詞表只抓得到「已經知道會錯」的字，沒看過的來賓名字、同音字要靠讀得懂上下文的 AI。
@@ -101,15 +101,40 @@ export function normalizeProof(raw: unknown): Suggestion[] {
 /**
  * AI 的清單在這份逐字稿上對到哪些地方。
  * 詞表已經管到的錯字、詞表那邊已經列出來的位置不重複列（那邊有自己的「可以直接改／要看上下文」）。
+ * `lost`：逐字稿裡根本找不到的（AI 沒有照抄），要讓使用者知道有這幾個，不能默默不見。
  */
-export function proofFixes(t: Transcript, list: readonly Suggestion[], entries: readonly Entry[], known: readonly Fix[]): Fix[] {
+export function proofFixes(t: Transcript, list: readonly Suggestion[], entries: readonly Entry[], known: readonly Fix[]): { fixes: Fix[]; lost: Suggestion[] } {
   const mine = new Set(entries.flatMap((e) => e.wrongs.map((w) => w.text.normalize("NFKC").toLowerCase())));
   const fresh = list.filter((s) => !mine.has(s.wrong.normalize("NFKC").toLowerCase()));
-  if (!fresh.length) return [];
+  if (!fresh.length) return { fixes: [], lost: [] };
   const busy = new Map<number, [number, number][]>();
   for (const f of known) busy.set(f.sentence, [...(busy.get(f.sentence) ?? []), [f.from, f.to]]);
-  return findFixes(
+  const all = findFixes(
     t,
     fresh.map((s) => ({ right: s.right, wrongs: [{ text: s.wrong, ask: true }] })),
-  ).filter((f) => !(busy.get(f.sentence) ?? []).some(([a, b]) => f.from <= b && a <= f.to));
+  );
+  const found = new Set(all.map((f) => f.wrong));
+  return {
+    fixes: all.filter((f) => !(busy.get(f.sentence) ?? []).some(([a, b]) => f.from <= b && a <= f.to)),
+    lost: fresh.filter((s) => !found.has(s.wrong)),
+  };
+}
+
+/**
+ * AI 為了對得準，常常連前後的字一起抄（「米雷來了」→「米蕾來了」）。加進詞表之前把頭尾一樣的字拿掉，
+ * 不然詞表裡會多一個「米蕾來了」這種不是詞的正確寫法（還會拿去提示辨識器）。
+ * 至少留兩個字；只剩兩個字以內的容易卡在別的詞中間，標成要看上下文。
+ */
+export function trimPair(wrong: string, right: string): { wrong: string; right: string; ask: boolean } {
+  const w = cps(wrong.trim());
+  const r = cps(right.trim());
+  let p = 0;
+  while (p < w.length && p < r.length && w[p] === r[p]) p++;
+  let s = 0;
+  while (s < w.length - p && s < r.length - p && w[w.length - 1 - s] === r[r.length - 1 - s]) s++;
+  // 留太少就把頭尾的字還回去
+  while (w.length - p - s < WRONG_MIN && p > 0) p--;
+  while (w.length - p - s < WRONG_MIN && s > 0) s--;
+  const core = w.slice(p, w.length - s);
+  return { wrong: core.join(""), right: r.slice(p, r.length - s).join(""), ask: core.length <= WRONG_MIN };
 }

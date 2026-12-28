@@ -1,10 +1,10 @@
-// 最後更新：2026-12-29 01:32（台北時間）
+// 最後更新：2026-12-29 01:44（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：照詞表檢查多了「請 AI 校對」：AI 列出詞表沒有的錯字，一組一組決定、可以順手加進詞表
+// 修改摘要：照詞表檢查多了「請 AI 校對」：AI 列出詞表沒有的錯字，一組一組決定、可以順手加進詞表；對不到位置的也會說
 import { useMemo } from "react";
 import { ArrowRight, BookMarked, BookPlus, ListChecks, Sparkles, Undo2, X } from "lucide-react";
 import { findFixes, fromSettings, mergeGlossary, tally, toSettings, type Fix, type Tally } from "../analysis/glossary";
-import { proofFixes } from "../analysis/proof";
+import { proofFixes, trimPair } from "../analysis/proof";
 import { seekSrc } from "../engine/player";
 import { useT } from "../i18n";
 import { fixNow, revertRun, useGlossaryRun } from "../pipeline/glossary";
@@ -41,7 +41,17 @@ export default function GlossaryCheckDialog({ mediaId, onClose }: { mediaId: str
   const reading = useProof((s) => !!s.running[mediaId]);
   const drop = useProof((s) => s.drop);
   const why = useMemo(() => new Map((list ?? []).map((x) => [x.wrong, x.why])), [list]);
-  const ai = useMemo(() => (transcript && list?.length ? proofFixes(transcript, list, entries, fixes).filter((f) => f.next) : []), [transcript, list, entries, fixes]);
+  const found = useMemo(() => (transcript && list?.length ? proofFixes(transcript, list, entries, fixes) : { fixes: [], lost: [] }), [transcript, list, entries, fixes]);
+  const ai = found.fixes.filter((f) => f.next);
+  // 找到了但字數塞不進去的，跟詞表那邊塞不進去的放一起
+  const byHand = [...stuck, ...found.fixes.filter((f) => !f.next)];
+  const lost = found.lost;
+  const learn = (wrong: string, right: string) => {
+    const p = trimPair(wrong, right);
+    void save(toSettings(mergeGlossary(entries, [{ right: p.right, wrongs: [{ text: p.wrong, ask: p.ask }] }])));
+    drop(mediaId, wrong);
+    toast.success(p.ask ? t("加進詞表了：以後出現「{w}」會列出來問你", { w: p.wrong }) : t("加進詞表了：以後「{w}」會自動改成「{r}」", { w: p.wrong, r: p.right }));
+  };
 
   const apply = (list: readonly Fix[]) => {
     const n = fixNow(mediaId, list);
@@ -134,13 +144,20 @@ export default function GlossaryCheckDialog({ mediaId, onClose }: { mediaId: str
           </section>
         )}
 
-        {stuck.length > 0 && (
+        {lost.length > 0 && (
+          <div className="flex items-center gap-1 text-[12px] text-fg/50" data-testid="glossary-lost" title={lost.map((x) => `${x.wrong} → ${x.right}`).join("\n")}>
+            {t("AI 另外提了 {n} 個，但逐字稿裡找不到它說的那幾個字", { n: lost.length })}
+            <Hint text={t("AI 沒有照抄逐字稿的字，程式對不到位置。滑到這一行可以看它提了什麼。")} />
+          </div>
+        )}
+
+        {byHand.length > 0 && (
           <section className="space-y-1" data-testid="glossary-stuck">
             <div className="flex items-center gap-1 text-[12px] text-fg/70">
-              {t("要自己改：{n} 處", { n: stuck.length })}
+              {t("要自己改：{n} 處", { n: byHand.length })}
               <Hint text={t("正確的寫法比辨識出來的字還少，程式沒辦法在不動時間的情況下塞進去。按時間跳過去，在逐字稿上直接改。")} />
             </div>
-            {stuck.map((f) => (
+            {byHand.map((f) => (
               <Line key={f.key} fix={f} />
             ))}
           </section>
@@ -162,11 +179,7 @@ export default function GlossaryCheckDialog({ mediaId, onClose }: { mediaId: str
                       {t("這 {n} 處都改", { n: g.length })}
                     </Button>
                   )}
-                  <IconButton
-                    icon={BookPlus}
-                    label={t("加進詞表：以後辨識完自動把「{w}」改成「{r}」", { w: g[0].wrong, r: g[0].right })}
-                    onClick={() => void save(toSettings(mergeGlossary(entries, [{ right: g[0].right, wrongs: [{ text: g[0].wrong, ask: false }] }])))}
-                  />
+                  <IconButton icon={BookPlus} label={t("加進詞表，下一集遇到同樣的錯字就不用再問 AI")} onClick={() => learn(g[0].wrong, g[0].right)} />
                   <IconButton icon={X} label={t("AI 猜錯了，不用改")} onClick={() => drop(mediaId, g[0].wrong)} />
                 </div>
                 {g.slice(0, SHOWN).map((f) => (
@@ -178,7 +191,7 @@ export default function GlossaryCheckDialog({ mediaId, onClose }: { mediaId: str
           </section>
         )}
 
-        {!fixes.length && !run && !ai.length && (
+        {!fixes.length && !run && !found.fixes.length && !lost.length && (
           <EmptyState
             icon={ListChecks}
             title={noWrongs ? t("詞表還沒填「常聽錯成」") : t("這一集沒有詞表上的錯字")}

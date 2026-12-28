@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 01:27（台北時間）
+// 最後更新：2026-12-29 01:44（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：匯入別人的表格或 csv 時，錯字一律先當成要看上下文，不自動改
+// 修改摘要：匯入時已經有的錯字照原本的標記，不會被蓋掉；正確寫法裡的逗號拿掉
 // 詞表：節目裡的人名、專有名詞怎麼寫才對，還有辨識器常把它聽成什麼。
 //
 // 一個詞有兩種用處：
@@ -38,7 +38,8 @@ export function tidy(entries: readonly Entry[]): Entry[] {
   const out = new Map<string, Entry>();
   const taken = new Map<string, Wrong>();
   for (const e of entries) {
-    const right = e.right.trim();
+    // 正確寫法存在設定裡是用逗號分開的，裡面不能再有逗號
+    const right = e.right.replace(new RegExp(LIST_SEP, "g"), "").trim();
     if (!right) continue;
     const cur = out.get(idOf(right)) ?? { right, wrongs: [] };
     out.set(idOf(right), cur);
@@ -185,8 +186,14 @@ export function importGlossary(text: string, fileName = ""): Imported {
   return { entries: tidy(entries), skipped };
 }
 
-/** 新的併進舊的：舊的順序不動，新的詞接在後面。 */
-export const mergeGlossary = (base: readonly Entry[], add: readonly Entry[]): Entry[] => tidy([...base, ...add]);
+/**
+ * 新的併進舊的：舊的順序不動，新的詞接在後面。
+ * 已經在舊詞表裡的錯字，對到誰、要不要看上下文都照舊的（使用者自己調過的不會被匯入的檔蓋掉）；只有新的錯字照新的。
+ */
+export function mergeGlossary(base: readonly Entry[], add: readonly Entry[]): Entry[] {
+  const had = new Set(base.flatMap((e) => e.wrongs.map((w) => idOf(w.text))));
+  return tidy([...base, ...add.map((e) => ({ ...e, wrongs: e.wrongs.filter((w) => !had.has(idOf(w.text))) }))]);
+}
 
 // ---- 照詞表找逐字稿裡的錯字 ----
 
