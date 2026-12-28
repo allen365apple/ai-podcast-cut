@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 05:01（台北時間）
+// 最後更新：2026-12-29 05:29（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補上交叉淡化的加上、拿掉
+// 修改摘要：大小聲差距的說明與讀數（壓縮器一起算）
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2211,7 +2211,7 @@ const en: Catalog = {
   "正在算這一段的效果": "Rendering the effect for this part",
   "補償": "Makeup",
   "限制器": "Limiter",
-  "壓縮曲線\n往右是進來的音量，往上是出去的音量\n轉彎的地方是臨界值，之後越平壓得越多": "Compression curve\nRight is input level, up is output level\nThe bend is the threshold; flatter after it means more compression",
+  "壓縮曲線\n往右是進來的音量，往上是出去的音量\n轉彎的地方是臨界值，之後越平壓得越多\n補償把整條線往上抬；上面的橫線是限制器，碰到就平了": "Compression curve\nRight is input level, up is output level\nThe bend is the threshold; flatter after it means more compression\nMakeup lifts the whole line; the horizontal line on top is the limiter, where the curve goes flat",
   "這 {n} 個檔會照檔名接成一份錄音。": "These {n} files will be joined into one recording, in file-name order.",
   "分軌錄音": "Multitrack recording",
   "接起來": "Join",
@@ -2595,6 +2595,18 @@ const en: Catalog = {
   "加上交叉淡化": "Add crossfade",
   "在接點加上交叉淡化": "Add a crossfade at the edit point",
   "播放線旁邊沒有剪接點": "No edit point near the playhead",
+  "大小聲差距\n說話最小聲和最大聲最多差幾 dB\n先靠逐段平衡，不夠的由壓縮器補上（會改壓縮器的設定）\n0＝不指定：每一段盡量拉齊，壓縮器不動\n（每 3 秒量一次；特別大、特別小的頭尾各 5% 不算）": "Loudness range\nThe most the quietest and loudest speech may differ, in dB\nSection leveling does what it can; the compressor covers the rest (this changes the compressor settings)\n0 = not set: every section is evened out as far as it goes, compressor untouched\n(measured every 3 seconds; the top and bottom 5% are ignored)",
+  "大小聲差距": "Loudness range",
+  "原本差 {a} dB，調完約差 {b} dB": "Was {a} dB, now about {b} dB",
+  "原本差 {a} dB": "Was {a} dB",
+  "照聽起來的問題挑一個\n挑完四個點還可以自己拉": "Pick by what sounds wrong\nYou can still drag the four points afterwards",
+  "EQ 的現成設定": "EQ presets",
+  "人聲清楚": "Clear voice",
+  "聲音太悶": "Too muddy",
+  "聲音太尖": "Too harsh",
+  "聲音太薄": "Too thin",
+  "電話、線上來賓": "Phone / remote guest",
+  "不調": "Flat",
 };
 
 

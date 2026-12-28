@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 19:57（台北時間）
+// 最後更新：2026-12-29 05:29（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補償、限制器、逐段平衡的說明改成先講使用時機，整體更短
+// 修改摘要：大小聲差距的讀數把壓縮器算進去；設了之後壓縮器跟著算
 import { useRef } from "react";
 import { LOUDNESS_TARGETS } from "../../analysis/exportPresets";
 import { SILENCE_LUFS } from "../../analysis/meter";
@@ -9,18 +9,18 @@ import { useT } from "../../i18n";
 import { useEdits } from "../../store/edits";
 import { useProject } from "../../store/project";
 import { useSound } from "../../store/sound";
+import { LEVEL_RANGE } from "../../analysis/loudness/plan";
+import { useTranscript } from "../../store/transcript";
 import { Select, Slider, Spinner, Switch } from "../../ui/index";
-import { targetOf } from "../live";
-import { LIMITS, outlook, START } from "../spec";
-import { regrab, tune } from "../tune";
+import { spreadOf, targetOf } from "../live";
+import { outlook, START } from "../spec";
+import { setRange } from "../tune";
 import { NumberBox, signed, useFrame } from "./controls";
 
 /** 響度條：目標左邊 24、右邊 6。 */
 const [BELOW, ABOVE] = [24, 6];
 /** 整體差多少以內算達標：平時聽不出 1 LU 的差別。 */
 const CLOSE = 1;
-/** 增益拉桿的範圍。比能打的數字窄，一格一格才拉得準。 */
-const DRAG = [-6, 24];
 
 /** 整集多大聲、現在多大聲，跟目標差多少。 */
 export default function Loudness({ mediaId }: { mediaId: string }) {
@@ -53,23 +53,9 @@ export default function Loudness({ mediaId }: { mediaId: string }) {
         r && r.shortTerm > SILENCE_LUFS ? signed(r.shortTerm, 1) : "—";
   });
 
-  const { gain, lufs } = outlook(spec.gainDb, fit, target);
+  const { lufs } = outlook(spec.gainDb, fit, target);
   const known = lufs > SILENCE_LUFS;
   const off = known ? lufs - target : 0;
-  const auto = spec.gainDb === null;
-  const setGain = (gainDb: number | null) =>
-    tune("補償", (s) => ({ ...s, gainDb }));
-  const setCeiling = (ceilingDb: number) =>
-    tune("限制器", (s) => ({ ...s, ceilingDb }));
-  const held = useRef<HTMLSpanElement>(null);
-  useFrame((playing) => {
-    const r = playing ? heardLevels() : null;
-    // 限制器正在壓多少：有在壓才亮，平常不佔位置
-    if (held.current)
-      held.current.textContent =
-        r && r.limit > 0.05 ? `−${r.limit.toFixed(1)}` : "";
-  });
-
   return (
     <div className="space-y-1.5">
       <div className="flex items-end gap-2">
@@ -138,96 +124,44 @@ export default function Loudness({ mediaId }: { mediaId: string }) {
           —
         </span>
       </div>
-      <div
-        data-testid="sound-makeup"
-        className="grid h-7 grid-cols-[2.75rem_2.25rem_minmax(0,1fr)_3.75rem] items-center gap-2"
-        title={t(
-          "補償（增益）\n壓縮後變小聲時用\n把音量補回來；自動＝補到目標響度",
-        )}
-      >
-        <span className="cursor-default select-none truncate text-xs text-fg/65">
-          {t("補償")}
+      <LevelRange mediaId={mediaId} />
+    </div>
+  );
+}
+
+/**
+ * 大小聲差距：想讓說話最小聲和最大聲差多少。先靠逐段平衡，不夠的由壓縮器補（會改壓縮器的設定）。
+ * 0 = 不指定：每一段盡量拉齊，壓縮器不動（原本的做法）。
+ * 下面那行是量到的：原本差多少、照現在的設定調完大概差多少。逐段平衡關著時只是看，不能調。
+ */
+function LevelRange({ mediaId }: { mediaId: string }) {
+  const t = useT();
+  const on = useProject((s) => s.leveling);
+  const range = useProject((s) => s.levelRangeDb);
+  // 剪了東西、分析好了、動了壓縮器，量到的數字就不一樣
+  useEdits((s) => s.timelines[mediaId]);
+  useEdits((s) => s.sounds[mediaId]);
+  useTranscript((s) => s.local[mediaId]);
+  const spread = spreadOf(mediaId);
+  return (
+    <div
+      data-testid="sound-range"
+      title={t("大小聲差距\n說話最小聲和最大聲最多差幾 dB\n先靠逐段平衡，不夠的由壓縮器補上（會改壓縮器的設定）\n0＝不指定：每一段盡量拉齊，壓縮器不動\n（每 3 秒量一次；特別大、特別小的頭尾各 5% 不算）")}
+    >
+      <div className={`grid h-7 grid-cols-[4.5rem_minmax(0,1fr)_3.75rem] items-center gap-2 transition-opacity ${on ? "" : "pointer-events-none opacity-45"}`}>
+        <span className="cursor-default select-none truncate text-xs text-fg/65" onDoubleClick={() => setRange(0)}>
+          {t("大小聲差距")}
         </span>
-        <button
-          type="button"
-          aria-pressed={auto}
-          title={
-            auto
-              ? t("自動開到目標響度\n動一下拉桿就改成手動")
-              : t("自動開到目標響度")
-          }
-          onClick={() => {
-            regrab();
-            setGain(auto ? Math.round(gain * 10) / 10 : null);
-          }}
-          className={`flex h-6 items-center justify-center rounded-sm border text-[11px] transition-colors focus-visible:outline-2 focus-visible:outline-accent/60 ${auto ? "border-accent/50 bg-accent/15 text-accent" : "border-fg/15 text-fg/60 hover:bg-fg/10"}`}
-        >
-          {t("自動")}
-        </button>
-        <span className="flex [&>span]:w-full" onPointerDownCapture={regrab}>
-          <Slider
-            label={t("補償")}
-            value={gain}
-            min={DRAG[0]}
-            max={DRAG[1]}
-            step={LIMITS.gain[2]}
-            onChange={setGain}
-            className="w-full"
-          />
+        <span className="flex [&>span]:w-full">
+          <Slider label={t("大小聲差距")} value={range} min={LEVEL_RANGE[0]} max={LEVEL_RANGE[1]} step={LEVEL_RANGE[2]} disabled={!on} onChange={setRange} className="w-full" />
         </span>
-        <NumberBox
-          label={t("補償")}
-          value={gain}
-          range={LIMITS.gain}
-          digits={1}
-          unit="dB"
-          onChange={setGain}
-        />
+        <NumberBox label={t("大小聲差距")} value={range} range={LEVEL_RANGE} unit="dB" onChange={setRange} />
       </div>
-      <div
-        data-testid="sound-limiter"
-        className="grid h-7 grid-cols-[2.75rem_minmax(0,1fr)_3.75rem] items-center gap-2"
-        title={t(
-          "限制器（一直開著）\n防破音，不用自己開\n突然大聲的地方壓在這條線下；平台建議 −1 到 −2",
-        )}
-      >
-        <span
-          className="relative cursor-default select-none truncate text-xs text-fg/65"
-          onDoubleClick={() => {
-            regrab();
-            setCeiling(START.ceilingDb);
-          }}
-        >
-          {t("限制器")}
-        </span>
-        <span
-          className="relative flex [&>span]:w-full"
-          onPointerDownCapture={regrab}
-        >
-          <Slider
-            label={t("限制器")}
-            value={spec.ceilingDb}
-            min={LIMITS.ceiling[0]}
-            max={LIMITS.ceiling[1]}
-            step={LIMITS.ceiling[2]}
-            onChange={setCeiling}
-            className="w-full"
-          />
-          <span
-            ref={held}
-            data-testid="sound-limiting"
-            className="mono pointer-events-none absolute -top-1.5 right-0 !w-auto text-[10px] tabular-nums text-warning"
-          />
-        </span>
-        <NumberBox
-          label={t("限制器")}
-          value={spec.ceilingDb}
-          range={LIMITS.ceiling}
-          digits={1}
-          unit="dB"
-          onChange={setCeiling}
-        />
-      </div>
+      {spread && (
+        <div data-testid="sound-spread" className="mono -mt-0.5 text-right text-[10px] leading-4 tabular-nums text-fg/50">
+          {on ? t("原本差 {a} dB，調完約差 {b} dB", { a: spread.before.toFixed(1), b: spread.after.toFixed(1) }) : t("原本差 {a} dB", { a: spread.before.toFixed(1) })}
+        </div>
+      )}
     </div>
   );
 }

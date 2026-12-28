@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 18:40（台北時間）
+// 最後更新：2026-12-29 05:12（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：聲音設定多一格：限制器的上限
+// 修改摘要：EQ 多幾個現成設定
 // 聲音面板的設定：降噪、壓縮器、EQ、總音量。運算在 src-tauri/sound-dsp，這裡只決定數字。
 
 export interface Band {
@@ -73,6 +73,24 @@ export const START: SoundSpec = {
   gainDb: null,
   ceilingDb: CEILING_DB,
 };
+
+const shape = (db: readonly number[]): Band[] => BANDS.map((b, i) => ({ ...b, db: db[i] }));
+
+/** EQ 的現成設定：名字講的是「聽起來哪裡不對」，不用懂頻率。第一個就是打開 EQ 時的起點。 */
+export const EQ_PRESETS: readonly { id: string; label: string; bands: readonly Band[] }[] = [
+  { id: "voice", label: "人聲清楚", bands: shape(VOICE_DB) },
+  { id: "muddy", label: "聲音太悶", bands: shape([-2, -4, 3, 2]) },
+  { id: "harsh", label: "聲音太尖", bands: [BANDS[0], BANDS[1], { hz: 4000, db: -3, q: 1 }, { hz: 10_000, db: -2, q: 0.7 }] },
+  { id: "thin", label: "聲音太薄", bands: shape([3, 1.5, 0, 0]) },
+  { id: "phone", label: "電話、線上來賓", bands: [{ hz: 120, db: 2, q: 0.7 }, { hz: 500, db: -3, q: 1.2 }, { hz: 3000, db: 2.5, q: 0.8 }, { hz: 10_000, db: 3, q: 0.7 }] },
+  { id: "flat", label: "不調", bands: shape([0, 0, 0, 0]) },
+];
+
+/** 現在這四個點是哪一個現成設定；自己拉過的回 null。 */
+export function eqPresetOf(bands: readonly Band[]): string | null {
+  const same = (a: Band, b: Band | undefined) => !!b && a.hz === b.hz && a.db === b.db && a.q === b.q;
+  return EQ_PRESETS.find((p) => p.bands.length === bands.length && p.bands.every((b, i) => same(b, bands[i])))?.id ?? null;
+}
 
 /** 後端聽過一遍的結果（Rust 的 sound::Heard）。 */
 export interface Heard {

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 21:48（台北時間）
+// 最後更新：2026-12-29 05:12（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：媒體、逐字稿、章節、聲音／效果、時間軸五塊都可以拖曳換位置或浮動
+// 修改摘要：補償、限制器搬進壓縮器那一塊；EQ 多一個現成設定的選單
 import { RotateCcw, WandSparkles } from "lucide-react";
 import EffectPanel from "../../effects/panel/EffectPanel";
 import { useT } from "../../i18n";
@@ -9,10 +9,10 @@ import { useEdits } from "../../store/edits";
 import { useProject } from "../../store/project";
 import { useSound } from "../../store/sound";
 import { useSoundPanel } from "../../store/soundPanel";
-import { Button, IconButton, Segmented } from "../../ui/index";
-import { LIMITS, START, type SoundSpec } from "../spec";
-import { autoSound, clearSound, regrab, tune, tuneComp, tuneDenoise } from "../tune";
-import CompGraph from "./CompGraph";
+import { Button, IconButton, Segmented, Select } from "../../ui/index";
+import { EQ_PRESETS, eqPresetOf, LIMITS, START, type Band, type SoundSpec } from "../spec";
+import { autoSound, clearSound, regrab, tune, tuneDenoise } from "../tune";
+import Dynamics from "./Dynamics";
 import { Module, Row } from "./controls";
 import EqGraph from "./EqGraph";
 import Loudness, { Leveling } from "./Loudness";
@@ -37,6 +37,35 @@ export default function SoundPanel() {
         <Panel mediaId={mediaId} />
       )}
     </DockFrame>
+  );
+}
+
+/** EQ 的現成設定：照聽起來哪裡不對挑一個，四個點再自己拉。拉過就是「自訂」。 */
+function EqPreset({ bands }: { bands: readonly Band[] }) {
+  const t = useT();
+  const now = eqPresetOf(bands);
+  return (
+    <span className="w-[8.5rem]" title={t("照聽起來的問題挑一個\n挑完四個點還可以自己拉")}>
+      <Select
+        aria-label={t("EQ 的現成設定")}
+        data-testid="eq-preset"
+        value={now ?? ""}
+        className="!h-6 text-xs"
+        onChange={(e) => {
+          const p = EQ_PRESETS.find((x) => x.id === e.target.value);
+          if (!p) return;
+          regrab();
+          tune("EQ", (s) => ({ ...s, eq: { on: true, bands: p.bands.map((b) => ({ ...b })) } }));
+        }}
+      >
+        {now === null && <option value="">{t("自訂")}</option>}
+        {EQ_PRESETS.map((x) => (
+          <option key={x.id} value={x.id}>
+            {t(x.label)}
+          </option>
+        ))}
+      </Select>
+    </span>
   );
 }
 
@@ -84,18 +113,10 @@ function Panel({ mediaId }: { mediaId: string }) {
           <Row label={t("低頻")} tip={t("這個頻率以下的隆隆聲切掉\n0 是不切")} value={denoise.rumbleHz} range={LIMITS.rumble} unit="Hz" home={START.denoise.rumbleHz} onChange={(rumbleHz) => tuneDenoise("低頻", { rumbleHz })} />
           <Row label={t("齒音")} tip={t("刺耳的「嘶」「此」壓低多少")} value={Math.round(denoise.deess * 100)} range={[0, 100, 5]} unit="%" home={30} onChange={(v) => tuneDenoise("齒音", { deess: v / 100 })} />
         </Module>
-        <Module id="comp" title={t("壓縮器")} tip={t("聲音忽大忽小時開\n太大聲的壓小，音量才穩；變小聲的由「補償」補回")} on={comp.on} onToggle={toggle("comp", "壓縮器")}>
-          <div className="flex gap-3">
-            <CompGraph comp={comp} />
-            <div className="min-w-0 flex-1">
-              <Row tight label={t("臨界值")} tip={t("超過這個音量才開始壓\n抓比平穩的段落低 2 dB")} value={comp.threshold} range={LIMITS.threshold} digits={1} unit="dB" home={START.comp.threshold} onChange={(threshold) => tuneComp("臨界值", { threshold })} />
-              <Row tight label={t("比率")} tip={t("忽大忽小用 4，平穩用 2")} value={comp.ratio} range={LIMITS.ratio} digits={1} unit=": 1" home={START.comp.ratio} onChange={(ratio) => tuneComp("比率", { ratio })} />
-              <Row tight label={t("啟動")} tip={t("變大聲之後多久壓下來\n8 到 20 毫秒")} value={comp.attackMs} range={LIMITS.attack} unit="ms" home={START.comp.attackMs} onChange={(attackMs) => tuneComp("啟動", { attackMs })} />
-              <Row tight label={t("釋放")} tip={t("變小聲之後多久放開\n300 到 1000 毫秒")} value={comp.releaseMs} range={LIMITS.release} unit="ms" home={START.comp.releaseMs} onChange={(releaseMs) => tuneComp("釋放", { releaseMs })} />
-            </div>
-          </div>
+        <Module id="comp" always title={t("壓縮器")} tip={t("聲音忽大忽小時開\n太大聲的壓小，音量才穩；變小聲的由「補償」補回")} on={comp.on} onToggle={toggle("comp", "壓縮器")}>
+          <Dynamics mediaId={mediaId} spec={spec} />
         </Module>
-        <Module id="eq" title="EQ" tip={t("聲音悶、不夠清楚時開\n悶就降低音，不清楚就加高音")} on={eq.on} onToggle={toggle("eq", "EQ")}>
+        <Module id="eq" title="EQ" tip={t("聲音悶、不夠清楚時開\n悶就降低音，不清楚就加高音")} on={eq.on} onToggle={toggle("eq", "EQ")} side={<EqPreset bands={eq.bands} />}>
           <EqGraph spec={spec} />
         </Module>
       </div>

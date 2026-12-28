@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 18:40（台北時間）
+// 最後更新：2026-12-29 05:12（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：壓縮曲線加上說明
+// 修改摘要：曲線圖畫出補償抬多高、限制器壓在哪
 import { useRef, type PointerEvent } from "react";
 import { heardLevels } from "../../engine/player";
 import { useT } from "../../i18n";
@@ -18,21 +18,26 @@ const at = (db: number) =>
   ((Math.max(LOW, Math.min(0, db)) - LOW) / -LOW) * SIZE;
 const STEPS = Array.from({ length: 61 }, (_, i) => LOW + i);
 
-/** 壓縮曲線：橫的是進來多大聲，直的是出去多大聲。亮點是現在的聲音，拖曳可以改臨界值。 */
-export default function CompGraph({ comp }: { comp: SoundSpec["comp"] }) {
+/**
+ * 動態曲線：橫的是進來多大聲，直的是出去多大聲。亮點是現在的聲音，拖曳可以改臨界值。
+ * 補償把整條線往上抬，限制器的上限是上面那條橫線，線碰到它就平了。
+ */
+export default function CompGraph({ comp, gainDb, ceilingDb }: { comp: SoundSpec["comp"]; gainDb: number; ceilingDb: number }) {
   const t = useT();
   const box = useRef<SVGSVGElement>(null);
   const dot = useRef<SVGCircleElement>(null);
   const bar = useRef<HTMLSpanElement>(null);
   const text = useRef<HTMLSpanElement>(null);
   const seen = useRef({ low: 0, at: 0 });
+  /** 進來 x dB，出去幾 dB：壓縮（開著才算）→ 補償 → 限制器。 */
+  const out = (x: number, squeezed = comp.on ? compCurve(x, comp.threshold, comp.ratio) : x) => Math.min(ceilingDb, squeezed + gainDb);
 
   useFrame((playing) => {
     const r = playing ? heardLevels() : null;
     dot.current?.setAttribute("opacity", r && r.input > LOW ? "1" : "0");
     if (r) {
       dot.current?.setAttribute("cx", String(at(r.input)));
-      dot.current?.setAttribute("cy", String(SIZE - at(r.input + r.squeeze)));
+      dot.current?.setAttribute("cy", String(SIZE - at(out(r.input, r.input + r.squeeze))));
     }
     if (bar.current)
       bar.current.style.transform = `scaleY(${r ? Math.min(1, -r.squeeze / FULL) : 0})`;
@@ -60,14 +65,14 @@ export default function CompGraph({ comp }: { comp: SoundSpec["comp"] }) {
 
   const path = STEPS.map(
     (x) =>
-      `${at(x).toFixed(1)},${(SIZE - at(compCurve(x, comp.threshold, comp.ratio))).toFixed(1)}`,
+      `${at(x).toFixed(1)},${(SIZE - at(out(x))).toFixed(1)}`,
   ).join(" ");
   return (
     <div className="flex shrink-0 gap-1.5">
       <span
         className="flex"
         title={t(
-          "壓縮曲線\n往右是進來的音量，往上是出去的音量\n轉彎的地方是臨界值，之後越平壓得越多",
+          "壓縮曲線\n往右是進來的音量，往上是出去的音量\n轉彎的地方是臨界值，之後越平壓得越多\n補償把整條線往上抬；上面的橫線是限制器，碰到就平了",
         )}
       >
         <svg
@@ -104,6 +109,14 @@ export default function CompGraph({ comp }: { comp: SoundSpec["comp"] }) {
             x2={at(comp.threshold)}
             y1={0}
             y2={SIZE}
+            className={comp.on ? "stroke-accent/45" : "stroke-fg/15"}
+          />
+          <line
+            data-testid="sound-ceiling-line"
+            x1={0}
+            x2={SIZE}
+            y1={SIZE - at(ceilingDb)}
+            y2={SIZE - at(ceilingDb)}
             className="stroke-accent/45"
           />
           <polyline

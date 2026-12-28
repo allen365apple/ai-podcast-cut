@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 12:38（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：要不要顯示改由 Workspace 決定
+// 最後更新：2026-12-29 05:11（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：平衡後的響度線照設定的大小聲差距畫
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { editedBars, editedLine, scrollTargetMs, viewportOf, xFromMs } from "../analysis/overview";
 import { addLines, gainLine, loudnessFraction, loudnessLine, loudnormOffset, quietShare, shiftLine } from "../analysis/loudnessLine";
@@ -50,6 +50,7 @@ export default function OverviewStrip({ mediaId }: { mediaId: string | null }) {
   const showLoudness = useTimeline((s) => s.showLoudness);
   const targetLufs = useProject((s) => s.targetLufs);
   const leveling = useProject((s) => s.leveling);
+  const levelRange = useProject((s) => s.levelRangeDb);
   const local = useTranscript((s) => (mediaId ? s.local[mediaId] : undefined));
   const markers = useEdits((s) => (mediaId ? s.markers[mediaId] : undefined));
   const sections = useEdits((s) => (mediaId ? s.sections[mediaId] : undefined));
@@ -79,7 +80,7 @@ export default function OverviewStrip({ mediaId }: { mediaId: string | null }) {
   // 用的是輸出時真的會套的那一組增益，不是另外估一次。
   const after = useMemo(() => {
     if (!srcLoud || !leveling || !local || !mediaId || w <= 0) return null;
-    const levels = planLevels(d.keeps, useTranscript.getState().byMedia[mediaId]?.vad ?? [], local);
+    const levels = planLevels(d.keeps, useTranscript.getState().byMedia[mediaId]?.vad ?? [], local, levelRange);
     if (!levels.length) return null;
     const leveled = addLines(srcLoud, gainLine(levels, levels.map((x) => x.gainDb), d.srcMs, w));
 
@@ -99,7 +100,7 @@ export default function OverviewStrip({ mediaId }: { mediaId: string | null }) {
       }
     }
     return editedLine(shiftLine(leveled, loudnormOffset(integratedFromBlocks(blocks), targetLufs)), d, w);
-  }, [srcLoud, leveling, local, mediaId, w, d, targetLufs]);
+  }, [srcLoud, leveling, levelRange, local, mediaId, w, d, targetLufs]);
 
   const vp = useMemo(
     () => viewportOf({ viewStartMs, viewWidthPx: viewWidth, pxPerSec, durationMs, stripWidth: w }),

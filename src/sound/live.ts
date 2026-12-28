@@ -1,9 +1,10 @@
-// 最後更新：2026-12-28 19:09（台北時間）
+// 最後更新：2026-12-29 05:29（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：分軌一改就重新量響度
+// 修改摘要：大小聲差距的讀數把壓縮器算進去，並算壓縮器該多用力
 // 聲音設定 → 播放器與後端要的數字。設定變了就重量一次響度，總音量才會一直對著目標。
 import { api, errMessage, type SoundFit, type SoundJob, type SoundPlan } from "../api";
-import { levelCurve, planLevels } from "../analysis/loudness/plan";
+import { levelCurve, levelPlan, type LevelPlan } from "../analysis/loudness/plan";
+import { aimSqueeze, spreadDb, squeezed, type Squeeze } from "../analysis/loudness/spread";
 import { mixFor } from "../engine/input";
 import type { LocalAnalysis } from "../analysis/peaks";
 import { useEdits } from "../store/edits";
@@ -13,7 +14,7 @@ import { useTranscript } from "../store/transcript";
 import { derivedOf } from "../tracks/current";
 import type { Derived } from "../tracks/derive";
 import { coreReady, loadCore, type LevelPoint, type RackSettings } from "./rack";
-import { outlook, packSound, START, type SoundSpec } from "./spec";
+import { LIMITS, outlook, packSound, START, type SoundSpec } from "./spec";
 
 const active = () => useProject.getState().activeMediaId;
 /** 沒動過聲音的節目也照輸出的樣子播：逐段平衡、對準目標響度。 */
@@ -29,16 +30,67 @@ export function channelsOf(mediaId: string): number {
   return Math.max(1, Math.min(2, ch));
 }
 
-let last: { d: Derived; local: LocalAnalysis; vad: unknown; curve: LevelPoint[] } | null = null;
-/** 逐段音量的曲線（成品時間）。算過的留著，拖滑桿時不用重算。 */
-export function levelOf(mediaId: string): LevelPoint[] {
+interface Leveled {
+  d: Derived;
+  local: LocalAnalysis;
+  vad: unknown;
+  range: number;
+  curve: LevelPoint[];
+  plan: LevelPlan;
+  /** 每一小段補的量。 */
+  db: number[];
+}
+
+let last: Leveled | null = null;
+/** 逐段音量：曲線（成品時間）和前後的大小聲差距。算過的留著，拖滑桿時不用重算。 */
+function leveled(mediaId: string): Leveled | null {
   const { byMedia, local: all } = useTranscript.getState();
   const local = all[mediaId];
-  if (!local) return [];
+  if (!local) return null;
   const d = derivedOf(mediaId);
   const vad = byMedia[mediaId]?.vad;
-  if (last?.d !== d || last.local !== local || last.vad !== vad) last = { d, local, vad, curve: levelCurve(planLevels(d.keeps, vad ?? [], local), d.keeps) };
-  return last.curve;
+  const range = useProject.getState().levelRangeDb;
+  if (last?.d !== d || last.local !== local || last.vad !== vad || last.range !== range) {
+    const plan = levelPlan(d.keeps, vad ?? [], local, range);
+    last = { d, local, vad, range, curve: levelCurve(plan.gains, d.keeps), plan, db: plan.gains.map((g) => g.gainDb) };
+  }
+  return last;
+}
+
+/** 逐段音量的曲線（成品時間）。 */
+export const levelOf = (mediaId: string): LevelPoint[] => leveled(mediaId)?.curve ?? [];
+
+export interface Spread {
+  /** 說話最小聲和最大聲原本差多少（dB）。 */
+  before: number;
+  /** 逐段平衡加上壓縮器之後大概差多少。 */
+  after: number;
+}
+
+let squeeze: { of: Leveled; key: string; after: number } | null = null;
+/** 說話最小聲和最大聲原本差多少、調完大概差多少。還沒分析完、沒人說話回 null。 */
+export function spreadOf(mediaId: string): Spread | null {
+  const l = leveled(mediaId);
+  if (!l || l.plan.points.length < 2) return null;
+  const { before, after, units, points } = l.plan;
+  const c = specOf(mediaId).comp;
+  if (!c.on || c.ratio <= 1) return { before, after };
+  const key = `${c.threshold}|${c.ratio}|${c.attackMs}|${c.releaseMs}`;
+  if (squeeze?.of !== l || squeeze.key !== key) {
+    const cut = squeezed(units, l.db, l.local, c, points);
+    squeeze = { of: l, key, after: spreadDb(points.map((p, i) => p.lufs + l.db[p.unit] + cut[i])) };
+  }
+  return { before, after: squeeze.after };
+}
+
+/**
+ * 照設定的大小聲差距，壓縮器該多用力。null = 逐段平衡自己就到了，不用壓縮器；
+ * undefined = 沒有設差距、逐段平衡關著，或還沒分析完，壓縮器不要動。
+ */
+export function aimFor(mediaId: string, c: Pick<Squeeze, "attackMs" | "releaseMs"> = specOf(mediaId).comp): Pick<Squeeze, "threshold" | "ratio"> | null | undefined {
+  const { leveling, levelRangeDb } = useProject.getState();
+  const l = leveling && levelRangeDb > 0 ? leveled(mediaId) : null;
+  return l ? aimSqueeze(l.plan.units, l.db, l.local, levelRangeDb, c, LIMITS) : undefined;
 }
 
 function planOf(mediaId: string): SoundPlan {
@@ -157,8 +209,10 @@ export function installSound(retune: () => void): () => void {
     useProject.subscribe((s, p) => {
       if (s.activeMediaId !== p.activeMediaId) useSound.setState({ dry: false });
       if (s.activeMediaId !== p.activeMediaId || s.media !== p.media) measureSoon(300);
-      if (s.leveling !== p.leveling) retune();
+      if (s.leveling !== p.leveling || s.levelRangeDb !== p.levelRangeDb) retune();
       if (s.leveling !== p.leveling || s.targetLufs !== p.targetLufs) measureSoon(100);
+      // 拖的時候一直變，放開再量
+      else if (s.levelRangeDb !== p.levelRangeDb) measureSoon(400);
     }),
     useTranscript.subscribe((s, p) => {
       const id = active();

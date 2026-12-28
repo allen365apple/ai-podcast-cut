@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 18:40（台北時間）
+// 最後更新：2026-12-29 05:29（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：自動調整不動限制器的上限
+// 修改摘要：大小聲差距設了之後，壓縮器跟著算該多用力
 // 聲音面板的動作：改設定、自動調整。每一次拖曳是一筆復原。
 import { api, errMessage } from "../api";
 import { withUndoToast } from "../commands/undoToast";
@@ -10,7 +10,7 @@ import { useProject } from "../store/project";
 import { useSound } from "../store/sound";
 import { useSoundPanel } from "../store/soundPanel";
 import { toast } from "../ui";
-import { jobOf, levelOf } from "./live";
+import { aimFor, jobOf, levelOf } from "./live";
 import { START, suggest, type SoundSpec } from "./spec";
 
 let grab = 0;
@@ -31,6 +31,28 @@ export const tuneComp = (label: string, p: Partial<SoundSpec["comp"]>): void => 
 export const tuneBand = (i: number, p: Partial<SoundSpec["eq"]["bands"][number]>): void =>
   tune("EQ", (s) => ({ ...s, eq: { ...s.eq, bands: s.eq.bands.map((b, k) => (k === i ? { ...b, ...p } : b)) } }));
 
+/** 照大小聲差距算出來的結果改壓縮器：要它出力就開著用那組數字，不用就關掉。 */
+const aimed = (c: SoundSpec["comp"], want: ReturnType<typeof aimFor>): SoundSpec["comp"] => (want === undefined ? c : want ? { ...c, on: true, ...want } : { ...c, on: false });
+
+let aiming: ReturnType<typeof setTimeout> | undefined;
+/**
+ * 設「大小聲差距」。逐段平衡馬上照著算；壓縮器要把整集跑過一遍才知道該多用力，等手停下來再算。
+ * 0 = 不指定，壓縮器不動。
+ */
+export function setRange(db: number): void {
+  useProject.getState().setLevelRange(db);
+  clearTimeout(aiming);
+  aiming = setTimeout(() => {
+    const id = useProject.getState().activeMediaId;
+    if (!id) return;
+    const was = (useEdits.getState().sounds[id] ?? START).comp;
+    const next = aimed(was, aimFor(id));
+    if (next.on === was.on && next.threshold === was.threshold && next.ratio === was.ratio) return;
+    regrab();
+    tune("大小聲差距", (s) => ({ ...s, comp: next }));
+  }, 300);
+}
+
 /** 全部拿掉，回到原本的聲音。 */
 export function clearSound(): void {
   const id = useProject.getState().activeMediaId;
@@ -49,7 +71,12 @@ export async function autoSound(): Promise<void> {
     else {
       regrab();
       if (useProject.getState().activeMediaId !== id) return;
-      const apply = () => tune("自動調整聲音", (s) => ({ ...suggest(heard), ceilingDb: s.ceilingDb }));
+      // 有設大小聲差距的話，壓縮器照那個算
+      const apply = () =>
+        tune("自動調整聲音", (s) => {
+          const next = suggest(heard);
+          return { ...next, comp: aimed(next.comp, aimFor(id, next.comp)), ceilingDb: s.ceilingDb };
+        });
       // 蓋掉手動調過的才講，而且一按就回得去；第一次用不必吵人
       if (useEdits.getState().sounds[id]) void withUndoToast(t("聲音換成自動的設定了"), apply);
       else apply();

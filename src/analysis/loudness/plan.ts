@@ -1,12 +1,13 @@
-// 最後更新：2026-12-26 07:54（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：逐段平衡改成一條音量曲線，播放也聽得到
+// 最後更新：2026-12-29 05:29（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：大小聲差距改用每 3 秒一點的尺量；想要的比逐段平衡的極限大才放鬆
 // 逐段音量平衡：量每一小段多大聲、算該補多少，輸出時整體再由 ffmpeg 調到目標響度。
 import type { GainPoint } from "../../engine/duck";
 import type { Keep } from "../../tracks/derive";
 import type { LocalAnalysis } from "../peaks";
 import type { VadRegion } from "../types";
 import { integratedLufs } from "./gating";
+import { spreadDb, voiced, type Point } from "./spread";
 import { splitUnits, type Unit } from "./units";
 
 export interface MeasuredUnit extends Unit {
@@ -24,9 +25,18 @@ export interface GainPlanOptions {
   maxStepDb: number;
   /** 低於此視為靜音 / room tone，不動。 */
   silenceLufs: number;
+  /** 每一段離中間那一段最多差這個數的一半（dB）。0 = 每一段都拉到一樣大聲。 */
+  rangeDb: number;
 }
 
-export const DEFAULT_GAIN_OPTIONS: GainPlanOptions = { targetLufs: -16, maxGainDb: 12, peakCeilingDb: -2, maxStepDb: 3, silenceLufs: -45 };
+export const DEFAULT_GAIN_OPTIONS: GainPlanOptions = { targetLufs: -16, maxGainDb: 12, peakCeilingDb: -2, maxStepDb: 3, silenceLufs: -45, rangeDb: 0 };
+
+/** 大小聲差距可以設的範圍：[最小, 最大, 一格]。0 = 不指定。 */
+export const LEVEL_RANGE = [0, 20, 1] as const;
+
+export { spreadDb } from "./spread";
+
+const pick = (sorted: readonly number[], p: number) => sorted[Math.round((sorted.length - 1) * p)];
 
 export function measureUnits(units: Unit[], a: LocalAnalysis): MeasuredUnit[] {
   const windows = Array.from({ length: a.nWin }, (_, i) => ({ tMs: i * a.hopMs, momentary: a.win[i * 3], shortTerm: a.win[i * 3 + 1], rmsDb: a.win[i * 3 + 2] }));
@@ -44,11 +54,23 @@ export interface UnitGain extends Unit {
   gainDb: number;
 }
 
-/** 目標 − 量測 → 不超過上下限與峰值 → 同一段裡跟前後平滑 → 限制一次變多少。 */
+/** 有人說話的那幾段各多大聲。 */
+const spoken = (units: readonly MeasuredUnit[], silenceLufs: number): number[] => units.flatMap((u) => (u.lufs == null || u.lufs < silenceLufs ? [] : [u.lufs]));
+
+/**
+ * 目標 − 量測 → 不超過上下限與峰值 → 同一段裡跟前後平滑 → 限制一次變多少。
+ *
+ * rangeDb > 0 時不是每一段都拉到目標：以中間那一段（中位數）為準，上下各留 rangeDb / 2，
+ * 在這個範圍裡的原樣搬到目標附近，超出去的才拉回邊界。所以差距設越大，動到的段落越少。
+ */
 export function planGains(units: MeasuredUnit[], opts: GainPlanOptions = DEFAULT_GAIN_OPTIONS): UnitGain[] {
+  const half = Math.max(0, opts.rangeDb) / 2;
+  const all = half ? spoken(units, opts.silenceLufs).sort((a, b) => a - b) : [];
+  const mid = all.length ? pick(all, 0.5) : 0;
   const raw = units.map((u) => {
     if (u.lufs == null || u.lufs < opts.silenceLufs) return 0;
-    const g = Math.max(-opts.maxGainDb, Math.min(opts.maxGainDb, opts.targetLufs - u.lufs));
+    const keep = half ? Math.max(-half, Math.min(half, u.lufs - mid)) : 0;
+    const g = Math.max(-opts.maxGainDb, Math.min(opts.maxGainDb, opts.targetLufs + keep - u.lufs));
     return Math.min(g, opts.peakCeilingDb - u.peakDb);
   });
   const same = (i: number, j: number) => units[i]?.keepId === units[j]?.keepId;
@@ -65,10 +87,42 @@ export function planGains(units: MeasuredUnit[], opts: GainPlanOptions = DEFAULT
 /** 逐段音量拉到這裡（LUFS）：壓縮器的臨界值才會落在 −12 到 −18。整體多大聲由總音量決定。 */
 const LEVEL_LUFS = -20;
 
-/** 每一小段該補多少。 */
-export function planLevels(keeps: readonly Keep[], vad: readonly VadRegion[], a: LocalAnalysis): UnitGain[] {
-  return planGains(measureUnits(splitUnits(keeps, vad), a), { ...DEFAULT_GAIN_OPTIONS, targetLufs: LEVEL_LUFS, peakCeilingDb: 0 });
+const levelOptions = (rangeDb: number): GainPlanOptions => ({ ...DEFAULT_GAIN_OPTIONS, targetLufs: LEVEL_LUFS, peakCeilingDb: 0, rangeDb });
+
+export interface LevelPlan {
+  units: MeasuredUnit[];
+  gains: UnitGain[];
+  /** 量大小聲差距的尺（見 spread.ts）。 */
+  points: Point[];
+  /** 原本說話最小聲和最大聲差多少（dB）。 */
+  before: number;
+  /** 照 gains 補完之後差多少。 */
+  after: number;
 }
+
+/**
+ * 每一小段該補多少，連同前後量到的差距。wantDb：想讓說話最小聲和最大聲差多少，0 = 不指定，每一段盡量拉齊。
+ *
+ * 逐段平衡一段最長 15 秒，一段裡面的忽大忽小它管不到，所以「全部拉齊」量起來也還有差距（那是它的極限）。
+ * 想要的比這個極限大，就放鬆到量起來最接近的那一格；比極限小，它做到極限，剩下的交給壓縮器（aimSqueeze）。
+ */
+export function levelPlan(keeps: readonly Keep[], vad: readonly VadRegion[], a: LocalAnalysis, wantDb = 0): LevelPlan {
+  const units = measureUnits(splitUnits(keeps, vad), a);
+  const points = voiced(units, a);
+  const spread = (gains: readonly UnitGain[]) => spreadDb(points.map((p) => p.lufs + gains[p.unit].gainDb));
+  let gains = planGains(units, levelOptions(0));
+  let after = spread(gains);
+  if (wantDb > 0)
+    for (let r = LEVEL_RANGE[0] + LEVEL_RANGE[2]; r <= LEVEL_RANGE[1]; r += LEVEL_RANGE[2]) {
+      const g = planGains(units, levelOptions(r));
+      const s = spread(g);
+      if (Math.abs(s - wantDb) < Math.abs(after - wantDb)) [gains, after] = [g, s];
+    }
+  return { units, gains, points, before: spreadDb(points.map((p) => p.lufs)), after };
+}
+
+/** 每一小段該補多少。wantDb 同 levelPlan。 */
+export const planLevels = (keeps: readonly Keep[], vad: readonly VadRegion[], a: LocalAnalysis, wantDb = 0): UnitGain[] => levelPlan(keeps, vad, a, wantDb).gains;
 
 /** 兩段之間花這麼久換過去，音量才不會跳。 */
 const RAMP_MS = 20;

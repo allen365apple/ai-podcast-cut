@@ -1,8 +1,8 @@
-// 最後更新：2026-12-28 18:40（台北時間）
+// 最後更新：2026-12-29 05:13（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補上限制器上限的讀檔測試
+// 修改摘要：補 EQ 現成設定的測試
 import { describe, expect, it } from "vitest";
-import { outlook, packSound, PARAM_LEN, readSound, savedSound, START, suggest } from "./spec";
+import { EQ_PRESETS, eqPresetOf, LIMITS, outlook, packSound, PARAM_LEN, readSound, savedSound, START, suggest } from "./spec";
 
 describe("聲音設定", () => {
   it("給運算核心的順序固定，關掉的歸零", () => {
@@ -41,5 +41,24 @@ describe("聲音設定", () => {
     expect(readSound({ ceilingDb: -4.5 })?.ceilingDb).toBe(-4.5);
     for (const bad of [null, undefined, 3, "x", []]) expect(readSound(bad)).toBeNull();
     expect(savedSound(undefined, undefined)).toBeNull();
+  });
+
+  it("EQ 的現成設定：第一個就是打開 EQ 的起點；每個都在滑桿範圍裡、彼此不一樣；拉過就不算", () => {
+    expect(eqPresetOf(START.eq.bands)).toBe("voice");
+    expect(EQ_PRESETS[0].bands).toEqual(START.eq.bands);
+    expect(new Set(EQ_PRESETS.map((p) => p.id)).size).toBe(EQ_PRESETS.length);
+    for (const p of EQ_PRESETS) {
+      expect(eqPresetOf(p.bands), p.id).toBe(p.id);
+      expect(p.bands).toHaveLength(4);
+      for (const b of p.bands) {
+        expect(b.hz >= LIMITS.hz[0] && b.hz <= LIMITS.hz[1] && Math.abs(b.db) <= LIMITS.db[1] && b.q >= LIMITS.q[0] && b.q <= LIMITS.q[1], p.id).toBe(true);
+        // 滑桿一格 0.5 dB：對不上格子的話，拉一下再拉回來就再也對不回這個設定
+        expect(Number.isInteger(b.db * 2), p.id).toBe(true);
+      }
+      // 存檔再讀回來還認得
+      expect(eqPresetOf(readSound({ eq: { on: true, bands: p.bands } })!.eq.bands), p.id).toBe(p.id);
+    }
+    expect(eqPresetOf(START.eq.bands.map((b, i) => (i ? b : { ...b, db: 1 })))).toBeNull();
+    expect(eqPresetOf([])).toBeNull();
   });
 });
