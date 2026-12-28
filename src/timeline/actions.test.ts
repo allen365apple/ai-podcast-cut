@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 13:12（台北時間）
+// 最後更新：2026-12-28 13:28（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補微調的測試：放回來、併刀、分開復原
+// 修改摘要：合併：微調的測試、不相連的幾段一起取名
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const info = vi.fn();
@@ -55,6 +55,17 @@ describe("分割、刪除、修剪", () => {
 
   it("剪到播放線：頭、尾", () => {
     split(10_000, 20_000);
+    at = 13_000;
+    T.trimToPlayhead("before");
+    expect(rows()[0]).toBe("0-10000@0 13000-20000@10000 20000-60000@17000");
+    at = 12_000;
+    T.trimToPlayhead("after");
+    expect(rows()[0]).toBe("0-10000@0 13000-15000@10000 20000-60000@12000");
+  });
+
+  it("剪到播放線：關著自動接合也補上，拉邊緣才留空白", () => {
+    split(10_000, 20_000);
+    T.toggleAutoJoin();
     at = 13_000;
     T.trimToPlayhead("before");
     expect(rows()[0]).toBe("0-10000@0 13000-20000@10000 20000-60000@17000");
@@ -464,7 +475,7 @@ describe("塗顏色分章節", () => {
     T.splitAtPlayhead();
     sel().setClips(ids().slice(0, 2));
     T.paintSelected(3);
-    T.setSection(M, T.sectionsOf(M)[0].id, { title: "自介" });
+    T.setSection(M, [T.sectionsOf(M)[0].id], { title: "自介" });
     expect(list()).toEqual([[0, 20_000, "自介"]]);
     T.cutRanges(M, [{ startMs: 5000, endMs: 8000 }]);
     T.selectSection(M, T.sectionsOf(M)[0].id);
@@ -472,6 +483,18 @@ describe("塗顏色分章節", () => {
     T.restoreRange(M, { startMs: 5000, endMs: 8000 });
     T.selectSection(M, T.sectionsOf(M)[0].id);
     expect(sel().range).toEqual({ startMs: 0, endMs: 20_000 });
+  });
+
+  it("選不相連的幾段一起塗：取名的時候一起改", () => {
+    for (const x of [10_000, 20_000, 30_000]) {
+      at = x;
+      T.splitAtPlayhead();
+    }
+    sel().setClips([ids()[0], ids()[2]]);
+    T.paintSelected(3);
+    const { naming, mates } = sel();
+    T.setSection(M, [naming!, ...mates], { title: "閒聊" });
+    expect(list()).toEqual([[0, 10_000, "閒聊"], [20_000, 30_000, "閒聊"]]);
   });
 
   it("拿掉顏色；選的是配樂就講一聲", () => {

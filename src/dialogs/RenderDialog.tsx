@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:54（台北時間）
+// 最後更新：2026-12-28 13:26（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：手動調過增益時講清楚為什麼沒到目標
+// 修改摘要：手動增益時直接寫會輸出多大聲；播放中按警示的時間也會接著播
 import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, FileMusic, FolderOpen, Play, Scissors } from "lucide-react";
 import { api, errMessage, type RenderDone, type RenderProgress } from "../api";
@@ -9,7 +9,7 @@ import { Button, Field, FormGrid, Input, Modal, Select } from "../ui/index";
 import { pickSaveFile, toast, uiPrompt } from "../ui";
 import { useT } from "../i18n";
 import { withUndoToast } from "../commands/undoToast";
-import { pause, seekSrc } from "../engine/player";
+import { pause, seekSrc, togglePlayback } from "../engine/player";
 import { buildRenderPlan, defaultOutPath, runRender, withSuffix, type RenderFormat } from "../pipeline/render";
 import { FORMATS, RENDER_FORMATS } from "../analysis/formats";
 import { renderStems, stemsOf, type StemProgress } from "../pipeline/stems";
@@ -27,8 +27,11 @@ import { hasBlocker, preflight } from "../analysis/preflight";
 import { qcFor } from "../pipeline/audioQc";
 import { alreadyRepaired, repairsForQc, type RepairPlan } from "../analysis/fx/repairs";
 import type { AudioEffect } from "../analysis/effects";
+import { usePlayback } from "../store/playback";
 import { useProject } from "../store/project";
 import { useSettings } from "../store/settings";
+import { useSound } from "../store/sound";
+import { outlook } from "../sound/spec";
 import { checkCompliance, explainMiss } from "../analysis/loudness/compliance";
 import { formatMs } from "../time";
 import { useDerived } from "../tracks/current";
@@ -115,7 +118,9 @@ export default function RenderDialog({
   const findings = useMemo(() => preflight({ srcMs: d.srcMs, outMs: d.outMs, loudMusic: loudMusic(d.tl, mediaId), qc: qc?.summary, qcAt: qc?.at }), [d, mediaId, qc]);
   const blocked = hasBlocker(findings);
   // 聲音體檢的一鍵修：削波 → 去削波效果、DC → 整檔 DC 修正（輸出時才套，可 undo）
-  const manual = useEdits((s) => s.sounds[mediaId]?.gainDb != null);
+  const gainDb = useEdits((s) => s.sounds[mediaId]?.gainDb ?? null);
+  const manual = gainDb !== null;
+  const { lufs } = outlook(gainDb, useSound((s) => s.fits[mediaId]), target);
   const storedEffects = useEdits((s) => s.effects[mediaId] ?? NO_EFFECTS);
   const repairPlans = useMemo(() => (qc ? repairsForQc(qc.findings, media?.probe?.duration_ms ?? 0) : []), [qc, media]);
   const repairFor = (id: string): RepairPlan | undefined => repairPlans.find((p) => (id === "qc-clipping" ? p.kind === "clipping" : id === "qc-dc" ? p.kind === "dc_offset" : false));
@@ -238,8 +243,10 @@ export default function RenderDialog({
                       title={t("去聽")}
                       className="mono ml-2 inline-flex items-center gap-1 text-[11px] tabular-nums text-fg/60 hover:text-fg"
                       onClick={() => {
-                        seekSrc(Math.max(0, f.atMs! - 500));
+                        seekSrc(Math.max(0, f.atMs! - 1500));
                         onClose();
+                        // 本來就在播的話，跳過去會自己接著播
+                        if (!usePlayback.getState().playing) togglePlayback();
                       }}
                     >
                       <Play size={12} aria-hidden />
@@ -322,12 +329,17 @@ export default function RenderDialog({
             </Select>
           </Field>
           <Field label={t("目標響度")}>
-            <Select value={String(target)} onChange={(e) => setTarget(Number(e.target.value))} disabled={busy}>
-              {LOUDNESS_TARGETS.map((x) => (
-                <option key={x.value} value={x.value}>
-                  {t(x.label)}
-                </option>
-              ))}
+            {/* 增益是手動的就照它輸出，選目標沒有用 */}
+            <Select value={manual ? "" : String(target)} onChange={(e) => setTarget(Number(e.target.value))} disabled={busy || manual}>
+              {manual ? (
+                <option value="">{Number.isFinite(lufs) ? `${t("手動增益")}　${lufs.toFixed(1).replace("-", "−")}` : t("手動增益")}</option>
+              ) : (
+                LOUDNESS_TARGETS.map((x) => (
+                  <option key={x.value} value={x.value}>
+                    {t(x.label)}
+                  </option>
+                ))
+              )}
             </Select>
           </Field>
         </FormGrid>

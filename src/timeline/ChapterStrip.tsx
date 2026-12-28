@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 06:24（台北時間）
+// 最後更新：2026-12-28 13:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：時間軸上的章節名條
+// 修改摘要：一次塗好幾段時，名字和顏色一起改
 // 章節的名條：在字幕下面、片段上面。滑鼠指著看名字與剪完的長度，點一下改名換色，拉兩端改邊界。
 import { useEffect, useMemo, useRef } from "react";
 import { SquareDashed } from "lucide-react";
@@ -29,6 +29,7 @@ export default function ChapterStrip({ mediaId, d, sections, parts, top }: { med
   const viewStartMs = useTimeline((s) => s.viewStartMs);
   const width = useTimeline((s) => s.viewWidth);
   const naming = useTimeline((s) => s.naming);
+  const mates = useTimeline((s) => s.mates);
   const setNaming = useTimeline((s) => s.setNaming);
   const stop = useRef<(() => void) | null>(null);
   useEffect(() => () => stop.current?.(), []);
@@ -105,8 +106,8 @@ export default function ChapterStrip({ mediaId, d, sections, parts, top }: { med
           left={Math.min(Math.max(4, xOf(anchor.startMs)), Math.max(4, width - TAG_PANEL_W - 4))}
           top={STRIP_H + 2}
           removeLabel={t("拿掉章節顏色")}
-          onTitle={(title) => setSection(mediaId, open.s.id, { title })}
-          onColor={(color) => setSection(mediaId, open.s.id, { color })}
+          onTitle={(title) => setSection(mediaId, [open.s.id, ...mates], { title })}
+          onColor={(color) => setSection(mediaId, [open.s.id, ...mates], { color })}
           onRemove={() => removeSection(mediaId, open.s.id)}
           onClose={() => setNaming(null)}
         >

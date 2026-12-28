@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 13:12（台北時間）
+// 最後更新：2026-12-28 13:28（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：微調用的：拿掉一段並接上、記下手動調過
+// 修改摘要：合併：微調用的操作、剪到播放線一定補上
 // 時間軸能做的事，一律是「舊的進、新的出」：不碰 store、不改原本的物件，沒有變化就回同一個物件。
 // 鎖住的軌道在這一層就動不了，介面只負責講原因。
 import type { CutRange } from "../analysis/cuts";
@@ -407,17 +407,17 @@ export type Side = "head" | "tail";
 const ripples = (tl: Timeline, t: Track) => tl.autoJoin && t.kind === "main";
 
 /**
- * 邊緣最多能拉多遠（來源時間的增減，負 = 往前）。push：修了後面要不要跟著補，不給就看主軌自動接合。
+ * 邊緣最多能拉多遠（來源時間的增減，負 = 往前）。join：關著自動接合也當作會補上。
  * 來源沒有了、碰到隔壁、只剩最短長度都會停；同一份錄音的隔壁不會被唸兩次。
  */
-export function trimLimits(tl: Timeline, id: string, side: Side, durationMs: number, push?: boolean): [number, number] {
+export function trimLimits(tl: Timeline, id: string, side: Side, durationMs: number, join = false): [number, number] {
   const f = findClip(tl, id);
   if (!f) return [0, 0];
   const { clip: c, track: t, index: i } = f;
   const before = t.clips[i - 1];
   const after = t.clips[i + 1];
   const room = lenOf(c) - MIN_CLIP_MS;
-  const free = !(push ?? ripples(tl, t));
+  const free = !join && !ripples(tl, t);
   // 自由擺放而且跟隔壁重疊時，不能縮到整段都在隔壁裡面
   const inner = free ? (side === "head" ? (after ? after.startMs - c.startMs : room) : before ? endOf(c) - endOf(before) : room) : room;
   if (side === "head") {
@@ -432,13 +432,13 @@ export function trimLimits(tl: Timeline, id: string, side: Side, durationMs: num
   return [Math.min(0, -Math.min(room, inner)), Math.max(0, hi)];
 }
 
-/** 拉邊緣。delta 是來源時間的增減；主軌自動接合（或 join）時後面跟著移，其他情況另一側不動。 */
-export function trim(tl: Timeline, id: string, side: Side, delta: number, durationMs: number, join?: boolean): Timeline {
+/** 拉邊緣。delta 是來源時間的增減；主軌自動接合時後面跟著移，其他情況另一側不動。join：關著自動接合也要補上。 */
+export function trim(tl: Timeline, id: string, side: Side, delta: number, durationMs: number, join = false): Timeline {
   const [lo, hi] = trimLimits(tl, id, side, durationMs, join);
   const d = Math.round(Math.min(hi, Math.max(lo, delta)));
   const f = findClip(tl, id);
   if (!d || !f || f.track.locked) return tl;
-  const push = join ?? ripples(tl, f.track);
+  const push = join || ripples(tl, f.track);
   const next = mapTracks(tl, (t) => {
     if (t.id !== f.track.id) return t.clips;
     return t.clips.map((c, i) => {

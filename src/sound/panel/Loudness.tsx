@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 08:01（台北時間）
+// 最後更新：2026-12-28 12:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：沒調過聲音的節目，播放也跟輸出一樣大聲；響度固定在面板最下面
+// 修改摘要：增益拉桿拉得比較準，數字馬上跟著動
 import { useRef } from "react";
 import { LOUDNESS_TARGETS } from "../../analysis/exportPresets";
 import { SILENCE_LUFS } from "../../analysis/meter";
@@ -11,7 +11,7 @@ import { useProject } from "../../store/project";
 import { useSound } from "../../store/sound";
 import { Select, Slider, Spinner, Switch } from "../../ui/index";
 import { targetOf } from "../live";
-import { LIMITS, START } from "../spec";
+import { LIMITS, outlook, START } from "../spec";
 import { regrab, tune } from "../tune";
 import { NumberBox, signed, useFrame } from "./controls";
 
@@ -19,6 +19,8 @@ import { NumberBox, signed, useFrame } from "./controls";
 const [BELOW, ABOVE] = [24, 6];
 /** 整體差多少以內算達標：平時聽不出 1 LU 的差別。 */
 const CLOSE = 1;
+/** 增益拉桿的範圍。比能打的數字窄，一格一格才拉得準。 */
+const DRAG = [-6, 24];
 
 /** 整集多大聲、現在多大聲，跟目標差多少。 */
 export default function Loudness({ mediaId }: { mediaId: string }) {
@@ -48,9 +50,9 @@ export default function Loudness({ mediaId }: { mediaId: string }) {
     if (text.current) text.current.textContent = r && r.shortTerm > SILENCE_LUFS ? signed(r.shortTerm, 1) : "—";
   });
 
-  const known = fit && fit.lufs > SILENCE_LUFS;
-  const off = known ? fit.lufs - target : 0;
-  const gain = spec.gainDb ?? fit?.gain_db ?? 0;
+  const { gain, lufs } = outlook(spec.gainDb, fit, target);
+  const known = lufs > SILENCE_LUFS;
+  const off = known ? lufs - target : 0;
   const auto = spec.gainDb === null;
   const setGain = (gainDb: number | null) => tune("增益", (s) => ({ ...s, gainDb }));
 
@@ -64,7 +66,7 @@ export default function Loudness({ mediaId }: { mediaId: string }) {
           </div>
           <div className="flex items-baseline gap-1">
             <span data-testid="sound-overall" className={`mono text-[28px] font-semibold leading-8 tabular-nums ${!known ? "text-fg/30" : Math.abs(off) <= CLOSE ? "text-success" : off < 0 ? "text-warning" : "text-danger"}`}>
-              {known ? signed(fit.lufs, 1) : "—"}
+              {known ? signed(lufs, 1) : "—"}
             </span>
             <span className="text-[11px] text-fg/45">LUFS</span>
           </div>
@@ -107,7 +109,7 @@ export default function Loudness({ mediaId }: { mediaId: string }) {
           {t("自動")}
         </button>
         <span className="flex [&>span]:w-full" onPointerDownCapture={regrab}>
-          <Slider label={t("增益")} value={gain} min={LIMITS.gain[0]} max={LIMITS.gain[1]} step={LIMITS.gain[2]} onChange={setGain} className="w-full" />
+          <Slider label={t("增益")} value={gain} min={DRAG[0]} max={DRAG[1]} step={LIMITS.gain[2]} onChange={setGain} className="w-full" />
         </span>
         <NumberBox label={t("增益")} value={gain} range={LIMITS.gain} digits={1} unit="dB" onChange={setGain} />
       </div>

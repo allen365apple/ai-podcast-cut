@@ -1,8 +1,9 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-28 13:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：測試改用多軌時間軸
+// 修改摘要：加：符合畫面再按一次回到剛才的大小
 import { describe, expect, it } from "vitest";
-import { clampZoom, MAX_PX_PER_SEC, nextZoom, useTimeline } from "./timeline";
+import { usePlayback } from "./playback";
+import { clampZoom, MAX_PX_PER_SEC, nextZoom, pxPerSecOf, useTimeline } from "./timeline";
 
 describe("timeline zoom", () => {
   it("clampZoom 夾在 [fit, MAX]", () => {
@@ -15,6 +16,39 @@ describe("timeline zoom", () => {
     expect(nextZoom(2.5, 2, 0.8)).toBeNull();
     expect(nextZoom(null, 2, 0.8)).toBeNull();
     expect(nextZoom(400, 2, 2)).toBe(MAX_PX_PER_SEC);
+  });
+  it("放大時播放線不會卡在邊上，看得到它前面的東西；游標縮放照游標的位置", () => {
+    const x = () => ((usePlayback.getState().outMs - useTimeline.getState().viewStartMs) / 1000) * pxPerSecOf(useTimeline.getState());
+    const reset = (outMs: number) => {
+      usePlayback.setState({ outMs });
+      useTimeline.setState({ viewWidth: 1000, durMs: 1_000_000, fitPxPerSec: 1, pxPerSec: null, viewStartMs: 0 });
+    };
+    reset(10_000);
+    useTimeline.getState().zoomBy(50);
+    expect(x()).toBeCloseTo(250);
+    reset(990_000);
+    useTimeline.getState().zoomBy(50);
+    expect(x()).toBeCloseTo(750);
+    reset(400_000);
+    useTimeline.getState().zoomBy(50);
+    expect(x()).toBeCloseTo(400);
+    reset(10_000);
+    useTimeline.getState().zoomBy(50, 10);
+    expect(x()).toBeCloseTo(10);
+  });
+  it("符合畫面再按一次回到剛才的大小，沒放大過就看半分鐘", () => {
+    usePlayback.setState({ outMs: 400_000 });
+    useTimeline.setState({ viewWidth: 1000, durMs: 1_000_000, fitPxPerSec: 1, pxPerSec: null, zoomed: null, viewStartMs: 0 });
+    const go = () => {
+      useTimeline.getState().toggleFit();
+      return useTimeline.getState().pxPerSec;
+    };
+    expect(go()).toBeCloseTo(1000 / 30);
+    expect(go()).toBeNull();
+    useTimeline.getState().setPxPerSec(80);
+    expect(go()).toBeNull();
+    expect(go()).toBeCloseTo(80);
+    expect(useTimeline.getState().viewStartMs).toBeGreaterThan(390_000);
   });
   it("setRange 正規化並丟掉過短的選取", () => {
     const st = useTimeline.getState();

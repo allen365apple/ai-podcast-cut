@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:54（台北時間）
+// 最後更新：2026-12-28 12:58（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：說明改指向聲音面板
+// 修改摘要：音量落差改用 dB 說
 // 輸出前的檢查：按下輸出之前就看得出來的問題。只講看得到的事實，除了整集是空的以外都不擋。
 import type { QcSummary } from "./audioQc";
 
@@ -80,7 +80,7 @@ export function preflight(ctx: PreflightContext): PreflightFinding[] {
       out.push({
         id: "qc-jump",
         severity: "warning",
-        title: `${qc.levelJumps} 處音量突然變化（最大 ${Math.abs(qc.maxJumpLu).toFixed(1)} LU）`,
+        title: `${qc.levelJumps} 處音量突然變化（最多差 ${Math.round(Math.abs(qc.maxJumpLu))} dB）`,
         detail: "麥克風被撞到、有人換了位置，或某一段被單獨調過。輸出的響度正規化是整集一個增益，救不了段落之間的落差。",
         action: "listen",
         atMs: ctx.qcAt?.levelJump,

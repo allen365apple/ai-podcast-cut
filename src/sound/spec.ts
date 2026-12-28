@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:54（台北時間）
+// 最後更新：2026-12-28 12:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：聲音面板
+// 修改摘要：動增益時先推算整集響度
 // 聲音面板的設定：降噪、壓縮器、EQ、總音量。運算在 src-tauri/sound-dsp，這裡只決定數字。
 
 export interface Band {
@@ -106,6 +106,26 @@ export const PARAM_LEN = 21;
 
 type Loose = { [k: string]: unknown };
 const obj = (v: unknown): Loose => (v && typeof v === "object" && !Array.isArray(v) ? (v as Loose) : {});
+
+interface Fitted {
+  gain_db: number;
+  lufs: number;
+  /** 量的時候的目標。 */
+  target: number;
+  /** 量的時候增益是不是自動。 */
+  auto: boolean;
+}
+
+/**
+ * 現在的增益、整集會多大聲。重量一次要一兩秒，動增益或換目標時先照上次量到的推算，
+ * 拉桿一動數字就跟著動。gainDb 是 null 代表自動開到目標。
+ */
+export function outlook(gainDb: number | null, last: Fitted | undefined, target: number): { gain: number; lufs: number } {
+  if (!last || !Number.isFinite(last.lufs)) return { gain: gainDb ?? last?.gain_db ?? 0, lufs: -Infinity };
+  if (gainDb !== null) return { gain: gainDb, lufs: last.lufs + gainDb - last.gain_db };
+  if (last.auto && last.target === target) return { gain: last.gain_db, lufs: last.lufs };
+  return { gain: clamp(last.gain_db + target - last.lufs, LIMITS.gain), lufs: target };
+}
 
 /** 專案檔裡的設定：缺的補預設、離譜的夾回範圍。 */
 export function readSound(v: unknown): SoundSpec | null {
