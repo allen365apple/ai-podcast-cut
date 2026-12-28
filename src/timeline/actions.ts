@@ -72,10 +72,11 @@ export function restoreRange(mediaId: string, range: CutRange, { words = false, 
   const joined = cuts.filter((c) => c.join && hits(c));
   // 接順的時候多剪的，跟著原本要剪的那段一起回來
   const extra = joined
-    .filter((c) => hits(baseOf(c)))
+    // 手動調過的：只放回幾個字時，要放多少 wordRestore 已經算好了
+    .filter((c) => hits(baseOf(c)) && !(words && c.join?.hand))
     .flatMap((c) => {
       const b = baseOf(c);
-      // 手動調過的：只放回其中幾個字，另一頭調好的不要動
+      // 只放回其中一截，另一頭手動調好的不要動
       const head = !c.join?.hand || r.startMs <= b.startMs + 1;
       const tail = !c.join?.hand || r.endMs >= b.endMs - 1;
       return [
@@ -514,12 +515,13 @@ export function nudgeCut(mediaId: string, run: CutRange, side: "start" | "end", 
   const { cut } = seam;
   const dur = sourceMs(mediaId);
   const words = transcriptOf(mediaId)?.words ?? [];
-  /** 動過的那一刀現在在哪；接不起來、沒有剪掉的字就是 null。whole = 它那一串字的範圍。 */
+  /** 動過的那一刀現在在哪；沒有剪掉的字就是 null，接不起來 seam 是 null。gone = 剪掉的字。 */
   const look = (tl: Timeline) => {
     const d = derive(tl, mediaId, dur, words);
     const now = d.cuts.find((c) => (side === "start" ? c.endMs === cut.endMs : c.startMs === cut.startMs));
-    const whole = now?.wordIds.length ? cutRuns(words, new Set(d.cuts.flatMap((c) => c.wordIds))).find((r) => r.from <= now.wordIds[0] && r.to >= now.wordIds[0]) : undefined;
-    return whole ? { whole, seam: seamOf(d, whole) } : null;
+    const gone = new Set(d.cuts.flatMap((c) => c.wordIds));
+    const whole = now?.wordIds.length ? cutRuns(words, gone).find((r) => r.from <= now.wordIds[0] && r.to >= now.wordIds[0]) : undefined;
+    return whole ? { gone, seam: seamOf(d, whole) } : null;
   };
   const at = Date.now();
   const n = at - nudged.at < NUDGE_RUN_MS && nudged.id === `${mediaId}:${cut.startMs}` && nudged.endMs === cut.endMs ? nudged.n : nudged.n + 1;
@@ -534,7 +536,9 @@ export function nudgeCut(mediaId: string, run: CutRange, side: "start" | "end", 
       let now = look(x);
       if (now && !now.seam) {
         const rest = findClip(x, id)?.clip;
-        if (!rest || lenOf(rest) > LEFTOVER_MS || cutWordIds(words, { startMs: rest.inMs, endMs: rest.outMs }).length) return tl;
+        const { gone } = now;
+        // 剛好剪到一半的字算剪掉了，剩下那半個不用留
+        if (!rest || lenOf(rest) > LEFTOVER_MS || cutWordIds(words, { startMs: rest.inMs, endMs: rest.outMs }).some((w) => !gone.has(w))) return tl;
         x = ops.dropMain(x, id);
         now = look(x);
       }

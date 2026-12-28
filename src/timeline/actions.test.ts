@@ -236,6 +236,19 @@ describe("剪接處的微調", () => {
     }
     expect(info).not.toHaveBeenCalled();
   });
+  it.each([100, 160, 300, 600])("兩刀中間留著的字 %i 毫秒、前後沒有空隙：都併得起來", (len) => {
+    const tight = words.map((w) => (w.id === 7 ? { ...w, endMs: 8000 } : w.id === 8 ? { ...w, endMs: 8000 + len } : w.id === 9 ? { ...w, startMs: 8000 + len } : w));
+    for (const [first, side, dir] of [[7, "end", 1], [9, "start", -1]] as const) {
+      useEdits.setState({ timelines: {} });
+      useTranscript.setState({ byMedia: { [M]: { ...TR, words: tight } } } as never);
+      T.cutWords(M, tight[7]);
+      T.cutWords(M, tight[9]);
+      let steps = 0;
+      while (derivedOf(M).cuts.length > 1 && ++steps < 20) expect(nudge(side, dir, tight[first])).not.toBeNull();
+      expect(derivedOf(M).cuts.map((c) => c.wordIds)).toEqual([[7, 8, 9]]);
+      expect(rows()[0].split(" ")).toHaveLength(2);
+    }
+  });
   it("兩刀中間有一段沒寫出來的聲音：不會順便剪掉，停在那裡講一聲", () => {
     const far = words.map((w) => (w.id > 8 ? { ...w, startMs: w.startMs + 4000, endMs: w.endMs + 4000 } : w));
     useTranscript.setState({ byMedia: { [M]: { ...TR, words: far } } } as never);
@@ -291,6 +304,13 @@ describe("剪接處的微調", () => {
       nudge("start", -1, block);
       T.restoreRange(M, words[11], { words: true });
       expect(derivedOf(M).cuts.map((c) => [c.startMs, c.wordIds])).toEqual([[was.startMs - 50, [7, 8, 9, 10]]]);
+    });
+    it("只放回原本那個字：調的時候多剪的鄰字不跟著回來", () => {
+      cutWord();
+      for (let i = 0; i < 14; i++) nudge("end", 1);
+      expect(derivedOf(M).cuts[0].wordIds).toEqual([7, 8]);
+      T.restoreRange(M, words[7], { words: true });
+      expect(derivedOf(M).cuts.map((c) => c.wordIds)).toEqual([[8]]);
     });
     it("調回原來的位置：跟沒調過一樣", () => {
       cutWord();
