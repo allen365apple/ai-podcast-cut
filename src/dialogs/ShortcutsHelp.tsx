@@ -1,10 +1,10 @@
-// 最後更新：2026-12-25 22:19（台北時間）
+// 最後更新：2026-12-28 14:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：方向鍵說明改成一格 / 一秒
+// 修改摘要：補上軌道選單的整條選取、收掉空白、刪除空的音軌，? 開快捷鍵說明
 import { Keyboard } from "lucide-react";
 import { GROUP_LABEL, commandLabel } from "../commands/menuModel";
 import { commandsWithShortcuts, useCommandTick } from "../commands/registry";
-import { formatShortcut } from "../commands/shortcut";
+import { formatShortcut, keysInText } from "../commands/shortcut";
 import type { CommandGroup } from "../commands/types";
 import { Button, Modal, Hint } from "../ui/index";
 import { useT } from "../i18n";
@@ -18,8 +18,11 @@ const MANUAL_ROWS: [string, string][] = [
   ["← / →", "一格（1/30 秒；Shift：1 秒；Alt：微調 10 ms，Alt+Shift：1 ms）"],
   ["Ctrl+滾輪 / 滾輪", "以游標為中心縮放 / 放大後水平捲動"],
   ["點或拖時間尺", "播放線到那裡；正在播就從那裡接著播"],
-  ["雙擊波形上的色塊", "剪 ↔ 不剪；拖色塊邊緣可調整範圍"],
-  ["雙擊波形空白處", "選取兩刀之間那一段（再按 Delete 剪掉）"],
+  ["拖片段", "換位置、換軌；按住 Alt 是複製一份"],
+  ["拖片段邊緣", "修剪；兩段相連的地方是一起移"],
+  ["拖空白處", "框選；按住 Ctrl 是加進去"],
+  ["Ctrl+點 / Shift+點片段", "加入或移除 / 從上一個點的選到這一段"],
+  ["拖兩條軌中間", "改軌道高度；按兩下還原"],
   ["Shift+點逐字稿的字", "從上一個點的字選到這個字"],
 ];
 
@@ -37,7 +40,7 @@ export default function ShortcutsHelp({ onClose }: { onClose: () => void }) {
   }
   return (
     <Modal open onClose={onClose} title={t("快捷鍵")} icon={Keyboard} size="md" footer={<Button variant="primary" onClick={onClose}>{t("關閉")}</Button>}>
-      <Hint inTitle text={t("找不到功能在哪？按 Ctrl+K 直接搜。")} />
+      <Hint inTitle text={keysInText(t("找不到功能在哪？按 Ctrl+K 直接搜。"))} />
       <table className="w-full text-sm">
         <tbody>
           {GROUP_ORDER.map((g) => {
@@ -64,8 +67,8 @@ export default function ShortcutsHelp({ onClose }: { onClose: () => void }) {
           </tr>
           {MANUAL_ROWS.map(([k, v]) => (
             <tr key={k} className="border-b border-fg/5">
-              <td className="py-1.5 pr-3 mono text-fg/80 whitespace-nowrap">{k}</td>
-              <td className="py-1.5 text-fg/60">{t(v)}</td>
+              <td className="py-1.5 pr-3 mono text-fg/80 whitespace-nowrap">{keysInText(t(k))}</td>
+              <td className="py-1.5 text-fg/60">{keysInText(t(v))}</td>
             </tr>
           ))}
         </tbody>

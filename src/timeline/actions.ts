@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 13:28（台北時間）
+// 最後更新：2026-12-28 14:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：合併：剪接處微調、剪到播放線一定補上、一次塗好幾段一起取名
+// 修改摘要：補上軌道選單的整條選取、收掉空白、刪除空的音軌，? 開快捷鍵說明
 // 在時間軸上做的每一件事：剪、切、修、搬、貼、音量、接點、標記。
 // 直接操作 store，滑鼠、快捷鍵、選單、逐字稿、章節共用。鎖住的軌道動不了時講一聲。
 import { baseOf, coverage, cutWordIds, wordCut, wordRestore, type Cut, type CutRange } from "../analysis/cuts";
@@ -405,6 +405,22 @@ export function removeTrack(id: string): void {
   change("刪除音軌", (tl) => ops.removeTrack(tl, id), false, media ? timelineOf(media).tracks.filter((x) => x.id === id) : []);
 }
 
+export function removeEmptyTracks(): void {
+  change("刪除空的音軌", ops.removeEmptyTracks, false);
+}
+
+export function closeAllGaps(): void {
+  const id = active();
+  change("收掉空白", ops.closeAllGaps, true, id ? [timelineOf(id).tracks[0]] : []);
+}
+
+export function selectTrack(track: string): void {
+  const id = active();
+  const x = id ? timelineOf(id).tracks.find((r) => r.id === track) : undefined;
+  if (x?.locked) return sayLocked();
+  if (x) sel().setClips(x.clips.map((c) => c.id));
+}
+
 export function reorderTrack(id: string, to: number): void {
   change("調整軌道順序", (tl) => ops.reorderTrack(tl, id, to), false);
 }
@@ -414,7 +430,7 @@ export function toggleAutoJoin(): void {
   const id = active();
   if (!id) return;
   const tl = timelineOf(id);
-  const gaps = tl.tracks[0].clips.some((c, i, a) => c.startMs > (i ? endOf(a[i - 1]) : 0));
+  const gaps = ops.hasGaps(tl.tracks[0]);
   change("主軌自動接合", (x) => ops.setAutoJoin(x, !x.autoJoin));
   if (!tl.autoJoin && gaps) toast.info(t("主軌的空白收掉了"));
 }

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 13:28（台北時間）
+// 最後更新：2026-12-28 14:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：合併：微調用的操作、剪到播放線一定補上
+// 修改摘要：補上軌道選單的整條選取、收掉空白、刪除空的音軌，? 開快捷鍵說明
 // 時間軸能做的事，一律是「舊的進、新的出」：不碰 store、不改原本的物件，沒有變化就回同一個物件。
 // 鎖住的軌道在這一層就動不了，介面只負責講原因。
 import type { CutRange } from "../analysis/cuts";
@@ -678,6 +678,22 @@ export function addTrack(tl: Timeline, near?: { id: string; where: "above" | "be
 export function removeTrack(tl: Timeline, id: string): Timeline {
   const i = tl.tracks.findIndex((t) => t.id === id);
   return i <= 0 || tl.tracks[i].locked ? tl : { ...tl, tracks: tl.tracks.filter((t) => t.id !== id) };
+}
+
+/** 上面什麼都沒有的音軌。鎖住的不算。 */
+export const emptyTracks = (tl: Timeline): Track[] => tl.tracks.slice(1).filter((t) => !t.clips.length && !t.locked);
+
+export function removeEmptyTracks(tl: Timeline): Timeline {
+  const gone = emptyTracks(tl);
+  return gone.length ? { ...tl, tracks: tl.tracks.filter((t) => !gone.includes(t)) } : tl;
+}
+
+export const hasGaps = (t: Track): boolean => t.clips.some((c, i, a) => c.startMs > (i ? endOf(a[i - 1]) : 0));
+
+/** 收掉主軌所有空白。自動接合關著也一樣，之後還是關著。 */
+export function closeAllGaps(tl: Timeline): Timeline {
+  if (tl.tracks[0].locked || !hasGaps(tl.tracks[0])) return tl;
+  return { ...setAutoJoin(tl, true), autoJoin: tl.autoJoin };
 }
 
 /** 把軌道移到第 to 個位置。主軌固定在最上面。 */

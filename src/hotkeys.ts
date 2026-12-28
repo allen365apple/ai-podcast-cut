@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-28 14:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：快捷鍵改接新的時間軸動作
+// 修改摘要：補上軌道選單的整條選取、收掉空白、刪除空的音軌，? 開快捷鍵說明
 import { seekBy } from "./engine/player";
 import { allCommands, runCommandObject, useCommands } from "./commands/registry";
 import { chordKey, chordOf, effectiveKey, isPageNav, parseShortcut, typingTarget } from "./commands/shortcut";
@@ -51,7 +51,8 @@ export function installHotkeys(h: HotkeyHandlers): () => void {
     // 瀏覽器預設是「上一頁 / 下一頁」。就算下面讓路（打字中、對話框開著），也不能離開剪到一半的頁面
     if (isPageNav(chord)) e.preventDefault();
     const cmd = map.get(chordKey(chord));
-    if (cmd?.global) {
+    // 「?」也是全域的，但在輸入框裡就是打一個問號
+    if (cmd?.global && !(typingTarget(e) && e.key.length === 1 && !chord.ctrl && !chord.alt)) {
       e.preventDefault();
       void runCommandObject(cmd, "hotkey");
       return;

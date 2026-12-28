@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 13:20（台北時間）
+// 最後更新：2026-12-28 14:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：⇧Z 再按一次回到剛才的大小；放大一次 1.5 倍
+// 修改摘要：補上軌道選單的整條選取、收掉空白、刪除空的音軌，? 開快捷鍵說明
 import {
   ArchiveRestore,
   ArrowLeftToLine,
@@ -396,6 +396,6 @@ export const CORE_COMMANDS: Command[] = [
       else d.open("palette");
     },
   },
-  { id: "help.shortcuts", title: "快捷鍵", group: "help", section: "說明", icon: Keyboard, shortcuts: ["F1"], global: true, enabled: () => OK, run: () => openDialog("shortcuts") },
+  { id: "help.shortcuts", title: "快捷鍵", group: "help", section: "說明", icon: Keyboard, shortcuts: ["F1", "Shift+/"], global: true, enabled: () => OK, run: () => openDialog("shortcuts") },
   { id: "help.about", title: "關於", group: "help", section: "說明", icon: Info, enabled: () => OK, run: () => openDialog("about") },
 ];

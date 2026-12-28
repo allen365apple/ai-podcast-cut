@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 06:07（台北時間）
+// 最後更新：2026-12-28 14:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上剪掉再放回來要一模一樣的測試
+// 修改摘要：補上軌道選單的整條選取、收掉空白、刪除空的音軌，? 開快捷鍵說明
 import { describe, expect, it } from "vitest";
 import { clipAtMs, durationOf, endOf, gapAtMs, lenOf, newTimeline, type Clip, type Timeline } from "./model";
 import * as O from "./ops";
@@ -194,6 +194,24 @@ describe("軌道與自動接合", () => {
     const on = O.setAutoJoin(t, true);
     expect(show(on)).toBe("0-1000@0 2000-3000@1000");
     expect(show(on, 1)).toBe("0-100@1200");
+  });
+  it("收掉主軌所有空白：配樂跟著內容走，自動接合還是關著", () => {
+    const t = tl([c("a", 0, 1000, 500), c("b", 2000, 3000, 4000)], [c("m", 0, 100, 4200)], false);
+    const done = O.closeAllGaps(t);
+    expect(show(done)).toBe("0-1000@0 2000-3000@1000");
+    expect(show(done, 1)).toBe("0-100@1200");
+    expect(done.autoJoin).toBe(false);
+    expect(O.closeAllGaps(done)).toBe(done);
+    const locked = O.setTrack(t, "main", { locked: true });
+    expect(O.closeAllGaps(locked)).toBe(locked);
+  });
+  it("刪掉空的音軌：有東西的、鎖住的、主軌都留著", () => {
+    const a = O.addTrack(tl([], [c("m", 0, 100, 0)], false));
+    const b = O.addTrack(a.tl);
+    const t = O.setTrack(b.tl, b.id, { locked: true });
+    const done = O.removeEmptyTracks(t);
+    expect(done.tracks.map((x) => x.id)).toEqual(["main", "t1", b.id]);
+    expect(O.removeEmptyTracks(done)).toBe(done);
   });
   it("加、刪、排序；主軌永遠在最上面，鎖住的刪不掉", () => {
     const a = O.addTrack(three());

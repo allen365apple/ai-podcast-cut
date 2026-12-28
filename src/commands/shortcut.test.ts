@@ -1,8 +1,8 @@
-// 最後更新：2026-12-25 23:59（台北時間）
+// 最後更新：2026-12-28 14:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上 ⌘[ 與 ⌘] 的測試
+// 修改摘要：補上軌道選單的整條選取、收掉空白、刪除空的音軌，? 開快捷鍵說明
 import { describe, expect, it } from "vitest";
-import { chordKey, chordOf, formatShortcut, isPageNav, parseShortcut, sameChord } from "./shortcut";
+import { chordKey, chordOf, formatShortcut, isPageNav, keysInText, parseShortcut, sameChord } from "./shortcut";
 
 function ev(p: Partial<{ key: string; code: string; isComposing: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }>) {
   return { key: "", code: "", isComposing: false, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...p };
@@ -49,6 +49,10 @@ describe("chordOf", () => {
     // 修飾鍵精確相等：這裡 shift 是 true，所以要註冊兩個寫法才吃得到
     expect(c.key).toBe("=");
     expect(sameChord(c, parseShortcut("Ctrl+Shift+="))).toBe(true);
+  });
+  it("Shift+/ 打出來的 ? 也算 Shift+/，跟單按 / 不同", () => {
+    expect(sameChord(chordOf(ev({ key: "?", code: "Slash", shiftKey: true })), parseShortcut("Shift+/"))).toBe(true);
+    expect(sameChord(chordOf(ev({ key: "/", code: "Slash" })), parseShortcut("Shift+/"))).toBe(false);
   });
   it("Delete 與 Backspace 是不同的 chord（呼叫端各自註冊）", () => {
     expect(chordKey(chordOf(ev({ key: "Delete", code: "Delete" })))).toBe("Delete");
@@ -102,6 +106,11 @@ describe("Mac 鍵盤", () => {
     expect(chordKey(chordOf(ev("÷", "Slash", { altKey: true })))).toBe(chordKey(parseShortcut("Alt+/")));
   });
 
+  it("說明文字裡的鍵也換成 Mac 的", () => {
+    expect(keysInText("Ctrl+點 / Shift+點片段；按住 Alt 是複製", true)).toBe("⌘點 / ⇧點片段；按住 ⌥ 是複製");
+    expect(keysInText("Alt+Shift：1 ms", true)).toBe("⌥⇧：1 ms");
+    expect(keysInText("Ctrl+點", false)).toBe("Ctrl+點");
+  });
   it("顯示成 Mac 的符號", () => {
     expect(formatShortcut("Ctrl+Shift+[", true)).toBe("⇧⌘[");
     expect(formatShortcut("Alt+/", true)).toBe("⌥/");

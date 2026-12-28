@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 14:29（台北時間）
+// 最後更新：2026-12-28 14:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加：自動調整的提示
+// 修改摘要：補上軌道選單的整條選取、收掉空白、刪除空的音軌，? 開快捷鍵說明
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -286,7 +286,6 @@ const en: Catalog = {
   "分析需要 ttls 金鑰；點擊設定": "Analysis needs a ttls key; click to open Settings",
   "分析需要金鑰；點擊設定": "Analysis needs a key; click to open Settings",
   "分軌": "Stems",
-  "剪 ↔ 不剪；拖色塊邊緣可調整範圍": "Cut ↔ keep; drag a region's edge to adjust its range",
   "剪掉": "Cut",
   "剪掉這段（Delete）": "Cut this range (Delete)",
   "原始（尚未剪）": "Original (nothing cut)",
@@ -379,7 +378,6 @@ const en: Catalog = {
   "這一集已經有逐字稿，要換成匯入的這一份嗎？剪輯候選會重新計算。": "This episode already has a transcript. Replace it with the imported one? Edit candidates will be recalculated.",
   "開始分析": "Start analysis",
   "開始分離": "Start separation",
-  "雙擊波形上的色塊": "Double-click a region on the waveform",
   "需要 ttls 金鑰": "ttls key required",
   "需要 ttls 金鑰（設定 → 伺服器）": "Needs a ttls key (Settings → Server)",
   "需要安裝並登入 Claude Code CLI": "Requires the Claude Code CLI, installed and signed in",
@@ -1832,8 +1830,6 @@ const en: Catalog = {
   "一格（1/30 秒；Shift：1 秒；Alt：微調 10 ms，Alt+Shift：1 ms）": "One frame (1/30 s; Shift: 1 s; Alt: nudge 10 ms, Alt+Shift: 1 ms)",
   "點或拖時間尺": "Click or drag the ruler",
   "播放線到那裡；正在播就從那裡接著播": "Moves the playhead there; playback continues from that point",
-  "雙擊波形空白處": "Double-click an empty part of the waveform",
-  "選取兩刀之間那一段（再按 Delete 剪掉）": "Select the segment between two blades (then Delete removes it)",
   "已接續上次的剪輯": "Picked up where you left off",
   "剪掉了播放線前面那一段": "Removed the part before the playhead",
   "剪掉了播放線後面那一段": "Removed the part after the playhead",
@@ -2196,6 +2192,20 @@ const en: Catalog = {
   "刪掉、搬走片段之後，後面自動補上": "After you delete or move a clip, the rest closes up automatically",
   "手動增益": "Manual gain",
   "聲音換成自動的設定了": "Sound switched to the automatic settings",
+  "拖片段": "Drag a clip",
+  "換位置、換軌；按住 Alt 是複製一份": "Move it or change tracks; hold Alt to copy",
+  "拖片段邊緣": "Drag a clip's edge",
+  "修剪；兩段相連的地方是一起移": "Trim; where two clips meet, both move together",
+  "拖空白處": "Drag an empty area",
+  "框選；按住 Ctrl 是加進去": "Box select; hold Ctrl to add",
+  "Ctrl+點 / Shift+點片段": "Ctrl+click / Shift+click a clip",
+  "加入或移除 / 從上一個點的選到這一段": "Add or remove / select from the last clicked clip to this one",
+  "拖兩條軌中間": "Drag between two tracks",
+  "改軌道高度；按兩下還原": "Change track height; double-click to reset",
+  "按兩下還原": "Double-click to reset",
+  "選取整條軌": "Select whole track",
+  "刪除空的音軌": "Delete empty tracks",
+  "刪除空的音軌（{n}）": "Delete empty tracks ({n})",
 };
 
 

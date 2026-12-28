@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 13:20（台北時間）
+// 最後更新：2026-12-28 14:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：⇧Z 在全長和剛才的大小之間切換；放大一次 1.5 倍
+// 修改摘要：補上軌道選單的整條選取、收掉空白、刪除空的音軌，? 開快捷鍵說明
 import { create } from "zustand";
 import type { CutRange } from "../analysis/cuts";
 import { derivedOf, timelineOf } from "../tracks/current";
@@ -63,7 +63,8 @@ interface TimelineStore extends Selection {
   mates: readonly string[];
   setNaming: (section: string | null, mates?: readonly string[]) => void;
   setViewTop: (px: number) => void;
-  setRowH: (track: string, px: number) => void;
+  /** px 給 null 就回到預設高度。 */
+  setRowH: (track: string, px: number | null) => void;
   toggleSnap: () => void;
   toggleSkim: () => void;
   toggleLoudness: () => void;
@@ -171,7 +172,7 @@ export const useTimeline = create<TimelineStore>((set, get) => ({
     set((s) => {
       // 軌道的編號每個專案都不一樣，只留最近拉過的
       const { [track]: _old, ...rest } = s.rowH;
-      const rowH = Object.fromEntries([...Object.entries(rest).slice(-40), [track, Math.round(px)]]);
+      const rowH = px === null ? rest : Object.fromEntries([...Object.entries(rest).slice(-40), [track, Math.round(px)]]);
       save("aicut:rowH", JSON.stringify(rowH));
       return { rowH };
     }),

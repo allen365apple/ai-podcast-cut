@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 14:38（台北時間）
+// 最後更新：2026-12-28 14:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拉音量時波形跟著變高變矮；兩條軌中間的分隔線可以拉高度
+// 修改摘要：補上軌道選單的整條選取、收掉空白、刪除空的音軌，? 開快捷鍵說明
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { CutRange } from "../analysis/cuts";
 import type { AudioEffect } from "../analysis/effects";
@@ -378,6 +378,11 @@ export default function Timeline(props: TimelineProps) {
     );
   };
 
+  /** 按兩下分隔線：上下兩條都回到預設高度。 */
+  const dividerReset = (i: number) => {
+    for (const r of rows.slice(i, i + 2)) useTimeline.getState().setRowH(r.id, null);
+  };
+
   /** 點片段 = 選取，按住拖曳 = 換位置、換軌。 */
   const clipDrag = (e: ReactPointerEvent, h: Hit & { clip: Clip }) => {
     const s = useTimeline.getState();
@@ -542,6 +547,8 @@ export default function Timeline(props: TimelineProps) {
 
   const onDoubleClick = (e: ReactMouseEvent) => {
     const p = at(e);
+    const line = inRows(p.y) ? dividerAt(rows, p.rowY) : null;
+    if (line !== null) return dividerReset(line);
     if (p.y < RULER_H || p.y >= stripTop || !props.transcript) return;
     const q = sentenceAt(props.transcript.sentences, toSrc(d, p.out));
     if (q) useTimeline.getState().setWords({ startMs: q.startMs, endMs: q.endMs });
@@ -574,7 +581,7 @@ export default function Timeline(props: TimelineProps) {
   return (
     <div className="relative h-full overflow-hidden px-2 py-2" style={{ height }}>
       <div className="flex h-full w-full">
-        <TrackHeaders tl={shown} rows={rows} height={stageH} top={top} onDivider={dividerDrag} />
+        <TrackHeaders tl={shown} rows={rows} height={stageH} top={top} onDivider={dividerDrag} onDividerReset={dividerReset} />
         <div ref={stageRef} className="relative h-full min-w-0 flex-1 touch-none select-none overflow-hidden">
           <canvas
             ref={canvasRef}

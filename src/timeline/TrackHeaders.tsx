@@ -1,12 +1,13 @@
-// 最後更新：2026-12-28 14:38（台北時間）
+// 最後更新：2026-12-28 14:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拉音量時波形跟著變高變矮；兩條軌中間的分隔線可以拉高度
+// 修改摘要：補上軌道選單的整條選取、收掉空白、刪除空的音軌，? 開快捷鍵說明
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { ArrowDown, ArrowUp, Captions, Ellipsis, Lock, LockOpen, Palette, Pencil, Plus, Trash2, TrendingDown, Volume2, VolumeX, type LucideIcon } from "lucide-react";
+import { ArrowDown, ArrowUp, Captions, Ellipsis, FoldHorizontal, Lock, LockOpen, Palette, Pencil, Plus, SquareDashed, Trash2, TrendingDown, Volume2, VolumeX, type LucideIcon } from "lucide-react";
 import { useT } from "../i18n";
 import { useTimeline } from "../store/timeline";
 import type { Timeline, Track } from "../tracks/model";
 import { trackName } from "../tracks/names";
+import { emptyTracks, hasGaps } from "../tracks/ops";
 import { uiConfirm } from "../ui";
 import { Icon, IconButton, Slider } from "../ui/index";
 import * as T from "./actions";
@@ -19,7 +20,7 @@ const TWO_LINES = 52;
 const GAIN = { min: -30, max: 12 };
 
 /** 時間軸左邊：每條軌的名字、靜音、閃避、鎖定與音量。拖名字換順序，拉分隔線改高度。 */
-export default function TrackHeaders({ tl, rows, height, top, onDivider }: { tl: Timeline; rows: readonly Row[]; height: number; top: number; onDivider: (e: ReactPointerEvent, i: number) => void }) {
+export default function TrackHeaders({ tl, rows, height, top, onDivider, onDividerReset }: { tl: Timeline; rows: readonly Row[]; height: number; top: number; onDivider: (e: ReactPointerEvent, i: number) => void; onDividerReset: (i: number) => void }) {
   const t = useT();
   const viewTop = useTimeline((s) => s.viewTop);
   const box = useRef<HTMLDivElement>(null);
@@ -54,8 +55,11 @@ export default function TrackHeaders({ tl, rows, height, top, onDivider }: { tl:
     const i = tl.tracks.findIndex((x) => x.id === id);
     const x = tl.tracks[i];
     if (!x) return [];
+    const empty = emptyTracks(tl).length;
     return [
       { label: t("重新命名"), icon: Pencil, onClick: () => setRenaming(id) },
+      { label: t("選取整條軌"), icon: SquareDashed, disabled: !x.clips.length, onClick: () => T.selectTrack(id) },
+      ...(i ? [] : [{ label: t("收掉空白"), icon: FoldHorizontal, disabled: !hasGaps(x), onClick: T.closeAllGaps } as MenuItem]),
       { separator: true },
       ...(i ? [{ label: t("上面加一條軌"), icon: Plus, onClick: () => T.addTrack({ id, where: "above" }) } as MenuItem] : []),
       { label: t("下面加一條軌"), icon: Plus, onClick: () => T.addTrack({ id, where: "below" }) },
@@ -68,6 +72,7 @@ export default function TrackHeaders({ tl, rows, height, top, onDivider }: { tl:
             { label: t("刪除音軌"), icon: Trash2, danger: true, onClick: () => void remove(x) },
           ] as MenuItem[])
         : []),
+      ...(empty ? [...(i ? [] : [{ separator: true } as MenuItem]), { label: t("刪除空的音軌（{n}）", { n: empty }), icon: Trash2, onClick: T.removeEmptyTracks } as MenuItem] : []),
     ];
   };
 
@@ -92,6 +97,7 @@ export default function TrackHeaders({ tl, rows, height, top, onDivider }: { tl:
             onMenu={(px, py) => setMenu({ id: x.id, x: px, y: py })}
             onGrab={(e) => reorder(e, x.id)}
             onDivider={i < tl.tracks.length - 1 ? (e) => onDivider(e, i) : undefined}
+            onDividerReset={() => onDividerReset(i)}
           />
         ))}
         {line && <div className="pointer-events-none absolute inset-x-0 z-10 h-0.5 bg-accent" style={{ top: (move.to > tl.tracks.findIndex((x) => x.id === move.id) ? line.top + line.h : line.top) - 1 }} />}
@@ -123,6 +129,7 @@ function Head({
   onMenu,
   onGrab,
   onDivider,
+  onDividerReset,
 }: {
   track: Track;
   row: Row | undefined;
@@ -136,6 +143,7 @@ function Head({
   onGrab: (e: ReactPointerEvent) => void;
   /** 下面還有軌道才有分隔線可以拉。 */
   onDivider?: (e: ReactPointerEvent) => void;
+  onDividerReset: () => void;
 }) {
   const t = useT();
   /** 一次拖曳一個編號，整次只算一筆復原。 */
@@ -205,7 +213,7 @@ function Head({
           </span>
         </div>
       )}
-      {onDivider && <div title={t("拉動改變高度")} onPointerDown={onDivider} data-divider={x.id} className="absolute inset-x-0 z-[1] cursor-row-resize hover:bg-accent/50 active:bg-accent" style={{ bottom: -DIVIDER_PX, height: DIVIDER_PX * 2 }} />}
+      {onDivider && <div title={`${t("拉動改變高度")}\n${t("按兩下還原")}`} onPointerDown={onDivider} onDoubleClick={onDividerReset} data-divider={x.id} className="absolute inset-x-0 z-[1] cursor-row-resize hover:bg-accent/50 active:bg-accent" style={{ bottom: -DIVIDER_PX, height: DIVIDER_PX * 2 }} />}
     </div>
   );
 }

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 23:59（台北時間）
+// 最後更新：2026-12-28 14:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：認出瀏覽器的上一頁 / 下一頁鍵
+// 修改摘要：補上軌道選單的整條選取、收掉空白、刪除空的音軌，? 開快捷鍵說明
 /**
  * 快捷鍵的解析 / 比對 / 顯示。純函式，沒有 DOM 相依（KeyboardEvent 只用到幾個欄位）。
  *
@@ -101,6 +101,7 @@ function normalizeKey(k: string): string {
   if (k === "+") return "=";
   if (k === "{") return "["; // Shift 之後的方括號
   if (k === "}") return "]";
+  if (k === "?") return "/";
   if (k.length === 1) return k.toLowerCase();
   const alias = KEY_ALIAS[k.toLowerCase()];
   if (alias) return alias;
@@ -178,3 +179,6 @@ export function formatShortcut(s: string, mac = IS_MAC): string {
   parts.push(k);
   return parts.join("+");
 }
+
+/** 說明文字裡的 Ctrl、Alt、Shift，在 Mac 上換成 ⌘、⌥、⇧。 */
+export const keysInText = (s: string, mac = IS_MAC): string => (mac ? s.replace(/\b(Ctrl|Alt|Shift)\b\+?/g, (_, k: string) => ({ Ctrl: "⌘", Alt: "⌥", Shift: "⇧" })[k]!) : s);
