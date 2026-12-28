@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 22:12（台北時間）
+// 最後更新：2026-12-28 22:58（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：交代 AI 之後：合併的那一刀接回去、復原後名字跟著回來、沒改分段時只換名字
+// 修改摘要：新增 AI 對話窗格的字
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2351,6 +2351,51 @@ const en: Catalog = {
   "例如：第 2、3 段合成一段；最後兩段合成一段；第 5 段再拆成兩段": "e.g. Merge chapters 2 and 3; merge the last two; split chapter 5 in two",
   "例如：分細一點；來賓的名字是……；業配那一段自己一段": "e.g. Use more chapters; the guest’s name is …; keep the sponsor read as its own chapter",
   "分段沒變，名字和重點照你交代的更新了": "Chapters unchanged; names and key points updated as you asked",
+  "AI 對話": "AI chat",
+  "新對話\n清掉這一串，從頭開始": "New chat\nClear this thread and start over",
+  "先開一個錄音，就能跟 AI 聊這一集、請它動手剪。": "Open a recording to chat with the AI about this episode or have it edit for you.",
+  "還沒接上 AI。接上你自己的 Claude、ChatGPT 或 Gemini 就能開始。": "No AI connected yet. Connect your own Claude, ChatGPT or Gemini to start.",
+  "問這一集，或請它動手剪": "Ask about this episode, or have it edit",
+  "它看得到逐字稿和章節。它做的每個修改都能復原。": "It can see the transcript and chapters. Every change it makes can be undone.",
+  "這個錄音還沒有逐字稿，AI 看不到內容；先轉出逐字稿。": "This recording has no transcript yet, so the AI can't see what was said. Transcribe it first.",
+  "回到最新的": "Jump to latest",
+  "排著": "Queued",
+  "不送這一句": "Don't send this one",
+  "可以先打下一句，Enter 排著": "Type your next message; Enter queues it",
+  "先接上 AI": "Connect an AI first",
+  "Enter 送出\nShift+Enter 換行": "Enter to send\nShift+Enter for a new line",
+  "跟 AI 說的話": "Message to the AI",
+  "排在後面送出": "Send after this reply",
+  "送出": "Send",
+  "查了 {n} 次資料": "Looked things up {n} times",
+  "已停止": "Stopped",
+  "{n} 秒": "{n}s",
+  "把這一則做的修改全部復原": "Undo every change made in this reply",
+  "再問一次": "Ask again",
+  "想一下… {n} 秒": "Thinking… {n}s",
+  "換了之後下一句就是跟新的那一個講，前面聊的會交給它": "After switching, your next message goes to the new one; the conversation so far is handed over to it",
+  "ChatGPT、Gemini 的回答是整段出現，不會一個字一個字跑": "ChatGPT and Gemini replies appear all at once, not word by word",
+  "跳到這裡聽": "Jump here",
+  "跟你接的 AI 聊這一集，或請它動手剪": "Chat with your AI about this episode, or have it edit",
+  "AI 沒有照格式回答，再問一次看看": "The AI didn't answer in the expected format. Try asking again.",
+  "（這一次用的工具太多，先停在這裡。要它繼續就再說一聲。）": "(It used too many tools this time and stopped here. Tell it to continue if you want more.)",
+  "AI 那邊出錯了": "Something went wrong on the AI side",
+  "AI 沒有回答，再問一次看看": "The AI didn't answer. Try asking again.",
+  "這一集在講什麼？列出幾個重點": "What is this episode about? List the key points",
+  "哪幾段可以剪短或拿掉？先列給我看，不要動手": "Which parts could be shortened or removed? List them first, don't edit yet",
+  "幫我想五個標題": "Suggest five titles",
+  "把第 2、3 章合成一章": "Merge chapters 2 and 3 into one",
+  "看現在的狀態": "Checked the current state",
+  "讀逐字稿第 {a}–{b} 句": "Read transcript lines {a}–{b}",
+  "找「{q}」：{n} 句": "Searched \"{q}\": {n} lines",
+  "播放頭移到第 {a} 句（{at}）": "Moved the playhead to line {a} ({at})",
+  "剪掉第 {s} 句（少了 {len}）": "Cut lines {s} ({len} shorter)",
+  "放回第 {s} 句（多了 {len}）": "Restored lines {s} ({len} longer)",
+  "剪掉第 {a} 句裡的「{q}」": "Cut \"{q}\" from line {a}",
+  "改了 {n} 段的章節名字": "Renamed {n} chapters",
+  "章節重新分成 {n} 段": "Chapters re-divided into {n}",
+  "在第 {a} 句下標記「{title}」": "Added marker \"{title}\" at line {a}",
+  "復原「{what}」": "Undid \"{what}\"",
 };
 
 

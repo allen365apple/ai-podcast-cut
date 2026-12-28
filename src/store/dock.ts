@@ -1,7 +1,7 @@
-// 最後更新：2026-12-28 21:56（台北時間）
+// 最後更新：2026-12-28 22:58（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：面板在原位放開不算搬、時間軸有高度下限、浮動視窗不被擠扁、停靠預覽改成中性色
-// 版面：媒體、逐字稿、章節、聲音／效果、時間軸五塊各放在哪裡、多寬。個人習慣，存在 localStorage，不進專案檔。
+// 修改摘要：面板多一塊 AI 對話，預設在最右邊
+// 版面：媒體、逐字稿、章節、聲音／效果、時間軸、AI 對話六塊各放在哪裡、多寬。個人習慣，存在 localStorage，不進專案檔。
 //
 // 畫面分成四區加上浮動：最左、最右兩區從上到下佔滿；中間分上排、下排。每一區裡的面板由左到右排。
 // 這個檔案上半部只算位置（純函式，測得到），下半部才是 store。
@@ -9,11 +9,11 @@ import { create } from "zustand";
 import { readPlace } from "./soundPanel";
 
 /** tools = 聲音／效果那一塊。 */
-export type PanelId = "media" | "transcript" | "chapters" | "tools" | "timeline";
+export type PanelId = "media" | "transcript" | "chapters" | "tools" | "timeline" | "ai";
 export type Area = "left" | "top" | "bottom" | "right";
 export type Place = Area | "float";
 
-export const PANELS: readonly PanelId[] = ["media", "transcript", "chapters", "tools", "timeline"];
+export const PANELS: readonly PanelId[] = ["media", "transcript", "chapters", "tools", "timeline", "ai"];
 const AREAS: readonly Area[] = ["left", "top", "bottom", "right"];
 
 export interface Rect {
@@ -45,6 +45,7 @@ export const ALLOWED: Record<PanelId, readonly Place[]> = {
   chapters: ["left", "top", "bottom", "right", "float"],
   tools: ["left", "top", "bottom", "right", "float"],
   timeline: ["top", "bottom", "float"],
+  ai: ["left", "top", "bottom", "right", "float"],
 };
 
 const W_LIMIT: Record<PanelId, [number, number]> = {
@@ -53,6 +54,7 @@ const W_LIMIT: Record<PanelId, [number, number]> = {
   chapters: [240, 760],
   tools: [288, 460],
   timeline: [420, 1800],
+  ai: [300, 760],
 };
 
 /** 時間軸上面那兩列按鈕加上總覽的高度；舊版只記波形那一塊多高，要加上這個才是整個下排。 */
@@ -61,12 +63,12 @@ export const TIMELINE_CHROME = 111;
 /** 時間軸那一塊至少這麼高：波形 210 加上面的按鈕。 */
 export const TIMELINE_MIN = 210 + TIMELINE_CHROME;
 
-/** 跟改版前一樣：上排是媒體、逐字稿、章節，下排是時間軸，聲音在最右邊。 */
+/** 上排是媒體、逐字稿、章節，下排是時間軸，聲音和 AI 對話在最右邊（AI 在最外側）。 */
 export const START: Layout = {
-  areas: { left: [], top: ["media", "transcript", "chapters"], bottom: ["timeline"], right: ["tools"] },
+  areas: { left: [], top: ["media", "transcript", "chapters"], bottom: ["timeline"], right: ["tools", "ai"] },
   floating: [],
   home: {},
-  w: { media: 240, transcript: 520, chapters: 340, tools: 320, timeline: 720 },
+  w: { media: 240, transcript: 520, chapters: 340, tools: 320, timeline: 720, ai: 380 },
   bottomH: 310 + TIMELINE_CHROME,
   box: {
     media: { x: 80, y: 60, w: 300, h: 420 },
@@ -74,6 +76,7 @@ export const START: Layout = {
     chapters: { x: 220, y: 60, w: 340, h: 560 },
     tools: { x: 280, y: 60, w: 320, h: 620 },
     timeline: { x: 120, y: 160, w: 1000, h: 440 },
+    ai: { x: 340, y: 60, w: 400, h: 620 },
   },
 };
 

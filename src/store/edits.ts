@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 19:57（台北時間）
+// 最後更新：2026-12-28 22:58（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：加效果時可以把連續幾次算成一筆復原
+// 修改摘要：放標記可以帶名字
 // 每個錄音的剪輯：軌道與片段、範圍效果（降噪…）、標記。每次修改是一筆可復原的動作。
 import { create } from "zustand";
 import type { AudioEffect } from "../analysis/effects";
@@ -51,7 +51,7 @@ interface EditsStore {
   follow: boolean;
   /** 換掉其中幾份（一筆復原）。內容都沒變就不記，回 false。 */
   commit: (mediaId: string, label: string, next: Partial<Snapshot>, follow?: boolean, merge?: string) => boolean;
-  addMarker: (mediaId: string, ms: number) => string;
+  addMarker: (mediaId: string, ms: number, title?: string) => string;
   updateMarker: (mediaId: string, id: string, patch: Partial<Omit<Marker, "id">>) => void;
   removeMarker: (mediaId: string, id: string) => void;
   /** merge：連續幾次用同一個字串，復原時算一筆（拉拉桿用）。 */
@@ -124,8 +124,8 @@ export const useEdits = create<EditsStore>((set, get) => {
     follow: true,
     commit,
 
-    addMarker: (id, ms) => {
-      const m: Marker = { id: markerId(ms), ms: Math.max(0, Math.round(ms)), title: "" };
+    addMarker: (id, ms, title = "") => {
+      const m: Marker = { id: markerId(ms), ms: Math.max(0, Math.round(ms)), title };
       commit(id, "新增標記", { markers: [...snapshot(id).markers, m].sort(byMs) });
       return m.id;
     },

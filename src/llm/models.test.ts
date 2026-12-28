@@ -1,10 +1,10 @@
-// 最後更新：2026-12-26 01:52（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：選模型與推理強度的測試
+// 最後更新：2026-12-28 22:58（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：新增 aiLabel 的測試
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS } from "../store/settings";
 import type { AiModels } from "../api";
-import { choiceOf, pickModel } from "./models";
+import { aiLabel, choiceOf, pickModel } from "./models";
 
 const live: AiModels = {
   models: [
@@ -37,5 +37,15 @@ describe("選模型", () => {
     expect(saved).toEqual({ gemini_model: "gemini-4-neon-high" });
     const c = choiceOf("antigravity", { ...DEFAULT_SETTINGS, ...saved }, undefined);
     expect([c.model?.id, c.effort]).toEqual(["gemini-4-neon", "high"]);
+  });
+});
+
+describe("現在是哪個 AI 的那一行", () => {
+  it("模型名字已經帶著那一家就不重複", () => {
+    expect(aiLabel("Claude", "Claude Haiku 5.5", "中")).toBe("Claude Haiku 5.5・中");
+    expect(aiLabel("ChatGPT", "GPT-6.1", "高")).toBe("ChatGPT・GPT-6.1・高");
+  });
+  it("沒有模型就只有那一家，也不寫推理強度", () => {
+    expect(aiLabel("Gemini", null, "高")).toBe("Gemini");
   });
 });

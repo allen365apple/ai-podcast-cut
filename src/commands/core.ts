@@ -1,7 +1,7 @@
-// 最後更新：2026-12-28 21:48（台北時間）
+// 最後更新：2026-12-28 22:58（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：媒體、逐字稿、章節、聲音／效果、時間軸五塊都可以拖曳換位置或浮動
-import { ArchiveRestore, ArrowLeftToLine, ArrowRightToLine, AppWindow, PanelTop, Captions, ChevronsLeft, ChevronsRight, Cog, Crop, FileInput, FileMusic, FilePlus, FileText, Flag, FolderOpen, History, Info, Keyboard, Languages, Layers, LayoutPanelTop, ListOrdered, MoveHorizontal, Music, Palette, Play, Redo2, Save, Scissors, Search, Share2, Copy, CopyPlus, ClipboardPaste, ArrowUpToLine, ArrowDownToLine, ListPlus, SkipBack, SkipForward, Slice, SquareDashed, Undo2, Volume2, ScanText, ZoomIn, ZoomOut, AudioLines } from "lucide-react";
+// 修改摘要：新增指令：開關 AI 對話
+import { ArchiveRestore, ArrowLeftToLine, Bot, ArrowRightToLine, AppWindow, PanelTop, Captions, ChevronsLeft, ChevronsRight, Cog, Crop, FileInput, FileMusic, FilePlus, FileText, Flag, FolderOpen, History, Info, Keyboard, Languages, Layers, LayoutPanelTop, ListOrdered, MoveHorizontal, Music, Palette, Play, Redo2, Save, Scissors, Search, Share2, Copy, CopyPlus, ClipboardPaste, ArrowUpToLine, ArrowDownToLine, ListPlus, SkipBack, SkipForward, Slice, SquareDashed, Undo2, Volume2, ScanText, ZoomIn, ZoomOut, AudioLines } from "lucide-react";
 import { LANGUAGES, useLang } from "../i18n";
 import { importTimeline } from "../interchange/import";
 import { playAround, playRange, seek, togglePlayback } from "../engine/player";
@@ -262,6 +262,7 @@ export const CORE_COMMANDS: Command[] = [
       ]
     : []),
   { id: "view.railToggle", title: "章節", group: "view", section: "側欄", icon: ListOrdered, checked: () => useUi.getState().railOpen, enabled: () => OK, run: () => useUi.getState().setRailOpen(!useUi.getState().railOpen) },
+  { id: "view.ai", title: "AI 對話", group: "view", section: "側欄", icon: Bot, keywords: ["ai", "chat", "assistant", "claude", "chatgpt", "gemini"], checked: () => useUi.getState().aiOpen, enabled: () => OK, run: () => useUi.getState().setAiOpen(!useUi.getState().aiOpen) },
   { id: "view.resetLayout", title: "版面回到預設", group: "view", section: "側欄", icon: LayoutPanelTop, keywords: ["layout", "reset", "panel", "dock"], enabled: () => OK, run: () => useDock.getState().reset() },
   ...DENSITIES.map<Command>((d) => ({
     id: `view.density.${d.id}`,

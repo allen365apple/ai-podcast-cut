@@ -1,0 +1,392 @@
+// 最後更新：2026-12-28 22:58（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：新增：AI 對話窗格（訊息、動手的步驟、復原、排隊、停止、選 AI）
+// AI 對話窗格：跟自己接的 AI（Claude、ChatGPT、Gemini、API 金鑰）聊這一集，也能請它動手剪。
+// 預設開在最右邊，跟其他面板一樣可以拖走或浮著。右上角的機器人就是它的開關。
+//
+// 操作：Enter 送出、Shift+Enter 換行；AI 還在回的時候可以按停，也可以先打下一句排著；
+// 回覆一路跟到最下面，往上捲去看前面的就不再自動捲；AI 做的修改列在回覆裡，可以整則復原。
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { createPortal } from "react-dom";
+import { ArrowDown, ArrowUp, Bot, Check, ChevronDown, ChevronRight, Copy, RotateCcw, Scissors, Square, SquarePen, Undo2, X } from "lucide-react";
+import AiBackendSettings from "../dialogs/AiBackendSettings";
+import { useT } from "../i18n";
+import { aiLabel, choiceOf, EFFORT_LABEL } from "../llm/models";
+import { DockFrame, DockHeader } from "../shell/DockPanel";
+import { byRounds, canUndo, useChat } from "../store/chat";
+import { useEdits } from "../store/edits";
+import { selectActiveMedia, useProject } from "../store/project";
+import { aiName, aiState, isApiBackend, useSettings } from "../store/settings";
+import { useTranscript } from "../store/transcript";
+import { useUi } from "../store/ui";
+import { copyToClipboard } from "../ui";
+import { Button, Icon, IconButton, Spinner } from "../ui/index";
+import Rich from "./Rich";
+import { textOf, type Msg, type Part } from "./record";
+
+const close = () => useUi.getState().setAiOpen(false);
+const NO_MSGS: Msg[] = [];
+const NO_QUEUE: string[] = [];
+/** 離最下面這麼近就算「在最下面」，新的字進來會跟著捲。 */
+const NEAR_END = 48;
+const BOX_MAX = 200;
+
+const STARTERS = ["這一集在講什麼？列出幾個重點", "哪幾段可以剪短或拿掉？先列給我看，不要動手", "幫我想五個標題", "把第 2、3 章合成一章"] as const;
+
+export default function AiPanel() {
+  const t = useT();
+  const media = useProject(selectActiveMedia);
+  const mediaId = media?.id ?? null;
+  const messages = useChat((s) => (mediaId ? (s.threads[mediaId]?.messages ?? NO_MSGS) : NO_MSGS));
+  const running = useChat((s) => s.running);
+  const queue = useChat((s) => (mediaId ? (s.queue[mediaId] ?? NO_QUEUE) : NO_QUEUE));
+  const backend = useSettings((x) => x.s.agent_backend || "claude");
+  const ready = useSettings((x) => aiState(backend, x) === "ready");
+  const hasText = useTranscript((s) => !!(mediaId && s.byMedia[mediaId]?.sentences.length));
+  const busy = !!running && running.mediaId === mediaId;
+  const [draft, setDraft] = useState("");
+  const box = useRef<HTMLTextAreaElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const stick = useRef(true);
+  const [away, setAway] = useState(false);
+
+  // 新的內容進來：人在最下面才跟著捲
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
+  }, [messages, busy, queue.length]);
+  // 換了一個錄音：回到最下面
+  useLayoutEffect(() => {
+    stick.current = true;
+    setAway(false);
+    const el = list.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [mediaId]);
+  // 輸入框跟著內容長高
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.style.height = "0px";
+    el.style.height = `${Math.min(BOX_MAX, el.scrollHeight)}px`;
+  }, [draft]);
+
+  const onScroll = () => {
+    const el = list.current;
+    if (!el) return;
+    const near = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_END;
+    stick.current = near;
+    setAway(!near);
+  };
+  const toEnd = () => {
+    const el = list.current;
+    if (!el) return;
+    stick.current = true;
+    setAway(false);
+    el.scrollTop = el.scrollHeight;
+  };
+
+  const send = (text = draft) => {
+    if (!mediaId || !ready) return;
+    const ask = text.trim();
+    // 空的時候按送出：把排著的那一句送出去
+    if (!ask) {
+      if (!busy && queue.length) {
+        const next = queue[0];
+        useChat.getState().unqueue(mediaId, 0);
+        useChat.getState().send(mediaId, next);
+      }
+      return;
+    }
+    stick.current = true;
+    useChat.getState().send(mediaId, ask);
+    if (text === draft) setDraft("");
+  };
+
+  const onKey = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+    // 注音、拼音選字時的 Enter 是「選這個字」，不是送出
+    if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return;
+    e.preventDefault();
+    send();
+  };
+
+  const frame = { label: t("AI 對話"), testid: "ai" } as const;
+  const lastAsk = (i: number) => textOf(messages[i - 1] ?? { parts: [] });
+
+  return (
+    <DockFrame {...frame}>
+      <DockHeader id="ai" title={t("AI 對話")} onClose={close}>
+        {mediaId && messages.length > 0 && <IconButton icon={SquarePen} label={t("新對話\n清掉這一串，從頭開始")} iconSize={15} onClick={() => useChat.getState().clear(mediaId)} data-testid="ai-new" />}
+      </DockHeader>
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div ref={list} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-3 py-3" data-testid="ai-list">
+          {!mediaId ? (
+            <p className="px-1 pt-6 text-center text-[13px] leading-relaxed text-fg/55">{t("先開一個錄音，就能跟 AI 聊這一集、請它動手剪。")}</p>
+          ) : !ready ? (
+            <div className="px-1 pt-6 text-center">
+              <p className="text-[13px] leading-relaxed text-fg/65">{t("還沒接上 AI。接上你自己的 Claude、ChatGPT 或 Gemini 就能開始。")}</p>
+              <Button variant="primary" className="mt-3" onClick={() => useUi.getState().setAiMenu(true)} data-testid="ai-connect">
+                {t("接上 AI")}
+              </Button>
+            </div>
+          ) : !messages.length ? (
+            <div className="px-1 pt-2" data-testid="ai-empty">
+              <p className="text-[13px] font-medium text-fg/85">{t("問這一集，或請它動手剪")}</p>
+              <p className="mt-1 text-xs leading-relaxed text-fg/55">{hasText ? t("它看得到逐字稿和章節。它做的每個修改都能復原。") : t("這個錄音還沒有逐字稿，AI 看不到內容；先轉出逐字稿。")}</p>
+              <ul className="mt-3 border-t border-fg/8">
+                {STARTERS.map((s) => (
+                  <li key={s} className="border-b border-fg/8">
+                    <button
+                      type="button"
+                      className="block w-full px-1 py-2 text-left text-[13px] text-fg/70 hover:bg-fg/5 hover:text-fg"
+                      onClick={() => {
+                        setDraft(t(s));
+                        box.current?.focus();
+                      }}
+                    >
+                      {t(s)}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : (
+            <ol className="space-y-4">
+              {messages.map((m, i) =>
+                m.role === "user" ? (
+                  <li key={m.id} className="flex justify-end" data-testid="ai-user">
+                    <p className="max-w-[88%] whitespace-pre-wrap break-words rounded-lg bg-fg/8 px-3 py-2 text-[13px] leading-relaxed text-fg">{textOf(m)}</p>
+                  </li>
+                ) : (
+                  <Reply key={m.id} m={m} live={busy && running?.msgId === m.id} startedAt={running?.startedAt ?? 0} mediaId={mediaId} onRetry={i === messages.length - 1 && !busy && lastAsk(i) ? () => send(lastAsk(i)) : undefined} />
+                ),
+              )}
+            </ol>
+          )}
+        </div>
+        {away && (
+          <button type="button" onClick={toEnd} title={t("回到最新的")} aria-label={t("回到最新的")} className="absolute bottom-2 left-1/2 grid h-7 w-7 -translate-x-1/2 place-items-center rounded-full border border-fg/15 bg-elevated text-fg/70 shadow-e2 hover:text-fg">
+            <Icon icon={ArrowDown} size={14} />
+          </button>
+        )}
+      </div>
+      {mediaId && (
+        <div className="shrink-0 px-3 pb-3 pt-1">
+          {queue.length > 0 && (
+            <ul className="mb-1.5 space-y-1" data-testid="ai-queue">
+              {queue.map((q, i) => (
+                <li key={`${i}-${q}`} className="flex items-center gap-1 rounded bg-fg/5 py-1 pl-2 pr-1 text-xs text-fg/65">
+                  <span className="shrink-0 text-fg/45">{t("排著")}</span>
+                  <span className="min-w-0 flex-1 truncate">{q}</span>
+                  <IconButton icon={X} label={t("不送這一句")} iconSize={13} box="w-5 h-5" onClick={() => useChat.getState().unqueue(mediaId, i)} />
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="rounded-lg border border-fg/12 bg-fg/[0.03] focus-within:border-fg/30">
+            <textarea
+              ref={box}
+              value={draft}
+              rows={1}
+              disabled={!ready}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={onKey}
+              placeholder={ready ? (busy ? t("可以先打下一句，Enter 排著") : t("問這一集，或請它動手剪")) : t("先接上 AI")}
+              aria-label={t("跟 AI 說的話")}
+              className="block max-h-[200px] w-full resize-none bg-transparent px-3 pb-1 pt-2.5 text-[13px] leading-relaxed text-fg outline-none placeholder:text-fg/35 disabled:cursor-not-allowed"
+              data-testid="ai-input"
+            />
+            <div className="flex items-center gap-1 px-1.5 pb-1.5">
+              <AiPicker />
+              <span className="flex-1" />
+              {busy && (
+                <button type="button" onClick={() => useChat.getState().stop()} title={t("停止")} aria-label={t("停止")} className="grid h-7 w-7 place-items-center rounded-full bg-fg/12 text-fg hover:bg-fg/20" data-testid="ai-stop">
+                  <Icon icon={Square} size={11} className="fill-current" />
+                </button>
+              )}
+              {(!busy || draft.trim()) && (
+                <button
+                  type="button"
+                  onClick={() => send()}
+                  aria-disabled={!ready || (!draft.trim() && !queue.length)}
+                  title={`${busy ? t("排在後面送出") : t("送出")}\n${t("Enter 送出\nShift+Enter 換行")}`}
+                  aria-label={busy ? t("排在後面送出") : t("送出")}
+                  className="grid h-7 w-7 place-items-center rounded-full bg-fg text-app transition-opacity hover:opacity-85 aria-disabled:cursor-default aria-disabled:opacity-25"
+                  data-testid="ai-send"
+                >
+                  <Icon icon={ArrowUp} size={15} />
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+      {!mediaId && (
+        <div className="flex shrink-0 px-3 pb-3">
+          <AiPicker />
+        </div>
+      )}
+    </DockFrame>
+  );
+}
+
+/** 一段連在一起的動作：改到剪輯的每一筆都列出來；只是查資料的，回完之後收成一行。 */
+function Steps({ steps, live }: { steps: Extract<Part, { kind: "step" }>[]; live: boolean }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const looks = steps.filter((s) => !s.edit);
+  const fold = !live && looks.length > 1;
+  const row = (s: Extract<Part, { kind: "step" }>, i: number) => (
+    <li key={i} className={`flex items-start gap-1.5 text-xs leading-relaxed ${s.edit && s.ok ? "text-fg/80" : "text-fg/50"} ${s.undone ? "line-through decoration-fg/40" : ""}`} data-testid={s.edit ? "ai-edit" : "ai-look"}>
+      <Icon icon={!s.ok ? X : s.edit ? Scissors : Check} size={12} className={`mt-[3px] shrink-0 ${!s.ok ? "text-danger" : ""}`} />
+      <span className="min-w-0 break-words">{s.label}</span>
+    </li>
+  );
+  return (
+    <ul className="space-y-0.5">
+      {fold && (
+        <li>
+          <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex items-center gap-1 text-xs text-fg/50 hover:text-fg/80">
+            <Icon icon={open ? ChevronDown : ChevronRight} size={12} />
+            {t("查了 {n} 次資料", { n: looks.length })}
+          </button>
+        </li>
+      )}
+      {steps.map((s, i) => (fold && !s.edit && !open ? null : row(s, i)))}
+    </ul>
+  );
+}
+
+function Reply({ m, live, startedAt, mediaId, onRetry }: { m: Msg; live: boolean; startedAt: number; mediaId: string; onRetry?: () => void }) {
+  const t = useT();
+  const past = useEdits((s) => s.past);
+  const undoable = !live && canUndo(m.id, past);
+  // 連在一起的動作排成一組，中間夾的文字照原本的順序
+  const groups = useMemo(() => {
+    const out: ({ kind: "text"; text: string } | { kind: "steps"; steps: Extract<Part, { kind: "step" }>[] })[] = [];
+    for (const p of m.parts) {
+      const last = out[out.length - 1];
+      if (p.kind === "text") out.push({ kind: "text", text: p.text });
+      else if (last?.kind === "steps") last.steps.push(p);
+      else out.push({ kind: "steps", steps: [p] });
+    }
+    return out;
+  }, [m.parts]);
+  const said = textOf(m);
+  return (
+    <li className="group space-y-2" data-testid="ai-reply">
+      {groups.map((g, i) => (g.kind === "text" ? <Rich key={i} text={g.text} /> : <Steps key={i} steps={g.steps} live={live} />))}
+      {live && <Thinking since={startedAt} quiet={m.parts[m.parts.length - 1]?.kind === "text"} />}
+      {m.error && (
+        <p className="text-xs leading-relaxed text-danger" data-testid="ai-error">
+          {m.error}
+        </p>
+      )}
+      {!live && (
+        <div className="flex min-h-6 items-center gap-1 text-[11px] text-fg/40">
+          <span className="truncate">{[m.by, m.stopped ? t("已停止") : null, m.ms ? t("{n} 秒", { n: Math.max(1, Math.round(m.ms / 1000)) }) : null].filter(Boolean).join(" · ")}</span>
+          <span className="flex-1" />
+          {undoable && (
+            <button type="button" onClick={() => useChat.getState().undo(mediaId, m.id)} title={t("把這一則做的修改全部復原")} className="flex h-6 items-center gap-1 rounded px-1.5 text-xs text-fg/70 hover:bg-fg/10 hover:text-fg" data-testid="ai-undo">
+              <Icon icon={Undo2} size={12} />
+              {t("復原")}
+            </button>
+          )}
+          {onRetry && (m.error || m.stopped) && <IconButton icon={RotateCcw} label={t("再問一次")} iconSize={13} box="w-6 h-6" onClick={onRetry} data-testid="ai-retry" />}
+          {said && <IconButton icon={Copy} label={t("複製")} iconSize={13} box="w-6 h-6" className="opacity-0 focus-visible:opacity-100 group-hover:opacity-100" onClick={() => void copyToClipboard(said)} />}
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** 還在回：文字已經在跑就只留一個小轉圈，還沒有字的時候講已經等了多久。 */
+function Thinking({ since, quiet }: { since: number; quiet: boolean }) {
+  const t = useT();
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  return (
+    <p className="flex items-center gap-1.5 text-xs text-fg/50" data-testid="ai-thinking">
+      <Spinner size={12} />
+      {!quiet && t("想一下… {n} 秒", { n: Math.max(0, Math.round((now - since) / 1000)) })}
+    </p>
+  );
+}
+
+/** 輸入框下面那一顆：現在跟誰講話。按了選哪一家、哪個模型、推理強度；換了之後下一句就是跟新的那一個講，前文會交給它。 */
+function AiPicker() {
+  const t = useT();
+  const backend = useSettings((x) => x.s.agent_backend || "claude");
+  const s = useSettings((x) => x.s);
+  const live = useSettings((x) => x.models[backend]);
+  const state = useSettings((x) => aiState(backend, x));
+  const open = useUi((x) => x.aiMenu);
+  const setOpen = useUi((x) => x.setAiMenu);
+  const chip = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState<{ left: number; top?: number; bottom?: number; width: number } | null>(null);
+  const { model, effort } = choiceOf(backend, s, live);
+  const picked = aiLabel(t(aiName(backend)), isApiBackend(backend) ? null : model?.name, effort ? t(EFFORT_LABEL[effort] ?? effort) : null);
+
+  useLayoutEffect(() => {
+    if (!open) return setAt(null);
+    const place = () => {
+      const r = chip.current?.getBoundingClientRect();
+      if (!r) return;
+      const width = Math.min(416, window.innerWidth - 16);
+      const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8));
+      // 上面放得下就往上開（輸入框在最下面），放不下才往下
+      setAt(r.top > 360 ? { left, bottom: window.innerHeight - r.top + 6, width } : { left, top: r.bottom + 6, width });
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      const el = e.target as Node;
+      if (!menu.current?.contains(el) && !chip.current?.contains(el)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("pointerdown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open, setOpen]);
+
+  return (
+    <>
+      <button
+        ref={chip}
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        title={`${t("選 AI")}\n${t("換了之後下一句就是跟新的那一個講，前面聊的會交給它")}${byRounds(backend) ? `\n${t("ChatGPT、Gemini 的回答是整段出現，不會一個字一個字跑")}` : ""}`}
+        className={`flex h-7 min-w-0 items-center gap-1.5 rounded px-1.5 text-xs transition-colors ${open ? "bg-fg/10 text-fg" : "text-fg/65 hover:bg-fg/10 hover:text-fg"}`}
+        data-testid="ai-picker"
+      >
+        <Icon icon={Bot} size={14} className="shrink-0" />
+        <span className="min-w-0 truncate">{picked}</span>
+        {state !== "ready" && state !== "checking" && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-warning" aria-hidden />}
+        <Icon icon={ChevronDown} size={12} className="shrink-0 text-fg/45" />
+      </button>
+      {open &&
+        at &&
+        createPortal(
+          <div ref={menu} role="dialog" aria-label={t("選 AI")} style={at} className="fixed z-50 max-h-[80vh] overflow-y-auto rounded-md border border-fg/10 bg-elevated shadow-e3" data-testid="ai-picker-menu">
+            <AiBackendSettings />
+          </div>,
+          document.body,
+        )}
+    </>
+  );
+}

@@ -1,0 +1,134 @@
+// 最後更新：2026-12-28 22:58（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：新增：對話紀錄與提示的測試
+import { describe, expect, it } from "vitest";
+import { fitNotes, parseRound, pieces, recordOf, roundPrompt, systemPrompt, turnPrompt, type Msg } from "./record";
+import { blocksOf } from "./Rich";
+
+const user = (text: string): Msg => ({ id: `u${text}`, role: "user", parts: [{ kind: "text", text }], ts: 0 });
+const ai = (text: string, by = "Claude", extra: Msg["parts"] = []): Msg => ({ id: `a${text}`, role: "assistant", parts: [...extra, { kind: "text", text }], by, ts: 0 });
+
+describe("交接對話紀錄", () => {
+  const talk = [user("來賓叫小安"), ai("記下了", "Claude", [{ kind: "step", label: "讀逐字稿第 0–50 句", ok: true }, { kind: "step", label: "剪掉第 3–5 句（少了 0:12）", ok: true, edit: true }]), user("再剪短一點")];
+
+  it("講過的話、做過的修改都在；只是查資料的不帶", () => {
+    const r = recordOf(talk);
+    expect(r).toContain("使用者：來賓叫小安");
+    expect(r).toContain("AI（Claude）：記下了");
+    expect(r).toContain("〔已經做了〕剪掉第 3–5 句（少了 0:12）");
+    expect(r).not.toContain("讀逐字稿");
+  });
+
+  it("復原過的修改講明已經復原", () => {
+    const undone = [ai("好", "Claude", [{ kind: "step", label: "剪掉第 1 句", ok: true, edit: true, undone: true }])];
+    expect(recordOf(undone)).toContain("〔已經做了，後來又復原〕剪掉第 1 句");
+  });
+
+  it("太長只帶最近的，並講明前面省略了", () => {
+    const long = Array.from({ length: 40 }, (_, i) => user(`第${i}句${"字".repeat(100)}`));
+    const r = recordOf(long, 0, 1000);
+    expect(r.startsWith("（更早的對話太長，省略了）")).toBe(true);
+    expect(r).toContain("第39句");
+    expect(r).not.toContain("第0句");
+    expect(r.length).toBeLessThan(1200);
+  });
+
+  it("全新接手的 AI 拿到整份紀錄", () => {
+    const p = turnPrompt(talk.slice(0, 2), 0, "〔畫面〕播放頭在成品 1:00（第 9 句）；沒有選取。", "再剪短一點");
+    expect(p).toContain("你現在接手");
+    expect(p).toContain("來賓叫小安");
+    expect(p).toContain("剪掉第 3–5 句");
+    expect(p.endsWith("再剪短一點")).toBe(true);
+    expect(p.indexOf("〔畫面〕")).toBeGreaterThan(p.indexOf("以上是先前的紀錄"));
+  });
+
+  it("它自己都看過的時候不重複交接", () => {
+    const p = turnPrompt(talk.slice(0, 2), 2, "", "再剪短一點");
+    expect(p).toBe("再剪短一點");
+  });
+
+  it("換去別的 AI 又換回來：只補它不在的那一段", () => {
+    const more = [...talk.slice(0, 2), user("跟 Gemini 說的"), ai("Gemini 回的", "Gemini")];
+    const p = turnPrompt(more, 2, "", "回來了");
+    expect(p).toContain("你不在的這段時間");
+    expect(p).toContain("AI（Gemini）：Gemini 回的");
+    expect(p).not.toContain("來賓叫小安");
+  });
+
+  it("按停、出錯的那一則也交代清楚", () => {
+    const r = recordOf([{ ...ai(""), parts: [], stopped: true }, { ...ai(""), parts: [], error: "逾時" }]);
+    expect(r).toContain("回到一半被使用者按停");
+    expect(r).toContain("這一次出錯");
+  });
+});
+
+describe("一輪一輪問的 AI", () => {
+  it("參數是字串也收；壞掉的不丟、交給工具回錯", () => {
+    const r = parseRound({ reply: " 我先看一下 ", calls: [{ tool: "read_transcript", args: '{"from":0,"to":9}' }, { tool: "get_state", args: "" }, { tool: "cut_sentences", args: "{壞" }, { args: "{}" }] })!;
+    expect(r.reply).toBe("我先看一下");
+    expect(r.calls).toEqual([
+      { tool: "read_transcript", args: { from: 0, to: 9 } },
+      { tool: "get_state", args: {} },
+      { tool: "cut_sentences", args: { __bad: "{壞" } },
+    ]);
+  });
+
+  it("什麼都沒有算沒回答", () => {
+    expect(parseRound({ reply: "", calls: [] })).toBeNull();
+    expect(parseRound("文字")).toBeNull();
+    expect(parseRound({ reply: "好", calls: [] })).toEqual({ reply: "好", calls: [] });
+  });
+
+  it("之前查到的資料從最新的留", () => {
+    const n = [1, 2, 3].map((i) => ({ call: { tool: "read_transcript", args: {} }, result: `${i}`.repeat(40) }));
+    expect(fitNotes(n, 90).map((x) => x.result[0])).toEqual(["2", "3"]);
+    expect(fitNotes(n, 10)).toHaveLength(1);
+  });
+
+  it("提示裡有工具、紀錄、這一次已經做的", () => {
+    const p = roundPrompt({ tools: [{ name: "get_state", description: "看狀態", inputSchema: {} }], record: "使用者：哈囉", screen: "〔畫面〕x", notes: [], done: [{ call: { tool: "get_state", args: {} }, result: "成品 10:00" }], left: 3 });
+    expect(p).toContain("- get_state：看狀態");
+    expect(p).toContain("使用者：哈囉");
+    expect(p).toContain("▶ get_state {}\n成品 10:00");
+    expect(p).toContain("最多還能再用 3 輪");
+  });
+
+  it("角色說明帶著語言那一行", () => {
+    expect(systemPrompt("請用繁體中文回答。").endsWith("請用繁體中文回答。")).toBe(true);
+    expect(systemPrompt("")).toContain("cut_sentences");
+  });
+});
+
+describe("回覆裡可以點的位置", () => {
+  it("時間和第幾句", () => {
+    expect(pieces("在 12:34 和 1:02:03，第 88 句、第120句。")).toEqual([
+      { kind: "text", text: "在 " },
+      { kind: "time", text: "12:34", ms: 754_000 },
+      { kind: "text", text: " 和 " },
+      { kind: "time", text: "1:02:03", ms: 3_723_000 },
+      { kind: "text", text: "，" },
+      { kind: "sentence", text: "第 88 句", index: 88 },
+      { kind: "text", text: "、" },
+      { kind: "sentence", text: "第120句", index: 120 },
+      { kind: "text", text: "。" },
+    ]);
+  });
+
+  it("不是時間的不亂抓", () => {
+    expect(pieces("比數 3:99、版本 1.2:30、12:345").every((p) => p.kind === "text")).toBe(true);
+    const said = "剪掉第 1 句，少了 0:06，長度變成 1:30:06。在 2:00 接回去";
+    expect(pieces(said).filter((p) => p.kind === "time").map((p) => p.text)).toEqual(["2:00"]);
+    expect(pieces(said).map((p) => p.text).join("")).toBe(said);
+    expect(pieces("少了一段，在 0:06 那裡").filter((p) => p.kind === "time").length).toBe(1);
+  });
+
+  it("段落、清單、小標、程式碼", () => {
+    expect(blocksOf("# 重點\n第一段\n接著\n\n- 甲\n- 乙\n1. 一\n2. 二\n```\ncode\n```")).toEqual([
+      { kind: "head", text: "重點" },
+      { kind: "p", lines: ["第一段", "接著"] },
+      { kind: "list", ordered: false, items: ["甲", "乙"] },
+      { kind: "list", ordered: true, items: ["一", "二"] },
+      { kind: "code", text: "code" },
+    ]);
+  });
+});

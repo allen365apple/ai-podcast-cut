@@ -1,0 +1,403 @@
+// 最後更新：2026-12-28 22:58（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：新增：AI 對話能用的工具（看狀態、讀逐字稿、找字、剪／還原、改章節、放標記）
+// AI 對話窗格裡，AI 能用的剪輯工具：看現在的狀態、讀逐字稿、找字、剪掉／放回幾句、改章節、下標記、跳過去聽。
+// 句子一律用編號（從 0 開始，跟「分析章節」給 AI 看的編號同一套）；時間一律是成品時間（時間軸上看到的）。
+// 每個會改東西的工具都是一筆復原。兩條路共用：Claude 走內建的工具橋接，ChatGPT／Gemini 由對話那邊直接呼叫。
+import { coverage, wordCut, type CutRange } from "../analysis/cuts";
+import { applySections, cutRangeOf, normalizeOutline, sentenceText, spanOf, type ShownPart } from "../analysis/outline";
+import { findText } from "../analysis/textSearch";
+import type { Transcript } from "../analysis/types";
+import { heardMs, seekSrc } from "../engine/player";
+import { t as tr } from "../i18n";
+import { chapterize } from "../pipeline/chapterize";
+import { shownChapters } from "../store/chapters";
+import { useEdits } from "../store/edits";
+import { freeOutlineOf, outlineOf, useOutline } from "../store/outline";
+import { useProject } from "../store/project";
+import { useTranscript } from "../store/transcript";
+import { formatDuration } from "../time";
+import { cutRanges, restoreRange, selectedSource } from "../timeline/actions";
+import { derivedOf, timelineOf } from "../tracks/current";
+import { toOut, toSrc, type Derived } from "../tracks/derive";
+
+/** 工具跑完：`text` 給 AI 看，`label` 是對話裡那一行給人看的，`edit` = 有改到剪輯（可以復原）。 */
+export interface ToolOut {
+  text: string;
+  label: string;
+  edit?: boolean;
+}
+
+export interface ToolSpec {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  run: (mediaId: string, args: Record<string, unknown>) => ToolOut;
+}
+
+/** 講得出原因的失敗：原樣回給 AI，它才知道怎麼換個做法。 */
+export class ToolError extends Error {}
+
+/** 剪掉九成以上就當作這一句不在了。 */
+const GONE = 0.9;
+/** 一次最多回這麼多字的逐字稿，再多就請它分次讀。 */
+const READ_MAX = 60_000;
+const STAMP_EVERY_MS = 30_000;
+const FIND_MAX = 40;
+const CHAPTER_MAX = 60;
+
+const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+const int = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? Math.round(v) : typeof v === "string" && /^\d+$/.test(v.trim()) ? Number(v.trim()) : null);
+const text = (v: unknown, max: number): string => (typeof v === "string" ? v.trim().slice(0, max) : "");
+
+function need(mediaId: string): { t: Transcript; d: Derived } {
+  if (useProject.getState().activeMediaId !== mediaId) throw new ToolError("使用者已經換到別的錄音了，這段對話講的那一份現在沒開著。");
+  const t = useTranscript.getState().byMedia[mediaId];
+  if (!t?.sentences.length) throw new ToolError("這個錄音還沒有逐字稿，請使用者先轉出逐字稿。");
+  return { t, d: derivedOf(mediaId) };
+}
+
+/** 第幾句（檢查過範圍）。 */
+function sentence(t: Transcript, v: unknown, name: string): number {
+  const i = int(v);
+  if (i === null || i < 0 || i >= t.sentences.length) throw new ToolError(`${name} 要是 0 到 ${t.sentences.length - 1} 之間的句子編號。`);
+  return i;
+}
+
+/** 這一句現在聽不聽得到。 */
+const gone = (t: Transcript, d: Derived, i: number): boolean => coverage(d.cuts, spanOf(t, i, i)) >= GONE;
+
+/** 來源時間落在第幾句（落在兩句中間算後面那一句）。 */
+export function sentenceAt(t: Transcript, srcMs: number): number {
+  let lo = 0;
+  let hi = t.sentences.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (t.sentences[mid].endMs <= srcMs) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+const at = (d: Derived, srcMs: number) => formatDuration(toOut(d, srcMs));
+
+/** 給 AI 看的逐字稿：一行一句「編號 文字」，每半分鐘標一次成品時間，剪掉的句子前面有 ✂。 */
+export function linesOf(t: Transcript, d: Derived, from: number, to: number, max = READ_MAX): { text: string; next: number | null } {
+  const out: string[] = [];
+  let size = 0;
+  let stampAt = -Infinity;
+  for (let i = from; i <= to; i++) {
+    const s = sentenceText(t, i);
+    if (!s) continue;
+    const cut = gone(t, d, i);
+    const outMs = toOut(d, t.sentences[i].startMs);
+    if (!cut && outMs >= stampAt) {
+      out.push(`[${formatDuration(outMs)}]`);
+      stampAt = outMs + STAMP_EVERY_MS;
+    }
+    const line = `${i} ${cut ? "✂ " : ""}${s}`;
+    size += line.length + 1;
+    if (size > max && out.length) return { text: out.join("\n"), next: i };
+    out.push(line);
+  }
+  return { text: out.join("\n"), next: null };
+}
+
+/** 現在畫面上的章節（照顏色的那一份；沒塗顏色就是 AI 自己分的）。 */
+function chaptersOf(mediaId: string, t: Transcript): ShownPart[] {
+  const sections = useEdits.getState().sections[mediaId] ?? [];
+  const main = outlineOf(mediaId);
+  return shownChapters(main, freeOutlineOf(mediaId), sections, "color", applySections(main, sections, t)).parts;
+}
+
+function chapterLines(mediaId: string, t: Transcript, d: Derived): string {
+  const parts = chaptersOf(mediaId, t);
+  if (!parts.length) return "章節：還沒分。";
+  const rows = parts.map((p, i) => {
+    const span = spanOf(t, p.from, p.to);
+    const left = Math.round((span.endMs - span.startMs) * (1 - coverage(d.cuts, span)));
+    const state = coverage(d.cuts, span) >= GONE ? "（整段已剪掉）" : `${at(d, span.startMs)} 起，還留 ${formatDuration(left)}`;
+    return `${i + 1}. 第 ${p.from}–${p.to} 句，${state}：「${p.title}」`;
+  });
+  return `章節（${parts.length} 段）：\n${rows.join("\n")}`;
+}
+
+/** 一段來源時間 → 第幾句到第幾句。 */
+function sentencesIn(t: Transcript, r: CutRange): [number, number] | null {
+  const mid = (i: number) => (t.sentences[i].startMs + t.sentences[i].endMs) / 2;
+  const ids = t.sentences.map((_, i) => i).filter((i) => mid(i) >= r.startMs && mid(i) < r.endMs);
+  return ids.length ? [ids[0], ids[ids.length - 1]] : null;
+}
+
+/** 每次送出時附給 AI 的一行：使用者說「這裡」「我選的這段」指的是哪。 */
+export function screenLine(mediaId: string): string {
+  const t = useTranscript.getState().byMedia[mediaId];
+  if (!t?.sentences.length || useProject.getState().activeMediaId !== mediaId) return "";
+  const d = derivedOf(mediaId);
+  const head = sentenceAt(t, toSrc(d, heardMs()));
+  const picked = selectedSource()
+    .map((r) => sentencesIn(t, r))
+    .filter((x): x is [number, number] => !!x)
+    .map(([a, b]) => (a === b ? `第 ${a} 句` : `第 ${a}–${b} 句`));
+  return `〔畫面〕播放頭在成品 ${formatDuration(heardMs())}（第 ${head} 句）${picked.length ? `；選取的是${picked.join("、")}` : "；沒有選取"}。`;
+}
+
+function ranges(t: Transcript, args: Record<string, unknown>): { from: number; to: number }[] {
+  const list = Array.isArray(args.ranges) ? args.ranges : args.from !== undefined ? [args] : [];
+  if (!list.length) throw new ToolError("要給 ranges：[{from, to}]，from、to 是句子編號（含頭含尾）。");
+  return list.map((r) => {
+    const from = sentence(t, obj(r).from, "from");
+    const to = sentence(t, obj(r).to ?? from, "to");
+    if (to < from) throw new ToolError(`to（${to}）不能比 from（${from}）小。`);
+    return { from, to };
+  });
+}
+
+const spanText = (list: readonly { from: number; to: number }[]) => list.map((r) => (r.from === r.to ? `${r.from}` : `${r.from}–${r.to}`)).join("、");
+const lengthLine = (d: Derived) => `成品現在長 ${formatDuration(d.outMs)}。`;
+const locked = (mediaId: string) => (timelineOf(mediaId).tracks[0].locked ? "主軌鎖住了，請使用者先解鎖。" : null);
+
+const NUM = { type: "integer", minimum: 0 } as const;
+
+export const TOOLS: ToolSpec[] = [
+  {
+    name: "get_state",
+    description: "看現在的狀態：錄音多長、剪掉多少、播放頭在哪、使用者選了哪幾句、章節清單（第幾句到第幾句、名字）、標記。使用者隨時會自己動手剪，動手改之前先看一次。",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    run: (mediaId) => {
+      const { t, d } = need(mediaId);
+      const name = useProject.getState().media.find((m) => m.id === mediaId)?.name ?? "";
+      const markers = (useEdits.getState().markers[mediaId] ?? []).map((m) => `第 ${sentenceAt(t, m.ms)} 句（${at(d, m.ms)}）「${m.title}」`);
+      const cutMs = d.cuts.reduce((s, c) => s + c.endMs - c.startMs, 0);
+      return {
+        label: tr("看現在的狀態"),
+        text: [
+          `錄音：${name}。原始長度 ${formatDuration(d.srcMs)}，${lengthLine(d)}${d.cuts.length ? `已剪掉 ${d.cuts.length} 處，共 ${formatDuration(cutMs)}。` : "還沒剪過。"}`,
+          `逐字稿 ${t.sentences.length} 句（編號 0–${t.sentences.length - 1}）。`,
+          screenLine(mediaId),
+          chapterLines(mediaId, t, d),
+          markers.length ? `標記：${markers.join("、")}` : "標記：沒有。",
+        ].join("\n"),
+      };
+    },
+  },
+  {
+    name: "read_transcript",
+    description: "讀逐字稿。一行一句「編號 文字」，[m:ss] 是成品時間，前面有 ✂ 的句子已經被剪掉。不給 from、to 就是整集；太長會分段，回覆最後會告訴你從哪一句接著讀。",
+    inputSchema: { type: "object", properties: { from: NUM, to: NUM }, additionalProperties: false },
+    run: (mediaId, args) => {
+      const { t, d } = need(mediaId);
+      const from = args.from === undefined || args.from === null ? 0 : sentence(t, args.from, "from");
+      const to = args.to === undefined || args.to === null ? t.sentences.length - 1 : sentence(t, args.to, "to");
+      if (to < from) throw new ToolError(`to（${to}）不能比 from（${from}）小。`);
+      const r = linesOf(t, d, from, to);
+      const last = r.next === null ? to : r.next - 1;
+      return { label: tr("讀逐字稿第 {a}–{b} 句", { a: from, b: last }), text: r.next === null ? r.text : `${r.text}\n（還沒讀完：接著用 read_transcript 從第 ${r.next} 句讀到第 ${to} 句）` };
+    },
+  },
+  {
+    name: "find_text",
+    description: "在逐字稿裡找一個詞或一句話出現在哪幾句（不分標點、全形半形）。回每一處的句子編號、成品時間和那一句的文字。",
+    inputSchema: { type: "object", properties: { query: { type: "string" } }, required: ["query"], additionalProperties: false },
+    run: (mediaId, args) => {
+      const { t, d } = need(mediaId);
+      const query = text(args.query, 80);
+      if (!query) throw new ToolError("query 不能是空的。");
+      const hits = findText(t, query, { limit: 500 });
+      const ids = [...new Set(hits.map((h) => h.sentenceId).filter((i) => i >= 0))];
+      const rows = ids.slice(0, FIND_MAX).map((i) => `${i} [${gone(t, d, i) ? "✂ 已剪掉" : at(d, t.sentences[i].startMs)}] ${sentenceText(t, i)}`);
+      return {
+        label: tr("找「{q}」：{n} 句", { q: query, n: ids.length }),
+        text: ids.length ? `「${query}」出現 ${hits.length} 次，在 ${ids.length} 句裡${ids.length > FIND_MAX ? `（只列前 ${FIND_MAX} 句）` : ""}：\n${rows.join("\n")}` : `逐字稿裡找不到「${query}」。逐字稿是語音辨識的，可能有錯字，換個寫法或用 read_transcript 直接讀。`,
+      };
+    },
+  },
+  {
+    name: "seek",
+    description: "把播放頭移到某一句的開頭，讓使用者可以馬上按播放聽。不會自動播放。",
+    inputSchema: { type: "object", properties: { sentence: NUM }, required: ["sentence"], additionalProperties: false },
+    run: (mediaId, args) => {
+      const { t, d } = need(mediaId);
+      const i = sentence(t, args.sentence, "sentence");
+      if (gone(t, d, i)) throw new ToolError(`第 ${i} 句已經剪掉了，成品裡聽不到。`);
+      seekSrc(t.sentences[i].startMs);
+      return { label: tr("播放頭移到第 {a} 句（{at}）", { a: i, at: at(d, t.sentences[i].startMs) }), text: `播放頭現在在第 ${i} 句（成品 ${at(d, t.sentences[i].startMs)}）。` };
+    },
+  },
+  {
+    name: "cut_sentences",
+    description: "把幾段句子從成品剪掉，後面自動接上（一筆復原）。ranges 裡每一段給句子編號 from、to（含頭含尾）；一次可以給很多段。剪之前要確定使用者要剪的是這幾句。",
+    inputSchema: {
+      type: "object",
+      properties: { ranges: { type: "array", minItems: 1, items: { type: "object", properties: { from: NUM, to: NUM }, required: ["from", "to"], additionalProperties: false } } },
+      required: ["ranges"],
+      additionalProperties: false,
+    },
+    run: (mediaId, args) => {
+      const { t, d } = need(mediaId);
+      const list = ranges(t, args);
+      const before = d.outMs;
+      if (!cutRanges(mediaId, list.map((r) => cutRangeOf(t, r.from, r.to)))) throw new ToolError(locked(mediaId) ?? "沒有變化：這幾句本來就已經剪掉了。");
+      const now = derivedOf(mediaId);
+      const saved = formatDuration(before - now.outMs);
+      return { edit: true, label: tr("剪掉第 {s} 句（少了 {len}）", { s: spanText(list), len: saved }), text: `剪掉了第 ${spanText(list)} 句，少了 ${saved}。${lengthLine(now)}` };
+    },
+  },
+  {
+    name: "restore_sentences",
+    description: "把剪掉的句子放回成品（一筆復原）。ranges 同 cut_sentences。",
+    inputSchema: {
+      type: "object",
+      properties: { ranges: { type: "array", minItems: 1, items: { type: "object", properties: { from: NUM, to: NUM }, required: ["from", "to"], additionalProperties: false } } },
+      required: ["ranges"],
+      additionalProperties: false,
+    },
+    run: (mediaId, args) => {
+      const { t, d } = need(mediaId);
+      const list = ranges(t, args);
+      const before = useEdits.getState().past.length;
+      const start = d.outMs;
+      // 一段一段放：放回來要照每一刀原本的樣子，不能併成一個大範圍
+      const done = list.filter((r) => restoreRange(mediaId, cutRangeOf(t, r.from, r.to)));
+      if (!done.length) throw new ToolError(locked(mediaId) ?? "沒有變化：這幾句本來就沒有被剪掉。");
+      mergeSince(before, "放回來");
+      const now = derivedOf(mediaId);
+      const back = formatDuration(now.outMs - start);
+      return { edit: true, label: tr("放回第 {s} 句（多了 {len}）", { s: spanText(done), len: back }), text: `放回了第 ${spanText(done)} 句，多了 ${back}。${lengthLine(now)}` };
+    },
+  },
+  {
+    name: "cut_text",
+    description: "只剪掉某一句裡的幾個字（例如講錯重講的前半、一個口誤），不是整句。sentence 是那一句的編號，text 是要剪掉的原文（照逐字稿上的字抄）。一筆復原。",
+    inputSchema: { type: "object", properties: { sentence: NUM, text: { type: "string" } }, required: ["sentence", "text"], additionalProperties: false },
+    run: (mediaId, args) => {
+      const { t, d } = need(mediaId);
+      const i = sentence(t, args.sentence, "sentence");
+      const q = text(args.text, 200);
+      if (!q) throw new ToolError("text 不能是空的。");
+      const hit = findText(t, q, { limit: 500 }).find((h) => h.sentenceId === i);
+      if (!hit) throw new ToolError(`第 ${i} 句裡找不到「${q}」。這一句是：「${sentenceText(t, i)}」，照上面的字抄。`);
+      const before = d.outMs;
+      if (!cutRanges(mediaId, [wordCut(t, d.cuts, { startMs: hit.startMs, endMs: hit.endMs })])) throw new ToolError(locked(mediaId) ?? "沒有變化：這幾個字本來就已經剪掉了。");
+      const now = derivedOf(mediaId);
+      return { edit: true, label: tr("剪掉第 {a} 句裡的「{q}」", { a: i, q: hit.text }), text: `剪掉了第 ${i} 句裡的「${hit.text}」，少了 ${((before - now.outMs) / 1000).toFixed(1)} 秒。${lengthLine(now)}` };
+    },
+  },
+  {
+    name: "set_chapters",
+    description:
+      "設定整集的章節：給完整的新清單，每一段給它的第一句 from 和名字 title，下一段的 from 之前都算這一段；第一段從第 0 句開始。合併 = 拿掉中間那一段的 from；拆開 = 多加一個 from；改名 = 只換 title。沒有要改的段落，from 和 title 照 get_state 列的抄。時間軸會照著切開、上色（一筆復原），沒改到的段落顏色不變。points 可以不給：那一段裡的小重點（每個給 from 和 title）。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        chapters: {
+          type: "array",
+          minItems: 1,
+          items: {
+            type: "object",
+            properties: { from: NUM, title: { type: "string" }, points: { type: "array", items: { type: "object", properties: { from: NUM, title: { type: "string" } }, required: ["from", "title"], additionalProperties: false } } },
+            required: ["from", "title"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["chapters"],
+      additionalProperties: false,
+    },
+    run: (mediaId, args) => setChapters(mediaId, args),
+  },
+  {
+    name: "add_marker",
+    description: "在某一句的開頭下一個標記，寫上一句簡短的備註（例如「這裡可以當預告」「這段要再確認」）。一筆復原。",
+    inputSchema: { type: "object", properties: { sentence: NUM, title: { type: "string" } }, required: ["sentence", "title"], additionalProperties: false },
+    run: (mediaId, args) => {
+      const { t, d } = need(mediaId);
+      const i = sentence(t, args.sentence, "sentence");
+      const title = text(args.title, 60);
+      if (!title) throw new ToolError("title 不能是空的。");
+      useEdits.getState().addMarker(mediaId, t.sentences[i].startMs, title);
+      return { edit: true, label: tr("在第 {a} 句下標記「{title}」", { a: i, title }), text: `在第 ${i} 句（成品 ${at(d, t.sentences[i].startMs)}）下了標記「${title}」。` };
+    },
+  },
+  {
+    name: "undo_last",
+    description: "復原你自己在這段對話裡做的最後一個修改。最上面那一步如果是使用者自己做的，不會動它。",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    run: (mediaId) => {
+      need(mediaId);
+      const { past, undo } = useEdits.getState();
+      const last = past[past.length - 1];
+      if (!last || !mine.has(last)) throw new ToolError("最上面那一步不是你在這段對話裡做的（可能使用者自己又改了東西），不能替他復原。請使用者自己按 ⌘Z。");
+      undo();
+      return { edit: true, label: tr("復原「{what}」", { what: last.label }), text: `復原了「${last.label}」。${lengthLine(derivedOf(mediaId))}` };
+    },
+  },
+];
+
+/** AI 在這段對話裡做的修改（復原紀錄裡的那幾筆）。只在記憶體裡：重新整理之後就不再替它復原。 */
+const mine = new WeakSet<object>();
+
+/** 一個工具裡連做了好幾筆修改：併成一筆，使用者按一次復原就全部回去。 */
+function mergeSince(count: number, label: string): void {
+  const { past } = useEdits.getState();
+  if (past.length - count < 2) return;
+  const made = past.slice(count);
+  const merged = { ...made[made.length - 1], label, before: made[0].before };
+  useEdits.setState({ past: [...past.slice(0, count), merged] });
+}
+
+function setChapters(mediaId: string, args: Record<string, unknown>): ToolOut {
+  const { t } = need(mediaId);
+  const asked = (Array.isArray(args.chapters) ? args.chapters : []).map(obj);
+  if (!asked.length) throw new ToolError("要給 chapters：[{from, title}]，至少一段。");
+  if (asked.length > CHAPTER_MAX) throw new ToolError(`一集最多 ${CHAPTER_MAX} 段。`);
+  const list = asked.map((c) => ({ from: sentence(t, c.from, "from"), title: text(c.title, 60), points: Array.isArray(c.points) ? c.points.map(obj) : null })).sort((a, b) => a.from - b.from);
+  if (list.some((c) => !c.title)) throw new ToolError("每一段都要有 title。");
+  if (new Set(list.map((c) => c.from)).size !== list.length) throw new ToolError("有兩段的 from 一樣。每一段的第一句要不同。");
+  list[0].from = 0;
+
+  const sections = useEdits.getState().sections[mediaId] ?? [];
+  const old = chaptersOf(mediaId, t);
+  const end = (i: number) => (i + 1 < list.length ? list[i + 1].from - 1 : t.sentences.length - 1);
+  // 沒有另外給小重點的段落，原本落在裡面的小重點留著
+  const kept = old.flatMap((p) => p.points).filter((x) => list.some((c, i) => !c.points && x.from >= c.from && x.from <= end(i)));
+  const raw = {
+    parts: list.map((c, i) => {
+      const same = old.find((p) => p.from === c.from && p.to === end(i));
+      return { from: c.from, title: c.title, summary: same?.summary ?? "", points: [...(c.points ?? []), ...(i ? [] : kept)] };
+    }),
+  };
+  const outline = normalizeOutline(raw, t);
+  if (!outline) throw new ToolError("這份章節用不了，檢查 from 和 title。");
+
+  const sameSplit = old.length === outline.parts.length && old.every((p, i) => p.from === outline.parts[i].from);
+  if (sameSplit && sections.length && old.every((p) => p.section)) {
+    // 分段沒變：只換名字，不動時間軸
+    const titles = new Map(old.flatMap((p, i) => (p.title !== outline.parts[i].title ? [[p.section!.id, outline.parts[i].title] as const] : [])));
+    if (!titles.size && !list.some((c) => c.points)) throw new ToolError("沒有變化：章節跟現在的一樣。");
+    if (titles.size) useEdits.getState().commit(mediaId, "改章節名字", { sections: sections.map((s) => (titles.has(s.id) ? { ...s, title: titles.get(s.id)! } : s)) });
+    if (list.some((c) => c.points)) {
+      const stored = outlineOf(mediaId);
+      useOutline.getState().set(mediaId, { ...outline, ...(stored?.basis ? { basis: stored.basis } : {}) });
+    }
+    return { edit: titles.size > 0, label: tr("改了 {n} 段的章節名字", { n: titles.size }), text: `分段沒變，改了 ${titles.size} 段的名字。\n${chapterLines(mediaId, t, derivedOf(mediaId))}` };
+  }
+  const n = chapterize(mediaId, outline, { revise: sections.length > 0 });
+  if (!n) throw new ToolError(locked(mediaId) ?? "章節套不上去。");
+  return { edit: true, label: tr("章節重新分成 {n} 段", { n }), text: `章節現在是 ${n} 段，時間軸已經照著切開上色。使用者自己取過名字、而且範圍沒變的段落會留著他取的名字；要改那幾段的名字就再呼叫一次（分段不變、只換 title）。\n${chapterLines(mediaId, t, derivedOf(mediaId))}` };
+}
+
+const BY_NAME = new Map(TOOLS.map((x) => [x.name, x]));
+
+/** 跑一個工具。失敗（包含參數不對、沒有變化、鎖住）丟 ToolError，訊息原樣給 AI。 */
+export function runTool(mediaId: string, name: string, args: unknown): ToolOut {
+  const tool = BY_NAME.get(name.replace(/^mcp__aicut__/, ""));
+  if (!tool) throw new ToolError(`沒有 ${name} 這個工具。能用的只有：${TOOLS.map((x) => x.name).join("、")}。`);
+  const before = useEdits.getState().past.length;
+  const out = tool.run(mediaId, obj(args));
+  for (const p of useEdits.getState().past.slice(before)) mine.add(p);
+  return out;
+}
+
+/** 這個工具這次留下的復原紀錄（給對話那一則的「復原」用）。 */
+export const editsSince = (count: number): object[] => useEdits.getState().past.slice(count);

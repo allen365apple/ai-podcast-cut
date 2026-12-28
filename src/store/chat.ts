@@ -1,0 +1,335 @@
+// 最後更新：2026-12-28 22:58（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：新增：AI 對話的狀態（每一集一份、送出、停止、排隊、整則復原、換 AI 接手）
+// AI 對話窗格的對話：一個錄音一串，窗格自己記（存在這台電腦的瀏覽器裡），不靠哪一家 AI 記。
+//
+// 兩種送法，畫面看起來一樣：
+// - Claude、API 金鑰：後端有逐字回覆和工具橋接，AI 自己決定什麼時候用工具（走 `claude-stream` 與 `mcp-tool-call`）。
+// - ChatGPT、Gemini：它們的程式一次只能問一題，所以由這裡一輪一輪問：它說要用哪些工具 → 這裡替它執行 → 結果再給它。
+//   回答是一整段出現，不會逐字。
+//
+// 換 AI 的時候把對話紀錄交給接手的那一個（見 assistant/record.ts），所以中途換模型接得上前文。
+import { listen } from "@tauri-apps/api/event";
+import { create } from "zustand";
+import { api, errMessage, type ClaudeStreamEvent, type McpToolCall } from "../api";
+import { fitNotes, parseRound, recordOf, roundPrompt, ROUND_SCHEMA, systemPrompt, textOf, turnPrompt, type Done, type Msg, type Part } from "../assistant/record";
+import { editsSince, runTool, screenLine, ToolError, TOOLS } from "../assistant/tools";
+import { t, uiLanguageLine } from "../i18n";
+import { aiLabel, choiceOf } from "../llm/models";
+import { useWebLink } from "../web/env";
+import { useEdits } from "./edits";
+import { agentBackend, aiName, isApiBackend, primaryModel, useSettings } from "./settings";
+
+/** 這個 AI 自己記得到第幾則。epoch 對不上 = 它的記憶已經不在了（後端重開過）。 */
+interface Session {
+  id: string;
+  known: number;
+  epoch: string;
+}
+
+export interface Thread {
+  messages: Msg[];
+  sessions: Record<string, Session>;
+  usedAt: number;
+}
+
+const KEY = "aicut:chat";
+const MAX_MSGS = 80;
+const MAX_THREADS = 12;
+/** ChatGPT／Gemini 一次最多用幾輪工具。 */
+const MAX_ROUNDS = 8;
+const ROUND_TIMEOUT_MS = 600_000;
+const EMPTY: Thread = { messages: [], sessions: {}, usedAt: 0 };
+
+/** 這個 AI 是不是只能一輪一輪問。 */
+export const byRounds = (backend: string): boolean => backend === "codex" || backend === "antigravity";
+
+/** Claude 的記憶在它自己的檔案裡，重開也在；API 金鑰那邊的只在後端的記憶體裡。 */
+const epochOf = (backend: string): string => (isApiBackend(backend) ? `mem:${useWebLink.getState().boots}` : "disk");
+
+function load(): Record<string, Thread> {
+  try {
+    const v = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Record<string, Partial<Thread>>;
+    const out: Record<string, Thread> = {};
+    for (const [id, th] of Object.entries(v && typeof v === "object" ? v : {})) {
+      if (!Array.isArray(th?.messages)) continue;
+      const messages = th.messages.filter((m): m is Msg => !!m && Array.isArray(m.parts) && (m.role === "user" || m.role === "assistant"));
+      const sessions = Object.fromEntries(Object.entries(th.sessions ?? {}).filter(([, s]) => s?.epoch === "disk" && typeof s.id === "string"));
+      out[id] = { messages, sessions, usedAt: Number(th.usedAt) || 0 };
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function save(threads: Record<string, Thread>): void {
+  try {
+    const keep = Object.entries(threads)
+      .filter(([, th]) => th.messages.length)
+      .sort((a, b) => b[1].usedAt - a[1].usedAt)
+      .slice(0, MAX_THREADS)
+      .map(([id, th]) => {
+        const drop = Math.max(0, th.messages.length - MAX_MSGS);
+        // 只留 Claude 的：其他家的記憶重新整理就沒了。前面的訊息丟掉之後，它記得到第幾則也要跟著往前移
+        const sessions = Object.fromEntries(Object.entries(th.sessions).flatMap(([k, s]) => (s.epoch === "disk" ? [[k, { ...s, known: Math.max(0, s.known - drop) }]] : [])));
+        return [id, { ...th, messages: th.messages.slice(drop), sessions }];
+      });
+    localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(keep)));
+  } catch {
+    /* 存不進去就算了，對話還在畫面上 */
+  }
+}
+
+interface Running {
+  reqId: string;
+  mediaId: string;
+  backend: string;
+  msgId: string;
+  /** 帶著舊記憶去問的；失敗的話丟掉記憶、整份紀錄重新交接一次。 */
+  resumed: boolean;
+  ask: string;
+  startedAt: number;
+}
+
+interface ChatStore {
+  threads: Record<string, Thread>;
+  running: Running | null;
+  /** 還在回的時候又送出的，排著等。 */
+  queue: Record<string, string[]>;
+  send: (mediaId: string, text: string) => void;
+  stop: () => void;
+  clear: (mediaId: string) => void;
+  unqueue: (mediaId: string, index: number) => void;
+  /** 把這一則 AI 做的修改全部復原。 */
+  undo: (mediaId: string, msgId: string) => void;
+}
+
+/** 每一則 AI 的回覆在復原紀錄裡留下的那幾筆（只在記憶體裡）。 */
+const made = new Map<string, object[]>();
+/** 下一次送出時順便告訴 AI 的事（例如使用者把它的修改復原了）。 */
+const tell = new Map<string, string[]>();
+/** ChatGPT／Gemini 之前查到的資料，下一輪還看得到。 */
+const notes = new Map<string, Done[]>();
+
+/** 這一則做的修改現在還能不能一次復原：它們要還在復原紀錄的最上面。 */
+export function canUndo(msgId: string, past: readonly object[]): boolean {
+  const list = made.get(msgId);
+  return !!list?.length && list.length <= past.length && list.every((p, i) => past[past.length - list.length + i] === p);
+}
+
+const who = (backend: string): string => {
+  const st = useSettings.getState();
+  const { model } = choiceOf(backend, st.s, st.models[backend]);
+  return aiLabel(t(aiName(backend)), isApiBackend(backend) ? null : model?.name);
+};
+
+/** 開始聽後端的回覆、登記工具。整個程式只做一次：窗格關掉再開不會多聽一份（不然同一個修改會做兩次）。 */
+export const installChat = (): void => install();
+let install: () => void = () => {};
+
+export const useChat = create<ChatStore>((set, get) => {
+  const thread = (mediaId: string): Thread => get().threads[mediaId] ?? EMPTY;
+  const put = (mediaId: string, fn: (th: Thread) => Thread) => set((s) => ({ threads: { ...s.threads, [mediaId]: fn(s.threads[mediaId] ?? EMPTY) } }));
+  const patch = (mediaId: string, msgId: string, fn: (m: Msg) => Msg) => put(mediaId, (th) => ({ ...th, messages: th.messages.map((m) => (m.id === msgId ? fn(m) : m)) }));
+
+  const say = (r: Running, text: string) =>
+    patch(r.mediaId, r.msgId, (m) => {
+      const last = m.parts[m.parts.length - 1];
+      return { ...m, parts: last?.kind === "text" ? [...m.parts.slice(0, -1), { kind: "text", text: last.text + text }] : [...m.parts, { kind: "text", text }] };
+    });
+  const step = (r: Running, part: Part) => patch(r.mediaId, r.msgId, (m) => ({ ...m, parts: [...m.parts, part] }));
+
+  /** 替 AI 跑一個工具，對話裡多一行。回給 AI 看的文字。 */
+  const call = (r: Running, name: string, args: unknown): { text: string; ok: boolean } => {
+    const before = useEdits.getState().past.length;
+    try {
+      const out = runTool(r.mediaId, name, args);
+      const edits = editsSince(before);
+      if (edits.length) made.set(r.msgId, [...(made.get(r.msgId) ?? []), ...edits]);
+      step(r, { kind: "step", label: out.label, ok: true, ...(out.edit ? { edit: true } : {}) });
+      return { text: out.text, ok: true };
+    } catch (e) {
+      const why = e instanceof ToolError ? e.message : errMessage(e);
+      step(r, { kind: "step", label: why, ok: false });
+      return { text: why, ok: false };
+    }
+  };
+
+  const finish = (r: Running, done: Partial<Msg> = {}) => {
+    if (get().running?.reqId !== r.reqId) return;
+    patch(r.mediaId, r.msgId, (m) => ({ ...m, ...done, ms: Date.now() - r.startedAt }));
+    // 這個 AI 現在看過整串了
+    put(r.mediaId, (th) => {
+      const s = th.sessions[r.backend];
+      // 按停的那一次它不一定記得，下次當作它沒看過，補給它
+      const known = th.messages.length - (done.stopped ? 2 : 0);
+      return { ...th, usedAt: Date.now(), sessions: s && !done.error ? { ...th.sessions, [r.backend]: { ...s, known: Math.max(s.known, known) } } : th.sessions };
+    });
+    set({ running: null });
+    save(get().threads);
+    const next = get().queue[r.mediaId]?.[0];
+    if (next !== undefined && !done.stopped && !done.error) {
+      get().unqueue(r.mediaId, 0);
+      get().send(r.mediaId, next);
+    }
+  };
+
+  /** Claude、API 金鑰：送出去，回覆從 `claude-stream` 一點一點進來。 */
+  const stream = async (r: Running, known: number, sessionId: string | null) => {
+    const th = thread(r.mediaId);
+    // 最後兩則是這一次的問與答，不算在要補給它的紀錄裡
+    const prompt = turnPrompt(th.messages.slice(0, -2), known, extra(r.mediaId), r.ask);
+    try {
+      await api.claudeSend(r.reqId, prompt, sessionId, primaryModel(), "agent", systemPrompt(uiLanguageLine()));
+    } catch (e) {
+      finish(r, { error: errMessage(e) });
+    }
+  };
+
+  /** ChatGPT、Gemini：一輪一輪問，工具由這裡替它跑。 */
+  const rounds = async (r: Running) => {
+    const live = () => get().running?.reqId === r.reqId;
+    const done: Done[] = [];
+    const record = recordOf(thread(r.mediaId).messages.slice(0, -1));
+    const screen = extra(r.mediaId);
+    try {
+      for (let i = 0; i <= MAX_ROUNDS; i++) {
+        const prompt = roundPrompt({ tools: TOOLS, record, screen, notes: fitNotes(notes.get(r.mediaId) ?? []), done, left: MAX_ROUNDS - i });
+        const raw = await api.claudeStructured(prompt, ROUND_SCHEMA, primaryModel(), systemPrompt(uiLanguageLine()), ROUND_TIMEOUT_MS, r.backend);
+        if (!live()) return;
+        const round = parseRound(raw);
+        if (!round) throw new Error(t("AI 沒有照格式回答，再問一次看看"));
+        if (round.reply) say(r, round.reply);
+        if (!round.calls.length) break;
+        if (i === MAX_ROUNDS) {
+          say(r, t("（這一次用的工具太多，先停在這裡。要它繼續就再說一聲。）"));
+          break;
+        }
+        for (const c of round.calls) done.push({ call: c, result: call(r, c.tool, c.args).text });
+      }
+      notes.set(r.mediaId, fitNotes([...(notes.get(r.mediaId) ?? []), ...done]));
+      finish(r);
+    } catch (e) {
+      if (live()) finish(r, { error: errMessage(e) });
+    }
+  };
+
+  const extra = (mediaId: string): string => {
+    const told = tell.get(mediaId) ?? [];
+    tell.delete(mediaId);
+    return [...told, screenLine(mediaId)].filter(Boolean).join("\n");
+  };
+
+  const start = (mediaId: string, ask: string, retry = false) => {
+    const backend = agentBackend();
+    const reqId = `chat-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const now = Date.now();
+    const msgId = `${reqId}-a`;
+    if (!retry)
+      put(mediaId, (th) => ({
+        ...th,
+        usedAt: now,
+        messages: [...th.messages, { id: `${reqId}-u`, role: "user", parts: [{ kind: "text", text: ask }], ts: now }, { id: msgId, role: "assistant", parts: [], by: who(backend), ts: now }],
+      }));
+    else put(mediaId, (th) => ({ ...th, messages: [...th.messages.slice(0, -1), { id: msgId, role: "assistant", parts: [], by: who(backend), ts: now }] }));
+    const th = thread(mediaId);
+    const s = th.sessions[backend];
+    const alive = !retry && !!s && s.epoch === epochOf(backend);
+    const r: Running = { reqId, mediaId, backend, msgId, resumed: alive, ask, startedAt: now };
+    set({ running: r });
+    if (byRounds(backend)) void rounds(r);
+    else void stream(r, alive ? Math.min(s.known, th.messages.length - 2) : 0, alive ? s.id : null);
+  };
+
+  const onStream = (p: ClaudeStreamEvent) => {
+    const r = get().running;
+    if (!r || p.req_id !== r.reqId) return;
+    switch (p.kind) {
+      case "system":
+      case "result":
+        if (p.session_id) put(r.mediaId, (th) => ({ ...th, sessions: { ...th.sessions, [r.backend]: { id: p.session_id!, known: th.sessions[r.backend]?.known ?? 0, epoch: epochOf(r.backend) } } }));
+        if (p.kind === "result") patch(r.mediaId, r.msgId, (m) => ({ ...m, parts: textOf(m) || !p.text?.trim() || p.is_error ? m.parts : [...m.parts, { kind: "text", text: p.text }], ...(p.is_error ? { error: p.text || t("AI 那邊出錯了") } : {}) }));
+        break;
+      case "text":
+        if (p.text) say(r, p.text);
+        break;
+      case "error":
+        patch(r.mediaId, r.msgId, (m) => ({ ...m, error: p.text || t("AI 那邊出錯了") }));
+        break;
+      case "done": {
+        const m = thread(r.mediaId).messages.find((x) => x.id === r.msgId);
+        const empty = !m || (!m.parts.length && !!m.error);
+        // 帶著舊記憶去問卻什麼都沒回：多半是它的記憶過期了。丟掉，整份紀錄重新交接一次
+        if (empty && r.resumed) {
+          put(r.mediaId, (th) => {
+            const { [r.backend]: _gone, ...sessions } = th.sessions;
+            return { ...th, sessions };
+          });
+          set({ running: null });
+          return start(r.mediaId, r.ask, true);
+        }
+        finish(r, m?.error ? { error: m.error } : !m?.parts.length ? { error: t("AI 沒有回答，再問一次看看") } : {});
+        break;
+      }
+    }
+  };
+
+  const onTool = (c: McpToolCall) => {
+    const r = get().running;
+    // 沒有人在問卻有工具進來：不是這個窗格發起的，不替它動剪輯
+    if (!r || byRounds(r.backend)) return void api.mcpToolResult(c.id, null, "現在沒有進行中的對話，不能動剪輯。").catch(() => {});
+    const out = call(r, c.name, c.args);
+    void api.mcpToolResult(c.id, out.ok ? out.text : null, out.ok ? null : out.text).catch(() => {});
+  };
+
+  let installed = false;
+  install = () => {
+    if (installed) return;
+    installed = true;
+    void listen<ClaudeStreamEvent>("claude-stream", (e) => onStream(e.payload)).catch(() => {});
+    void listen<McpToolCall>("mcp-tool-call", (e) => onTool(e.payload)).catch(() => {});
+    void api.mcpSetTools(TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema }))).catch(() => {});
+  };
+
+  return {
+    threads: load(),
+    running: null,
+    queue: {},
+    send: (mediaId, text) => {
+      const ask = text.trim();
+      if (!ask) return;
+      if (get().running) return set((s) => ({ queue: { ...s.queue, [mediaId]: [...(s.queue[mediaId] ?? []), ask] } }));
+      install();
+      start(mediaId, ask);
+    },
+    stop: () => {
+      const r = get().running;
+      if (!r) return;
+      if (!byRounds(r.backend)) void api.claudeCancel(r.reqId).catch(() => {});
+      finish(r, { stopped: true });
+    },
+    clear: (mediaId) => {
+      if (get().running?.mediaId === mediaId) get().stop();
+      for (const m of thread(mediaId).messages) made.delete(m.id);
+      tell.delete(mediaId);
+      notes.delete(mediaId);
+      set((s) => {
+        const { [mediaId]: _th, ...threads } = s.threads;
+        const { [mediaId]: _q, ...queue } = s.queue;
+        return { threads, queue };
+      });
+      save(get().threads);
+    },
+    unqueue: (mediaId, index) => set((s) => ({ queue: { ...s.queue, [mediaId]: (s.queue[mediaId] ?? []).filter((_, i) => i !== index) } })),
+    undo: (mediaId, msgId) => {
+      const list = made.get(msgId);
+      if (!list || !canUndo(msgId, useEdits.getState().past)) return;
+      for (let i = 0; i < list.length; i++) useEdits.getState().undo();
+      made.delete(msgId);
+      patch(mediaId, msgId, (m) => ({ ...m, parts: m.parts.map((p) => (p.kind === "step" && p.edit ? { ...p, undone: true } : p)) }));
+      tell.set(mediaId, [...(tell.get(mediaId) ?? []), "〔使用者把你上一次做的修改復原了，剪輯回到你動手之前的樣子〕"]);
+      save(get().threads);
+    },
+  };
+});

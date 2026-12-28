@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:07（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增瀏覽器版與本機後端的連線
+// 最後更新：2026-12-28 22:58（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：記下後端重開過幾次（API 金鑰的對話要重新交代）
 
 // 瀏覽器版的 Tauri 替身：`@tauri-apps/api` 的 invoke / listen / convertFileSrc 與 dialog 外掛
 // 全部都走 `window.__TAURI_INTERNALS__`，所以在這裡補上這個物件，其他程式碼一行都不用改。
@@ -109,9 +109,10 @@ export function installWebBridge(): void {
       case "web-hello": {
         const b = (payload as { boot: string }).boot;
         // 後端重開過：助手的工具清單只存在它的記憶體裡，要重新登記
-        if (boot !== null && boot !== b && toolDefs) void call("mcp_set_tools", toolDefs).catch(() => {});
+        const again = boot !== null && boot !== b;
+        if (again && toolDefs) void call("mcp_set_tools", toolDefs).catch(() => {});
         boot = b;
-        useWebLink.setState({ state: "ok" });
+        useWebLink.setState((x) => ({ state: "ok", boots: x.boots + (again ? 1 : 0) }));
         markOpen();
         for (const ask of [...waiting.values()]) ask();
         return;

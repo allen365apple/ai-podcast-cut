@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 19:16（台北時間）
+// 最後更新：2026-12-28 22:58（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：拖進來的檔一批一起開（幾個多聲道錄音會接成一份）
+// 修改摘要：啟動時接上 AI 對話的事件
 import { useEffect } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { errMessage } from "./api";
@@ -11,6 +11,7 @@ import { enrichAnalysis } from "./pipeline/persist";
 import DialogHost from "./shell/DialogHost";
 import ProShell from "./shell/ProShell";
 import { installPlayer } from "./engine/player";
+import { installChat } from "./store/chat";
 import { useProject } from "./store/project";
 import { useSettings } from "./store/settings";
 import { useUi } from "./store/ui";
@@ -50,6 +51,8 @@ export default function App() {
   // 時間軸要先更新長度，播放引擎再讀
   useEffect(() => installTimelineSync(), []);
   useEffect(() => installPlayer(), []);
+  // AI 對話：開始聽 AI 的回覆、登記它能用的剪輯工具（整個程式一次）
+  useEffect(() => installChat(), []);
 
   // 啟動：套主題、載設定並探測工具狀態。
   useEffect(() => {

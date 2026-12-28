@@ -1,0 +1,330 @@
+// 最後更新：2026-12-28 22:58（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：新增：AI 對話狀態的測試
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const claudeSend = vi.fn(async (..._a: unknown[]) => {});
+const claudeCancel = vi.fn(async (..._a: unknown[]) => {});
+const claudeStructured = vi.fn();
+const mcpToolResult = vi.fn(async (..._a: unknown[]) => true);
+const mcpSetTools = vi.fn(async (..._a: unknown[]) => 0);
+const heard: Record<string, (e: { payload: unknown }) => void> = {};
+// 測試環境沒有瀏覽器的儲存空間
+const kept = new Map<string, string>();
+vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k), clear: () => kept.clear() });
+
+vi.mock("../api", () => ({
+  api: {
+    claudeSend: (...a: unknown[]) => claudeSend(...a),
+    claudeCancel: (...a: unknown[]) => claudeCancel(...a),
+    claudeStructured: (...a: unknown[]) => claudeStructured(...a),
+    mcpToolResult: (...a: unknown[]) => mcpToolResult(...a),
+    mcpSetTools: (...a: unknown[]) => mcpSetTools(...a),
+  },
+  errMessage: (e: unknown) => (e instanceof Error ? e.message : String(e)),
+}));
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: async (name: string, cb: (e: { payload: unknown }) => void) => {
+    heard[name] = cb;
+    return () => {};
+  },
+}));
+vi.mock("../ui", () => ({ toast: { error: vi.fn(), info: vi.fn(), success: vi.fn() } }));
+vi.mock("../engine/player", () => ({ heardMs: () => 0, seek: vi.fn(), seekSrc: vi.fn() }));
+
+import type { Transcript } from "../analysis/types";
+import { textOf } from "../assistant/record";
+import { derivedOf } from "../tracks/current";
+import { useWebLink } from "../web/env";
+import { canUndo, installChat, useChat } from "./chat";
+import { useEdits } from "./edits";
+import { useOutline } from "./outline";
+import { useProject } from "./project";
+import { DEFAULT_SETTINGS, useSettings } from "./settings";
+import { useTranscript } from "./transcript";
+
+const M = "m1";
+const tr = (): Transcript => {
+  const words = Array.from({ length: 10 }, (_, i) => ({ id: i, segId: 0, startMs: i * 1000, endMs: i * 1000 + 800, text: `字${i}`, norm: `字${i}`, prob: 1 }));
+  return { words, segments: [], vad: [], language: "zh", model: "", sentences: words.map((w) => ({ id: w.id, wordIds: [w.id], startMs: w.startMs, endMs: w.endMs, endsWithQuestion: false })), durationMs: 10_000 };
+};
+const use = (agent_backend: string) => useSettings.setState({ s: { ...DEFAULT_SETTINGS, agent_backend } });
+const chat = () => useChat.getState();
+const msgs = () => chat().threads[M]?.messages ?? [];
+const req = () => chat().running!.reqId;
+const ev = (p: Record<string, unknown>) => heard["claude-stream"]({ payload: { req_id: req(), ...p } });
+const tool = (name: string, args: unknown, id = "call1") => heard["mcp-tool-call"]({ payload: { id, name, args } });
+/** 最近一次送給 AI 的那一段話、帶的記憶編號。 */
+const sent = () => claudeSend.mock.calls[claudeSend.mock.calls.length - 1] as [string, string, string | null, string | null, string, string];
+/** 回一句就結束。 */
+const answer = (text: string, session = "s1") => {
+  ev({ kind: "system", session_id: session });
+  ev({ kind: "text", text });
+  ev({ kind: "result", session_id: session, text });
+  ev({ kind: "done", code: 0 });
+};
+
+describe("AI 對話", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    for (const f of [claudeSend, claudeCancel, claudeStructured, mcpToolResult]) f.mockClear();
+    claudeStructured.mockReset();
+    useChat.setState({ threads: {}, running: null, queue: {} });
+    useWebLink.setState({ boots: 0 });
+    useOutline.setState({ byMedia: {}, free: {}, view: {}, past: {} });
+    useEdits.setState({ past: [], future: [] });
+    useEdits.getState().load(M, {});
+    useEdits.getState().clear(M);
+    useTranscript.setState({ byMedia: { [M]: tr() } });
+    useProject.setState({ activeMediaId: M, media: [{ id: M, path: "/x/a.wav", name: "a.wav", fingerprint: "", probe: null, analysis: "idle" }] } as never);
+    use("claude");
+    installChat();
+  });
+
+  it("啟動時登記工具，只聽一份", () => {
+    installChat();
+    installChat();
+    expect(mcpSetTools).toHaveBeenCalledTimes(1);
+    expect((mcpSetTools.mock.calls[0][0] as { name: string }[]).map((x) => x.name)).toContain("cut_sentences");
+  });
+
+  it("送出、逐字回來、記住它的記憶編號", () => {
+    chat().send(M, "  這集在講什麼  ");
+    expect(msgs().map((m) => m.role)).toEqual(["user", "assistant"]);
+    expect(sent()[1]).toMatch(/這集在講什麼$/);
+    expect(sent()[1]).toContain("〔畫面〕");
+    expect(sent()[2]).toBeNull();
+    expect(sent()[4]).toBe("agent");
+    ev({ kind: "system", session_id: "s1" });
+    ev({ kind: "text", text: "在講" });
+    ev({ kind: "text", text: "貓" });
+    expect(textOf(msgs()[1])).toBe("在講貓");
+    ev({ kind: "result", session_id: "s1", text: "在講貓" });
+    ev({ kind: "done", code: 0 });
+    expect(chat().running).toBeNull();
+    expect(textOf(msgs()[1])).toBe("在講貓");
+    expect(msgs()[1].by).toContain("Claude");
+    // 下一句帶著同一個記憶，不重複交接
+    chat().send(M, "再說一次");
+    expect(sent()[2]).toBe("s1");
+    expect(sent()[1]).not.toContain("先前的紀錄");
+  });
+
+  it("別的對話的事件不理", () => {
+    chat().send(M, "嗨");
+    heard["claude-stream"]({ payload: { req_id: "別人的", kind: "text", text: "亂入" } });
+    expect(textOf(msgs()[1])).toBe("");
+  });
+
+  it("AI 用工具：真的剪下去，對話裡多一行，結果回給它", () => {
+    chat().send(M, "剪掉第 1 到 2 句");
+    ev({ kind: "system", session_id: "s1" });
+    tool("mcp__aicut__cut_sentences", { ranges: [{ from: 1, to: 2 }] });
+    expect(derivedOf(M).outMs).toBeLessThan(10_000);
+    expect(mcpToolResult.mock.calls[0][0]).toBe("call1");
+    expect(mcpToolResult.mock.calls[0][1]).toContain("剪掉了第 1–2 句");
+    expect(mcpToolResult.mock.calls[0][2]).toBeNull();
+    expect(msgs()[1].parts).toMatchObject([{ kind: "step", ok: true, edit: true }]);
+    ev({ kind: "text", text: "剪好了" });
+    ev({ kind: "done", code: 0 });
+    expect(msgs()[1].parts.map((p) => p.kind)).toEqual(["step", "text"]);
+  });
+
+  it("工具做不成：原因回給 AI，對話裡看得到，不留下復原紀錄", () => {
+    chat().send(M, "剪");
+    tool("cut_sentences", { ranges: [{ from: 50, to: 60 }] });
+    expect(mcpToolResult.mock.calls[0][1]).toBeNull();
+    expect(mcpToolResult.mock.calls[0][2]).toContain("0 到 9");
+    expect(msgs()[1].parts).toMatchObject([{ kind: "step", ok: false }]);
+    expect(useEdits.getState().past).toHaveLength(0);
+  });
+
+  it("沒有人在問的時候進來的工具不執行", () => {
+    tool("cut_sentences", { ranges: [{ from: 1, to: 2 }] });
+    expect(derivedOf(M).outMs).toBe(10_000);
+    expect(mcpToolResult.mock.calls[0][2]).toContain("沒有進行中的對話");
+  });
+
+  it("整則復原：它做的兩個修改一次回去，下一句會告訴它", () => {
+    chat().send(M, "剪兩段");
+    ev({ kind: "system", session_id: "s1" });
+    tool("cut_sentences", { ranges: [{ from: 1, to: 2 }] }, "a");
+    tool("cut_sentences", { ranges: [{ from: 6, to: 7 }] }, "b");
+    ev({ kind: "text", text: "好了" });
+    ev({ kind: "done", code: 0 });
+    const id = msgs()[1].id;
+    expect(canUndo(id, useEdits.getState().past)).toBe(true);
+    chat().undo(M, id);
+    expect(derivedOf(M).outMs).toBe(10_000);
+    expect(msgs()[1].parts.filter((p) => p.kind === "step").every((p) => p.kind === "step" && p.undone)).toBe(true);
+    expect(canUndo(id, useEdits.getState().past)).toBe(false);
+    chat().send(M, "嗯");
+    expect(sent()[1]).toContain("使用者把你上一次做的修改復原了");
+  });
+
+  it("使用者自己又改了東西之後，不能整則復原（會動到他做的）", () => {
+    chat().send(M, "剪");
+    tool("cut_sentences", { ranges: [{ from: 1, to: 2 }] });
+    ev({ kind: "text", text: "好" });
+    ev({ kind: "done", code: 0 });
+    useEdits.getState().addMarker(M, 5000);
+    expect(canUndo(msgs()[1].id, useEdits.getState().past)).toBe(false);
+  });
+
+  it("中途從 Claude 換成 API 金鑰：整份紀錄交給它，包含做過的修改", () => {
+    chat().send(M, "來賓叫小安");
+    ev({ kind: "system", session_id: "s1" });
+    tool("cut_sentences", { ranges: [{ from: 1, to: 2 }] });
+    ev({ kind: "text", text: "記下了，也剪了" });
+    ev({ kind: "done", code: 0 });
+    use("openai-api");
+    chat().send(M, "來賓叫什麼");
+    expect(sent()[2]).toBeNull();
+    expect(sent()[3]).toBeNull();
+    expect(sent()[1]).toContain("你現在接手");
+    expect(sent()[1]).toContain("使用者：來賓叫小安");
+    expect(sent()[1]).toContain("〔已經做了〕剪掉第 1–2 句");
+    expect(sent()[1]).toMatch(/來賓叫什麼$/);
+    answer("小安", "h1");
+    // 換回 Claude：它原本的記憶還在，只補它不在的那一段
+    use("claude");
+    chat().send(M, "回來了");
+    expect(sent()[2]).toBe("s1");
+    expect(sent()[1]).toContain("你不在的這段時間");
+    expect(sent()[1]).toContain("使用者：來賓叫什麼");
+    expect(sent()[1]).not.toContain("使用者：來賓叫小安");
+  });
+
+  it("API 金鑰那邊的記憶在後端重開後就沒了：整份重新交接，不會假裝它還記得", () => {
+    use("anthropic-api");
+    chat().send(M, "第一句");
+    answer("好", "h1");
+    chat().send(M, "第二句");
+    expect(sent()[2]).toBe("h1");
+    answer("好", "h1");
+    useWebLink.setState({ boots: 1 });
+    chat().send(M, "第三句");
+    expect(sent()[2]).toBeNull();
+    expect(sent()[1]).toContain("使用者：第一句");
+  });
+
+  it("Claude 的記憶過期（帶著舊編號卻什麼都沒回）：丟掉，整份重新交接一次", () => {
+    chat().send(M, "第一句");
+    answer("好", "s1");
+    chat().send(M, "第二句");
+    expect(sent()[2]).toBe("s1");
+    ev({ kind: "error", text: "No conversation found" });
+    ev({ kind: "done", code: 1 });
+    expect(claudeSend).toHaveBeenCalledTimes(3);
+    expect(sent()[2]).toBeNull();
+    expect(sent()[1]).toContain("使用者：第一句");
+    expect(sent()[1]).toMatch(/第二句$/);
+    expect(msgs().map((m) => m.role)).toEqual(["user", "assistant", "user", "assistant"]);
+    // 第二次還是失敗就講出來，不再重試
+    ev({ kind: "error", text: "壞了" });
+    ev({ kind: "done", code: 1 });
+    expect(claudeSend).toHaveBeenCalledTimes(3);
+    expect(msgs()[3].error).toBe("壞了");
+    expect(chat().running).toBeNull();
+  });
+
+  it("按停：取消後端那一次，訊息標成已停止；下次把那一段補給它", () => {
+    chat().send(M, "第一句");
+    answer("好", "s1");
+    chat().send(M, "講很久");
+    ev({ kind: "text", text: "講到一半" });
+    const id = req();
+    chat().stop();
+    expect(claudeCancel).toHaveBeenCalledWith(id);
+    expect(chat().running).toBeNull();
+    expect(msgs()[3]).toMatchObject({ stopped: true });
+    chat().send(M, "換個問題");
+    expect(sent()[2]).toBe("s1");
+    expect(sent()[1]).toContain("使用者：講很久");
+    expect(sent()[1]).not.toContain("使用者：第一句");
+  });
+
+  it("還在回的時候再送：排著，回完自動送；按停就不自動送", () => {
+    chat().send(M, "一");
+    chat().send(M, "二");
+    chat().send(M, "三");
+    expect(chat().queue[M]).toEqual(["二", "三"]);
+    expect(claudeSend).toHaveBeenCalledTimes(1);
+    chat().unqueue(M, 1);
+    answer("好");
+    expect(claudeSend).toHaveBeenCalledTimes(2);
+    expect(sent()[1]).toMatch(/二$/);
+    chat().send(M, "四");
+    chat().stop();
+    expect(claudeSend).toHaveBeenCalledTimes(2);
+    expect(chat().queue[M]).toEqual(["四"]);
+  });
+
+  it("ChatGPT：一輪一輪問，工具由這裡替它跑，不走 Claude 那條路", async () => {
+    use("codex");
+    claudeStructured.mockResolvedValueOnce({ reply: "我先剪", calls: [{ tool: "cut_sentences", args: '{"ranges":[{"from":1,"to":2}]}' }] }).mockResolvedValueOnce({ reply: "剪好了", calls: [] });
+    chat().send(M, "剪掉第 1 到 2 句");
+    await vi.waitFor(() => expect(chat().running).toBeNull());
+    expect(claudeSend).not.toHaveBeenCalled();
+    expect(claudeStructured).toHaveBeenCalledTimes(2);
+    expect(claudeStructured.mock.calls[0][5]).toBe("codex");
+    expect(claudeStructured.mock.calls[0][0]).toContain("使用者：剪掉第 1 到 2 句");
+    expect(claudeStructured.mock.calls[1][0]).toContain("▶ cut_sentences");
+    expect(claudeStructured.mock.calls[1][0]).toContain("剪掉了第 1–2 句");
+    expect(derivedOf(M).outMs).toBeLessThan(10_000);
+    expect(msgs()[1].parts.map((p) => p.kind)).toEqual(["text", "step", "text"]);
+    expect(msgs()[1].by).toContain("ChatGPT");
+    // 下一句：前面聊的、查到的都帶著
+    claudeStructured.mockResolvedValueOnce({ reply: "對", calls: [] });
+    chat().send(M, "剛剛剪了什麼");
+    await vi.waitFor(() => expect(chat().running).toBeNull());
+    expect(claudeStructured.mock.calls[2][0]).toContain("〔已經做了〕剪掉第 1–2 句");
+    expect(claudeStructured.mock.calls[2][0]).toContain("之前幾次對話查到的資料");
+  });
+
+  it("Gemini 沒照格式回、或中途出錯：講出來，不卡住", async () => {
+    use("antigravity");
+    claudeStructured.mockResolvedValueOnce({ nope: 1 });
+    chat().send(M, "嗨");
+    await vi.waitFor(() => expect(chat().running).toBeNull());
+    expect(msgs()[1].error).toContain("沒有照格式");
+    claudeStructured.mockRejectedValueOnce(new Error("quota exceeded"));
+    chat().send(M, "再一次");
+    await vi.waitFor(() => expect(chat().running).toBeNull());
+    expect(msgs()[3].error).toBe("quota exceeded");
+  });
+
+  it("從 ChatGPT 換到 Claude：前面跟 ChatGPT 聊的交給 Claude", async () => {
+    use("codex");
+    claudeStructured.mockResolvedValueOnce({ reply: "這集講貓", calls: [] });
+    chat().send(M, "這集講什麼");
+    await vi.waitFor(() => expect(chat().running).toBeNull());
+    use("claude");
+    chat().send(M, "你同意嗎");
+    expect(sent()[1]).toContain("AI（ChatGPT");
+    expect(sent()[1]).toContain("這集講貓");
+  });
+
+  it("對話存在這台電腦，重新整理還在；Claude 的記憶編號也在，別家的不留", () => {
+    chat().send(M, "嗨");
+    answer("哈囉", "s1");
+    use("openai-api");
+    chat().send(M, "嗨");
+    answer("哈囉", "h1");
+    const saved = JSON.parse(localStorage.getItem("aicut:chat")!) as Record<string, { messages: unknown[]; sessions: Record<string, { id: string }> }>;
+    expect(saved[M].messages).toHaveLength(4);
+    expect(Object.keys(saved[M].sessions)).toEqual(["claude"]);
+    expect(saved[M].sessions.claude.id).toBe("s1");
+  });
+
+  it("新對話：清掉這一串和它的記憶", () => {
+    chat().send(M, "嗨");
+    answer("哈囉", "s1");
+    chat().clear(M);
+    expect(msgs()).toEqual([]);
+    expect(localStorage.getItem("aicut:chat")).toBe("{}");
+    chat().send(M, "重新來");
+    expect(sent()[2]).toBeNull();
+    expect(sent()[1]).not.toContain("先前的紀錄");
+  });
+});

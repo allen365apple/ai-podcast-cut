@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 21:56（台北時間）
+// 最後更新：2026-12-28 22:58（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：面板在原位放開不算搬、時間軸有高度下限、浮動視窗不被擠扁、停靠預覽改成中性色
+// 修改摘要：AI 對話面板的位置測試
 import { beforeEach, describe, expect, it } from "vitest";
 import { arrange, BAND, docked, EDGE, fillOf, floated, homed, readLayout, SPLIT, START, targetAt, TIMELINE_CHROME, TIMELINE_MIN, useDock, type Layout, type PanelId } from "./dock";
 
@@ -15,7 +15,7 @@ const box = (l: Layout, shown = ALL) => {
 describe("readLayout", () => {
   it("沒存過：跟改版前一樣", () => {
     const l = readLayout(null);
-    expect(l.areas).toEqual({ left: [], top: ["media", "transcript", "chapters"], bottom: ["timeline"], right: ["tools"] });
+    expect(l.areas).toEqual({ left: [], top: ["media", "transcript", "chapters"], bottom: ["timeline"], right: ["tools", "ai"] });
     expect(l.floating).toEqual([]);
     expect(l.bottomH).toBe(310 + TIMELINE_CHROME);
   });
@@ -23,7 +23,7 @@ describe("readLayout", () => {
   it("舊版分開存的寬度、高度、聲音面板的位置都帶過來", () => {
     const l = readLayout(null, { sound: '{"open":true,"dock":"left","x":10,"y":20}', sidebarW: "300", chaptersW: "400", soundW: "350", timelineH: "280" });
     expect(l.areas.left).toEqual(["tools"]);
-    expect(l.areas.right).toEqual([]);
+    expect(l.areas.right).toEqual(["ai"]);
     expect(l.w).toMatchObject({ media: 300, chapters: 400, tools: 350 });
     expect(l.bottomH).toBe(280 + TIMELINE_CHROME);
     const f = readLayout(null, { sound: '{"dock":"float","x":300,"y":144}' });
@@ -35,7 +35,8 @@ describe("readLayout", () => {
   it("新的那一份存在就不看舊的", () => {
     const saved = { ...START, areas: { left: ["chapters"], top: ["transcript"], bottom: ["timeline", "media"], right: [] }, floating: ["tools"] };
     const l = readLayout(JSON.stringify(saved), { sound: '{"dock":"left"}', sidebarW: "500" });
-    expect(l.areas).toEqual(saved.areas);
+    // 存的時候還沒有 AI 對話這一塊：補在最右邊
+    expect(l.areas).toEqual({ ...saved.areas, right: ["ai"] });
     expect(l.floating).toEqual(["tools"]);
     expect(l.w.media).toBe(240);
   });
@@ -45,7 +46,7 @@ describe("readLayout", () => {
     expect(readLayout("null")).toEqual(readLayout(null));
     const l = readLayout('{"areas":{"left":["timeline","media","media","x"],"top":"no"},"floating":["media"],"w":{"media":"a","tools":9999},"bottomH":-5}');
     // 時間軸不能放左邊：回下排；媒體只算一次；逐字稿、章節補回上排
-    expect(l.areas).toEqual({ left: ["media"], top: ["transcript", "chapters"], bottom: ["timeline"], right: ["tools"] });
+    expect(l.areas).toEqual({ left: ["media"], top: ["transcript", "chapters"], bottom: ["timeline"], right: ["tools", "ai"] });
     expect(l.floating).toEqual([]);
     expect(l.w.media).toBe(240);
     expect(l.w.tools).toBe(460);
@@ -176,11 +177,35 @@ describe("targetAt", () => {
   });
 });
 
+describe("AI 對話那一塊", () => {
+  const WITH_AI = new Set<PanelId>([...ALL, "ai"]);
+
+  it("預設在最右邊的最外側，聲音在它左邊", () => {
+    const b = box(START, WITH_AI);
+    expect(b.ai).toEqual([W - 380, 0, 380, H]);
+    expect(b.tools).toEqual([W - 380 - SPLIT - 320, 0, 320, H]);
+    expect(b.timeline[2]).toBe(W - 380 - SPLIT - 320 - SPLIT);
+  });
+
+  it("聲音關著的時候自己佔最右邊；關掉就不佔位置", () => {
+    expect(box(START, new Set<PanelId>([...NO_TOOLS, "ai"])).ai).toEqual([W - 380, 0, 380, H]);
+    expect(box(START, NO_TOOLS).ai).toBeUndefined();
+  });
+
+  it("跟別塊一樣可以停到左邊、上下排，或浮著", () => {
+    expect(docked(START, "ai", "left", 0, WITH_AI).areas.left).toEqual(["ai"]);
+    expect(docked(START, "ai", "top", 3, WITH_AI).areas.top).toEqual(["media", "transcript", "chapters", "ai"]);
+    const f = floated(START, "ai");
+    expect(f.floating).toEqual(["ai"]);
+    expect(homed(f, "ai").areas.right).toEqual(["tools", "ai"]);
+  });
+});
+
 describe("docked、floated、homed", () => {
   it("關著的面板留在原位，插入的位置照看得到的算", () => {
     // 聲音關著；章節拖到最右邊的最外側
     const l = docked(START, "chapters", "right", 0, NO_TOOLS);
-    expect(l.areas.right).toEqual(["tools", "chapters"]);
+    expect(l.areas.right).toEqual(["tools", "ai", "chapters"]);
     expect(l.areas.top).toEqual(["media", "transcript"]);
     expect(docked(START, "tools", "top", 2, ALL).areas.top).toEqual(["media", "transcript", "tools", "chapters"]);
   });

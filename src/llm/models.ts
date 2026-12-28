@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 01:52（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：選單上的模型與推理強度
+// 最後更新：2026-12-28 22:58（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：新增 aiLabel：顯示現在是哪個 AI，名字不重複
 // 選單上的模型與推理強度。
 //
 // ChatGPT 與 Gemini 的清單跟著帳號走，由官方程式回報（Rust 的 `ai_models`）；
@@ -76,4 +76,9 @@ export function pickModel(backend: string, model: AiModel, effort: string | null
   if (backend === "claude") return { claude_model: model.id, claude_effort: e };
   if (backend === "codex") return { codex_model: model.id, codex_effort: e };
   return { gemini_model: e ? `${model.id}-${e}` : model.id };
+}
+
+/** 給人看的「現在是哪個 AI」：哪一家・模型・推理強度。模型名字本身就帶著那一家（Claude Haiku）就不重複寫。 */
+export function aiLabel(ai: string, model?: string | null, effort?: string | null): string {
+  return [model?.startsWith(ai) ? null : ai, model, model ? effort : null].filter(Boolean).join("・");
 }

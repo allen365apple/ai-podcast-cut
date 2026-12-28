@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:07（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增瀏覽器版的判斷與連線狀態
+// 最後更新：2026-12-28 22:58（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：useWebLink 多一個 boots
 import { create } from "zustand";
 
 declare global {
@@ -21,6 +21,8 @@ interface WebLink {
   state: LinkState;
   /** 介面有新版本，重新整理就會換上。 */
   updated: boolean;
+  /** 後端重開過幾次。只存在它記憶體裡的東西（對話的記憶）重開就沒了，靠這個知道要重新交接。 */
+  boots: number;
 }
 
-export const useWebLink = create<WebLink>(() => ({ state: "ok", updated: false }));
+export const useWebLink = create<WebLink>(() => ({ state: "ok", updated: false, boots: 0 }));
