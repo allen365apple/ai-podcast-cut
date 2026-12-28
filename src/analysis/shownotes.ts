@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 02:30（台北時間）
+// 最後更新：2026-12-29 02:34（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：上架台的核心——帶時間標記的成品逐字稿、給 AI 的提示、整理 AI 的回答、組出可以直接貼的文案
+// 修改摘要：上架台核心：重寫時把上一版和挑的標題一起給 AI；章節時間給的是逐字稿上真正的那個標記
 // 上架台：剪完、輸出完之後，把這一集寫成可以直接貼上平台的文案（標題、簡介、章節、社群貼文、封面文字）。
 //
 // 這裡只有「怎麼做」，沒有任何一個節目自己的東西：寫作規則、固定要接在後面的段落、一定要有的 hashtag
@@ -263,6 +263,19 @@ export function chapterHints(parts: readonly OutlinePart[], t: Transcript, keeps
   return out.sort((a, b) => a.ms - b.ms);
 }
 
+/** 章節與小重點要另起一行的時間，順序跟 `landHints` 讀回來的順序一樣。 */
+export const hintTimes = (hints: readonly ChapterHint[]): number[] => hints.flatMap((h) => [h.ms, ...h.points.map((p) => p.ms)]);
+
+/**
+ * 把章節的時間換成它在逐字稿裡真正落在的那個標記（`timedTranscript(cues, hintTimes(hints)).forced`）。
+ * 章節起點落在一則字幕中間時，標記是那一則的開頭，會早一兩秒；給 AI 看的時間要跟逐字稿上的一模一樣。
+ */
+export function landHints(hints: readonly ChapterHint[], forced: readonly number[]): ChapterHint[] {
+  if (forced.length !== hintTimes(hints).length) return [...hints];
+  let i = 0;
+  return hints.map((h) => ({ ...h, ms: forced[i++] * 1000, points: h.points.map((p) => ({ ...p, ms: forced[i++] * 1000 })) }));
+}
+
 // ---------------------------------------------------------------------------------------------
 // 給 AI 的話
 // ---------------------------------------------------------------------------------------------
@@ -316,9 +329,11 @@ export interface PromptInput {
   /** 開頭是不是剪進來的精華；null = 看不出來，不講。 */
   teaser?: boolean | null;
   hints?: readonly ChapterHint[];
+  /** 重寫時：上一版，和使用者挑的是第幾個標題。 */
+  previous?: { result: Shownotes; picked: number } | null;
 }
 
-export function shownotesPrompt({ pack, meta, timed, feedback = "", languageLine = "", teaser = null, hints = [] }: PromptInput): string {
+export function shownotesPrompt({ pack, meta, timed, feedback = "", languageLine = "", teaser = null, hints = [], previous = null }: PromptInput): string {
   const v = (k: keyof Meta) => meta[k].trim().slice(0, META_MAX) || "（沒有提供）";
   const out: string[] = [];
   if (pack.rules) out.push("# 寫作規則", pack.rules, "");
@@ -327,6 +342,20 @@ export function shownotesPrompt({ pack, meta, timed, feedback = "", languageLine
   out.push("## 補充資料（剪輯的人填的）", `- 集數：${v("episodeNo")}`, `- 來賓（含頭銜、社群帳號）：${v("guests")}`, `- 工商／業配素材：${v("sponsor")}`, `- 要附的連結：${v("links")}`, `- 其他交代：${v("notes")}`);
   const fb = feedback.trim().slice(0, FEEDBACK_MAX);
   if (fb) out.push("", "## 修改意見（優先照辦，但仍要遵守規則）", fb);
+  if (previous) {
+    const r = previous.result;
+    out.push(
+      "",
+      "## 上一版（這次是重寫）",
+      fb ? "以這一版為底，照修改意見去改；意見沒提到的部分盡量維持原樣。" : "沒有修改意見：請重新寫一版，方向可以跟這一版不一樣。",
+      "標題（打 ★ 的是剪輯的人挑的那一個）：",
+      ...r.titles.map((x, i) => `${i + 1}. ${i === previous.picked ? "★ " : ""}${x.text}${x.label ? `（${x.label}）` : ""}`),
+    );
+    if (r.intro) out.push("簡介：", r.intro);
+    if (r.chapters.length) out.push("章節：", ...r.chapters.map((c) => `${c.time} ${c.title}`));
+    if (r.postBody) out.push("貼文主體：", r.postBody);
+    if (r.cover.main || r.cover.sub) out.push(`封面：${r.cover.main}｜${r.cover.sub}`);
+  }
   if (teaser != null) {
     const name = teaser ? pack.teaser : pack.plain;
     out.push("", "## 開頭判斷（程式看時間軸的結論，不用你再判斷）", teaser ? "開頭那一段是從後面複製到最前面的精華，同樣的話在正片裡會再出現一次。" : "開頭沒有從後面複製過來的精華。");
@@ -429,6 +458,9 @@ export interface Shownotes {
   post: string;
   cover: { episode: string; main: string; sub: string };
   chapters: { time: string; title: string }[];
+  /** AI 寫的簡介與貼文主體原文（不含固定段落）。重寫時拿來當上一版；使用者在畫面上改的是上面那兩塊。 */
+  intro: string;
+  postBody: string;
   /** 要人看一眼的事：AI 自己提的，加上程式檢查出來的。 */
   confirmations: string[];
   madeAt: string;
@@ -492,6 +524,8 @@ export function assemble(draft: Draft, meta: Meta, pack: Pack, marks: readonly n
     post: composePost(d, pack),
     cover: { episode: episodeLabel(pack.coverEpisode, meta.episodeNo), main: d.coverMain, sub: d.coverSub },
     chapters: d.chapters,
+    intro: d.intro,
+    postBody: d.igBody,
     confirmations: [...d.confirmations, ...notes],
     madeAt: opts.madeAt ?? new Date().toISOString(),
     by: opts.by ?? "",
@@ -513,6 +547,8 @@ export function sanitizeShownotes(raw: unknown): Shownotes | null {
     post: str(r.post, 60_000),
     cover: { episode: str(c.episode, 80), main: str(c.main, 400), sub: str(c.sub, 400) },
     chapters: pairs(r.chapters, "time", "title"),
+    intro: str(r.intro),
+    postBody: str(r.postBody),
     confirmations: strs(r.confirmations, 80),
     madeAt: str(r.madeAt, 40),
     by: str(r.by, 120),

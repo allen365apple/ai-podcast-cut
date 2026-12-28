@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 02:30（台北時間）
+// 最後更新：2026-12-29 02:34（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
 // 修改摘要：補上「上架台」的字串
 import type { Catalog } from "../i18n";
@@ -2552,6 +2552,7 @@ const en: Catalog = {
   "這不是規則包（讀不出內容）。": "This is not a rule pack (unreadable).",
   "這不是上架規則包。": "This is not a rule pack.",
   "規則包裡沒有寫作規則。": "The rule pack contains no writing rules.",
+  "\n會換掉現在這一份，你自己改過的描述欄和貼文也會被換掉；要留的先複製起來。AI 看得到上一版和你挑的標題。": "\nThis replaces the current version, including any edits you made to the description and the post; copy what you want to keep first. The AI can see the previous version and the title you picked.",
 };
 
 

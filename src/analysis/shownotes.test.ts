@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 02:30（台北時間）
+// 最後更新：2026-12-29 02:34（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
 // 修改摘要：新增：上架台核心的測試（時間標記、章節換成成品時間、整理 AI 的回答、組文案、規則包）
 import { describe, expect, it } from "vitest";
@@ -13,6 +13,8 @@ import {
   EMPTY_META,
   episodeLabel,
   GENERIC_PACK,
+  hintTimes,
+  landHints,
   markerTime,
   normalizeShownotes,
   PACK_FORMAT,
@@ -155,6 +157,42 @@ describe("shownotesPrompt", () => {
     const p = shownotesPrompt({ pack: pack(), meta: EMPTY_META, timed, hints: [{ ms: 65_000, title: "大橋頭", summary: "夜班的規矩", points: [{ ms: 90_000, title: "交班" }] }] });
     expect(p).toContain("- [01:05] 大橋頭：夜班的規矩");
     expect(p).toContain("  - [01:30] 交班");
+  });
+});
+
+describe("landHints", () => {
+  it("章節落在一則字幕中間時，給 AI 的時間改成逐字稿上真正的那個標記", () => {
+    const hints = [{ ms: 4500, title: "甲", summary: "", points: [{ ms: 6200, title: "子" }] }];
+    const timed = timedTranscript([cue(0, 3000, "一"), cue(3000, 6000, "二"), cue(6000, 9000, "三")], hintTimes(hints));
+    const landed = landHints(hints, timed.forced);
+    expect(landed[0].ms).toBe(3000);
+    expect(landed[0].points[0].ms).toBe(6000);
+    expect(shownotesPrompt({ pack: pack(), meta: EMPTY_META, timed, hints: landed })).toContain("- [00:03] 甲");
+  });
+  it("數量對不上就原樣還回去", () => {
+    const hints = [{ ms: 4500, title: "甲", summary: "", points: [] }];
+    expect(landHints(hints, [])).toEqual(hints);
+  });
+});
+
+describe("重寫", () => {
+  const timed = timedTranscript([cue(0, 3000, "大家好")]);
+  const old = assemble(draft({ titles: [{ label: "直述", text: "標題一" }, { label: "提問", text: "標題二" }] }), EMPTY_META, pack({ descTail: "固定尾段" }), [0, 30]);
+  it("上一版的標題（標出挑的那個）、簡介、章節、貼文主體都給 AI，固定段落不給", () => {
+    const p = shownotesPrompt({ pack: pack(), meta: EMPTY_META, timed, feedback: "用第二個標題做封面", previous: { result: old, picked: 1 } });
+    expect(p).toContain("以這一版為底，照修改意見去改");
+    expect(p).toContain("1. 標題一（直述）");
+    expect(p).toContain("2. ★ 標題二（提問）");
+    expect(p).toContain("阿土伯聊夜班。");
+    expect(p).toContain("00:30 夜班的規矩");
+    expect(p).toContain("夜班的事。");
+    expect(p).not.toContain("固定尾段");
+  });
+  it("沒寫修改意見就是重新寫一版", () => {
+    expect(shownotesPrompt({ pack: pack(), meta: EMPTY_META, timed, previous: { result: old, picked: 0 } })).toContain("請重新寫一版");
+  });
+  it("第一次寫沒有上一版", () => {
+    expect(shownotesPrompt({ pack: pack(), meta: EMPTY_META, timed })).not.toContain("上一版");
   });
 });
 

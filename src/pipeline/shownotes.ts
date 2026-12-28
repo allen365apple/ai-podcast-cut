@@ -1,12 +1,12 @@
-// 最後更新：2026-12-29 02:30（台北時間）
+// 最後更新：2026-12-29 02:34（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：上架台——把剪好的這一集交給 AI 寫上架文案
+// 修改摘要：重寫時把上一版和挑的標題一起給 AI；章節時間用逐字稿上真正的標記
 // 只在使用者按了、確認過用哪個 AI 才跑（讀完整集要花他的額度）；失敗不自動重試。
 import { api, errMessage } from "../api";
 import { buildCues } from "../analysis/captions";
 import { outputLanguageLine } from "../analysis/lang";
 import { applySections } from "../analysis/outline";
-import { assemble, chapterHints, normalizeShownotes, SHOWNOTES_SCHEMA, SHOWNOTES_SYSTEM, shownotesPrompt, teaserAtStart, timedTranscript, type ChapterHint } from "../analysis/shownotes";
+import { assemble, chapterHints, hintTimes, landHints, normalizeShownotes, SHOWNOTES_SCHEMA, SHOWNOTES_SYSTEM, shownotesPrompt, teaserAtStart, timedTranscript, type ChapterHint } from "../analysis/shownotes";
 import { aiOutputLanguage, t } from "../i18n";
 import { choiceOf } from "../llm/models";
 import { shownChapters } from "../store/chapters";
@@ -49,8 +49,9 @@ export async function runShownotes(mediaId: string, feedback = ""): Promise<void
   if (!tr?.sentences.length || usePublish.getState().running[mediaId]) return;
   const push = useToasts.getState().pushToast;
   const { keeps } = derivedOf(mediaId);
-  const hints = hintsOf(mediaId);
-  const timed = timedTranscript(buildCues({ words: tr.words, sentences: tr.sentences, keeps }), hints.flatMap((h) => [h.ms, ...h.points.map((p) => p.ms)]));
+  const found = hintsOf(mediaId);
+  const timed = timedTranscript(buildCues({ words: tr.words, sentences: tr.sentences, keeps }), hintTimes(found));
+  const hints = landHints(found, timed.forced);
   if (!timed.text) {
     push("error", t("剪完之後沒有留下任何一句話，沒有東西可以寫。"));
     return;
@@ -62,9 +63,9 @@ export async function runShownotes(mediaId: string, feedback = ""): Promise<void
   upsert({ id, kind: "shownotes", mediaId, step: t("AI 正在寫上架文案"), pct: null, status: "running", cancel: () => void ((canceled = true), busy(mediaId, false)) });
   try {
     const pack = packOrGeneric();
-    const meta = publishOf(mediaId).meta;
+    const { meta, result: old, picked } = publishOf(mediaId);
     const who = by();
-    const prompt = shownotesPrompt({ pack, meta, timed, feedback, languageLine: outputLanguageLine(aiOutputLanguage(tr.language)), teaser: !!teaserAtStart(keeps), hints });
+    const prompt = shownotesPrompt({ pack, meta, timed, feedback, languageLine: outputLanguageLine(aiOutputLanguage(tr.language)), teaser: !!teaserAtStart(keeps), hints, previous: old ? { result: old, picked } : null });
     const raw = await api.claudeStructured(prompt, SHOWNOTES_SCHEMA, primaryModel(), SHOWNOTES_SYSTEM, TIMEOUT_MS, agentBackend());
     if (canceled) return;
     const draft = normalizeShownotes(raw);
