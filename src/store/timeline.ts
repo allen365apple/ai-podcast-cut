@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 06:51（台北時間）
+// 最後更新：2026-12-29 07:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：選取多一種：分軌拆開時其中一條上的一段；多一個「分軌拆開來修」的開關
+// 修改摘要：時間軸結尾後面留半條長度的空白可以捲過去，放暫時用的片段
 import { create } from "zustand";
 import type { CutRange } from "../analysis/cuts";
 import { derivedOf, timelineOf } from "../tracks/current";
@@ -131,10 +131,21 @@ export const pxPerSecOf = (s: Pick<TimelineStore, "pxPerSec" | "fitPxPerSec">) =
 
 const fitOf = (durMs: number, width: number) => Math.max(0.01, (Math.max(40, width - FIT_MARGIN_PX) * 1000) / Math.max(1, durMs));
 
-/** 捲動的範圍：看全長時不捲；放大時最後一段後面留一點空。 */
-function clampStart(s: View, ms: number): number {
+/** 最後一段後面留多少空：整條長度的一半，放暫時用的片段、先複製一份擺旁邊。 */
+export const TAIL_RATIO = 0.5;
+
+/**
+ * 最多能捲到哪裡（畫面左邊的時間）。結尾後面一定捲得到半條長度的空白，
+ * 看全長時也一樣；放大到很大時，至少還能把結尾拉到畫面裡面一點。
+ */
+export function maxStartMs(s: View): number {
   const visible = (s.viewWidth / pxPerSecOf(s)) * 1000;
-  return Math.max(0, Math.min(ms, s.durMs - visible * (s.pxPerSec === null ? 1 : 0.9)));
+  const tail = s.durMs + s.durMs * TAIL_RATIO - visible;
+  return Math.max(0, tail, s.pxPerSec === null ? 0 : s.durMs - visible * 0.9);
+}
+
+function clampStart(s: View, ms: number): number {
+  return Math.max(0, Math.min(ms, maxStartMs(s)));
 }
 
 const withStart = (s: View, patch: Partial<View>, ms: number): Partial<View> => ({ ...patch, viewStartMs: clampStart({ ...s, ...patch }, ms) });

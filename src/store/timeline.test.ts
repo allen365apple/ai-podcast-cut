@@ -1,9 +1,9 @@
-// 最後更新：2026-12-28 13:20（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加：符合畫面再按一次回到剛才的大小
+// 最後更新：2026-12-29 08:15（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：加：結尾後面留半條長度可以捲過去
 import { describe, expect, it } from "vitest";
 import { usePlayback } from "./playback";
-import { clampZoom, MAX_PX_PER_SEC, nextZoom, pxPerSecOf, useTimeline } from "./timeline";
+import { clampZoom, MAX_PX_PER_SEC, maxStartMs, nextZoom, pxPerSecOf, TAIL_RATIO, useTimeline } from "./timeline";
 
 describe("timeline zoom", () => {
   it("clampZoom 夾在 [fit, MAX]", () => {
@@ -105,5 +105,38 @@ describe("入點 / 出點（I / O）", () => {
     useTimeline.getState().markIn(5000);
     useTimeline.getState().clearSelection();
     expect(useTimeline.getState().pendingIn).toBeNull();
+  });
+});
+
+describe("結尾後面留空間", () => {
+  const view = { viewWidth: 1000, durMs: 1_000_000, fitPxPerSec: 1, viewStartMs: 0 };
+
+  it("看全長時也捲得到後面半條長度", () => {
+    const s = { ...view, pxPerSec: null };
+    expect(maxStartMs(s)).toBeCloseTo(1_000_000 * TAIL_RATIO, -1);
+    useTimeline.setState({ ...s, zoomed: null });
+    useTimeline.getState().setViewStart(9_999_999);
+    expect(useTimeline.getState().viewStartMs).toBeCloseTo(500_000, -1);
+    useTimeline.getState().setViewStart(-50);
+    expect(useTimeline.getState().viewStartMs).toBe(0);
+  });
+
+  it("放大時，結尾後面看得到的空白一路到半條長度", () => {
+    // 每秒 100px：畫面是 10 秒；捲到底時畫面右邊 = 結尾 + 半條長度
+    const s = { ...view, pxPerSec: 100 };
+    expect(maxStartMs(s) + 10_000).toBe(1_500_000);
+  });
+
+  it("很短的檔放很大：至少還能把結尾拉進畫面", () => {
+    // 2 秒的檔、畫面 10 秒：半條長度只有 1 秒，不夠捲，但不會變成負的
+    expect(maxStartMs({ ...view, durMs: 2000, pxPerSec: 100 })).toBe(0);
+    // 30 秒的檔、畫面 10 秒：留半條（15 秒）比「畫面的一成」多
+    expect(maxStartMs({ ...view, durMs: 30_000, pxPerSec: 100 })).toBe(35_000);
+  });
+
+  it("剪短之後，捲太後面的畫面跟著收回來", () => {
+    useTimeline.setState({ ...view, pxPerSec: 100, viewStartMs: 1_400_000 });
+    useTimeline.getState().setDuration(100_000, false);
+    expect(useTimeline.getState().viewStartMs).toBe(140_000);
   });
 });

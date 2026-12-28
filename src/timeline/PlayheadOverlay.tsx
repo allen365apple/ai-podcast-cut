@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：播放線對齊剪完的時間
+// 最後更新：2026-12-29 07:54（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：看全長時捲到結尾後面，播放線跑出畫面就回到開頭
 import { useEffect, useRef } from "react";
 import { heardMs } from "../engine/player";
 import { subscribeTick, TICK_PRIORITY } from "../preview/ticker";
@@ -59,6 +59,12 @@ export default function PlayheadOverlay({ height, dragging }: { height: number; 
     // 位置沒動（重畫是因為使用者自己捲動、縮放）就不插手，不然會把捲走的畫面拉回來
     const moved = Math.abs(ms - lastMs.current) > 0.5;
     lastMs.current = ms;
+    // 看全長時捲去結尾後面的空白，播放線跑出畫面了：回到開頭
+    if (followMode !== "off" && s.pxPerSec === null && moved && !dragging() && start > 0 && !isVisibleX(x, s.viewWidth, 0)) {
+      s.setViewStart(0);
+      start = useTimeline.getState().viewStartMs;
+      x = (ms - start) * ppm;
+    }
     if (followMode !== "off" && s.pxPerSec !== null && moved && !dragging()) {
       let to: number | null = null;
       if (followMode === "center" && playing) to = ms - s.viewWidth / 2 / ppm;
