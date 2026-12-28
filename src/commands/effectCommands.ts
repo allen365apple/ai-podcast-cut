@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:54（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：修聲的指令換成聲音面板
+// 最後更新：2026-12-28 19:57（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：噪音樣本的指令不再露出（這一段的降噪收起來了）
 import { Fingerprint, TrendingDown, TrendingUp, VolumeX } from "lucide-react";
 import { makeNoisePrint } from "../analysis/levels";
 import { t } from "../i18n";
@@ -68,7 +68,8 @@ export const EFFECT_COMMANDS: Command[] = [
     group: "repair",
     section: "噪音",
     icon: Fingerprint,
-    surfaces: ["menu", "palette", "context"],
+    // 只有「這一段的降噪」會用到樣本；那個功能收起來了（整集降噪在「聲音」），這條跟著不露出
+    surfaces: [],
     keywords: ["noise print", "noise sample", "profile"],
     enabled: () => {
       const s = needsVoice();

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 18:40（台北時間）
+// 最後更新：2026-12-28 19:57（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：增益改名補償並加上限制器一列，兩列都有說明
+// 修改摘要：補償、限制器、逐段平衡的說明改成先講使用時機，整體更短
 import { useRef } from "react";
 import { LOUDNESS_TARGETS } from "../../analysis/exportPresets";
 import { SILENCE_LUFS } from "../../analysis/meter";
@@ -142,7 +142,7 @@ export default function Loudness({ mediaId }: { mediaId: string }) {
         data-testid="sound-makeup"
         className="grid h-7 grid-cols-[2.75rem_2.25rem_minmax(0,1fr)_3.75rem] items-center gap-2"
         title={t(
-          "補償（增益）\n壓縮之後整體會變小聲，從這裡補回來\n自動＝剛好補到目標響度",
+          "補償（增益）\n壓縮後變小聲時用\n把音量補回來；自動＝補到目標響度",
         )}
       >
         <span className="cursor-default select-none truncate text-xs text-fg/65">
@@ -188,7 +188,7 @@ export default function Loudness({ mediaId }: { mediaId: string }) {
         data-testid="sound-limiter"
         className="grid h-7 grid-cols-[2.75rem_minmax(0,1fr)_3.75rem] items-center gap-2"
         title={t(
-          "限制器（一直開著）\n最後一道保險：突然很大聲的地方壓在這條線以下，不會破音\n串流平台建議 −1 到 −2",
+          "限制器（一直開著）\n防破音，不用自己開\n突然大聲的地方壓在這條線下；平台建議 −1 到 −2",
         )}
       >
         <span
@@ -240,7 +240,7 @@ export function Leveling() {
   return (
     <span
       className="flex items-center gap-1.5 text-xs text-fg/65"
-      title={t("把忽大忽小的段落拉齊，再整體調到目標響度")}
+      title={t("各段音量差很多時開\n先拉齊各段，再調到目標")}
     >
       {t("逐段平衡")}
       <Switch label={t("逐段平衡")} on={on} onChange={set} />

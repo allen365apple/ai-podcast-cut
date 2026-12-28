@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 19:09（台北時間）
+// 最後更新：2026-12-28 19:57（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：分軌的設定跟著專案存檔
+// 修改摘要：AI 自己分的那份章節一起存進專案檔
 // 專案檔 ↔ 執行期 store 的橋：存檔時把剪輯寫進 analysis[mediaId]；載入時還原。
 import type { AudioEffect } from "../analysis/effects";
 import type { NoisePrint } from "../analysis/levels";
@@ -11,7 +11,7 @@ import { hasLegacyEdits, isRangeEffect, migrate, type Legacy } from "../project/
 import { emptyReport, sanitizeEffects, sanitizeMarkers, sanitizeNoisePrint, sanitizeSections, sanitizeTimeline } from "../project/sanitize";
 import { useEdits } from "../store/edits";
 import { useNoisePrint } from "../store/noisePrint";
-import { outlineOf, useOutline } from "../store/outline";
+import { freeOutlineOf, outlineOf, useOutline } from "../store/outline";
 import { useProject } from "../store/project";
 import { useTranscript } from "../store/transcript";
 import { savedSound, type SoundSpec } from "../sound/spec";
@@ -37,6 +37,8 @@ export interface StoredAnalysis extends MediaAnalysisV1, Legacy {
   noisePrint?: NoisePrint;
   /** AI 分好的章節（不進 undo）。 */
   outline?: Outline;
+  /** 塗了顏色之後另外留著的「AI 自己分的」那一份。 */
+  outlineFree?: Outline;
   transcribedAt?: string;
   /** 換成軌道之前的剪輯，原樣留著；讀檔時只有 timeline 不見了才用。 */
   v1?: Legacy;
@@ -76,6 +78,7 @@ export function enrichAnalysis(analysis: Record<string, MediaAnalysisV1>): Recor
     if (loaded) delete rec.cleanup;
     put("noisePrint", prints[id]);
     put("outline", outlineOf(id));
+    put("outlineFree", freeOutlineOf(id));
     if (Object.keys(rec).length) out[id] = rec;
     else delete out[id];
   }
@@ -86,7 +89,7 @@ export function enrichAnalysis(analysis: Record<string, MediaAnalysisV1>): Recor
 export function restoreEdits(mediaId: string, rec: StoredAnalysis | undefined): void {
   const r = emptyReport();
   useNoisePrint.getState().load(mediaId, sanitizeNoisePrint(rec?.noisePrint, r) ?? null);
-  useOutline.getState().load(mediaId, storedOutline(rec));
+  useOutline.getState().load(mediaId, storedOutline(rec, rec?.outline), storedOutline(rec, rec?.outlineFree));
   const effects = sanitizeEffects(rec?.effects, r);
   const legacy = rec?.v1 ?? rec;
   const durationMs = useProject.getState().media.find((m) => m.id === mediaId)?.probe?.duration_ms ?? rec?.transcript?.durationMs ?? 0;
@@ -98,9 +101,8 @@ export function restoreEdits(mediaId: string, rec: StoredAnalysis | undefined): 
 }
 
 /** 存著的章節：照同一套規則重排一次，壞掉的條目自然會被丟掉；不是這份逐字稿的不用。 */
-function storedOutline(rec: StoredAnalysis | undefined): Outline | null {
+function storedOutline(rec: StoredAnalysis | undefined, o: Outline | undefined): Outline | null {
   const tr = rec?.transcript;
-  const o = rec?.outline;
   if (!o || !Array.isArray(tr?.sentences) || o.transcript !== transcriptKey(tr)) return null;
   return normalizeOutline(o, tr, { madeAt: typeof o.madeAt === "string" ? o.madeAt : undefined, basis: typeof o.basis === "string" ? o.basis : undefined });
 }

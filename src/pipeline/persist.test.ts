@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:54（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：測舊的修聲設定搬移
+// 最後更新：2026-12-28 19:57（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：測試：AI 自己分的那份章節也存得進去、讀得回來
 // 專案檔的往返最怕安靜地掉東西：存檔看起來成功、下次開起來少了配樂或標記，而且沒有任何錯誤。
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { normalizeOutline } from "../analysis/outline";
@@ -122,6 +122,16 @@ it("章節存得進去也讀得回來；換過逐字稿的不寫、不讀", () =
   useOutline.setState({ byMedia: {} });
   restoreEdits(M, stored);
   expect(useOutline.getState().byMedia[M]).toEqual(outline);
+
+  // 塗了顏色之後另外留著的「AI 自己分的」也一起存、一起讀
+  useOutline.setState({ byMedia: { [M]: outline }, free: { [M]: outline } });
+  const both = save();
+  expect(both.outlineFree).toEqual(outline);
+  useOutline.setState({ byMedia: {}, free: {} });
+  restoreEdits(M, both);
+  expect(useOutline.getState().free[M]).toEqual(outline);
+  restoreEdits(M, stored);
+  expect(useOutline.getState().free[M]).toBeUndefined();
 
   const other = { ...T, sentences: T.sentences.slice(0, 3) };
   restoreEdits(M, { ...stored, transcript: other });

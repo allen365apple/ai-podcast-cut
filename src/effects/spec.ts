@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 18:09（台北時間）
+// 最後更新：2026-12-28 19:57（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：套了效果的範圍播放時就聽得到
+// 修改摘要：效果多一句使用時機
 import type { LucideIcon } from "lucide-react";
 import type { AudioEffect } from "../analysis/effects";
 import type { LocalAnalysis } from "../analysis/peaks";
@@ -84,7 +84,9 @@ export interface EffectSpec {
   icon: LucideIcon;
   group: "effect" | "repair";
   section?: string;
-  /** 對話框最上面那一句人話（zh key）。 */
+  /** 什麼時候用（zh key）：說明的第一句，新手先看這句決定要不要用。 */
+  when?: string;
+  /** 它做了什麼、要注意什麼（zh key），一句話。 */
   blurb: string;
   params: ParamSpec[];
   presets: EffectPreset[];
@@ -108,8 +110,6 @@ export interface EffectSpec {
   /** 覆蓋預設的 A/B 試聽（預設走 runRender preview）。 */
   preview?: (v: ParamValues, range: CutRange, ctx: EffectContext) => Promise<{ dry: string; wet: string }>;
   keywords?: string[];
-  /** 跟這個效果一起用的指令（id），效果面板放在「進階」裡。 */
-  panelCommands?: string[];
   /** 簡易面板格位（有才出現）。 */
   simpleOrder?: number;
 }

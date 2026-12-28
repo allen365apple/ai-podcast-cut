@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 17:44（台北時間）
+// 最後更新：2026-12-28 19:57（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：左上角加節目標誌與名稱；效果與修復從選單搬到右上角的效果面板
+// 修改摘要：說明改成先講使用時機，整體更短
 import { Volume2 } from "lucide-react";
 import type { EffectSpec } from "../spec";
 
@@ -15,7 +15,8 @@ export const gainSpec: EffectSpec = {
   icon: Volume2,
   group: "effect",
   section: "音量",
-  blurb: "把選的這一段變大聲或變小聲（dB）。超過 +6 dB 容易破音。",
+  when: "這段太小聲或太大聲時用",
+  blurb: "超過 +6 dB 容易破音",
   params: [
     {
       id: "db",

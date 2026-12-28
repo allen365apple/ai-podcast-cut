@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 18:09（台北時間）
+// 最後更新：2026-12-28 19:57（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：套了效果的範圍播放時就聽得到
+// 修改摘要：說明改成先講使用時機，整體更短；修破音、波形置中有白話名稱
 import { MoveVertical, Radio, AudioLines, Waves, Zap } from "lucide-react";
 import { effectId, type AudioEffect, type RangeEffectKind } from "../../analysis/effects";
 import { suggestDenoise } from "../../analysis/levels";
@@ -76,7 +76,6 @@ export const denoiseSpec: EffectSpec = {
     // 量到 0（夠安靜）就照實給 0：summary 會說不建議降噪；以前硬改成 6 dB 是把「不用降」翻成「降一點」
     return { values: { nrDb: s.nrDb, nfDb: s.nfDb }, summary: s.summary, confidence: s.confidence };
   },
-  panelCommands: ["repair.noisePrint"],
   build: denoiseBuild,
   preview: previewOf(denoiseBuild),
 };
@@ -91,7 +90,8 @@ export const declickSpec: EffectSpec = {
   icon: Zap,
   group: "repair",
   section: "修復",
-  blurb: "去掉「啪」一聲的爆音（麥克風被碰到、線材接觸不良、黑膠式的 click / pop）。只處理選的這一段；越敏感越容易把子音當爆音。",
+  when: "麥克風被碰到、出現「啪」一聲時用",
+  blurb: "太敏感會把ㄆ、ㄊ當成爆音",
   params: [
     {
       id: "threshold",
@@ -122,10 +122,12 @@ const declipBuild = (v: ParamValues, range: CutRange) => rangeEffect("declip", r
 export const declipSpec: EffectSpec = {
   id: "repair.declip",
   title: "去削波",
+  simpleLabel: "修破音",
   icon: Waves,
   group: "repair",
   section: "修復",
-  blurb: "前級開太大、波形頂到天花板（削波）時，用前後的波形把被切平的波峰補回來。只救得了輕微的削波；整段都爆掉的救不回來。",
+  when: "錄太大聲、聽起來破掉時用",
+  blurb: "補回被切平的波峰；只救得了輕微的",
   params: [
     {
       id: "threshold",
@@ -158,7 +160,8 @@ export const humSpec: EffectSpec = {
   icon: Radio,
   group: "repair",
   section: "修復",
-  blurb: "去掉電源嗡聲（50 / 60 Hz 與它的諧波）。台灣、美國、日本東部是 60 Hz；歐洲、中國、日本西部是 50 Hz。每個諧波只挖幾 Hz 寬，人聲不受影響。",
+  when: "一直有低沉的「嗡——」時用",
+  blurb: "挖掉電源的嗡聲，人聲不受影響；台灣是 60 Hz",
   params: [
     {
       id: "baseHz",
@@ -201,10 +204,12 @@ const dcBuild = (_v: ParamValues, range: CutRange) => rangeEffect("dc", range, {
 export const dcSpec: EffectSpec = {
   id: "repair.dc",
   title: "DC 偏移修正",
+  simpleLabel: "波形置中",
   icon: MoveVertical,
   group: "repair",
   section: "修復",
-  blurb: "波形整個往上或往下偏（錄音介面的直流偏移）時，用 10 Hz 高通把它拉回中線。",
+  when: "波形整條偏上或偏下時用",
+  blurb: "拉回中線，聲音聽起來不變",
   params: [],
   presets: [],
   scope: "selection",

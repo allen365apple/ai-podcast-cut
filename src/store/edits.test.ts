@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 18:22（台北時間）
+// 最後更新：2026-12-28 19:57（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補上同一段重套效果的測試
+// 修改摘要：測試：連續改同一個效果，復原只算一筆
 import { beforeEach, describe, expect, it } from "vitest";
 import { newTimeline } from "../tracks/model";
 import { addTrack } from "../tracks/ops";
@@ -80,6 +80,17 @@ describe("標記與效果", () => {
     expect(s().effects[M]).toEqual([{ id: "e", kind: "denoise", startMs: 0, endMs: 20 }]);
     s().removeEffect(M, "e");
     expect(s().effects[M]).toEqual([]);
+  });
+
+  it("拉拉桿連續改同一個效果：復原只算一筆", () => {
+    s().addEffects(M, [{ id: "a", kind: "echo", startMs: 0, endMs: 10, params: { delayMs: 100 } }], "回音");
+    const n = s().past.length;
+    s().addEffects(M, [{ id: "b", kind: "echo", startMs: 0, endMs: 10, params: { delayMs: 200 } }], "回音", "fx:echo");
+    s().addEffects(M, [{ id: "c", kind: "echo", startMs: 0, endMs: 10, params: { delayMs: 300 } }], "回音", "fx:echo");
+    expect(s().past).toHaveLength(n + 1);
+    expect(s().effects[M].map((e) => e.id)).toEqual(["c"]);
+    s().undo();
+    expect(s().effects[M].map((e) => e.id)).toEqual(["a"]);
   });
 
   it("同一段再套一次同一種效果是換掉，不是疊上去；別種效果與別段不受影響", () => {

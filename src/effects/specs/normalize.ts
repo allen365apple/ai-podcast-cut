@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 17:44（台北時間）
+// 最後更新：2026-12-28 19:57（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：左上角加節目標誌與名稱；效果與修復從選單搬到右上角的效果面板
+// 修改摘要：說明改成先講使用時機，整體更短
 import { Gauge, Maximize2 } from "lucide-react";
 import { matchLoudnessGainDb, peakNormalizeGainDb } from "../../analysis/levels";
 import type { EffectApplication, EffectSpec } from "../spec";
@@ -19,7 +19,8 @@ export const peakNormalizeSpec: EffectSpec = {
   icon: Maximize2,
   group: "effect",
   section: "音量",
-  blurb: "把這段最大聲的地方拉到目標峰值（預設 −1 dBFS），其他跟著等比例放大或縮小。",
+  when: "這段整體太小聲時用",
+  blurb: "放大到最大聲的地方剛好不破音",
   params: [{ id: "target", label: "目標峰值", kind: "slider", min: -12, max: 0, step: 1, unit: "dBFS", default: -1, primary: true }],
   presets: [],
   scope: "selection",
@@ -32,7 +33,7 @@ export const peakNormalizeSpec: EffectSpec = {
   validate: (_v, ctx) => (ctx.local ? null : "還沒有波形分析，量不到峰值"),
   build: (v, range, ctx) => {
     const s = peakNormalizeGainDb(ctx.local, range.startMs, range.endMs, Number(v.target));
-    return gain("峰值正規化", s?.db);
+    return gain("音量拉滿", s?.db);
   },
 };
 

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 18:40（台北時間）
+// 最後更新：2026-12-28 19:57（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：變調標成輸出時才處理
+// 修改摘要：說明改成先講使用時機，整體更短；變聲預設 +2，開關一開就有效果
 import { ArrowLeftRight, AudioLines, Gauge, Music2, Radio, SlidersHorizontal } from "lucide-react";
 import { effectId, type AudioEffect, type RangeEffectKind } from "../../analysis/effects";
 import { previewRangeEffects } from "../../pipeline/fxPreview";
@@ -98,7 +98,8 @@ export const echoSpec: EffectSpec = {
   icon: Radio,
   group: "effect",
   section: "空間",
-  blurb: "隔一段時間重複一次、越來越小聲。回音的尾巴在選取結尾就截斷，選取要留一點尾巴給它。",
+  when: "想做山谷回聲的效果時用",
+  blurb: "重複幾次、越來越小聲；結尾多選一點留給尾音",
   params: [
     { id: "delayMs", label: "間隔", kind: "slider", min: 50, max: 1000, step: 10, unit: "ms", default: 250, primary: true },
     { id: "decay", label: "衰減", kind: "slider", min: 0.1, max: 0.9, step: 0.05, default: 0.4 },
@@ -124,7 +125,8 @@ export const reverbSpec: EffectSpec = {
   icon: Music2,
   group: "effect",
   section: "空間",
-  blurb: "多重反射的空間感（近似，不是真的取樣殘響）。人聲加一點點就夠；尾巴在選取結尾截斷。",
+  when: "想聽起來像在房間或大廳時用",
+  blurb: "人聲加一點就夠；尾音到選取結尾為止",
   params: [
     { id: "size", label: "空間大小", kind: "slider", min: 0.3, max: 3, step: 0.1, default: 1, primary: true },
     { id: "mix", label: "量", kind: "slider", min: 0.1, max: 1, step: 0.05, default: 0.6 },
@@ -146,10 +148,12 @@ const reverseBuild = (_v: ParamValues, range: CutRange) => rangeEffect("reverse"
 export const reverseSpec: EffectSpec = {
   id: "effect.reverse",
   title: "反轉（倒著播）",
+  simpleLabel: "倒著播",
   icon: ArrowLeftRight,
   group: "effect",
   section: "時間",
-  blurb: "把選的這一段倒著播。長度不變；輸出後的驗收對這一段只比位置、不比波形。",
+  when: "想做倒帶的趣味效果時用",
+  blurb: "這一段倒著播，長度不變",
   params: [],
   presets: [],
   scope: "selection",
@@ -164,10 +168,12 @@ const pitchBuild = (v: ParamValues, range: CutRange) => rangeEffect("pitch", ran
 export const pitchSpec: EffectSpec = {
   id: "effect.pitch",
   title: "變調（保持長度）",
+  simpleLabel: "變聲",
   icon: AudioLines,
   group: "effect",
   section: "時間",
-  blurb: "把音高升降幾個半音，長度不變（重取樣後再把時間拉回來）。±3 以內人聲還算自然，再多就像卡通。",
+  when: "想變聲、匿名或搞笑時用",
+  blurb: "聲音變高或變低，長度不變；超過 ±3 會像卡通",
   params: [
     {
       id: "semitones",
@@ -176,7 +182,7 @@ export const pitchSpec: EffectSpec = {
       min: -12,
       max: 12,
       step: 1,
-      default: 0,
+      default: 2,
       primary: true,
       describe: (v) => (Math.abs(Number(v)) > 3 ? "超過 ±3 半音人聲會失真" : Number(v) === 0 ? "0＝沒有改變" : undefined),
     },

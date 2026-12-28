@@ -1,6 +1,6 @@
-# 最後更新：2026-12-26 07:54（台北時間）
-# 誰幫忙的：Claude Code（Claude Opus 5.6）
-# 修改摘要：加入聲音處理的程式庫
+# 最後更新：2026-12-28 19:57（台北時間）
+# 誰幫忙的：Claude Code（Claude Fable 5.2）
+# 修改摘要：加入 block2 與螢幕、滑鼠位置的系統介面（選檔視窗用）
 [package]
 name = "ai-podcast-cut"
 version = "0.136.1"
@@ -59,8 +59,9 @@ keyring = { version = "3", features = ["windows-native"] }
 keyring = { version = "3", features = ["apple-native"] }
 # 瀏覽器版沒有視窗可以掛選檔面板，自己開 NSOpenPanel / NSSavePanel。
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSOpenPanel", "NSPanel", "NSResponder", "NSSavePanel", "NSWindow"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSObject", "NSProcessInfo", "NSString", "NSURL"] }
+block2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "NSApplication", "NSEvent", "NSOpenPanel", "NSPanel", "NSResponder", "NSSavePanel", "NSScreen", "NSWindow"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSGeometry", "NSObject", "NSProcessInfo", "NSString", "NSURL"] }
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 keyring = { version = "3", features = ["sync-secret-service"] }

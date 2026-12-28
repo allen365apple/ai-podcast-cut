@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 17:54（台北時間）
+// 最後更新：2026-12-28 19:57（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：效果面板補上噪音樣本、換一段時量測值跟著更新、效果的圖示改成 fx
+// 修改摘要：欄位可以整份換成已經套上的數值（復原之後跟著變）
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CutRange } from "../analysis/cuts";
 import { useT } from "../i18n";
@@ -120,6 +120,11 @@ export function useEffectForm({ spec, mediaId, ctx, ranges, initial }: { spec: E
     setValues(resolveValues(spec, null, suggestion?.values ?? null));
     ab.invalidate();
   };
+  /** 整份換成外面給的值（已經套在這一段上的那份；復原之後跟著變）。 */
+  const load = (v: Partial<ParamValues>) => {
+    setValues(resolveValues(spec, null, v));
+    ab.invalidate();
+  };
   /** 套用。參數不對（validate 擋下）回 false，其他都回 true。 */
   const apply = async (): Promise<boolean> => {
     if (!ranges.length) return false;
@@ -132,5 +137,5 @@ export function useEffectForm({ spec, mediaId, ctx, ranges, initial }: { spec: E
     return true;
   };
 
-  return { range, values, suggestion, analyzing: analyzing && !asyncSuggestion, analyzeFailed, active: matchingPreset(spec, values), main: mainParams(spec, false), advanced: advancedParams(spec), ab, set, applyPreset, takeSuggestion, reset, apply };
+  return { range, values, suggestion, analyzing: analyzing && !asyncSuggestion, analyzeFailed, active: matchingPreset(spec, values), main: mainParams(spec, false), advanced: advancedParams(spec), ab, set, applyPreset, takeSuggestion, reset, load, apply };
 }

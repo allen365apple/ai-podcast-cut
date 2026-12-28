@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 19:09（台北時間）
+// 最後更新：2026-12-28 19:57（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：剪輯紀錄多了分軌，一樣可以復原
+// 修改摘要：加效果時可以把連續幾次算成一筆復原
 // 每個錄音的剪輯：軌道與片段、範圍效果（降噪…）、標記。每次修改是一筆可復原的動作。
 import { create } from "zustand";
 import type { AudioEffect } from "../analysis/effects";
@@ -54,7 +54,8 @@ interface EditsStore {
   addMarker: (mediaId: string, ms: number) => string;
   updateMarker: (mediaId: string, id: string, patch: Partial<Omit<Marker, "id">>) => void;
   removeMarker: (mediaId: string, id: string) => void;
-  addEffects: (mediaId: string, list: AudioEffect[], label: string) => void;
+  /** merge：連續幾次用同一個字串，復原時算一筆（拉拉桿用）。 */
+  addEffects: (mediaId: string, list: AudioEffect[], label: string, merge?: string) => void;
   updateEffect: (mediaId: string, id: string, patch: Partial<Omit<AudioEffect, "id">>) => void;
   removeEffect: (mediaId: string, id: string) => void;
   undo: () => void;
@@ -137,12 +138,12 @@ export const useEdits = create<EditsStore>((set, get) => {
       if (list.some((m) => m.id === marker)) commit(id, "移除標記", { markers: list.filter((m) => m.id !== marker) });
     },
 
-    addEffects: (id, list, label) => {
+    addEffects: (id, list, label, merge) => {
       if (!list.length) return;
       const ids = new Set(list.map((e) => e.id));
       // 同一段再套一次同一種效果是「改數值」，不是再疊一層 —— 不然降噪按兩次就變兩倍。
       const same = new Set(list.map(spot));
-      commit(id, label, { effects: [...snapshot(id).effects.filter((e) => !ids.has(e.id) && !same.has(spot(e))), ...list].sort(byStart) });
+      commit(id, label, { effects: [...snapshot(id).effects.filter((e) => !ids.has(e.id) && !same.has(spot(e))), ...list].sort(byStart) }, true, merge);
     },
     updateEffect: (id, effect, patch) => {
       const list = snapshot(id).effects;

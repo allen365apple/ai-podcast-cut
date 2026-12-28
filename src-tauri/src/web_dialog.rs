@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:07（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增瀏覽器版的選檔 / 存檔視窗
+// 最後更新：2026-12-28 19:57（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：選檔視窗改成不卡住程式：放在滑鼠所在螢幕的正中間、浮在瀏覽器上，再按一次會重新跳出來
 
 //! 瀏覽器版的選檔與存檔：開系統原生的面板，拿到的是本機路徑。
 //!
@@ -40,9 +40,7 @@ pub fn show(app: &AppHandle, save: bool, options: Value) -> oneshot::Receiver<Re
     let (tx, rx) = oneshot::channel();
     let opts: Options = serde_json::from_value(options).unwrap_or_default();
     #[cfg(target_os = "macos")]
-    let _ = app.run_on_main_thread(move || {
-        let _ = tx.send(axum::Json(run(save, &opts)).into_response());
-    });
+    let _ = app.run_on_main_thread(move || run(save, &opts, tx));
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (app, save, opts, split_default);
@@ -52,58 +50,109 @@ pub fn show(app: &AppHandle, save: bool, options: Value) -> oneshot::Receiver<Re
 }
 
 #[cfg(target_os = "macos")]
-fn run(save: bool, opts: &Options) -> Value {
+thread_local! {
+    /// 現在開著的那個選檔視窗。只在主執行緒碰。
+    static OPEN: std::cell::RefCell<Option<objc2::rc::Retained<objc2_app_kit::NSSavePanel>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// 開一個選檔視窗，選完（或取消）才回話。
+///
+/// 不用 `runModal`：它會把主執行緒卡在這個視窗上，視窗一旦被蓋住或那一頁重新整理了，
+/// 後面每一次「開啟音檔」都排在它後面，永遠等不到。現在視窗不擋任何東西；
+/// 再要一次就把上一個收掉、開新的，所以怎麼按都叫得出來。
+#[cfg(target_os = "macos")]
+fn run(save: bool, opts: &Options, tx: oneshot::Sender<Response>) {
+    use block2::RcBlock;
     use objc2::rc::Retained;
     use objc2::MainThreadMarker;
-    use objc2_app_kit::{NSApplication, NSModalPanelWindowLevel, NSModalResponseOK, NSOpenPanel, NSSavePanel};
-    use objc2_foundation::{NSArray, NSString, NSURL};
+    use objc2_app_kit::{NSApplication, NSEvent, NSModalPanelWindowLevel, NSModalResponse, NSModalResponseOK, NSOpenPanel, NSSavePanel, NSScreen};
+    use objc2_foundation::{NSArray, NSPoint, NSRect, NSString, NSURL};
+    use std::cell::Cell;
 
-    let Some(mtm) = MainThreadMarker::new() else { return Value::Null };
-    let path_of = |u: Retained<NSURL>| u.path().map(|p| Value::from(p.to_string()));
-
-    let configure = |p: &NSSavePanel| {
-        let exts: Vec<_> = opts.filters.iter().flat_map(|f| &f.extensions).map(|e| NSString::from_str(e)).collect();
-        if !exts.is_empty() {
-            #[allow(deprecated)]
-            p.setAllowedFileTypes(Some(&NSArray::from_retained_slice(&exts)));
+    let reply = Cell::new(Some(tx));
+    let answer = move |v: Value| {
+        if let Some(tx) = reply.take() {
+            let _ = tx.send(axum::Json(v).into_response());
         }
-        if let Some(d) = &opts.default_path {
-            let (dir, name) = split_default(d);
-            if let Some(dir) = dir {
-                p.setDirectoryURL(Some(&NSURL::fileURLWithPath_isDirectory(&NSString::from_str(dir), true)));
-            }
-            if save {
-                p.setNameFieldStringValue(&NSString::from_str(name));
-            }
-        }
-        // 使用者正在看的是瀏覽器：面板要浮在它上面，也要拿到鍵盤
-        p.setLevel(NSModalPanelWindowLevel);
-        #[allow(deprecated)]
-        NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
-        p.orderFrontRegardless();
     };
+    let Some(mtm) = MainThreadMarker::new() else { return answer(Value::Null) };
+    // 借用要先放掉：收掉舊的那個會當場叫到它的回話，那裡面也要碰 OPEN
+    let old = OPEN.with(|o| o.borrow_mut().take());
+    if let Some(old) = old {
+        unsafe { old.cancel(None) };
+    }
 
-    if save {
+    fn path_of(u: Retained<NSURL>) -> Option<Value> {
+        u.path().map(|p| Value::from(p.to_string()))
+    }
+    let (panel, picked): (Retained<NSSavePanel>, Box<dyn Fn() -> Value>) = if save {
         let p = NSSavePanel::savePanel(mtm);
         p.setCanCreateDirectories(true);
-        configure(&p);
-        return if p.runModal() == NSModalResponseOK { p.URL().and_then(path_of).unwrap_or(Value::Null) } else { Value::Null };
-    }
-    let p = NSOpenPanel::openPanel(mtm);
-    p.setCanChooseFiles(!opts.directory);
-    p.setCanChooseDirectories(opts.directory);
-    p.setCanCreateDirectories(opts.directory);
-    p.setAllowsMultipleSelection(opts.multiple);
-    configure(&p);
-    if p.runModal() != NSModalResponseOK {
-        return Value::Null;
-    }
-    let mut paths = p.URLs().into_iter().filter_map(path_of);
-    if opts.multiple {
-        paths.collect()
+        let q = p.clone();
+        (p, Box::new(move || q.URL().and_then(path_of).unwrap_or(Value::Null)))
     } else {
-        paths.next().unwrap_or(Value::Null)
+        let p = NSOpenPanel::openPanel(mtm);
+        p.setCanChooseFiles(!opts.directory);
+        p.setCanChooseDirectories(opts.directory);
+        p.setCanCreateDirectories(opts.directory);
+        p.setAllowsMultipleSelection(opts.multiple);
+        let (q, multiple) = (p.clone(), opts.multiple);
+        let picked = move || {
+            let mut paths = q.URLs().into_iter().filter_map(path_of);
+            if multiple {
+                paths.collect()
+            } else {
+                paths.next().unwrap_or(Value::Null)
+            }
+        };
+        (Retained::into_super(p), Box::new(picked))
+    };
+
+    let exts: Vec<_> = opts.filters.iter().flat_map(|f| &f.extensions).map(|e| NSString::from_str(e)).collect();
+    if !exts.is_empty() {
+        #[allow(deprecated)]
+        panel.setAllowedFileTypes(Some(&NSArray::from_retained_slice(&exts)));
     }
+    if let Some(d) = &opts.default_path {
+        let (dir, name) = split_default(d);
+        if let Some(dir) = dir {
+            panel.setDirectoryURL(Some(&NSURL::fileURLWithPath_isDirectory(&NSString::from_str(dir), true)));
+        }
+        if save {
+            panel.setNameFieldStringValue(&NSString::from_str(name));
+        }
+    }
+    // 使用者正在看的是瀏覽器：視窗要浮在它上面；點回瀏覽器也不能躲起來（這個程式沒有視窗可以把它叫回來）
+    panel.setLevel(NSModalPanelWindowLevel);
+    panel.setHidesOnDeactivate(false);
+
+    let me = Retained::as_ptr(&panel) as usize;
+    let done = RcBlock::new(move |resp: NSModalResponse| {
+        OPEN.with(|o| {
+            let mut o = o.borrow_mut();
+            if o.as_ref().is_some_and(|x| Retained::as_ptr(x) as usize == me) {
+                o.take();
+            }
+        });
+        answer(if resp == NSModalResponseOK { picked() } else { Value::Null });
+    });
+    panel.beginWithCompletionHandler(&done);
+    #[allow(deprecated)]
+    NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
+    panel.makeKeyAndOrderFront(None);
+    // 放在滑鼠所在那個螢幕的正中間（使用者剛在那裡按了「開啟音檔」）。
+    // 要等視窗出來之後再擺：它一出來會換成上次的大小，先擺會偏掉。
+    let mouse = NSEvent::mouseLocation();
+    let inside = |r: NSRect| mouse.x >= r.origin.x && mouse.x < r.origin.x + r.size.width && mouse.y >= r.origin.y && mouse.y < r.origin.y + r.size.height;
+    let screen = NSScreen::screens(mtm).into_iter().find(|s| inside(s.frame())).or_else(|| NSScreen::mainScreen(mtm));
+    match screen {
+        Some(screen) => {
+            let (area, size) = (screen.visibleFrame(), panel.frame().size);
+            panel.setFrameOrigin(NSPoint::new(area.origin.x + (area.size.width - size.width) / 2.0, area.origin.y + (area.size.height - size.height) / 2.0));
+        }
+        None => panel.center(),
+    }
+    OPEN.with(|o| *o.borrow_mut() = Some(panel));
 }
 
 #[cfg(test)]

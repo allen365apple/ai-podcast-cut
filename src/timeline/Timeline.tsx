@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 19:09（台北時間）
+// 最後更新：2026-12-28 19:57（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：把分軌交給畫面與左邊的軌道標題
+// 修改摘要：章節條一律用照顏色的那份
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { CutRange } from "../analysis/cuts";
 import type { AudioEffect } from "../analysis/effects";
@@ -109,7 +109,7 @@ export default function Timeline(props: TimelineProps) {
   const heights = useTimeline((s) => s.rowH);
   const ready = !!local[mediaId];
   const stageH = height - 16;
-  const { sections, parts } = useChapters(mediaId);
+  const { sections, byColor: parts } = useChapters(mediaId);
   const stripTop = RULER_H + CAPTION_H;
   const top = stripTop + (sections.length ? STRIP_H : 0);
 

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:02（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：測試：分析到一半換了逐字稿
+// 最後更新：2026-12-28 19:57（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：測試：塗了顏色之後，照顏色分的與 AI 自己分的兩份都留著
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const claudeStructured = vi.fn();
@@ -8,8 +8,9 @@ vi.mock("../api", () => ({ api: { claudeStructured: (...a: unknown[]) => claudeS
 vi.mock("../ui", () => ({ toast: { error: vi.fn(), info: vi.fn(), success: vi.fn() } }));
 
 import type { Transcript } from "../analysis/types";
+import { useEdits } from "../store/edits";
 import { useJobs } from "../store/jobs";
-import { outlineOf, useOutline } from "../store/outline";
+import { freeOutlineOf, outlineOf, useOutline } from "../store/outline";
 import { useSettings } from "../store/settings";
 import { useTranscript } from "../store/transcript";
 import { runOutline } from "./outline";
@@ -26,7 +27,8 @@ describe("runOutline", () => {
   beforeEach(() => {
     claudeStructured.mockReset();
     useJobs.setState({ jobs: [] });
-    useOutline.setState({ byMedia: {} });
+    useOutline.setState({ byMedia: {}, free: {} });
+    useEdits.getState().load(M, {});
     useTranscript.setState({ byMedia: { [M]: tr(6) } });
     useSettings.setState({ claude: null, codex: null });
   });
@@ -84,6 +86,27 @@ describe("runOutline", () => {
     await runOutline(M, { auto: true });
     await runOutline(M, { auto: true });
     expect(claudeStructured).toHaveBeenCalledTimes(1);
+  });
+
+  it("塗了顏色再照顏色分：原本 AI 自己分的那份留在旁邊", async () => {
+    claudeStructured.mockResolvedValueOnce(answer).mockResolvedValueOnce({ parts: [{ title: "照顏色", summary: "", from: 0, points: [] }] });
+    await runOutline(M);
+    useEdits.getState().load(M, { sections: [{ id: "a", startMs: 0, endMs: 2000, color: 1, title: "" }] });
+    await runOutline(M);
+    expect(claudeStructured.mock.calls[1][0]).toContain("已經把下面這幾段定好了");
+    expect(outlineOf(M)).toMatchObject({ basis: "0-1", parts: [{ title: "照顏色" }] });
+    expect(freeOutlineOf(M)?.parts.map((p) => p.title)).toEqual(["前", "後"]);
+  });
+
+  it("塗了顏色也可以請 AI 不看顏色自己分：另外存，照顏色的那份不動", async () => {
+    useEdits.getState().load(M, { sections: [{ id: "a", startMs: 0, endMs: 2000, color: 1, title: "" }] });
+    claudeStructured.mockResolvedValueOnce({ parts: [{ title: "照顏色", summary: "", from: 0, points: [] }] }).mockResolvedValueOnce(answer);
+    await runOutline(M);
+    await runOutline(M, { free: true });
+    expect(claudeStructured.mock.calls[1][0]).not.toContain("已經把下面這幾段定好了");
+    expect(outlineOf(M)?.parts.map((p) => p.title)).toEqual(["照顏色"]);
+    expect(freeOutlineOf(M)).toMatchObject({ parts: [{ title: "前" }, { title: "後" }] });
+    expect(freeOutlineOf(M)?.basis).toBeUndefined();
   });
 
   it("自己跑的那一次：沒有裝 AI 就安靜跳過", async () => {

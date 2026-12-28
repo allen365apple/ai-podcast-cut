@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 17:47（台北時間）
+// 最後更新：2026-12-28 19:57（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：章節的圖示換成編號清單
+// 修改摘要：塗了顏色之後可以切「照顏色／AI 自己分」
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, Bot, ChevronDown, ChevronRight, ListOrdered, MessagesSquare, Play, RefreshCw, Trash2, WandSparkles } from "lucide-react";
 import { coverage, type Cut, type CutRange } from "../analysis/cuts";
@@ -25,7 +25,7 @@ import { colorOf } from "../tracks/colors";
 import { derivedOf, useDerived } from "../tracks/current";
 import { toOut, type Derived } from "../tracks/derive";
 import { heardIn } from "../tracks/sections";
-import { Button, EmptyState, IconButton, Spinner } from "../ui/index";
+import { Button, EmptyState, IconButton, Segmented, Spinner } from "../ui/index";
 import Icon from "../ui/Icon";
 
 /** 剪掉九成以上就當作整塊不要了（頭尾可能留了一點呼吸）。 */
@@ -40,7 +40,7 @@ export default function ChaptersPanel({ width }: { width: number }) {
   const t = useT();
   const media = useProject(selectActiveMedia);
   const mediaId = media?.id ?? null;
-  const { transcript, outline, sections, parts } = useChapters(mediaId);
+  const { transcript, outline, sections, parts, view } = useChapters(mediaId);
   const d = useDerived(mediaId);
   const cuts = d.cuts;
   const job = useJobs((s) => s.jobs.filter((j) => j.kind === "outline" && j.mediaId === mediaId).pop() ?? null);
@@ -48,12 +48,13 @@ export default function ChaptersPanel({ width }: { width: number }) {
   const noAi = useSettings((x) => ["missing", "login", "unset"].includes(aiState(agentBackend(), x)));
   const joins = useMemo(() => (transcript ? joinsAfter(parts, transcript, cuts) : NO_JOINS), [parts, transcript, cuts]);
   // 塗的範圍跟上次分析時不一樣了
-  const stale = useMemo(() => !!transcript && sections.length > 0 && basisOf(sections, transcript) !== outline?.basis, [transcript, sections, outline]);
+  const stale = useMemo(() => view === "color" && !!transcript && sections.length > 0 && basisOf(sections, transcript) !== outline?.basis, [view, transcript, sections, outline]);
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
 
   if (!mediaId || !transcript) return <div className="shrink-0 border-l border-fg/10 bg-panel" style={{ width }} />;
 
-  const run = () => void runOutline(mediaId);
+  // 看哪一種就重分哪一種，另一種留著
+  const run = () => void runOutline(mediaId, { free: view === "free" });
   const toggle = (id: string) =>
     setClosed((s) => {
       const next = new Set(s);
@@ -67,6 +68,21 @@ export default function ChaptersPanel({ width }: { width: number }) {
         <span className="flex-1 text-[13px] font-medium text-fg/80">{t("章節")}</span>
         {busy ? <Spinner size={14} className="mx-1.5 text-accent" /> : outline && !stale && <IconButton icon={RefreshCw} label={t("重新分析章節")} iconSize={14} onClick={run} />}
       </div>
+      {sections.length > 0 && (
+        <div className="shrink-0 border-b border-fg/8 px-3 py-1.5" data-testid="chapters-view">
+          <Segmented
+            size="sm"
+            full
+            ariaLabel={t("章節怎麼分")}
+            value={view}
+            onChange={(v) => useOutline.getState().setView(mediaId, v)}
+            options={[
+              { value: "color", label: t("照顏色"), title: t("你塗的每一段就是一章\nAI 補上名字和小重點") },
+              { value: "free", label: t("AI 自己分"), title: t("不看顏色，AI 從頭分一次\n兩種都留著，隨時切回來") },
+            ]}
+          />
+        </div>
+      )}
       {parts.length ? (
         <div className="min-h-0 flex-1 overflow-y-auto pb-4">
           {stale && !busy && (

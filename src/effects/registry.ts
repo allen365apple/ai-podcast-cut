@@ -1,14 +1,15 @@
-// 最後更新：2026-12-28 17:44（台北時間）
+// 最後更新：2026-12-28 19:57（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：左上角加節目標誌與名稱；效果與修復從選單搬到右上角的效果面板
+// 修改摘要：命令面板的效果項目改成打開效果面板；可以查效果存成哪一種
 import { needsMedia, needsSelection, needsVoice } from "../commands/guards";
 import type { Command, Enabled } from "../commands/types";
 import { withUndoToast } from "../commands/undoToast";
 import { t } from "../i18n";
-import { openDialog } from "../store/dialogs";
 import { useEdits } from "../store/edits";
 import { useProject } from "../store/project";
+import { useSoundPanel } from "../store/soundPanel";
 import type { CutRange } from "../analysis/cuts";
+import type { EffectKind } from "../analysis/effects";
 import { useTranscript } from "../store/transcript";
 import { gainSelected, selectedSource } from "../timeline/actions";
 import { toast } from "../ui";
@@ -16,7 +17,7 @@ import { resolveValues, type EffectApplication, type EffectContext, type EffectS
 
 /**
  * 效果 spec 的登記處。`registerEffectSpec(spec)` 回傳它產生的指令：
- * - `${id}.dialog`：開 EffectDialog
+ * - `${id}.dialog`：打開右邊的「效果」面板（開關和欄位都在那裡）
  * - `${id}.preset.<p>`：直接套 preset（增益 +6 / −6 那種一鍵）
  * - `${id}.quick`：有 suggest 才有 —— 用建議值直接套
  * 選單 / 右鍵 / 命令面板 / 簡易面板都只看指令表，所以之後加一個效果只要寫一支 spec。
@@ -50,6 +51,16 @@ export function rangesFor(spec: EffectSpec, ctx: EffectContext): CutRange[] {
   if (ctx.ranges.length && spec.scope !== "file") return ctx.ranges;
   if (spec.scope === "selection") return spec.anyClip ? [{ startMs: 0, endMs: 0 }] : [];
   return ctx.durationMs > 0 ? [{ startMs: 0, endMs: ctx.durationMs }] : [];
+}
+
+const kinds = new Map<string, EffectKind | null>();
+/** 這個效果存成哪一種範圍效果（去爆音 → declick）；調片段音量的（音量、拉滿）回 null。 */
+export function fxKind(spec: EffectSpec): EffectKind | null {
+  if (!kinds.has(spec.id)) {
+    const app = spec.build(resolveValues(spec), { startMs: 0, endMs: 1000 }, { mediaId: "", local: null, transcript: null, ranges: [], durationMs: 0 });
+    kinds.set(spec.id, app.kind === "effects" ? (app.effects[0]?.kind ?? null) : null);
+  }
+  return kinds.get(spec.id) ?? null;
 }
 
 /** 最長的那一段：量測、試聽用它代表。 */
@@ -185,11 +196,7 @@ export function commandsForSpec(spec: EffectSpec): Command[] {
     pairId: spec.id,
     variant: "dialog",
     enabled: enabledFor(spec),
-    run: () => {
-      const id = useProject.getState().activeMediaId;
-      if (!id) return;
-      openDialog("effect", { specId: spec.id, ranges: rangesFor(spec, effectContext(id)) });
-    },
+    run: () => useSoundPanel.getState().show("effect"),
   });
   return cmds;
 }

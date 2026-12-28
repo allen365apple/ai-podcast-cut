@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:02（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：分析到一半換了逐字稿，接著讀新的那份
+// 最後更新：2026-12-28 19:57（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：塗了顏色也可以請 AI 不看顏色自己分，兩份分析都留著
 // 分析章節：把整份逐字稿交給 AI，要回大段與小重點。
 import { api, errMessage } from "../api";
 import { outputLanguageLine } from "../analysis/lang";
@@ -8,7 +8,7 @@ import { basisOf, normalizeOutline, OUTLINE_SCHEMA, OUTLINE_SYSTEM, outlinePromp
 import { aiOutputLanguage, t } from "../i18n";
 import { useEdits } from "../store/edits";
 import { newJobId, useJobs } from "../store/jobs";
-import { outlineOf, useOutline } from "../store/outline";
+import { freeOutlineOf, outlineOf, useOutline } from "../store/outline";
 import { agentBackend, aiState, primaryModel, useSettings } from "../store/settings";
 import { useTranscript } from "../store/transcript";
 import { toast } from "../ui";
@@ -29,8 +29,9 @@ function noAi(): boolean {
  * 分析一次。同一個檔案同時只跑一份；失敗不自動重試，讀完整集是要花使用者額度的。
  *
  * `auto` = 逐字稿剛準備好時自己跑的那一次：沒有 AI 就安靜跳過，失敗也只留在面板上。
+ * `free` = 不看使用者塗的顏色，AI 自己從頭分；結果另外存，照顏色分的那份留著。
  */
-export async function runOutline(mediaId: string, opts: { auto?: boolean } = {}): Promise<void> {
+export async function runOutline(mediaId: string, opts: { auto?: boolean; free?: boolean } = {}): Promise<void> {
   const tr = useTranscript.getState().byMedia[mediaId];
   if (!tr?.sentences.length || running.has(mediaId)) return;
   // 同一份逐字稿已經分過就不再自動重分：花額度，邊界也會跟已經剪掉的對不上
@@ -42,7 +43,10 @@ export async function runOutline(mediaId: string, opts: { auto?: boolean } = {})
   upsert({ id, kind: "outline", mediaId, step: t("AI 正在讀逐字稿"), pct: null, status: "running", cancel: () => void ((canceled = true), running.delete(mediaId)) });
   try {
     const lang = outputLanguageLine(aiOutputLanguage(tr.language));
-    const sections = useEdits.getState().sections[mediaId] ?? [];
+    const painted = useEdits.getState().sections[mediaId] ?? [];
+    // 沒塗顏色的時候本來就是 AI 自己分，存在原本的位置
+    const free = !!opts.free && painted.length > 0;
+    const sections = free ? [] : painted;
     const raw = await api.claudeStructured(outlinePrompt(tr, lang, sections), OUTLINE_SCHEMA, primaryModel(), OUTLINE_SYSTEM, TIMEOUT_MS, agentBackend());
     if (canceled) return;
     const now = useTranscript.getState().byMedia[mediaId];
@@ -56,7 +60,14 @@ export async function runOutline(mediaId: string, opts: { auto?: boolean } = {})
     }
     const outline = normalizeOutline(raw, now, { basis: basisOf(sections, now) });
     if (!outline) throw new Error(t("AI 沒有分出章節，再試一次"));
-    useOutline.getState().set(mediaId, outline);
+    const store = useOutline.getState();
+    if (free) store.setFree(mediaId, outline);
+    else {
+      // 照顏色重分之前，原本 AI 自己分的那份先留到旁邊，之後還切得回去看
+      const old = outlineOf(mediaId);
+      if (outline.basis && old && !old.basis && !freeOutlineOf(mediaId)) store.setFree(mediaId, old);
+      store.set(mediaId, outline);
+    }
     upsert({ id, status: "done", step: t("完成"), pct: 100, endedAt: Date.now() });
   } catch (e) {
     if (canceled) return;
