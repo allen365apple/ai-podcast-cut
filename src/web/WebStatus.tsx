@@ -1,9 +1,10 @@
-// 最後更新：2026-12-29 03:13（台北時間）
+// 最後更新：2026-12-29 03:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
 // 修改摘要：另一頁接手時分清楚是上架台還是剪輯台；接回來之前先請對方存好
 import { useEffect, useState } from "react";
 import { MonitorOff, PlugZap, Send } from "lucide-react";
 import { useT } from "../i18n";
+import { useJobs } from "../store/jobs";
 import { toast, useUi as useToasts } from "../ui";
 import { Button, Modal } from "../ui/index";
 import { useWebLink } from "./env";
@@ -29,7 +30,10 @@ export default function WebStatus() {
 
   // 從剪輯台開出來的那一頁可以自己關；瀏覽器不准關的話，留在下面的說明
   useEffect(() => {
-    if (handedBack) window.close();
+    if (!handedBack) return;
+    // 工作做到一半被接手的話先不關：留著讓人看到那一次沒做完
+    const lost = useJobs.getState().jobs.some((j) => j.status === "error" || j.status === "running" || j.status === "queued");
+    if (!lost) window.close();
   }, [handedBack]);
 
   /** 改由這一頁接手。正在用的那一頁先存好，這一頁才從檔案接著做。 */

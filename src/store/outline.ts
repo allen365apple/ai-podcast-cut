@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 00:04（台北時間）
+// 最後更新：2026-12-29 03:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：照章節切開時換掉的大綱跟著那一筆復原走：從沒有章節開始分、再復原，清單也回到空的
+// 修改摘要：章節清單看哪一種記在瀏覽器裡：重新整理、開上架台那一頁都照同一種
 import { create } from "zustand";
 import { basisOf, transcriptKey, type Outline } from "../analysis/outline";
 import type { Transcript } from "../analysis/types";
@@ -21,11 +21,32 @@ import { useTranscript } from "./transcript";
 /** 章節面板看哪一種：照使用者塗的顏色，或 AI 自己從頭分的。 */
 export type OutlineView = "color" | "free";
 
+/** 看哪一種不進專案檔，但要記在這個瀏覽器裡：上架台那一頁交給 AI 的章節，得跟剪輯台清單上列的是同一份。 */
+const VIEW_KEY = "aicut:outline:view";
+
+function savedViews(): Record<string, OutlineView> {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(VIEW_KEY) ?? "{}");
+    if (!v || typeof v !== "object") return {};
+    return Object.fromEntries(Object.entries(v).filter((e): e is [string, OutlineView] => e[1] === "color" || e[1] === "free"));
+  } catch {
+    return {}; // 沒有 localStorage（測試、私密視窗）：照預設
+  }
+}
+
+function keepViews(view: Record<string, OutlineView>): void {
+  try {
+    localStorage.setItem(VIEW_KEY, JSON.stringify(view));
+  } catch {
+    /* 存不了只是下次回到預設 */
+  }
+}
+
 interface OutlineStore {
   byMedia: Record<string, Outline>;
   /** 塗了顏色之後另外留著的「AI 自己分的」那一份：兩種可以切著看，不用重跑。 */
   free: Record<string, Outline>;
-  /** 現在看哪一種（個人當下的選擇，不存進專案）。 */
+  /** 現在看哪一種（個人的選擇，不存進專案，記在瀏覽器裡）。 */
   view: Record<string, OutlineView>;
   /**
    * 被換掉的舊大綱（最近幾份，不存檔）。大綱不進 undo，但章節的範圍會：重新分段之後按復原，
@@ -70,7 +91,7 @@ export const useOutline = create<OutlineStore>((set) => {
   return {
     byMedia: {},
     free: {},
-    view: {},
+    view: savedViews(),
     past: {},
     keep: (mediaId, outline) => set((s) => ({ past: { ...s.past, [mediaId]: [...(s.past[mediaId] ?? []), outline].slice(-PAST_MAX) } })),
     joining: new Set(),
@@ -83,7 +104,12 @@ export const useOutline = create<OutlineStore>((set) => {
       }),
     set: (mediaId, outline) => write("byMedia", mediaId, outline, true),
     setFree: (mediaId, outline) => write("free", mediaId, outline, true),
-    setView: (mediaId, view) => set((s) => ({ view: { ...s.view, [mediaId]: view } })),
+    setView: (mediaId, view) =>
+      set((s) => {
+        const next = { ...s.view, [mediaId]: view };
+        keepViews(next);
+        return { view: next };
+      }),
     load: (mediaId, outline, free = null) => {
       set((s) => ({ past: { ...s.past, [mediaId]: [] } }));
       write("byMedia", mediaId, outline, false);

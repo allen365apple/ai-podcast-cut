@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 03:13（台北時間）
+// 最後更新：2026-12-29 03:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：「去上架」改成開上架台那一頁
+// 修改摘要：「去上架」改成開上架台那一頁（只有瀏覽器版有）
 import { useEffect, useMemo, useState } from "react";
 import { useTranscript } from "../store/transcript";
 import { ArrowDownToLine, ArrowRight, FolderOpen, Play, Scissors, Send } from "lucide-react";
@@ -10,6 +10,7 @@ import { Button, Field, FormGrid, Input, Modal, Select } from "../ui/index";
 import { pickSaveFile, toast, uiPrompt } from "../ui";
 import { useT } from "../i18n";
 import { openPublish } from "../commands/appActions";
+import { isWeb } from "../web/env";
 import { withUndoToast } from "../commands/undoToast";
 import { pause, seekSrc, togglePlayback } from "../engine/player";
 import { buildRenderPlan, defaultOutPath, runRender, withSuffix, type RenderFormat } from "../pipeline/render";
@@ -105,7 +106,7 @@ export default function RenderDialog({
   const [done, setDone] = useState<RenderDone | null>(null);
   // 整集輸出好了、也有逐字稿：下一步就是上架（只輸出一段的不算）
   const hasWords = useTranscript((s) => (s.byMedia[mediaId]?.sentences.length ?? 0) > 0);
-  const next = !!done?.ok && !range && hasWords;
+  const next = isWeb() && !!done?.ok && !range && hasWords;
 
   useEffect(() => {
     if (!media) return;

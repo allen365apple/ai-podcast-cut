@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 03:13（台北時間）
+// 最後更新：2026-12-29 03:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：開上架台那一頁；存檔的動作開放給它共用
+// 修改摘要：新增：開上架台那一頁（手上有工作在跑就先不去）；存檔的動作開放給它共用
 import { api, errMessage } from "../api";
 import { MEDIA_EXTENSIONS } from "../brand";
 import { t } from "../i18n";
@@ -25,6 +25,7 @@ import { pickOpenFile, pickOpenFiles, pickSaveFile, toast, uiConfirm } from "../
 import { isWeb } from "../web/env";
 import { earlierProject, isDraftPath } from "../web/session";
 import { openPublishPage } from "../web/publish";
+import { needsIdle } from "./guards";
 import { switchWindow } from "../web/window";
 
 /**
@@ -161,6 +162,9 @@ export async function switchWebWindow(): Promise<void> {
 
 /** 開上架台（另一個分頁）。這一頁會先停住，從上架台按「剪輯台」或在這一頁按「回來剪輯」就接回來。 */
 export async function openPublish(): Promise<void> {
+  // 這一頁一交棒，跑到一半的工作就沒有地方收結果了
+  const idle = needsIdle();
+  if (!idle.ok) return void toast.error(t(idle.why));
   try {
     const r = await openPublishPage(flushProject);
     if (r === "blocked") toast.error(t("瀏覽器擋住了新分頁。請允許這個網站開新分頁，再按一次。"));

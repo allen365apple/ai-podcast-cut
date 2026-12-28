@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 03:13（台北時間）
+// 最後更新：2026-12-29 03:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
 // 修改摘要：上架台從剪輯台裡的視窗改成自己一頁：自己開專案、自己存，左上角回剪輯台
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -94,12 +94,7 @@ export default function PublishPage() {
             <EmptyState
               icon={Send}
               title={active ? t("這一集還沒有逐字稿") : t("還沒有打開哪一集")}
-              hint={t("先在剪輯台把這一集剪好，再從那裡按「上架台」過來。")}
-              action={
-                <Button icon={ArrowLeft} onClick={() => void back()}>
-                  {t("剪輯台")}
-                </Button>
-              }
+              hint={<>{t("先在剪輯台把這一集剪好，再從那裡按「上架台」過來。")}</>}
             />
           )}
         </div>
