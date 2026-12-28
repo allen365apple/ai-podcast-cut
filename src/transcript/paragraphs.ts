@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 11:33（台北時間）
+// 最後更新：2026-12-28 11:48（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：放回來的字又剪掉時會照樣收起來
+// 修改摘要：加上接起來的地方前後是哪幾個字
 // 逐字稿的排版資料。純函式，不碰 DOM。
 import type { Sentence, Word } from "../analysis/types";
 
@@ -49,6 +49,9 @@ export function paragraphs(sentences: readonly Sentence[]): Para[] {
   return out;
 }
 
+/** 接起來的樣子前後各寫幾個字。 */
+const AROUND_CHARS = 5;
+
 /** 連著剪掉的一串字，畫面上收成一個記號。 */
 export interface CutRun {
   from: number;
@@ -69,6 +72,24 @@ export function cutRuns(words: readonly Word[], cut: ReadonlySet<number>): CutRu
     } else out.push({ from: id, to: id, startMs: w.startMs, endMs: w.endMs });
   }
   return out;
+}
+
+/** 剪掉 r 之後，前面留著的最後幾個字、後面留著的最前幾個字。 */
+export function around(words: readonly Word[], cut: ReadonlySet<number>, r: CutRun): { before: string; after: string } {
+  const take = (from: number, step: 1 | -1) => {
+    const got: Word[] = [];
+    let n = 0;
+    for (let i = from; words[i] && n < AROUND_CHARS; i += step) {
+      if (cut.has(i)) continue;
+      got.push(words[i]);
+      n += words[i].text.trim().length;
+    }
+    if (step < 0) got.reverse();
+    return got.map((w, i) => spaced(w.text, got[i + 1]?.text)).join("");
+  };
+  const before = take(r.from - 1, -1);
+  const after = take(r.to + 1, 1);
+  return { before: before && `…${before}`, after: after && `${after}…` };
 }
 
 /** 點開的那一串還開著嗎：放回來一部分之後剩下的照樣開著；又多剪了別的字就收起來，不然剛刪的字會攤在那裡。 */

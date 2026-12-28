@@ -1,8 +1,8 @@
-// 最後更新：2026-12-28 11:43（台北時間）
+// 最後更新：2026-12-28 11:48（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：點開剪掉的記號，可以直接聽接起來的樣子
+// 修改摘要：點開剪掉的記號，段落下面多一條小列：聽接起來的樣子、放回來
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArchiveRestore, LocateFixed, Play, Square } from "lucide-react";
+import { LocateFixed } from "lucide-react";
 import type { Transcript } from "../analysis/types";
 import { pause, playRange, seek } from "../engine/player";
 import { t, useLang } from "../i18n";
@@ -11,7 +11,8 @@ import { wordIndexAt } from "../store/transcript";
 import { formatMs } from "../time";
 import { derivedOf } from "../tracks/current";
 import { toOut, type Derived } from "../tracks/derive";
-import { caretAt, cutRuns, keepOpen, paragraphs, picked, spaced, stillOpen, type CutRun, type Para } from "./paragraphs";
+import CutBar, { type CutBarInfo } from "./CutBar";
+import { around, caretAt, cutRuns, keepOpen, paragraphs, picked, spaced, stillOpen, type CutRun, type Para } from "./paragraphs";
 import { sameRow, type RowProps } from "./rowEquals";
 import { hearRange } from "./seam";
 import { useFollow } from "./useFollow";
@@ -71,7 +72,6 @@ export default function TranscriptEditor({
 
   const runs = useMemo(() => cutRuns(words, cutWordIds), [words, cutWordIds]);
   const marks = useMemo(() => new Map(runs.map((r) => [r.from, r])), [runs]);
-  const tails = useMemo(() => new Map(runs.map((r) => [r.to, r])), [runs]);
   const hidden = useMemo(() => {
     const out = new Set<number>();
     for (const r of runs) {
@@ -82,6 +82,8 @@ export default function TranscriptEditor({
     }
     return out;
   }, [runs, opened, activeHitWordIds]);
+
+  const bars = useMemo(() => new Map(runs.filter((r) => !hidden.has(r.from)).map((r): [number, CutBarInfo] => [r.from, { run: r, ...around(words, cutWordIds, r) }])), [runs, hidden, words, cutWordIds]);
 
   // 復原、換檔之後那一段已經不在了：忘掉它，下次剪同一段才不會一剪就是打開的
   useEffect(() => {
@@ -147,6 +149,11 @@ export default function TranscriptEditor({
     [onPickRange, quietly],
   );
   const onCutToggle = useCallback((r: CutRun) => setOpened((o) => (stillOpen(r, o) ? null : new Set(Array.from({ length: r.to - r.from + 1 }, (_, i) => r.from + i)))), []);
+  // 記號在畫面最底下時，點開的小列會在畫面外：捲一點點讓它露出來
+  const { scrollRef } = v;
+  useEffect(() => {
+    if (opened) scrollRef.current?.querySelector(`[data-cutbar="${Math.min(...opened)}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [opened, scrollRef]);
   const onCutRestore = useCallback(
     (r: CutRun) => {
       setOpened(null);
@@ -216,7 +223,7 @@ export default function TranscriptEditor({
             cutWordIds={cutWordIds}
             hidden={hidden}
             marks={marks}
-            tails={tails}
+            bars={bars}
             hearingId={hearingId}
             selection={selection}
             onParaClick={onParaClick}
@@ -252,7 +259,7 @@ const ParaRow = memo(function ParaRow({
   cutWordIds,
   hidden,
   marks,
-  tails,
+  bars,
   hearingId,
   selection,
   onParaClick,
@@ -277,70 +284,60 @@ const ParaRow = memo(function ParaRow({
       >
         {formatMs(atMs, { millis: false })}
       </button>
-      <p className="min-w-0 max-w-[46rem] flex-1 text-[16px] leading-[2] break-words">
-        {para.sentences.map((s) => {
-          const shown = s.wordIds.filter((id) => words[id] && !hidden.has(id));
-          const tail = shown[shown.length - 1];
-          const nodes = s.wordIds.map((id) => {
-            const w = words[id];
-            if (!w) return null;
-            const run = marks.get(id);
-            const off = hidden.has(id);
-            const hearing = id === hearingId;
-            if (off && !run) return null;
-            const cls = [
-              "word-chip",
-              id === tail ? "word-chip--end" : "",
-              id === activeWordId ? "word-chip--active" : "",
-              id === caretWordId ? "word-chip--caret" : "",
-              cutWordIds.has(id) ? "word-chip--cut" : "",
-              picked(w, selection) ? "word-chip--sel" : "",
-              activeHitWordIds?.has(id) ? "word-chip--hit word-chip--hit-active" : hitWordIds?.has(id) ? "word-chip--hit" : "",
-            ]
-              .filter(Boolean)
-              .join(" ");
-            // 打開著的那一串，最後一個字後面放「放回來」
-            const back = off ? undefined : tails.get(id);
+      <div className="min-w-0 max-w-[46rem] flex-1">
+        <p className="text-[16px] leading-[2] break-words">
+          {para.sentences.map((s) => {
+            const shown = s.wordIds.filter((id) => words[id] && !hidden.has(id));
+            const tail = shown[shown.length - 1];
+            const nodes = s.wordIds.map((id) => {
+              const w = words[id];
+              if (!w) return null;
+              const run = marks.get(id);
+              const off = hidden.has(id);
+              if (off && !run) return null;
+              const cls = [
+                "word-chip",
+                id === tail ? "word-chip--end" : "",
+                id === activeWordId ? "word-chip--active" : "",
+                id === caretWordId ? "word-chip--caret" : "",
+                cutWordIds.has(id) ? "word-chip--cut" : "",
+                picked(w, selection) ? "word-chip--sel" : "",
+                activeHitWordIds?.has(id) ? "word-chip--hit word-chip--hit-active" : hitWordIds?.has(id) ? "word-chip--hit" : "",
+              ]
+                .filter(Boolean)
+                .join(" ");
+              return (
+                <Fragment key={id}>
+                  {run && (
+                    <button
+                      type="button"
+                      data-cut={run.from}
+                      aria-expanded={!off}
+                      onMouseDown={keepFocus}
+                      onClick={() => onCutToggle(run)}
+                      className={`cut-mark ${off && picked(w, selection) ? "cut-mark--sel" : ""}`}
+                      title={t("剪掉了 {len}：{text}", { len: formatMs(run.endMs - run.startMs, { millis: false }), text: cutText(run) })}
+                    >
+                      ⋯
+                    </button>
+                  )}
+                  {!off && (
+                    <span data-wid={id} className={cls}>
+                      {spaced(w.text, id === tail ? undefined : words[id + 1]?.text)}
+                    </span>
+                  )}
+                </Fragment>
+              );
+            });
             return (
-              <Fragment key={id}>
-                {run && (
-                  <button
-                    type="button"
-                    data-cut={run.from}
-                    aria-expanded={!off}
-                    onMouseDown={keepFocus}
-                    onClick={() => onCutToggle(run)}
-                    className={`cut-mark ${off && picked(w, selection) ? "cut-mark--sel" : ""}`}
-                    title={t("剪掉了 {len}：{text}", { len: formatMs(run.endMs - run.startMs, { millis: false }), text: cutText(run) })}
-                  >
-                    ⋯
-                  </button>
-                )}
-                {run && !off && (
-                  <button type="button" data-hear={run.from} onMouseDown={keepFocus} onClick={() => onCutHear(run)} className="cut-tool cut-tool--main" title={hearing ? t("停止") : t("聽接起來的樣子")} aria-label={hearing ? t("停止") : t("聽接起來的樣子")}>
-                    {hearing ? <Square size={12} fill="currentColor" /> : <Play size={14} fill="currentColor" />}
-                  </button>
-                )}
-                {!off && (
-                  <span data-wid={id} className={cls}>
-                    {spaced(w.text, id === tail ? undefined : words[id + 1]?.text)}
-                  </span>
-                )}
-                {back && (
-                  <button type="button" data-restore={back.to} onMouseDown={keepFocus} onClick={() => onCutRestore(back)} className="cut-tool" title={t("放回來")} aria-label={t("放回來")}>
-                    <ArchiveRestore size={15} />
-                  </button>
-                )}
-              </Fragment>
+              <span key={s.id} data-sid={s.id}>
+                {nodes}
+              </span>
             );
-          });
-          return (
-            <span key={s.id} data-sid={s.id}>
-              {nodes}
-            </span>
-          );
-        })}
-      </p>
+          })}
+        </p>
+        {para.sentences.flatMap((s) => s.wordIds.map((id) => bars.get(id))).map((bar) => bar && <CutBar key={bar.run.from} bar={bar} hearing={hearingId === bar.run.from} onHear={onCutHear} onRestore={onCutRestore} />)}
+      </div>
     </div>
   );
 }, sameRow);

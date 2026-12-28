@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 11:43（台北時間）
+// 最後更新：2026-12-28 11:48（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上正在聽哪一串
+// 修改摘要：放回來與播放鍵改成段落下面的小列
 import { describe, expect, it } from "vitest";
 import { sameRow, type RowProps } from "./rowEquals";
 import type { CutRun, Para } from "./paragraphs";
@@ -18,6 +18,7 @@ const para = (id: number, ids: number[]): Para => ({
 // 這一段是第 10–12 個字；20、21 是別段的，用來確認「別人的變動不會波及這一段」
 const mine = para(7, [10, 11, 12]);
 const run = (from: number, to: number): CutRun => ({ from, to, startMs: from * 100, endMs: to * 100 + 100 });
+const bar = (from: number, to: number, before = "…前面") => ({ run: run(from, to), before, after: "後面…" });
 
 const noop = () => {};
 
@@ -31,7 +32,7 @@ function base(over: Partial<RowProps> = {}): RowProps {
     cutWordIds: new Set(),
     hidden: new Set(),
     marks: new Map(),
-    tails: new Map(),
+    bars: new Map(),
     hearingId: -1,
     selection: null,
     onParaClick: noop,
@@ -50,8 +51,8 @@ describe("sameRow", () => {
   });
 
   it("換了一份新的集合、但這一段的字沒變 → 不重繪", () => {
-    const a = base({ cutWordIds: new Set([11]), hidden: new Set([11]), marks: new Map([[11, run(11, 11)]]), tails: new Map([[11, run(11, 11)]]) });
-    expect(sameRow(a, { ...a, cutWordIds: new Set([11]), hidden: new Set([11]), marks: new Map([[11, run(11, 11)]]), tails: new Map([[11, run(11, 11)]]) })).toBe(true);
+    const a = base({ cutWordIds: new Set([11]), marks: new Map([[11, run(11, 11)]]), bars: new Map([[11, bar(11, 11)]]) });
+    expect(sameRow(a, { ...a, cutWordIds: new Set([11]), hidden: new Set(), marks: new Map([[11, run(11, 11)]]), bars: new Map([[11, bar(11, 11)]]) })).toBe(true);
   });
 
   it("別段的字剪掉了 → 這一段不重繪", () => {
@@ -70,8 +71,13 @@ describe("sameRow", () => {
   it("從這一段開始剪、剪到別段去：記號的內容變了要重繪", () => {
     const a = base({ marks: new Map([[12, run(12, 15)]]) });
     expect(sameRow(a, { ...a, marks: new Map([[12, run(12, 20)]]) })).toBe(false);
-    const b = base({ tails: new Map([[10, run(8, 10)]]) });
-    expect(sameRow(b, { ...b, tails: new Map([[10, run(5, 10)]]) })).toBe(false);
+  });
+
+  it("打開的小列：自己的出現、收起、前後文變了要重繪，別段的不用", () => {
+    const a = base({ bars: new Map([[12, bar(12, 15)]]) });
+    expect(sameRow(a, { ...a, bars: new Map() })).toBe(false);
+    expect(sameRow(a, { ...a, bars: new Map([[12, bar(12, 15, "…別的")]]) })).toBe(false);
+    expect(sameRow(a, { ...a, bars: new Map([[12, bar(12, 15)], [20, bar(20, 21)]]) })).toBe(true);
   });
 
   it("搜尋命中：自己的變了要重繪，別人的不用", () => {
@@ -113,7 +119,7 @@ describe("sameRow", () => {
   it("每一個會影響畫面的欄位都被比到（漏一個就是靜默的 UI bug）", () => {
     // 這個測試釘住「欄位清單」：新增 prop 卻忘了進比較器時，這裡會紅。
     const compared = new Set([
-      "para", "atMs", "words", "activeWordId", "caretWordId", "cutWordIds", "hidden", "marks", "tails", "hearingId", "selection",
+      "para", "atMs", "words", "activeWordId", "caretWordId", "cutWordIds", "hidden", "marks", "bars", "hearingId", "selection",
       "onParaClick", "onCutToggle", "onCutRestore", "onCutHear", "hitWordIds", "activeHitWordIds",
     ]);
     const actual = Object.keys(base({ hitWordIds: new Set(), activeHitWordIds: new Set() }));

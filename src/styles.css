@@ -1,6 +1,6 @@
-/* 最後更新：2026-12-28 11:44（台北時間） */
+/* 最後更新：2026-12-28 11:48（台北時間） */
 /* 誰幫忙的：Claude Code（Claude Opus 5.6） */
-/* 修改摘要：點開剪掉的記號，多一顆聽接起來的播放鍵 */
+/* 修改摘要：剪掉的記號旁邊的按鈕改放到段落下面 */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -261,28 +261,6 @@ svg.lucide {
 .cut-mark--sel {
   background-color: rgb(var(--c-accent) / 0.35);
 }
-.cut-tool {
-  display: inline-grid;
-  place-items: center;
-  position: relative;
-  top: -2px;
-  width: 24px;
-  height: 24px;
-  margin: 0 2px;
-  border-radius: var(--r-xs);
-  color: rgb(var(--c-fg) / 0.7);
-  cursor: pointer;
-  vertical-align: middle;
-}
-.cut-tool--main {
-  background-color: rgb(var(--c-fg) / 0.1);
-  color: rgb(var(--c-fg) / 0.95);
-}
-.cut-tool:hover {
-  background-color: rgb(var(--c-fg) / 0.18);
-  color: rgb(var(--c-fg));
-}
-
 @media (prefers-reduced-motion: reduce) {
   .modal-backdrop-in,
   .modal-shell-in,

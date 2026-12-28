@@ -1,7 +1,8 @@
-// 最後更新：2026-12-28 11:43（台北時間）
+// 最後更新：2026-12-28 11:48（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上正在聽哪一串
+// 修改摘要：放回來與播放鍵改成段落下面的小列
 import type { Word } from "../analysis/types";
+import type { CutBarInfo } from "./CutBar";
 import { picked, type CutRun, type Para } from "./paragraphs";
 
 export interface RowProps {
@@ -20,8 +21,8 @@ export interface RowProps {
   hidden: ReadonlySet<number>;
   /** 每一串剪掉的字，掛在它的第一個字上。 */
   marks: ReadonlyMap<number, CutRun>;
-  /** 同一串，掛在最後一個字上。 */
-  tails: ReadonlyMap<number, CutRun>;
+  /** 打開著的那幾串要顯示的小列，掛在第一個字上。 */
+  bars: ReadonlyMap<number, CutBarInfo>;
   /** 正在聽哪一串接起來的樣子（它的第一個字）；沒有是 -1。 */
   hearingId: number;
   selection: { startMs: number; endMs: number } | null;
@@ -61,7 +62,10 @@ export function sameRow(a: RowProps, b: RowProps): boolean {
       if ((a.hearingId === id) !== (b.hearingId === id)) return false;
       const m = a.marks.get(id);
       const n = b.marks.get(id);
-      if (m?.to !== n?.to || m?.endMs !== n?.endMs || a.tails.get(id)?.from !== b.tails.get(id)?.from) return false;
+      if (m?.to !== n?.to || m?.endMs !== n?.endMs) return false;
+      const p = a.bars.get(id);
+      const q = b.bars.get(id);
+      if (!p !== !q || p?.before !== q?.before || p?.after !== q?.after) return false;
       if (resel && a.words[id] && picked(a.words[id], a.selection) !== picked(a.words[id], b.selection)) return false;
       if (!!a.hitWordIds?.has(id) !== !!b.hitWordIds?.has(id)) return false;
       if (!!a.activeHitWordIds?.has(id) !== !!b.activeHitWordIds?.has(id)) return false;

@@ -1,10 +1,10 @@
-// 最後更新：2026-12-28 11:33（台北時間）
+// 最後更新：2026-12-28 11:48（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上「放回來又剪掉」的測試
+// 修改摘要：加上接起來的前後文的測試
 import { describe, expect, it } from "vitest";
 import type { Sentence, Word } from "../analysis/types";
 import { cutWordIds } from "../analysis/cuts";
-import { caretAt, cutRuns, keepOpen, paragraphs, picked, spaced, stillOpen } from "./paragraphs";
+import { around, caretAt, cutRuns, keepOpen, paragraphs, picked, spaced, stillOpen } from "./paragraphs";
 
 /** 每句 n 個字、每字 100 ms，後面停 gap 毫秒。 */
 function make(list: [n: number, gap: number][]): Sentence[] {
@@ -62,6 +62,15 @@ describe("剪掉的字", () => {
     expect(stillOpen({ from: 5, to: 8, startMs: 0, endMs: 0 }, left)).toBe(false);
     expect(keepOpen(opened, new Set([5, 6, 7, 8, 9]))).toBe(opened);
     expect(keepOpen(opened, new Set([20]))).toBeNull();
+  });
+  it("接起來的前後文：剪掉的跳過，英文字之間空一格，沒有字就留白", () => {
+    const w = ["我", "覺得", "podcast", "really", "很", "難", "做", "啊"].map((text, id) => ({ ...word(id, id * 100, id * 100 + 100), text }));
+    const run = (from: number, to: number) => ({ from, to, startMs: 0, endMs: 0 });
+    expect(around(w, new Set([4, 5]), run(4, 5))).toEqual({ before: "…really", after: "做啊…" });
+    expect(around(w, new Set([1, 3, 4]), run(3, 4))).toEqual({ before: "…podcast", after: "難做啊…" });
+    expect(around(w, new Set([4]), run(4, 4)).before).toBe("…really");
+    expect(around(w, new Set([0, 1]), run(0, 1))).toEqual({ before: "", after: "podcast…" });
+    expect(around(w, new Set([6, 7]), run(6, 7))).toEqual({ before: "…really很難", after: "" });
   });
   it("停著的游標：剪掉的字跳過，落在停頓裡就是下一個字", () => {
     const w = [word(0, 0, 250), word(1, 300, 550), word(2, 600, 850), word(3, 900, 1150)];
