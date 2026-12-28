@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 23:39（台北時間）
+// 最後更新：2026-12-29 01:09（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：多一個設定 ai_open_tools（預設關）
+// 修改摘要：設定多一欄：詞表的錯字寫法
 import { create } from "zustand";
 import { setFillerRules } from "../analysis/lexicon";
 import { api, errMessage, type AiModels, type AppPaths, type AppSettings, type ClaudeStatus, type FfmpegStatus, type LlmStatus } from "../api";
@@ -39,6 +39,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   asr_model: "auto",
   asr_model_dir: null,
   hotwords: "",
+  corrections: "",
   recent_projects: [],
 };
 

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:02（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：辨識模型改用同一個小選單，拿掉安裝面板
+// 最後更新：2026-12-29 01:14（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：領域詞那一欄改叫詞表
 import { LOUDNESS_TARGETS } from "../analysis/exportPresets";
 import { useEffect, useRef, useState } from "react";
 import { BookMarked, ChevronRight, Cog } from "lucide-react";
@@ -160,10 +160,10 @@ export default function SettingsDialog({
               <option value="auto">{t("自動判斷")}</option>
             </Select>
           </Field>
-          <Field label={t("領域詞")} hint={t("人名、產品名、術語：讓辨識器聽得對")}>
+          <Field label={t("詞表")} hint={t("人名、產品名、術語：讓辨識器聽得對，聽錯的自動改回來")}>
             <div className="flex items-center gap-2">
               <span className="flex-1 truncate text-[12px] text-fg/55" title={draft.hotwords}>
-                {hotwordCount ? t("{n} 個詞：{list}", { n: hotwordCount, list: hotwordPreview }) : t("還沒有領域詞")}
+                {hotwordCount ? t("{n} 個詞：{list}", { n: hotwordCount, list: hotwordPreview }) : t("詞表還是空的")}
               </span>
               <Button variant="ghost" icon={BookMarked} onClick={() => setHotwordsOpen(true)}>
                 {t("維護")}

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 21:09（台北時間）
+// 最後更新：2026-12-29 01:14（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：逐字稿和媒體加上跟章節一樣的標題
+// 修改摘要：提示文字：領域詞改叫詞表
 import { useCallback, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, Pencil, Scissors } from "lucide-react";
 import { coverage } from "../analysis/cuts";
@@ -143,7 +143,7 @@ export default function TranscriptArea() {
     const words = parseHotwords(useSettings.getState().s.hotwords);
     if (!words.some((x) => x.toLowerCase() === next.trim().toLowerCase())) {
       void useSettings.getState().save({ hotwords: serializeHotwords(addHotword(words, next)) });
-      toast.info(t("順便加進領域詞，下一次辨識器就認得了"));
+      toast.info(t("順便加進詞表，下一次辨識器就認得了"));
     }
   };
 

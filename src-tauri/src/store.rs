@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 23:39（台北時間）
+// 最後更新：2026-12-29 01:09（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：多一個設定 ai_open_tools（預設關）
+// 修改摘要：設定多一欄：詞表的錯字寫法
 //! App 設定持久化 + OS keychain。
 //!
 //! - `settings.json` 放 `<app_config_dir>`（原子寫入：tmp + rename）。
@@ -118,6 +118,9 @@ pub struct AppSettings {
     #[serde(default)]
     pub asr_model_dir: Option<String>,
     pub hotwords: String,
+    /// 詞表裡「常聽錯成什麼」的那一半：一行一個詞，「正確 = 錯字、錯字?」。前端照它改逐字稿。
+    #[serde(default)]
+    pub corrections: String,
     pub recent_projects: Vec<String>,
     /// 使用者改過的提示詞（id -> 內容）。**只存被改過的那幾條** ——
     /// 全部存下來的話，之後改了預設值，舊使用者永遠拿不到新的版本。
@@ -183,6 +186,7 @@ impl Default for AppSettings {
             asr_model: "auto".to_string(),
             asr_model_dir: None,
             hotwords: String::new(),
+            corrections: String::new(),
             recent_projects: Vec::new(),
             prompt_overrides: std::collections::HashMap::new(),
             filler_rules: std::collections::HashMap::new(),

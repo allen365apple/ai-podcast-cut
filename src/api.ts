@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 23:39（台北時間）
+// 最後更新：2026-12-29 01:09（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：設定多 ai_open_tools；串流事件多 call_id
+// 修改摘要：設定多一欄：詞表的錯字寫法
 import { invoke } from "@tauri-apps/api/core";
 import type { Heard } from "./sound/spec";
 import type { RenderFxRegion, RenderRangeFx } from "./analysis/fx/regions";
@@ -60,6 +60,8 @@ export interface AppSettings {
   asr_model: string;
   asr_model_dir: string | null;
   hotwords: string;
+  /** 詞表裡「常聽錯成什麼」的那一半（一行一個詞，見 analysis/glossary）。 */
+  corrections: string;
   recent_projects: string[];
   /** 使用者改過的提示詞（id -> 內容）；只存被改過的那幾條。 */
   prompt_overrides: Record<string, string>;

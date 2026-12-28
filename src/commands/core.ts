@@ -1,7 +1,7 @@
-// 最後更新：2026-12-29 00:18（台北時間）
+// 最後更新：2026-12-29 01:14（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：「只輸出選取範圍」換成存成檔案的圖示
-import { ArchiveRestore, ArrowLeftToLine, Bot, ArrowRightToLine, AppWindow, PanelTop, Captions, ChevronsLeft, ChevronsRight, Cog, Crop, FileInput, FileMusic, FilePlus, FileText, Flag, FolderOpen, History, Info, Keyboard, Languages, Layers, LayoutPanelTop, ListOrdered, MoveHorizontal, Music, Palette, Play, Redo2, Save, Scissors, Search, FileDown, Copy, CopyPlus, ClipboardPaste, ArrowUpToLine, ArrowDownToLine, ListPlus, SkipBack, SkipForward, Slice, SquareDashed, Undo2, Volume2, ScanText, ZoomIn, ZoomOut, AudioLines } from "lucide-react";
+// 修改摘要：多兩個指令：詞表、照詞表檢查逐字稿
+import { ArchiveRestore, ArrowLeftToLine, BookMarked, Bot, ListChecks, ArrowRightToLine, AppWindow, PanelTop, Captions, ChevronsLeft, ChevronsRight, Cog, Crop, FileInput, FileMusic, FilePlus, FileText, Flag, FolderOpen, History, Info, Keyboard, Languages, Layers, LayoutPanelTop, ListOrdered, MoveHorizontal, Music, Palette, Play, Redo2, Save, Scissors, Search, FileDown, Copy, CopyPlus, ClipboardPaste, ArrowUpToLine, ArrowDownToLine, ListPlus, SkipBack, SkipForward, Slice, SquareDashed, Undo2, Volume2, ScanText, ZoomIn, ZoomOut, AudioLines } from "lucide-react";
 import { LANGUAGES, useLang } from "../i18n";
 import { importTimeline } from "../interchange/import";
 import { playAround, playRange, seek, togglePlayback } from "../engine/player";
@@ -311,6 +311,8 @@ export const CORE_COMMANDS: Command[] = [
   },
 
   // ---- 工具 ----
+  { id: "tool.glossary", title: "詞表（人名、專有名詞）", group: "tool", section: "設定", icon: BookMarked, keywords: ["glossary", "hotwords", "dictionary", "詞典", "領域詞", "錯字"], enabled: () => OK, run: () => openDialog("glossary") },
+  { id: "tool.glossaryCheck", title: "照詞表檢查逐字稿", group: "tool", section: "設定", icon: ListChecks, keywords: ["glossary", "proofread", "校對", "錯字", "改字"], enabled: needsAnalysis, run: () => openDialog("glossaryCheck") },
   { id: "tool.settings", title: "設定", group: "tool", section: "設定", icon: Cog, shortcuts: ["Ctrl+,"], keywords: ["settings", "preferences"], enabled: () => OK, run: () => A.openSettings() },
 
   // ---- AI ----

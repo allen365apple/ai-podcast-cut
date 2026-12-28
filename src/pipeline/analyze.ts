@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 21:14（台北時間）
+// 最後更新：2026-12-29 01:09（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：分析章節前先確認用哪個 AI；辨識完不再自己接著分章節
+// 修改摘要：辨識完、匯入完照詞表把人名和專有名詞改回來
 // 分析流程狀態機：probe → [本機波形/響度（waveform.ts，開檔時多半已好）∥ prepare → 本機轉寫] → normalize → 存 store / 專案。
 import { listen } from "@tauri-apps/api/event";
 import { api, errMessage, errKind, type SpeechEvent } from "../api";
@@ -15,6 +15,7 @@ import { useTranscript } from "../store/transcript";
 import { toast } from "../ui";
 import { restoreEdits, type StoredAnalysis } from "./persist";
 import { ensureLocalAnalysis } from "./waveform";
+import { fixFresh, sayFixed } from "./glossary";
 import { isAbort } from "./retry";
 
 export interface AnalyzeOptions {
@@ -121,7 +122,9 @@ export async function runAnalyze(mediaId: string, opts: AnalyzeOptions = {}): Pr
     checkAbort(ac.signal);
 
     step(t("整理逐字稿"), null, "", "normalize");
-    const transcript = normalizeTranscript(server);
+    // 人名、專有名詞照詞表改回來（只有新辨識、新匯入的才改；開舊專案不會動）
+    const fixed = fixFresh(mediaId, normalizeTranscript(server));
+    const transcript = fixed.transcript;
     useTranscript.getState().setTranscript(mediaId, transcript);
     const record: MediaAnalysisRecord = { transcript, transcribedAt: new Date().toISOString() };
     useProject.getState().setAnalysis(mediaId, record);
@@ -129,6 +132,7 @@ export async function runAnalyze(mediaId: string, opts: AnalyzeOptions = {}): Pr
 
     useProject.getState().updateMedia(mediaId, { analysis: "ready", error: undefined });
     jobs.upsert({ id: jobId, status: "done", step: t("完成"), pct: 100, message: t("{n} 字", { n: transcript.words.length }), endedAt: Date.now() });
+    sayFixed(fixed.changed, fixed.asks);
     // 分章節不自己接著跑：要用到使用者的 AI 額度，等他在章節面板按了、確認過用哪個 AI 才開始
   } catch (e) {
     // 波形那一半先失敗時，辨識還在跑：一起停掉，不要沒人要了還在佔電腦

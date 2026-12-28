@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 21:14（台北時間）
+// 最後更新：2026-12-29 01:09（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：分析章節前先確認用哪個 AI；辨識完不再自己接著分章節
+// 修改摘要：多兩個對話框：詞表、詞表檢查
 import { useEffect, type ComponentType } from "react";
 import { selectActiveMedia, useProject } from "../store/project";
 import { useDialogs, type DialogId } from "../store/dialogs";
@@ -34,6 +34,8 @@ const REG: Record<DialogId, { comp: AnyComp; needs: Needs }> = {
   convert: { comp: dlg(() => import("../dialogs/ConvertDialog")), needs: "none" },
   merge: { comp: dlg(() => import("../dialogs/MergeDialog")), needs: "none" },
   aiPick: { comp: dlg(() => import("../dialogs/AiPickDialog")), needs: "media" },
+  glossary: { comp: dlg(() => import("../dialogs/HotwordsDialog")), needs: "none" },
+  glossaryCheck: { comp: dlg(() => import("../dialogs/GlossaryCheckDialog")), needs: "media" },
 };
 
 export default function DialogHost() {

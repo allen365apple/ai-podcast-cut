@@ -1,9 +1,10 @@
-// 最後更新：2026-12-28 21:48（台北時間）
+// 最後更新：2026-12-29 01:14（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：媒體、逐字稿、章節、聲音／效果、時間軸五塊都可以拖曳換位置或浮動
-import { AArrowDown, AArrowUp, AlignLeft, Focus, FoldVertical, List, UnfoldVertical, type LucideIcon } from "lucide-react";
+// 修改摘要：逐字稿標題列最右邊多一顆詞表
+import { AArrowDown, AArrowUp, AlignLeft, BookMarked, Focus, FoldVertical, List, UnfoldVertical, type LucideIcon } from "lucide-react";
 import { useT } from "../i18n";
 import { dragHandle, Grip } from "../shell/DockPanel";
+import { openDialog } from "../store/dialogs";
 import { TEXT_GAP, TEXT_SIZE, useUi, type TextView } from "../store/ui";
 import { IconButton, Slider } from "../ui/index";
 
@@ -15,7 +16,7 @@ const VIEWS: { id: TextView; icon: LucideIcon; label: string }[] = [
 ];
 const GAP_STEP = 10;
 
-/** 逐字稿上方那一條：標題，左邊選怎麼排，右邊調行距和字的大小。只改看的樣子，不動剪輯。還沒有逐字稿（bare）只有標題。 */
+/** 逐字稿上方那一條：標題，左邊選怎麼排，右邊調行距和字的大小。只改看的樣子，不動剪輯。還沒有逐字稿（bare）只有標題和詞表。 */
 export default function TextViewBar({ bare = false }: { bare?: boolean }) {
   const t = useT();
   return (
@@ -30,7 +31,9 @@ export default function TextViewBar({ bare = false }: { bare?: boolean }) {
     >
       <Grip />
       <span className="ml-0.5 mr-2 shrink-0 text-[13px] font-medium text-fg/80">{t("逐字稿")}</span>
-      {!bare && <Controls />}
+      {bare ? <span className="flex-1" /> : <Controls />}
+      {!bare && <span className="mx-1.5 h-4 w-px shrink-0 bg-fg/10" aria-hidden />}
+      <IconButton icon={BookMarked} label={t("詞表：人名、專有名詞的正確寫法，辨識完自動改")} onClick={() => openDialog("glossary")} data-testid="open-glossary" />
     </div>
   );
 }
