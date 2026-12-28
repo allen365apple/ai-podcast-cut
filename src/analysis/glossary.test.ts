@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 04:16（台北時間）
+// 最後更新：2026-12-29 04:25（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：共用詞表換新版時怎麼跟的測試
+// 修改摘要：新增：自己刪掉的詞，共用詞表換新版時不會又跑回來
 import { describe, expect, it } from "vitest";
 import { applyFixes, findFixes, followGlossary, fromSettings, importGlossary, mergeGlossary, parseGlossary, promptCount, serializeGlossary, tally, toSettings, type Entry } from "./glossary";
 import { normText } from "./normalize";
@@ -231,6 +231,15 @@ describe("共用詞表換了新的一版", () => {
     const mine = [e("阿土伯", "阿土柏?", "阿吐伯", "阿土薄"), e("山海之間", "山海之堅", "三海之間"), e("大橋頭", "大橋投?"), e("小巷口", "小向口")];
     const next = [e("阿土伯", "阿土柏"), e("大橋頭", "大橋投")];
     expect(show(followGlossary(mine, old, next))).toEqual(["阿土伯=阿土柏?、阿土薄", "山海之間=三海之間", "大橋頭=大橋投", "小巷口=小向口"]);
+  });
+
+  it("自己刪掉的詞和錯字不會又跑回來；上游之後有改到的才會再出現", () => {
+    // 刪掉了「山海之間」整個詞，和「阿土伯」底下的「阿吐伯」
+    const mine = [e("阿土伯", "阿土柏"), e("大橋頭", "大橋投?")];
+    const same = [...old, e("夜班", "夜斑")];
+    expect(show(followGlossary(mine, old, same))).toEqual(["阿土伯=阿土柏", "大橋頭=大橋投?", "夜班=夜斑"]);
+    const changed = [e("阿土伯", "阿土柏", "阿吐伯?"), e("山海之間", "山海之堅"), e("大橋頭", "大橋投?")];
+    expect(show(followGlossary(mine, old, changed))).toEqual(["阿土伯=阿土柏、阿吐伯?", "大橋頭=大橋投?"]);
   });
 
   it("沒有上一版（第一次帶入）就只加不減", () => {

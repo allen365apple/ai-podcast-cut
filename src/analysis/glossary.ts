@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 04:16（台北時間）
+// 最後更新：2026-12-29 04:25（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：共用詞表換新版時照新的跟（拿掉的拿掉、改的跟著改），自己加的不動
+// 修改摘要：共用詞表換新版時，使用者自己刪掉的詞和錯字不會又被加回來
 // 詞表：節目裡的人名、專有名詞怎麼寫才對，還有辨識器常把它聽成什麼。
 //
 // 一個詞有兩種用處：
@@ -198,7 +198,7 @@ export function mergeGlossary(base: readonly Entry[], add: readonly Entry[]): En
 /**
  * 共用詞表換了新的一版：照新的跟。
  * 上一版帶進來、使用者沒動過的，新版拿掉就拿掉、改了標記就跟著改、搬到別的詞就跟著搬；
- * 使用者自己加的詞、自己調過的標記都不動。新版多的照 `mergeGlossary` 加進來。
+ * 使用者自己加的詞、自己調過的標記都不動，他刪掉的也不會又跑回來。新版多的照 `mergeGlossary` 加進來。
  */
 export function followGlossary(cur: readonly Entry[], old: readonly Entry[], next: readonly Entry[]): Entry[] {
   const where = (list: readonly Entry[]) => {
@@ -227,7 +227,21 @@ export function followGlossary(cur: readonly Entry[], old: readonly Entry[], nex
     if (gone.has(r) && !wrongs.length) continue;
     kept.push({ ...e, wrongs });
   }
-  return mergeGlossary(kept, next);
+  // 上一版就有、這一版沒變、使用者手上卻沒有的：是他自己刪掉的，不要又加回來
+  const mine = new Set(cur.map((e) => idOf(e.right)));
+  const have = new Set(cur.flatMap((e) => e.wrongs.map((w) => idOf(w.text))));
+  const had = new Set(old.map((e) => idOf(e.right)));
+  const fresh = next
+    .filter((e) => mine.has(idOf(e.right)) || !had.has(idOf(e.right)))
+    .map((e) => ({
+      ...e,
+      wrongs: e.wrongs.filter((w) => {
+        const o = was.get(idOf(w.text));
+        const same = o && o.right === idOf(e.right) && o.ask === w.ask;
+        return !same || have.has(idOf(w.text));
+      }),
+    }));
+  return mergeGlossary(kept, fresh);
 }
 
 // ---- 照詞表找逐字稿裡的錯字 ----
