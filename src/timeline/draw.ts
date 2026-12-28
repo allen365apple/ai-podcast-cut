@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 06:52（台北時間）
+// 最後更新：2026-12-29 07:06（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：分軌：只改其中一條的段落畫出來（靜音蓋掉、加減音量上色），選著的那一段框起來；拆開時每條中間有縫
+// 修改摘要：分軌：只改其中一條的段落畫出來（靜音蓋掉、加減音量上色並標 dB），選著的那一段框起來
 // 時間軸的畫面：時間尺、字幕、每條軌的片段與波形、接點、選取。只負責畫，不碰 store。
 import type { CutRange } from "../analysis/cuts";
 import { effectLabel, type AudioEffect } from "../analysis/effects";
@@ -315,13 +315,8 @@ function drawClip(g: CanvasRenderingContext2D, s: Scene, t: Track, c: Clip, top:
         } else {
           g.fillStyle = ink("--c-accent", 0.26);
           g.fillRect(pa, top, pb - pa, bh - (i ? 1 : 0));
-          if (pb - pa > 52 && bh >= 18) {
-            g.fillStyle = "rgb(255 255 255 / 0.95)";
-            g.font = MONO;
-            g.textAlign = "left";
-            g.textBaseline = "middle";
-            g.fillText(`${p.gainDb > 0 ? "+" : "−"}${Math.abs(p.gainDb)} dB`, Math.max(pa, 0) + 4, by + bh / 2 + 0.5);
-          }
+          // 跟片段音量同一種標籤；那一條太矮、那一段太窄就不寫，顏色還在
+          if (pb - pa > 62 && bh >= 22) bubble(g, `${p.gainDb > 0 ? "+" : "−"}${Math.abs(p.gainDb)} dB`, Math.max(pa, 0) + 4, by + (bh - 18) / 2, w, pb - Math.max(pa, 0) - 6);
         }
         g.fillStyle = paint;
       }

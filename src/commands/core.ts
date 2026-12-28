@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 06:52（台北時間）
+// 最後更新：2026-12-29 07:06（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增指令：分軌拆開來修（U）；選著其中一條的一段時「放回來」是還原那一條
+// 修改摘要：新增指令：分軌拆開來修（U）；選著其中一條的一段時，剪掉、放回來、播放選取、縮放到選取都是對那一段
 import { Send, Unlink2, ArchiveRestore, Blend, PanelBottom, ArrowLeftToLine, BookMarked, Bot, ListChecks, ArrowRightToLine, AppWindow, PanelTop, Captions, ChevronsLeft, ChevronsRight, Cog, Crop, FileInput, FileMusic, FilePlus, FileText, Flag, FolderOpen, History, Info, Keyboard, Languages, Layers, LayoutPanelTop, ListOrdered, MoveHorizontal, Music, Palette, Play, Redo2, Save, Scissors, Search, FileDown, Copy, CopyPlus, ClipboardPaste, ArrowUpToLine, ArrowDownToLine, ListPlus, SkipBack, SkipForward, Slice, SquareDashed, Undo2, Volume2, ScanText, ZoomIn, ZoomOut, AudioLines } from "lucide-react";
 import { LANGUAGES, useLang } from "../i18n";
 import { importTimeline } from "../interchange/import";
@@ -24,7 +24,7 @@ import { canSwitchWindow, isAppWindow } from "../web/window";
 import { t } from "../i18n";
 import * as A from "./appActions";
 import { withUndoToast } from "./undoToast";
-import { needsAnalysis, needsClips, needsHistory, needsIdle, needsMedia, needsNotAnalyzing, needsClipsOrRange, needsSelection, needsStems } from "./guards";
+import { needsAnalysis, needsClips, needsHistory, needsIdle, needsMedia, needsNotAnalyzing, needsAnyPick, needsClipsOrRange, needsSelection, needsStems } from "./guards";
 import { OK } from "./registry";
 import type { Command, Enabled } from "./types";
 
@@ -149,7 +149,7 @@ export const CORE_COMMANDS: Command[] = [
     simpleHint: "把拖選的那一段拿掉，後面的接上來",
     simpleOrder: 4,
     keywords: ["cut", "delete"],
-    enabled: needsClipsOrRange,
+    enabled: needsAnyPick,
     run: () => void T.deleteSelected(),
   },
   {
@@ -224,8 +224,8 @@ export const CORE_COMMANDS: Command[] = [
 
   // ---- 選取 ----
   { id: "select.all", title: "全選", group: "select", section: "選取", icon: SquareDashed, shortcuts: ["Ctrl+A"], simple: true, enabled: needsMedia, run: () => T.selectAll() },
-  { id: "select.clear", title: "清除選取", group: "select", section: "選取", icon: SquareDashed, shortcuts: ["Escape", "Alt+X"], surfaces: ["menu", "palette", "context"], simple: true, enabled: needsClipsOrRange, run: () => useTimeline.getState().clearSelection() },
-  { id: "select.zoom", title: "縮放到選取", group: "select", section: "選取", icon: ZoomIn, shortcuts: ["Z"], surfaces: ["menu", "palette", "context"], simple: true, enabled: needsSelection, run: () => useTimeline.getState().zoomToSelection() },
+  { id: "select.clear", title: "清除選取", group: "select", section: "選取", icon: SquareDashed, shortcuts: ["Escape", "Alt+X"], surfaces: ["menu", "palette", "context"], simple: true, enabled: needsAnyPick, run: () => useTimeline.getState().clearSelection() },
+  { id: "select.zoom", title: "縮放到選取", group: "select", section: "選取", icon: ZoomIn, shortcuts: ["Z"], surfaces: ["menu", "palette", "context"], simple: true, enabled: () => (needsMedia().ok && useTimeline.getState().lane ? OK : needsSelection()), run: () => useTimeline.getState().zoomToSelection() },
   { id: "select.markIn", title: "標入點", group: "select", section: "入出點", icon: SquareDashed, shortcuts: ["I"], enabled: needsMedia, run: () => A.markIn() },
   { id: "select.markOut", title: "標出點", group: "select", section: "入出點", icon: SquareDashed, shortcuts: ["O"], enabled: needsMedia, run: () => A.markOut() },
   { id: "select.gotoIn", title: "跳到入點", group: "select", section: "入出點", icon: SkipBack, shortcuts: ["Shift+I"], enabled: needsSelection, run: () => A.gotoIn() },
@@ -251,9 +251,9 @@ export const CORE_COMMANDS: Command[] = [
     surfaces: ["menu", "palette", "context", "simple"],
     simple: true,
     simpleLabel: "播放這段",
-    enabled: needsSelection,
+    enabled: () => (needsMedia().ok && useTimeline.getState().lane ? OK : needsSelection()),
     run: () => {
-      const sel = activeRange();
+      const sel = useTimeline.getState().lane ?? activeRange();
       if (sel) playRange(sel.startMs, sel.endMs);
     },
   },

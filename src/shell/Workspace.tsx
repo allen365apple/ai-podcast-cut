@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 06:53（台北時間）
+// 最後更新：2026-12-29 07:06（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：分軌拆開來修：在其中一條上按右鍵，是那一條的靜音與還原
+// 修改摘要：分軌拆開來修：在其中一條上按右鍵，是那一條的靜音與還原，切一刀與下標記也還在
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, AudioLines, Blend, Eraser, Flag, FoldHorizontal, ListPlus, Palette, Play, Slice, SquareDashed, Trash, Undo2, VolumeX, WandSparkles, ZoomIn } from "lucide-react";
 import { clearSelectedLane, dropEmptyLanes, laneState, patchSelectedLane } from "../stems/actions";
@@ -144,8 +144,13 @@ export default function Workspace() {
       return [
         { label: st.muted ? t("這一段取消靜音") : t("只有這一條的這一段靜音"), icon: VolumeX, shortcut: st.muted ? undefined : "Delete", onClick: () => void patchSelectedLane(st.muted ? "clear" : null, st.muted ? "還原這一條的這一段" : "靜音這一條的這一段") },
         { label: t("這一段回到沒改過"), icon: ArchiveRestore, shortcut: "R", disabled: !st.any, onClick: () => void clearSelectedLane() },
-        { separator: true },
         { label: t("只播這一段"), icon: Play, onClick: () => playRange(lane.startMs, lane.endMs) },
+        { separator: true },
+        // 切一刀、下標記是整個片段的事，拆開的時候一樣要找得到
+        ...(info.clip ? [{ label: t("在這裡切一刀"), icon: Slice, onClick: () => void T.splitClip(info.clip!.id, info.ms) } as MenuItem] : []),
+        { label: t("在這裡下標記"), icon: Flag, onClick: () => (useTimeline.getState().flashAt(info.ms, true), void useEdits.getState().addMarker(mediaId, toSrc(d, info.ms))) },
+        ...addItems(info.ms, null),
+        { separator: true },
         fit,
       ];
     }

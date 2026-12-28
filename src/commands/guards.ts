@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 06:51（台北時間）
+// 最後更新：2026-12-29 07:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：分軌其中一條的一段也算選了東西；新增「有分軌」的條件
+// 修改摘要：分軌其中一條的一段只算給認得它的指令；新增「有分軌」的條件
 import { useEdits } from "../store/edits";
 import { useJobs } from "../store/jobs";
 import { useProject } from "../store/project";
@@ -56,10 +56,15 @@ export function needsVoice(): Enabled {
 
 export const needsClips = (): Enabled => (useTimeline.getState().clips.length ? OK : { ok: false, why: "先選一個片段" });
 
-/** 選了片段、空白、一段範圍、接點上的交叉淡化、分軌其中一條的一段，或逐字稿的字（剪掉的字也算）。 */
+/** 選了片段、空白、一段範圍、接點上的交叉淡化，或逐字稿的字（剪掉的字也算）。 */
 export function needsClipsOrRange(): Enabled {
   const s = useTimeline.getState();
-  return needsMedia().ok && (s.words || s.seam || s.lane) ? OK : needsSelection();
+  return needsMedia().ok && (s.words || s.seam) ? OK : needsSelection();
+}
+
+/** 上面那些，或分軌其中一條的一段。只給認得「單條」的指令用（剪掉＝那一條靜音、清除選取）：複製、只保留這些是對整個片段做的。 */
+export function needsAnyPick(): Enabled {
+  return needsMedia().ok && useTimeline.getState().lane ? OK : needsClipsOrRange();
 }
 
 /** 主錄音有分軌（混音之外還有各支麥克風）。 */

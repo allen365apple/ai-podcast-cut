@@ -1,9 +1,10 @@
-// 最後更新：2026-12-26 05:45（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增測試
+// 最後更新：2026-12-29 07:04（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：補分軌裡只靜音一段時，播放那條路的測試
 import { describe, expect, it } from "vitest";
 import type { MixClip } from "./mix";
 import { gainAt, renderMix, type ReadPcm } from "./render";
+import { patchPoints } from "../stems/model";
 
 const clip = (o: Partial<MixClip> = {}): MixClip => ({ path: "a", src: 0, out: 0, len: 48_000, gain_db: 0, fade_in: 0, fade_out: 0, linear_in: false, linear_out: false, points: [], bed: false, ...o });
 /** 每個檔案都是一條直流：a = 1、b = 0.5。 */
@@ -54,6 +55,26 @@ describe("renderMix", () => {
     }
   });
 
+  it("分軌裡只靜音一段：那一段是完全的 0，前後原樣；不管一塊切在哪裡都一樣", () => {
+    // 片段讀錄音的 0–1 秒，其中 300–600 毫秒靜音
+    const c = clip({ points: patchPoints([{ startMs: 300, endMs: 600, gainDb: null }], 0, 1000) });
+    const whole = renderMix([c], 0, 48_000, flat)!;
+    const at = (ms: number) => whole.l[Math.round(ms * 48)];
+    expect([at(100), at(290), at(610), at(900)]).toEqual([1, 1, 1, 1]);
+    expect(whole.l.slice(300 * 48, 600 * 48).every((v) => v === 0)).toBe(true);
+    // 進去和出來都是幾毫秒滑過去，不是一格掉到底
+    expect(at(297)).toBeGreaterThan(0);
+    expect(at(297)).toBeLessThan(1);
+    expect(at(603)).toBeGreaterThan(0);
+    expect(at(603)).toBeLessThan(1);
+    // 整塊落在靜音裡、整塊落在外面、跨過邊界：都要跟一次混完一樣
+    for (const size of [480, 4800, 7001]) {
+      for (let k = 0; k < 48_000; k += size) {
+        const n = Math.min(size, 48_000 - k);
+        expect(renderMix([c], k, n, flat)!.l).toEqual(whole.l.slice(k, k + n));
+      }
+    }
+  });
   it("有一段還沒讀到就回 null，但其他的也都問過了", () => {
     const asked: string[] = [];
     const read: ReadPcm = (path) => {

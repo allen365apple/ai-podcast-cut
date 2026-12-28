@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 06:51（台北時間）
+// 最後更新：2026-12-29 07:06（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：分軌拆開時：Delete 只靜音選到的那一條、R 還原
+// 修改摘要：分軌拆開時：Delete 只靜音選到的那一條、R 還原、C 塗的是那一段時間
 // 在時間軸上做的每一件事：剪、切、修、搬、貼、音量、接點、標記。
 // 直接操作 store，滑鼠、快捷鍵、選單、逐字稿、章節共用。鎖住的軌道動不了時講一聲。
 import { baseOf, coverage, cutWordIds, wordCut, wordRestore, type Cut, type CutRange } from "../analysis/cuts";
@@ -21,7 +21,7 @@ import { clipAtMs, clipId, endOf, findClip, lenOf, MIN_CLIP_MS, type Clip, type 
 import * as ops from "../tracks/ops";
 import { erase, heardIn, moveEdge, nextColor, paint, sectionRuns, SLIVER_MS, upTo, type Heard, type Section } from "../tracks/sections";
 import { toast } from "../ui";
-import { clearSelectedLane, muteSelectedLane } from "../stems/actions";
+import { clearSelectedLane, laneSource, muteSelectedLane } from "../stems/actions";
 
 const active = () => useProject.getState().activeMediaId;
 const transcriptOf = (id: string) => useTranscript.getState().byMedia[id] ?? null;
@@ -668,7 +668,11 @@ export function paintSelected(color?: number | null): void {
   const list = sectionsOf(id);
   const heard = heardOn(id);
   let ranges: CutRange[];
-  if (s.clips.length || s.range || s.words) {
+  if (s.lane) {
+    // 分軌其中一條的一段：章節是整段節目的事，塗的是那一段時間
+    ranges = laneSource(id, s.lane);
+    if (!ranges.length) return void toast.info(t("只能用在主要的錄音上"));
+  } else if (s.clips.length || s.range || s.words) {
     ranges = selectedSource();
     if (!ranges.length) return void toast.info(t("只能用在主要的錄音上"));
   } else {
