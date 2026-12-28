@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 06:53（台北時間）
+// 最後更新：2026-12-29 07:48（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：分軌拆開來修：選著其中一條的一段時，這裡放那一條的靜音、音量、還原
+// 修改摘要：位置不夠寬的時候先收掉字，按鈕留著
 import { useMemo, useRef } from "react";
 import { ArchiveRestore, FileDown, VolumeX, X } from "lucide-react";
 import { useT } from "../i18n";
@@ -23,8 +23,9 @@ export const Line = () => <span className="mx-1.5 h-4 w-px shrink-0 bg-fg/10" ar
  * 接在工具列左邊那排後面，選了東西才出現。剪掉、上色、播放旁邊本來就有，這裡不重複
  * （只播選的這段：右鍵選單或 ⌥/）。淡入淡出拉片段角落的圓點、縮放到選取按 Z，也不放在這裡。
  * 長度放最後面：它的寬度會變，放前面會把按鈕推來推去。
+ * `compact`：位置不夠寬的時候先把字收掉（名字、起訖時間），按鈕和長度留著。
  */
-export default function SelectionBar() {
+export default function SelectionBar({ compact = false }: { compact?: boolean }) {
   const t = useT();
   const mediaId = useProject((s) => s.activeMediaId);
   const d = useDerived(mediaId);
@@ -52,9 +53,11 @@ export default function SelectionBar() {
     return (
       <div className="flex min-w-0 items-center gap-0.5 overflow-hidden text-xs whitespace-nowrap" data-testid="selection-bar" data-lane={lane.lane}>
         <Line />
-        <span className="mr-1 max-w-28 truncate text-fg/80" title={t("只改這一條，其他條和片段本身不動")}>
-          {which ? laneLabel(t, lanes, which) : ""}
-        </span>
+        {!compact && (
+          <span className="mr-1 max-w-28 truncate text-fg/80" title={t("只改這一條，其他條和片段本身不動")}>
+            {which ? laneLabel(t, lanes, which) : ""}
+          </span>
+        )}
         <IconButton icon={VolumeX} label={st.muted ? t("這一段取消靜音") : `${t("只有這一條的這一段靜音")}（Delete）`} active={st.muted} onClick={() => void patchSelectedLane(st.muted ? "clear" : null, st.muted ? "還原這一條的這一段" : "靜音這一條的這一段")} data-testid="lane-mute" />
         <span className="flex shrink-0 items-center" onPointerDown={() => pull.current++} onDoubleClick={() => void patchSelectedLane(0, "這一條這一段的音量")}>
           <Slider label={`${t("只有這一條的這一段音量")} ${db > 0 ? "+" : ""}${db} dB\n${t("按兩下歸零")}`} min={GAIN.min} max={GAIN.max} step={GAIN.step} value={db} onChange={(v) => void patchSelectedLane(v, "這一條這一段的音量", `lanefix:${pull.current}`)} className="w-20" />
@@ -62,7 +65,7 @@ export default function SelectionBar() {
         <span className="mono w-12 shrink-0 text-right text-fg/70 tabular-nums">{st.muted ? "−∞" : `${db > 0 ? "+" : ""}${db}`} dB</span>
         {st.any && <IconButton icon={ArchiveRestore} label={`${t("這一段回到沒改過")}（R）`} onClick={() => void clearSelectedLane()} data-testid="lane-clear" />}
         <span className="mono ml-2 text-fg/70 tabular-nums" title={t("選取範圍 · 長度")}>
-          {`${formatMs(lane.startMs, { millis: false })}–${formatMs(lane.endMs, { millis: false })}`}
+          {!compact && `${formatMs(lane.startMs, { millis: false })}–${formatMs(lane.endMs, { millis: false })}`}
           <span className="ml-1.5 text-accent">{span < 60_000 ? `${(span / 1000).toFixed(2)}s` : formatMs(span, { millis: false })}</span>
         </span>
         <IconButton icon={X} label={t("清除選取（Esc）")} onClick={clearSelection} />
@@ -82,7 +85,7 @@ export default function SelectionBar() {
       )}
       {cut && <IconButton icon={ArchiveRestore} label={t("放回來（R）")} onClick={() => void restoreSelected()} data-cmd="edit.restore" />}
       <span className="mono ml-2 text-fg/70 tabular-nums" title={t("選取範圍 · 長度")}>
-        {picked.length ? t("{n} 段", { n: picked.length }) : r ? `${formatMs(r.startMs, { millis: false })}–${formatMs(r.endMs, { millis: false })}` : t("已剪掉")}
+        {picked.length ? t("{n} 段", { n: picked.length }) : r ? (compact ? "" : `${formatMs(r.startMs, { millis: false })}–${formatMs(r.endMs, { millis: false })}`) : t("已剪掉")}
         {len > 0 && <span className="ml-1.5 text-accent">{len < 60_000 ? `${(len / 1000).toFixed(2)}s` : formatMs(len, { millis: false })}</span>}
       </span>
       <IconButton icon={X} label={t("清除選取（Esc）")} onClick={clearSelection} />

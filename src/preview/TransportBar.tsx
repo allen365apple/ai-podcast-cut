@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 06:37（台北時間）
+// 最後更新：2026-12-29 07:48（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：總長度的字調亮到看得清楚；速率鈕補上按下去的樣子
+// 修改摘要：播放列固定排成一行：這裡只留播放、監聽兩組；快轉倍數跟速率共用一格，時間不會被推走
 import { useState } from "react";
 import { Crosshair, FastForward, Pause, Play, Rewind, Target, Unlink } from "lucide-react";
 import { useFxBusy } from "../engine/fx";
@@ -8,7 +8,6 @@ import { setRate, setShuttle, togglePlayback } from "../engine/player";
 import { IconButton, Spinner } from "../ui/index";
 import MenuPanel from "../ui/MenuPanel";
 import { useT } from "../i18n";
-import { dragHandle, Grip } from "../shell/DockPanel";
 import { usePlayback } from "../store/playback";
 import { useProject } from "../store/project";
 import { formatMs } from "../time";
@@ -18,8 +17,8 @@ import { nextShuttle, shuttleLabel, SHUTTLE_STOPPED } from "./shuttle";
 
 const RATES = [1, 1.25, 1.5, 2];
 
-/** 播放那一組：倒退、播放、快轉、速率、現在位置。 */
-export function PlayControls() {
+/** 播放那一組：倒退、播放、快轉、速率、現在位置。`total`：要不要顯示剪完的總長（窄的時候收掉）。 */
+export function PlayControls({ total = true }: { total?: boolean }) {
   const t = useT();
   const playing = usePlayback((s) => s.playing);
   const outMs = usePlayback((s) => s.outMs);
@@ -48,14 +47,17 @@ export function PlayControls() {
         }}
       />
       <IconButton icon={FastForward} label={t("快轉（L）—— 再按快 0.5 倍，到 5 倍回 1 倍")} active={shuttle.dir > 0} onClick={() => setShuttle(nextShuttle(shuttle, "L"))} />
-      {shuttle.dir !== 0 && (
+      {/* 快轉、倒退的倍數跟速率用同一格：出現的時候旁邊的時間不會被推走 */}
+      <span className="grid w-[3.75rem] shrink-0 place-items-center">
+      {shuttle.dir !== 0 ? (
         <span
           className={`h-7 px-1.5 rounded-sm text-[11px] mono tabular-nums inline-flex items-center whitespace-nowrap ${shuttle.dir < 0 ? "bg-warning/15 text-warning" : "bg-fg/12 text-fg"}`}
           title={shuttle.dir < 0 ? t("倒退") : t("快轉")}
+          data-testid="shuttle"
         >
           {shuttleLabel(shuttle)}
         </span>
-      )}
+      ) : (
       <button
         type="button"
         onClick={() => setRate(rate === 1 ? fast : 1)}
@@ -68,6 +70,8 @@ export function PlayControls() {
       >
         {rate}×
       </button>
+      )}
+      </span>
       {menu && (
         <MenuPanel
           anchor={menu}
@@ -83,17 +87,17 @@ export function PlayControls() {
         />
       )}
       <span
-        className="mono text-xs text-fg/70 ml-2 tabular-nums whitespace-nowrap"
+        className="mono text-xs text-fg/70 ml-1 tabular-nums whitespace-nowrap"
         title={`${t("現在位置 / 剪完的長度")}\n${t("原始錄音 {len}", { len: formatMs(d.srcMs, { millis: false }) })}`}
       >
-        <span className="text-lg font-semibold text-fg">{formatMs(outMs)}</span> <span className="text-fg/55">/ {formatMs(d.outMs, { millis: false })}</span>
+        <span className="text-lg font-semibold text-fg">{formatMs(outMs)}</span>{total && <span className="text-fg/55"> / {formatMs(d.outMs, { millis: false })}</span>}
       </span>
     </>
   );
 }
 
-/** 聽的時候看的那一組：正在算聲音的轉圈、響度、畫面跟隨。 */
-export function MonitorControls() {
+/** 聽的時候看的那一組：正在算聲音的轉圈、響度、畫面跟隨。窄的時候跟隨收進「…」，再窄響度表也收掉（TimelineBars 決定）。 */
+export function MonitorControls({ meter = true, follow = true }: { meter?: boolean; follow?: boolean }) {
   const t = useT();
   const preparing = usePlayback((s) => s.preparing);
   const fxBusy = useFxBusy((s) => s.n > 0);
@@ -111,8 +115,8 @@ export function MonitorControls() {
           <Spinner size={14} />
         </span>
       )}
-      <LoudnessMeter />
-      <span className="flex items-center gap-0.5">
+      {meter && <LoudnessMeter />}
+      {follow && <span className="flex items-center gap-0.5">
         <IconButton
           icon={followMode === "off" ? Unlink : followMode === "center" ? Crosshair : Target}
           label={
@@ -125,19 +129,7 @@ export function MonitorControls() {
           active={followMode !== "off"}
           onClick={cycleFollow}
         />
-      </span>
+      </span>}
     </>
-  );
-}
-
-/** 分兩行時上面那一行（時間軸那一塊比較窄的時候）。排成一行的見 timeline/TimelineBars。 */
-export default function TransportBar() {
-  return (
-    <div {...dragHandle("timeline")} className="min-h-10 shrink-0 flex flex-wrap items-center gap-x-1 gap-y-0.5 pl-1 pr-2 py-1 border-b border-fg/10 bg-panel min-w-0" data-testid="transport">
-      <Grip />
-      <PlayControls />
-      <span className="flex-1" aria-hidden />
-      <MonitorControls />
-    </div>
   );
 }

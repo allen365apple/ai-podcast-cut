@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 06:53（台北時間）
+// 最後更新：2026-12-29 07:48（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：有分軌的錄音，工具列多一顆「分軌拆開來修」
+// 修改摘要：播放列固定排成一行：這裡只留剪輯、縮放兩組按鈕，窄的時候哪幾顆收起來由 TimelineBars 決定
 import { Maximize2, Minus, Plus, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
@@ -12,7 +12,7 @@ import { useEdits } from "../store/edits";
 import { useProject } from "../store/project";
 import { MAX_PX_PER_SEC, pxPerSecOf, useTimeline, ZOOM_STEP } from "../store/timeline";
 import { Icon, IconButton, Slider } from "../ui/index";
-import SelectionBar, { Line } from "./SelectionBar";
+import { Line } from "./SelectionBar";
 import { xfadeDrag } from "./xfadeDrag";
 
 /** 縮放拉桿的刻度。比例差到上千倍，用對數才會每一格感覺一樣大。 */
@@ -117,8 +117,8 @@ function XfadeButton() {
   );
 }
 
-/** 剪輯那一組：復原、切、剪掉、交叉淡化、加軌、上色；選了東西就在後面接著長，佔掉剩下的寬度。 */
-export function EditTools() {
+/** 剪輯那一組：復原、切、剪掉、交叉淡化、加軌、上色。窄的時候加軌收進「…」（TimelineBars 決定）。 */
+export function EditTools({ addTrack = true }: { addTrack?: boolean }) {
   const button = useCmdButton();
   const mediaId = useProject((s) => s.activeMediaId);
   // 沒有分軌的錄音用不到「拆開」，不佔位置
@@ -133,17 +133,14 @@ export function EditTools() {
       <XfadeButton />
       {stems && button("edit.unlinkLanes")}
       <Line />
-      {button("edit.addTrack")}
+      {addTrack && button("edit.addTrack")}
       {button("edit.chapter")}
-      <span className="flex min-w-0 flex-1 pr-2">
-        <SelectionBar />
-      </span>
     </>
   );
 }
 
-/** 看的那一組：磁吸、自動接合與縮放。 */
-export function ViewTools() {
+/** 看的那一組：磁吸、自動接合與縮放。窄的時候拉桿先不見，再來是開關和縮小／放大（收進「…」），「符合畫面」一直在。 */
+export function ViewTools({ toggles = true, zoom = true, slider = true }: { toggles?: boolean; zoom?: boolean; slider?: boolean }) {
   const t = useT();
   const button = useCmdButton();
   const px = useTimeline(pxPerSecOf);
@@ -155,30 +152,20 @@ export function ViewTools() {
   const range = Math.log(MAX_PX_PER_SEC / fitPx);
   return (
     <>
-      {button("view.snap")}
-      {button("edit.autoJoin")}
-      <Line />
-      <IconButton icon={Minus} label={`${t("縮小")}（${formatShortcut("Ctrl+-")}）`} onClick={() => zoomBy(1 / ZOOM_STEP)} disabled={fitted} />
-      <Slider
+      {toggles && button("view.snap")}
+      {toggles && button("edit.autoJoin")}
+      {toggles && <Line />}
+      {zoom && <IconButton icon={Minus} label={`${t("縮小")}（${formatShortcut("Ctrl+-")}）`} onClick={() => zoomBy(1 / ZOOM_STEP)} disabled={fitted} />}
+      {slider && <Slider
         label={t("時間軸縮放")}
         min={0}
         max={STEPS}
         value={range > 0 ? (Math.log(px / fitPx) / range) * STEPS : 0}
         step={0.5}
         onChange={(v) => setPxPerSec(fitPx * Math.exp((v / STEPS) * range))}
-      />
-      <IconButton icon={Plus} label={`${t("放大")}（${formatShortcut("Ctrl+=")}）`} onClick={() => zoomBy(ZOOM_STEP)} />
+      />}
+      {zoom && <IconButton icon={Plus} label={`${t("放大")}（${formatShortcut("Ctrl+=")}）`} onClick={() => zoomBy(ZOOM_STEP)} />}
       <IconButton icon={Maximize2} label={`${fitted ? t("放大到剛才的大小") : t("符合畫面")}（${formatShortcut("Shift+Z")}）`} active={fitted} onClick={toggleFit} />
     </>
-  );
-}
-
-/** 分兩行時下面那一行：左邊剪輯，右邊磁吸與縮放。排成一行的見 TimelineBars。 */
-export default function TimelineToolbar() {
-  return (
-    <div className="flex h-9 shrink-0 items-center gap-0.5 border-b border-fg/10 bg-panel pl-6 pr-2" data-testid="timeline-toolbar">
-      <EditTools />
-      <ViewTools />
-    </div>
   );
 }
