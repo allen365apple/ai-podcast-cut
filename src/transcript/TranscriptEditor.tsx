@@ -1,8 +1,9 @@
-// 最後更新：2026-12-28 11:48（台北時間）
+// 最後更新：2026-12-28 11:52（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：點開剪掉的記號，段落下面多一條小列：聽接起來的樣子、放回來
+// 修改摘要：剪的開頭與結尾可以早一點、晚一點，調了就放出來聽
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LocateFixed } from "lucide-react";
+import type { Cut } from "../analysis/cuts";
 import type { Transcript } from "../analysis/types";
 import { pause, playRange, seek } from "../engine/player";
 import { t, useLang } from "../i18n";
@@ -11,10 +12,10 @@ import { wordIndexAt } from "../store/transcript";
 import { formatMs } from "../time";
 import { derivedOf } from "../tracks/current";
 import { toOut, type Derived } from "../tracks/derive";
-import CutBar, { type CutBarInfo } from "./CutBar";
-import { around, caretAt, cutRuns, keepOpen, paragraphs, picked, spaced, stillOpen, type CutRun, type Para } from "./paragraphs";
+import CutBar, { type CutBarInfo, type NudgeCut } from "./CutBar";
+import { around, caretAt, cutRuns, idsOf, keepOpen, paragraphs, picked, spaced, stillOpen, type CutRun, type Para } from "./paragraphs";
 import { sameRow, type RowProps } from "./rowEquals";
-import { hearRange } from "./seam";
+import { hearRange, seamOf } from "./seam";
 import { useFollow } from "./useFollow";
 import { useWordDrag } from "./useWordDrag";
 import { useVirtual } from "../ui/useVirtual";
@@ -33,6 +34,8 @@ export interface TranscriptEditorProps {
   /** 選一整句（連點兩下）或一整段（點左邊的時間）。 */
   onPickRange: (from: number, to: number) => void;
   onRestore: (r: CutRun) => void;
+  /** 剪的開頭或結尾早一點、晚一點；回傳調完的那一刀，沒動到回 null。 */
+  onNudge: (r: CutRun, side: "start" | "end", dir: 1 | -1) => Cut | null;
   /** 目前的時間選取（標出落在範圍內的字）。 */
   selection: { startMs: number; endMs: number } | null;
   /** 搜尋命中的字（畫底色）；目前跳到的那一筆另外標起來。 */
@@ -51,6 +54,7 @@ export default function TranscriptEditor({
   onWordMenu,
   onPickRange,
   onRestore,
+  onNudge,
   hitWordIds,
   activeHitWordIds,
 }: TranscriptEditorProps) {
@@ -83,7 +87,7 @@ export default function TranscriptEditor({
     return out;
   }, [runs, opened, activeHitWordIds]);
 
-  const bars = useMemo(() => new Map(runs.filter((r) => !hidden.has(r.from)).map((r): [number, CutBarInfo] => [r.from, { run: r, ...around(words, cutWordIds, r) }])), [runs, hidden, words, cutWordIds]);
+  const bars = useMemo(() => new Map(runs.filter((r) => !hidden.has(r.from)).map((r): [number, CutBarInfo] => [r.from, { run: r, ...around(words, cutWordIds, r), nudge: !!seamOf(d, r) }])), [runs, hidden, words, cutWordIds, d]);
 
   // 復原、換檔之後那一段已經不在了：忘掉它，下次剪同一段才不會一剪就是打開的
   useEffect(() => {
@@ -148,7 +152,7 @@ export default function TranscriptEditor({
     },
     [onPickRange, quietly],
   );
-  const onCutToggle = useCallback((r: CutRun) => setOpened((o) => (stillOpen(r, o) ? null : new Set(Array.from({ length: r.to - r.from + 1 }, (_, i) => r.from + i)))), []);
+  const onCutToggle = useCallback((r: CutRun) => setOpened((o) => (stillOpen(r, o) ? null : new Set(idsOf(r)))), []);
   // 記號在畫面最底下時，點開的小列會在畫面外：捲一點點讓它露出來
   const { scrollRef } = v;
   useEffect(() => {
@@ -167,15 +171,35 @@ export default function TranscriptEditor({
   const [heard, setHeard] = useState<{ from: number; preview: object | null }>({ from: -1, preview: null });
   const hearingId = preview && heard.preview === preview ? heard.from : -1;
   const { mediaId } = d;
-  const onCutHear = useCallback(
+  const hear = useCallback(
     (r: CutRun) => {
       const x = hearRange(derivedOf(mediaId), r);
-      const now = usePlayback.getState().preview;
-      if (now && now.startMs === x.startMs && now.endMs === x.endMs) return pause();
       quietly(() => playRange(x.startMs, x.endMs, () => quietly(() => seek(x.atMs))));
       setHeard({ from: r.from, preview: usePlayback.getState().preview });
     },
     [quietly, mediaId],
+  );
+  const onCutHear = useCallback(
+    (r: CutRun) => {
+      const x = hearRange(derivedOf(mediaId), r);
+      const now = usePlayback.getState().preview;
+      if (now && now.startMs === x.startMs && now.endMs === x.endMs) pause();
+      else hear(r);
+    },
+    [hear, mediaId],
+  );
+  // 調一點就馬上放出來聽。旁邊的字可能跟著剪掉或回來，那一串照樣開著，才能接著調
+  const onCutNudge = useCallback<NudgeCut>(
+    (r, side, dir) => {
+      const cut = onNudge(r, side, dir);
+      if (!cut) return;
+      const all = new Set(derivedOf(mediaId).cuts.flatMap((c) => c.wordIds));
+      const now = cutRuns(words, all).find((x) => x.from <= cut.wordIds[0] && x.to >= cut.wordIds[0]);
+      if (!now) return;
+      setOpened(new Set(idsOf(now)));
+      hear(now);
+    },
+    [onNudge, hear, words, mediaId],
   );
 
   if (!transcript) return null;
@@ -230,6 +254,7 @@ export default function TranscriptEditor({
             onCutToggle={onCutToggle}
             onCutRestore={onCutRestore}
             onCutHear={onCutHear}
+            onCutNudge={onCutNudge}
             hitWordIds={hitWordIds}
             activeHitWordIds={activeHitWordIds}
           />
@@ -266,6 +291,7 @@ const ParaRow = memo(function ParaRow({
   onCutToggle,
   onCutRestore,
   onCutHear,
+  onCutNudge,
   hitWordIds,
   activeHitWordIds,
 }: RowProps) {
@@ -336,7 +362,7 @@ const ParaRow = memo(function ParaRow({
             );
           })}
         </p>
-        {para.sentences.flatMap((s) => s.wordIds.map((id) => bars.get(id))).map((bar) => bar && <CutBar key={bar.run.from} bar={bar} hearing={hearingId === bar.run.from} onHear={onCutHear} onRestore={onCutRestore} />)}
+        {para.sentences.flatMap((s) => s.wordIds.map((id) => bars.get(id))).map((bar) => bar && <CutBar key={bar.run.from} bar={bar} hearing={hearingId === bar.run.from} onHear={onCutHear} onNudge={onCutNudge} onRestore={onCutRestore} />)}
       </div>
     </div>
   );

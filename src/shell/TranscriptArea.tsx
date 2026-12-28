@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 04:32（台北時間）
+// 最後更新：2026-12-28 11:52（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：選字改成跟編輯文件一樣：點一下放播放線，連點兩下選一句
+// 修改摘要：接上剪接處的微調
 import { useCallback, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, Pencil, Scissors } from "lucide-react";
 import { coverage } from "../analysis/cuts";
@@ -17,7 +17,7 @@ import { useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { useUi } from "../store/ui";
 import WaveContextMenu, { type MenuItem } from "../timeline/WaveContextMenu";
-import { deleteSelected, restoreRange, restoreSelected, selectedSource } from "../timeline/actions";
+import { deleteSelected, nudgeCut, restoreRange, restoreSelected, selectedSource } from "../timeline/actions";
 import { useDerived } from "../tracks/current";
 import type { CutRun } from "../transcript/paragraphs";
 import TranscriptEditor from "../transcript/TranscriptEditor";
@@ -109,6 +109,7 @@ export default function TranscriptArea() {
   const onRestore = useCallback((r: CutRun) => {
     if (mediaIdRef.current) restoreRange(mediaIdRef.current, r, { words: true });
   }, []);
+  const onNudge = useCallback((r: CutRun, side: "start" | "end", dir: 1 | -1) => (mediaIdRef.current ? nudgeCut(mediaIdRef.current, r, side, dir) : null), []);
   const onWordMenu = useCallback(
     (id: number, x: number, y: number) => {
       const w = transcriptRef.current?.words[id];
@@ -175,6 +176,7 @@ export default function TranscriptArea() {
           onWordMenu={onWordMenu}
           onPickRange={onPickRange}
           onRestore={onRestore}
+          onNudge={onNudge}
           hitWordIds={hitWordIds}
           activeHitWordIds={activeHitWordIds}
         />

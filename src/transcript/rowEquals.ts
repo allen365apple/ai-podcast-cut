@@ -1,8 +1,8 @@
-// 最後更新：2026-12-28 11:48（台北時間）
+// 最後更新：2026-12-28 11:52（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：放回來與播放鍵改成段落下面的小列
+// 修改摘要：加上早一點、晚一點
 import type { Word } from "../analysis/types";
-import type { CutBarInfo } from "./CutBar";
+import type { CutBarInfo, NudgeCut } from "./CutBar";
 import { picked, type CutRun, type Para } from "./paragraphs";
 
 export interface RowProps {
@@ -30,6 +30,7 @@ export interface RowProps {
   onCutToggle: (r: CutRun) => void;
   onCutRestore: (r: CutRun) => void;
   onCutHear: (r: CutRun) => void;
+  onCutNudge: NudgeCut;
   hitWordIds?: ReadonlySet<number>;
   activeHitWordIds?: ReadonlySet<number>;
 }
@@ -51,7 +52,8 @@ export function sameRow(a: RowProps, b: RowProps): boolean {
     a.onParaClick !== b.onParaClick ||
     a.onCutToggle !== b.onCutToggle ||
     a.onCutRestore !== b.onCutRestore ||
-    a.onCutHear !== b.onCutHear
+    a.onCutHear !== b.onCutHear ||
+    a.onCutNudge !== b.onCutNudge
   ) {
     return false;
   }
@@ -65,7 +67,7 @@ export function sameRow(a: RowProps, b: RowProps): boolean {
       if (m?.to !== n?.to || m?.endMs !== n?.endMs) return false;
       const p = a.bars.get(id);
       const q = b.bars.get(id);
-      if (!p !== !q || p?.before !== q?.before || p?.after !== q?.after) return false;
+      if (!p !== !q || p?.before !== q?.before || p?.after !== q?.after || p?.nudge !== q?.nudge) return false;
       if (resel && a.words[id] && picked(a.words[id], a.selection) !== picked(a.words[id], b.selection)) return false;
       if (!!a.hitWordIds?.has(id) !== !!b.hitWordIds?.has(id)) return false;
       if (!!a.activeHitWordIds?.has(id) !== !!b.activeHitWordIds?.has(id)) return false;

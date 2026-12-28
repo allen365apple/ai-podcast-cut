@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 04:13（台北時間）
+// 最後更新：2026-12-28 11:46（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：逐字稿改成段落後的翻譯
+// 修改摘要：加上剪接處微調的說明
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -1958,6 +1958,11 @@ const en: Catalog = {
   "有逐字稿": "Has a transcript",
   "辨識失敗": "Transcription failed",
   "聽接起來的樣子": "Hear the join",
+  "早一點開始剪": "Start the cut earlier",
+  "晚一點開始剪": "Start the cut later",
+  "早一點接回來": "Come back earlier",
+  "晚一點接回來": "Come back later",
+  "不能再移了": "That's as far as it goes",
   "改名…": "Rename…",
   "標記名稱": "Marker name",
   "播放選取（Alt+/）": "Play selection (Alt+/)",

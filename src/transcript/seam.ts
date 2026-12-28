@@ -1,8 +1,9 @@
-// 最後更新：2026-12-28 11:43（台北時間）
+// 最後更新：2026-12-28 11:55（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：剪掉的那一串，接起來的地方在成品的哪裡
-import type { CutRange } from "../analysis/cuts";
+// 修改摘要：加上微調：哪一刀可以調、動的是哪兩段
+import type { Cut, CutRange } from "../analysis/cuts";
 import { toOut, type Derived } from "../tracks/derive";
+import { endOf, mainOf } from "../tracks/model";
 
 /** 聽接起來的樣子時，前後各播多久。 */
 const AROUND_MS = 2000;
@@ -16,4 +17,24 @@ export function hearRange(d: Derived, r: CutRange): CutRange & { atMs: number } 
   const to = toOut(d, hit[hit.length - 1]?.endMs ?? r.endMs, "next");
   const end = to >= atMs && to - atMs < NEAR_MS ? to : atMs;
   return { startMs: Math.max(0, atMs - AROUND_MS), endMs: Math.min(d.outMs, end + AROUND_MS), atMs };
+}
+
+export interface Seam {
+  cut: Cut;
+  /** 接起來的那兩段（片段 id）。 */
+  left: string;
+  right: string;
+}
+
+/** 可以微調的接點：剪掉的只有一塊，而且前後兩段在主軌上真的接在一起，中間沒有空白。 */
+export function seamOf(d: Derived, r: CutRange): Seam | null {
+  const hit = d.cuts.filter((c) => c.endMs > r.startMs && c.startMs < r.endMs);
+  if (hit.length !== 1) return null;
+  const [cut] = hit;
+  const { clips } = mainOf(d.tl);
+  const i = clips.findIndex((c, n) => {
+    const next = clips[n + 1];
+    return c.mediaId === d.mediaId && c.outMs === cut.startMs && next?.mediaId === d.mediaId && next.inMs === cut.endMs && next.startMs <= endOf(c);
+  });
+  return i < 0 ? null : { cut, left: clips[i].id, right: clips[i + 1].id };
 }

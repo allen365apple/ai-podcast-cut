@@ -1,12 +1,13 @@
-// 最後更新：2026-12-28 04:14（台北時間）
+// 最後更新：2026-12-28 11:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拿掉連點兩下就剪字
+// 修改摘要：加上剪接處的微調
 // 在時間軸上做的每一件事：剪、切、修、搬、貼、音量、接點、標記。
 // 直接操作 store，滑鼠、快捷鍵、選單、逐字稿、章節共用。鎖住的軌道動不了時講一聲。
 import { baseOf, coverage, cutWordIds, wordCut, wordRestore, type Cut, type CutRange } from "../analysis/cuts";
 import type { JoinPlan } from "../analysis/join";
 import { heardMs, seek, seekSrc } from "../engine/player";
 import { t } from "../i18n";
+import { seamOf } from "../transcript/seam";
 import { useEdits } from "../store/edits";
 import { useProject } from "../store/project";
 import { usePlayback } from "../store/playback";
@@ -478,6 +479,41 @@ export const applyJoin = (mediaId: string, cut: Cut, plan: JoinPlan): void => mo
 
 /** 回到接順之前的範圍。 */
 export const revertJoin = (mediaId: string, cut: Cut): void => moveHole(mediaId, cut, baseOf(cut), undefined, "還原接點");
+
+/** 微調一次移多少。 */
+const NUDGE_MS = 50;
+
+/**
+ * 逐字稿上點開的那一刀：剪的開頭或結尾早一點（-1）、晚一點（1）。跟剪字一樣，後面一定跟著接上，
+ * 不管主軌自動接合有沒有開。連著按算一次復原。
+ *
+ * 字的時間常常不準，所以讓他聽著調，不被旁邊的字擋住；回傳調完之後剪掉的範圍，
+ * 剪掉的字可能因此多一個、少一個。至少留一個剪掉的字，不然記號會不見、沒得調回來。
+ */
+export function nudgeCut(mediaId: string, run: CutRange, side: "start" | "end", dir: 1 | -1): Cut | null {
+  const seam = seamOf(derivedOf(mediaId), run);
+  if (!seam) return null;
+  const { cut, left, right } = seam;
+  const dur = sourceMs(mediaId);
+  const words = transcriptOf(mediaId)?.words ?? [];
+  let next = cut as CutRange;
+  const done = editTimeline(
+    mediaId,
+    "修剪",
+    (tl) => {
+      const x = side === "start" ? ops.trim(tl, left, "tail", dir * NUDGE_MS, dur, true) : ops.trim(tl, right, "head", dir * NUDGE_MS, dur, true);
+      const clip = findClip(x, side === "start" ? left : right)?.clip;
+      if (x === tl || !clip) return tl;
+      next = side === "start" ? { startMs: clip.outMs, endMs: cut.endMs } : { startMs: cut.startMs, endMs: clip.inMs };
+      return cutWordIds(words, next).length ? x : tl;
+    },
+    true,
+    `nudge:${left}`,
+  );
+  if (done) return derivedOf(mediaId).cuts.find((c) => c.startMs === next.startMs && c.endMs === next.endMs) ?? null;
+  toast.info(t(timelineOf(mediaId).tracks[0].locked ? LOCKED : "不能再移了"));
+  return null;
+}
 
 // ---- 章節（塗顏色） ----
 

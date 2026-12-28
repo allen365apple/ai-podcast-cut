@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 11:48（台北時間）
+// 最後更新：2026-12-28 11:52（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：放回來與播放鍵改成段落下面的小列
+// 修改摘要：加上早一點、晚一點
 import { describe, expect, it } from "vitest";
 import { sameRow, type RowProps } from "./rowEquals";
 import type { CutRun, Para } from "./paragraphs";
@@ -18,7 +18,7 @@ const para = (id: number, ids: number[]): Para => ({
 // 這一段是第 10–12 個字；20、21 是別段的，用來確認「別人的變動不會波及這一段」
 const mine = para(7, [10, 11, 12]);
 const run = (from: number, to: number): CutRun => ({ from, to, startMs: from * 100, endMs: to * 100 + 100 });
-const bar = (from: number, to: number, before = "…前面") => ({ run: run(from, to), before, after: "後面…" });
+const bar = (from: number, to: number, before = "…前面") => ({ run: run(from, to), before, after: "後面…", nudge: true });
 
 const noop = () => {};
 
@@ -39,6 +39,7 @@ function base(over: Partial<RowProps> = {}): RowProps {
     onCutToggle: noop,
     onCutRestore: noop,
     onCutHear: noop,
+    onCutNudge: noop,
     ...over,
   };
 }
@@ -77,6 +78,7 @@ describe("sameRow", () => {
     const a = base({ bars: new Map([[12, bar(12, 15)]]) });
     expect(sameRow(a, { ...a, bars: new Map() })).toBe(false);
     expect(sameRow(a, { ...a, bars: new Map([[12, bar(12, 15, "…別的")]]) })).toBe(false);
+    expect(sameRow(a, { ...a, bars: new Map([[12, { ...bar(12, 15), nudge: false }]]) })).toBe(false);
     expect(sameRow(a, { ...a, bars: new Map([[12, bar(12, 15)], [20, bar(20, 21)]]) })).toBe(true);
   });
 
@@ -112,6 +114,7 @@ describe("sameRow", () => {
     expect(sameRow(a, { ...a, onCutToggle: () => {} })).toBe(false);
     expect(sameRow(a, { ...a, onCutRestore: () => {} })).toBe(false);
     expect(sameRow(a, { ...a, onCutHear: () => {} })).toBe(false);
+    expect(sameRow(a, { ...a, onCutNudge: () => {} })).toBe(false);
     expect(sameRow(a, { ...a, hearingId: 11 })).toBe(false);
     expect(sameRow(a, { ...a, hearingId: 20 })).toBe(true);
   });
@@ -120,7 +123,7 @@ describe("sameRow", () => {
     // 這個測試釘住「欄位清單」：新增 prop 卻忘了進比較器時，這裡會紅。
     const compared = new Set([
       "para", "atMs", "words", "activeWordId", "caretWordId", "cutWordIds", "hidden", "marks", "bars", "hearingId", "selection",
-      "onParaClick", "onCutToggle", "onCutRestore", "onCutHear", "hitWordIds", "activeHitWordIds",
+      "onParaClick", "onCutToggle", "onCutRestore", "onCutHear", "onCutNudge", "hitWordIds", "activeHitWordIds",
     ]);
     const actual = Object.keys(base({ hitWordIds: new Set(), activeHitWordIds: new Set() }));
     for (const k of actual) expect(compared.has(k), `${k} 沒有進 sameRow`).toBe(true);

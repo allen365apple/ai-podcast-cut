@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 04:14（台北時間）
+// 最後更新：2026-12-28 11:46（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：連點兩下剪字拿掉了，改測從記號放回來
+// 修改摘要：加上剪接處微調的測試
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const info = vi.fn();
@@ -157,6 +157,79 @@ describe("放回來", () => {
     expect(derivedOf(M).cuts[0]).toMatchObject({ startMs: 9000, endMs: 22_000, join: { base: { startMs: 10_000, endMs: 20_000 } } });
     T.restoreRange(M, { startMs: 14_000, endMs: 15_000 });
     expect(derivedOf(M).cuts.map((c) => [c.startMs, c.endMs, c.join])).toEqual([[10_000, 14_000, undefined], [15_000, 20_000, undefined]]);
+  });
+});
+
+describe("剪接處的微調", () => {
+  const cutWord = () => T.cutWords(M, words[7]);
+  it("開頭早一點就多剪、結尾早一點就少剪，後面跟著接上；連著按一次復原", () => {
+    cutWord();
+    const [one] = rows();
+    const n = undos();
+    const [was] = derivedOf(M).cuts;
+    expect(T.nudgeCut(M, words[7], "start", -1)).toMatchObject({ startMs: was.startMs - 50, endMs: was.endMs, wordIds: [7] });
+    expect(derivedOf(M).outMs).toBe(60_000 - (was.endMs - was.startMs) - 50);
+    expect(T.nudgeCut(M, words[7], "end", -1)).toMatchObject({ startMs: was.startMs - 50, endMs: was.endMs - 50, wordIds: [7] });
+    expect(undos()).toBe(n + 1);
+    useEdits.getState().undo();
+    expect(rows()[0]).toBe(one);
+  });
+  it("一直往外按：旁邊的字跟著剪掉，照實告訴畫面；放回來跟沒剪過一樣", () => {
+    cutWord();
+    let cut = derivedOf(M).cuts[0];
+    for (let i = 0; i < 14; i++) cut = T.nudgeCut(M, cut, "end", 1)!;
+    expect(cut.wordIds).toEqual([7, 8]);
+    T.restoreRange(M, { startMs: words[7].startMs, endMs: words[8].endMs }, { words: true });
+    expect(rows()[0]).toBe("0-60000@0");
+  });
+  it("一直往裡按：至少留一個剪掉的字，講一聲", () => {
+    cutWord();
+    let cut: ReturnType<typeof T.nudgeCut> = derivedOf(M).cuts[0];
+    let steps = 0;
+    while (cut && ++steps < 100) cut = T.nudgeCut(M, words[7], "end", -1);
+    expect(steps).toBeLessThan(20);
+    expect(derivedOf(M).cuts[0].wordIds).toEqual([7]);
+    expect(info).toHaveBeenCalledWith("不能再移了");
+  });
+  it("復原之後再往另一邊按，照樣會動，復原只退掉微調", () => {
+    cutWord();
+    const [one] = rows();
+    const was = derivedOf(M).cuts[0];
+    T.nudgeCut(M, words[7], "start", -1);
+    useEdits.getState().undo();
+    expect(T.nudgeCut(M, words[7], "start", 1)).toMatchObject({ startMs: was.startMs + 50, endMs: was.endMs });
+    expect(T.nudgeCut(M, words[7], "start", 1)).toMatchObject({ startMs: was.startMs + 100, endMs: was.endMs });
+    useEdits.getState().undo();
+    expect(rows()[0]).toBe(one);
+  });
+  it("主軌自動接合關著：一樣接得起來不留空白，別的空白不動", () => {
+    T.toggleAutoJoin();
+    at = 40_000;
+    T.splitAtPlayhead();
+    const tl = timelineOf(M);
+    const [main, ...rest] = tl.tracks;
+    const clips = main.clips.map((c, i) => (i ? { ...c, startMs: c.startMs + 2000 } : c));
+    useEdits.getState().commit(M, "移開", { timeline: { ...tl, tracks: [{ ...main, clips }, ...rest] } });
+    cutWord();
+    const [one] = rows();
+    expect(one).toBe("0-6960@0 7860-40000@6960 40000-60000@41100");
+    T.nudgeCut(M, words[7], "start", 1);
+    expect(rows()[0]).toBe("0-7010@0 7860-40000@7010 40000-60000@41150");
+    T.nudgeCut(M, words[7], "end", 1);
+    expect(rows()[0]).toBe("0-7010@0 7910-40000@7010 40000-60000@41100");
+    T.nudgeCut(M, words[7], "start", -1);
+    T.nudgeCut(M, words[7], "start", -1);
+    expect(rows()[0]).toBe("0-6910@0 7910-40000@6910 40000-60000@41000");
+    useEdits.getState().undo();
+    expect(rows()[0]).toBe(one);
+  });
+  it("主軌鎖住：講一聲，不動", () => {
+    cutWord();
+    T.setTrack(timelineOf(M).tracks[0].id, { locked: true }, "鎖定");
+    const [one] = rows();
+    expect(T.nudgeCut(M, words[7], "start", 1)).toBeNull();
+    expect(info).toHaveBeenCalledWith("這一軌鎖住了");
+    expect(rows()[0]).toBe(one);
   });
 });
 

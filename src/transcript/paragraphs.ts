@@ -74,6 +74,9 @@ export function cutRuns(words: readonly Word[], cut: ReadonlySet<number>): CutRu
   return out;
 }
 
+/** 一串字的每一個 id。 */
+export const idsOf = (r: Pick<CutRun, "from" | "to">): number[] => Array.from({ length: r.to - r.from + 1 }, (_, i) => r.from + i);
+
 /** 剪掉 r 之後，前面留著的最後幾個字、後面留著的最前幾個字。 */
 export function around(words: readonly Word[], cut: ReadonlySet<number>, r: CutRun): { before: string; after: string } {
   const take = (from: number, step: 1 | -1) => {
