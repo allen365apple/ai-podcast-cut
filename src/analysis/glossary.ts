@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 04:25（台北時間）
+// 最後更新：2026-12-29 04:31（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：共用詞表換新版時，使用者自己刪掉的詞和錯字不會又被加回來
+// 修改摘要：表格裡錯字後面標「（✓）」的可以自動改，沒標的照舊只提醒
 // 詞表：節目裡的人名、專有名詞怎麼寫才對，還有辨識器常把它聽成什麼。
 //
 // 一個詞有兩種用處：
@@ -127,6 +127,26 @@ const NOTE = /（[^）]*）|\([^)]*\)/g;
 const plain = (cell: string) => cell.replace(/<[^>]+>/g, " ").replace(/\*\*|`/g, "").trim();
 const HEAD = /^(正確|正字|正確寫法|right|correct)/i;
 
+/** 錯字後面括號裡有這些字：整理的人確認過，可以自動改。 */
+const AUTO_MARK = /[✓✔]|直接改|自動改/;
+
+/** 照頓號、逗號切開，括號裡的不切（括號裡是對那一個錯字的註記）。 */
+function splitTop(cell: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let cur = "";
+  for (const c of cell) {
+    if (c === "（" || c === "(") depth++;
+    else if (c === "）" || c === ")") depth = Math.max(0, depth - 1);
+    if (!depth && /[,，、;；]/.test(c)) {
+      out.push(cur);
+      cur = "";
+    } else cur += c;
+  }
+  out.push(cur);
+  return out.map((x) => x.trim()).filter(Boolean);
+}
+
 /** 表格的一列 → 詞。保守：看不準的那一列只收正確寫法，不收錯字。 */
 function fromRow(cells: string[]): { entries: Entry[]; skipped: boolean } {
   const first = plain(cells[0] ?? "").replace(NOTE, "").replace(/[《》「」]/g, "").trim();
@@ -139,12 +159,14 @@ function fromRow(cells: string[]): { entries: Entry[]; skipped: boolean } {
   // 別人整理的表是給人看的，不是給程式照著改的：錯字本身可能是常用詞，也可能剛好卡在別的詞中間
   // （中文沒有空格，「小方」會吃到「大小方向」）。所以表格來的錯字一律先當成要看上下文，
   // 使用者在檢查視窗看過再一次改掉；確定沒問題的，自己在詞表裡把 ? 拿掉。
-  const wrongs = plain(cells[1] ?? "")
-    .replace(NOTE, "")
-    .split(LIST_SEP)
-    .map((w) => w.trim())
-    .filter((w) => w && !/^[—–-]+$/.test(w) && cps(w).length <= RIGHT_MAX)
-    .map((w) => ({ text: w.replace(ASK_TAIL, "").trim(), ask: true }));
+  // 例外：整理的人在某個錯字後面用括號標了「（✓）」或「（直接改）」，就是他確認過這個可以照著改。
+  const wrongs = splitTop(plain(cells[1] ?? ""))
+    .map((item) => {
+      const notes = (item.match(NOTE) ?? []).join("");
+      const text = item.replace(NOTE, "").trim();
+      return { text: text.replace(ASK_TAIL, "").trim(), ask: ASK_TAIL.test(text) || !AUTO_MARK.test(notes) };
+    })
+    .filter((w) => w.text && !/^[—–-]+$/.test(w.text) && cps(w.text).length <= RIGHT_MAX);
   if (long) return { entries: [{ right: rights[0], wrongs: [] }], skipped: wrongs.length > 0 };
   if (rights.length > 1 || cps(rights[0]).length > RIGHT_MAX) return { entries: rights.map((right) => ({ right, wrongs: [] })), skipped: wrongs.length > 0 };
   return { entries: [{ right: rights[0], wrongs }], skipped: false };
@@ -154,7 +176,7 @@ function fromRow(cells: string[]): { entries: Entry[]; skipped: boolean } {
  * 讀別人整理好的詞表。認三種：
  * - Markdown 表格：第一欄正確寫法、第二欄常見錯字（頓號分開）。
  * - .csv / .tsv：第一欄正確寫法，後面每一欄都是錯字。
- *   這兩種的錯字一律先當成要看上下文（不自動改），見 fromRow。
+ *   這兩種的錯字先當成要看上下文（不自動改）；後面標了「（✓）」的才自動改，見 fromRow。
  * - 其他：就是 parseGlossary 的那種一行一個詞。
  */
 export function importGlossary(text: string, fileName = ""): Imported {

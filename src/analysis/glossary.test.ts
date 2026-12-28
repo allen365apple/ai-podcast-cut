@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 04:25（台北時間）
+// 最後更新：2026-12-29 04:31（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：自己刪掉的詞，共用詞表換新版時不會又跑回來
+// 修改摘要：新增：表格裡標（✓）的錯字才自動改的測試
 import { describe, expect, it } from "vitest";
 import { applyFixes, findFixes, followGlossary, fromSettings, importGlossary, mergeGlossary, parseGlossary, promptCount, serializeGlossary, tally, toSettings, type Entry } from "./glossary";
 import { normText } from "./normalize";
@@ -193,6 +193,24 @@ describe("匯入別人的表格：不自動改", () => {
     expect(importGlossary(md, "a.md").entries.flatMap((e) => e.wrongs.map((w) => w.ask))).toEqual([true, true, true]);
     expect(importGlossary("米蕾,米雷兒", "a.csv").entries[0].wrongs).toEqual([{ text: "米雷兒", ask: true }]);
     expect(importGlossary("米蕾 = 米雷", "a.txt").entries[0].wrongs).toEqual([{ text: "米雷", ask: false }]);
+  });
+
+  it("表格裡錯字後面標（✓）的才自動改；其他括號是註記，不影響也不算進錯字", () => {
+    const table = [
+      "| 正確 | 常見錯字 | 備註 |",
+      "|---|---|---|",
+      "| **阿土伯** | 阿土柏（✓）、**阿吐伯**（✓ 最常見）、阿圖博（很少，像別人的名字）、土伯 | 第一集 |",
+      "| **山海之間** | 山海之堅（直接改）、三海之間?（✓） | — |",
+      "| **大橋頭** | （都對，直接用） | |",
+    ].join("\n");
+    const got = importGlossary(table, "names.md");
+    expect(got.skipped).toBe(0);
+    expect(got.entries).toEqual([
+      { right: "阿土伯", wrongs: [{ text: "阿土柏", ask: false }, { text: "阿吐伯", ask: false }, { text: "阿圖博", ask: true }, { text: "土伯", ask: true }] },
+      // 同時有 ? 和 ✓：取保守的
+      { right: "山海之間", wrongs: [{ text: "山海之堅", ask: false }, { text: "三海之間", ask: true }] },
+      { right: "大橋頭", wrongs: [] },
+    ]);
   });
 
   it("已經在詞表裡的錯字照原本的標記，匯入的檔蓋不掉；新的錯字才照檔案的", () => {
