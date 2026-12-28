@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：測試改用多軌時間軸
+// 最後更新：2026-12-28 18:40（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：測試跟著改：右鍵沒有效果與修復
 import { beforeEach, describe, expect, it } from "vitest";
 import { collapseSeparators, commandsToMenu, selectionMenuItems } from "./menuModel";
 import { OK, commandsIn, registerCommands, resetCommands } from "./registry";
@@ -68,17 +68,14 @@ function seedSelectionCommands() {
 }
 
 describe("selectionMenuItems", () => {
-  it("效果 ▸ / 修復 ▸ 子選單來自註冊表；needsSelection 的原因直接隱藏、其他原因 muted", () => {
+  it("只有剪接用的項目：效果與修復在右上角的面板，不在右鍵裡", () => {
     seedSelectionCommands();
     const items = selectionMenuItems();
     const labels = items.map((i) => (i.separator ? "---" : String(i.label)));
-    const effect = items.find((i) => i.label === "效果")!;
-    expect(kids(effect).map((k) => k.dataId)).toEqual(["effect.mute", "effect.gain.preset.p6"]);
-    const repair = items.find((i) => i.label === "修復")!;
-    const rk = kids(repair);
-    expect(rk.map((k) => k.dataId)).toEqual(["repair.cleanup.quick", "repair.cleanup.dialog"]);
-    expect(rk[0].muted).toBe(true);
-    expect(rk[0].title).toBe("還沒有波形分析，量不到底噪");
+    expect(labels).not.toContain("效果");
+    expect(labels).not.toContain("修復");
+    expect(items.some((i) => String(i.dataId ?? "").startsWith("effect.") || String(i.dataId ?? "").startsWith("repair."))).toBe(false);
+    expect(items.map((i) => i.dataId)).toContain("edit.cut");
     expect(labels.some((l, i) => l === "---" && labels[i + 1] === "---")).toBe(false);
     expect(labels[labels.length - 1]).not.toBe("---");
     // 沒登記的 id 不會留下空位：每個非分隔線項目都有標籤

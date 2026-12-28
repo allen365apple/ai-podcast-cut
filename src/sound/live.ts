@@ -1,9 +1,8 @@
-// 最後更新：2026-12-28 14:31（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：還沒量完就復原時，晚到的舊結果不再蓋掉現在的響度
+// 最後更新：2026-12-28 18:40（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：播放與量響度用設定裡的限制器上限
 // 聲音設定 → 播放器與後端要的數字。設定變了就重量一次響度，總音量才會一直對著目標。
 import { api, errMessage, type SoundFit, type SoundJob, type SoundPlan } from "../api";
-import { TRUE_PEAK_DBTP } from "../analysis/loudness/compliance";
 import { levelCurve, planLevels } from "../analysis/loudness/plan";
 import { mixFor } from "../engine/input";
 import type { LocalAnalysis } from "../analysis/peaks";
@@ -80,7 +79,7 @@ export function rackFor(mediaId: string): RackSettings | null {
   // 處理前：還是走同一條路，切換的時候才接得起來，響度計也看得到
   if (useSound.getState().dry) return { params: [], noise: [], gainDb: 0, ceilingDb: OPEN, channels, level: [] };
   const plan = planOf(mediaId);
-  return { ...plan, noise: spec.denoise.on && spec.denoise.db > 0 ? noiseOf(mediaId) : [], gainDb: outlook(spec.gainDb, useSound.getState().fits[mediaId], targetOf()).gain, ceilingDb: TRUE_PEAK_DBTP, channels };
+  return { ...plan, noise: spec.denoise.on && spec.denoise.db > 0 ? noiseOf(mediaId) : [], gainDb: outlook(spec.gainDb, useSound.getState().fits[mediaId], targetOf()).gain, ceilingDb: spec.ceilingDb, channels };
 }
 
 // ---- 量響度 ----
@@ -103,7 +102,7 @@ async function measureNow(): Promise<void> {
   const id = active();
   if (!id || !useProject.getState().media.find((m) => m.id === id)?.probe) return;
   const job = jobOf(id);
-  const ask = [job, targetOf(), specOf(id).gainDb] as const;
+  const ask = [job, targetOf(), specOf(id).gainDb, specOf(id).ceilingDb] as const;
   const key = `${id}${JSON.stringify(ask)}`;
   if (key === measured) {
     // 改了又改回來：手上的數字就是對的，還在量的那一次不要了，不然晚到會蓋掉
@@ -115,7 +114,7 @@ async function measureNow(): Promise<void> {
   const seen = known.get(key);
   if (seen === undefined) useSound.setState({ measuring: true });
   try {
-    const fit = seen !== undefined ? seen : job.clips.length ? await api.soundMeasure(job, ask[1], TRUE_PEAK_DBTP, ask[2]) : null;
+    const fit = seen !== undefined ? seen : job.clips.length ? await api.soundMeasure(job, ask[1], ask[3], ask[2]) : null;
     known.delete(key);
     known.set(key, fit);
     if (known.size > KEEP) known.delete(known.keys().next().value!);

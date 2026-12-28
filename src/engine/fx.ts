@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 18:26（台北時間）
+// 最後更新：2026-12-28 18:40（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：回音、殘響的第二塊起往前多算 3 秒讓尾巴接得上；算不出來的塊 30 秒後再試
+// 修改摘要：變調改回輸出時才處理；回音與殘響多算的長度照延遲算；每條分軌各算各的
 // 範圍效果（降噪、去爆音、等化…）的播放：效果是 ffmpeg 的濾鏡，沒辦法邊播邊算，
 // 所以把套了效果的範圍切成 30 秒一塊，播到之前請後端對來源檔算好，讀聲音時換進去。
 //
@@ -25,8 +25,14 @@ const XF = FX_XF_FRAMES;
 const BUSY_MAX = 2;
 /** 記得幾塊算好的在哪裡。 */
 const SLOTS_MAX = 600;
-/** 回音、殘響的尾巴會拖到下一塊：第二塊起往前多算這麼長（算完不播），尾巴才接得上。 */
-export const FX_LEAD = SR * 3;
+/** 回音、殘響的尾巴會拖到下一塊：第二塊起往前多算一段（算完不播），尾巴才接得上。多算的長度 = 最長的延遲再多一點。 */
+const LEAD_EXTRA_MS = 100;
+/** 殘響最遠的那一下（毫秒，size = 1 時）；跟 src-tauri/src/fx.rs 的 Reverb 一樣。 */
+const REVERB_LAST_MS = 157;
+export function leadOf(chain: readonly RenderRangeFx[]): number {
+  const ms = Math.max(0, ...chain.map((f) => (f.kind === "echo" ? f.delay_ms : f.kind === "reverb" ? REVERB_LAST_MS * f.size : 0)));
+  return ms > 0 ? Math.ceil(ms + LEAD_EXTRA_MS) * FRAMES_PER_MS : 0;
+}
 /** 算不出來的塊，過這麼久再試一次。 */
 const RETRY_MS = 30_000;
 
@@ -39,7 +45,6 @@ export interface LiveRegion {
 
 type Slot = { state: "wait" | "busy" } | { state: "failed"; at: number } | { state: "ready"; path: string; skip: number };
 
-const hasTail = (chain: readonly RenderRangeFx[]) => chain.some((f) => f.kind === "echo" || f.kind === "reverb");
 
 export interface FxDeps {
   read: ReadPcm;
@@ -64,7 +69,7 @@ export function makeFxReader(deps: FxDeps) {
   const span = (g: LiveRegion, k: number) => {
     const s = g.a + k * FX_CHUNK;
     const e = Math.min(g.b, s + FX_CHUNK);
-    return { s, e, upTo: e < g.b ? e + XF : e, lead: k > 0 && hasTail(g.chain) ? FX_LEAD : 0 };
+    return { s, e, upTo: e < g.b ? e + XF : e, lead: k > 0 ? leadOf(g.chain) : 0 };
   };
   const now = deps.now ?? (() => performance.now());
 
@@ -190,8 +195,8 @@ const NONE: readonly LiveRegion[] = [];
 const WHOLE = [{ id: 0, clipId: "", srcStartMs: 0, srcEndMs: Number.MAX_SAFE_INTEGER, outStartMs: 0, outEndMs: Number.MAX_SAFE_INTEGER }];
 const memo = new Map<string, { list: readonly AudioEffect[]; regions: LiveRegion[] }>();
 
-/** 播放時聽得到的效果：範圍濾波，反轉除外。 */
-export const playsLive = (e: Pick<AudioEffect, "kind">): boolean => isRangeEffect(e) && e.kind !== "reverse";
+/** 播放時聽得到的效果：範圍濾波。反轉跟整段長度有關、變調切成塊接不起來，這兩個照舊輸出時才做。 */
+export const playsLive = (e: Pick<AudioEffect, "kind">): boolean => isRangeEffect(e) && e.kind !== "reverse" && e.kind !== "pitch";
 
 /** 效果清單 → 來源檔上的區段。重疊的地方會切開，各自帶一條排好順序的鏈。 */
 export function liveRegions(list: readonly AudioEffect[]): LiveRegion[] {
@@ -236,7 +241,7 @@ const live = makeFxReader({
   render: async (path, from, to, chain) => {
     const media = useProject.getState().media.find((m) => m.path === path);
     const [startMs, endMs] = [from / FRAMES_PER_MS, to / FRAMES_PER_MS];
-    const key = `live${hash(JSON.stringify([media?.fingerprint || path, from, to, chain]))}`;
+    const key = `live${hash(JSON.stringify([path, media?.fingerprint, from, to, chain]))}`;
     return (await api.fxPreview(path, media?.fingerprint || media?.id || "live", startMs, endMs, chain, key)).wet;
   },
   wake: () => wake(),

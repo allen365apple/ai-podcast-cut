@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 12:38（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加：推算整集響度
+// 最後更新：2026-12-28 18:40（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：補上限制器上限的讀檔測試
 import { describe, expect, it } from "vitest";
 import { outlook, packSound, PARAM_LEN, readSound, savedSound, START, suggest } from "./spec";
 
@@ -35,6 +35,10 @@ describe("聲音設定", () => {
   it("讀檔：缺的補、離譜的夾回來、不是設定的不要", () => {
     expect(readSound(START)).toEqual(START);
     expect(readSound({ comp: { on: true, threshold: 99, ratio: NaN }, eq: { bands: [{ db: -99 }] }, gainDb: 999 })).toMatchObject({ comp: { on: true, threshold: 0, ratio: 3 }, eq: { on: false, bands: [{ hz: 120, db: -12 }, {}, {}, {}] }, gainDb: 36 });
+    // 限制器的上限：舊專案沒有這一格就是 −2；最高只到 −1
+    expect(readSound({})?.ceilingDb).toBe(-2);
+    expect(readSound({ ceilingDb: 3 })?.ceilingDb).toBe(-1);
+    expect(readSound({ ceilingDb: -4.5 })?.ceilingDb).toBe(-4.5);
     for (const bad of [null, undefined, 3, "x", []]) expect(readSound(bad)).toBeNull();
     expect(savedSound(undefined, undefined)).toBeNull();
   });

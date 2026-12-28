@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 15:03（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：磁吸、自動接合、縮放、輸出換成比較好認的圖示
+// 最後更新：2026-12-28 18:40（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：輸出後的驗收用設定裡的限制器上限
 import { useEffect, useMemo, useState } from "react";
 import { ArrowDownToLine, ArrowRight, FolderOpen, Play, Scissors } from "lucide-react";
 import { api, errMessage, type RenderDone, type RenderProgress } from "../api";
@@ -32,7 +32,7 @@ import { useProject } from "../store/project";
 import { useSettings } from "../store/settings";
 import { useSound } from "../store/sound";
 import { outlook } from "../sound/spec";
-import { checkCompliance, explainMiss } from "../analysis/loudness/compliance";
+import { checkCompliance, explainMiss, TRUE_PEAK_DBTP } from "../analysis/loudness/compliance";
 import { formatMs } from "../time";
 import { useDerived } from "../tracks/current";
 import { toOut } from "../tracks/derive";
@@ -66,6 +66,7 @@ export default function RenderDialog({
   const t = useT();
   const d = useDerived(mediaId);
   const media = useProject((s) => s.media.find((m) => m.id === mediaId) ?? null);
+  const ceiling = useEdits((s) => s.sounds[mediaId]?.ceilingDb) ?? TRUE_PEAK_DBTP;
   const projTarget = useProject((s) => s.targetLufs);
   const settings = useSettings((s) => s.s);
   const [format, setFormat] = useState<RenderFormat>("mp3");
@@ -163,13 +164,14 @@ export default function RenderDialog({
             outputLufs: done.output_lufs,
             outputTp: done.output_tp,
             targetLufs: target,
+            truePeakDbtp: ceiling,
           })
         : null,
-    [done, target],
+    [done, target, ceiling],
   );
   const miss = useMemo(
-    () => (done?.ok ? explainMiss({ outputLufs: done.output_lufs, outputTp: done.output_tp, targetLufs: target, manual }) : null),
-    [done, target, manual],
+    () => (done?.ok ? explainMiss({ outputLufs: done.output_lufs, outputTp: done.output_tp, targetLufs: target, manual, truePeakDbtp: ceiling }) : null),
+    [done, target, manual, ceiling],
   );
 
   const STAGE: Record<RenderProgress["stage"], string> = { cut: t("混音"), fx: t("範圍濾波"), measure: t("量測響度"), encode: t("編碼") };

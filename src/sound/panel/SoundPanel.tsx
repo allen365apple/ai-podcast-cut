@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 17:44（台北時間）
+// 最後更新：2026-12-28 18:40（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：左上角加節目標誌與名稱；效果與修復從選單搬到右上角的效果面板
+// 修改摘要：降噪、壓縮器、EQ、響度的標題加上說明
 import { useEffect, type PointerEvent, type ReactNode } from "react";
 import { GripVertical, RotateCcw, WandSparkles, X } from "lucide-react";
 import EffectPanel from "../../effects/panel/EffectPanel";
@@ -167,12 +167,12 @@ function Panel({ mediaId }: { mediaId: string }) {
         </p>
       )}
       <div className={`min-h-0 overflow-y-auto transition-opacity ${dry ? "opacity-50" : ""}`}>
-        <Module id="denoise" title={t("降噪")} on={denoise.on} onToggle={toggle("denoise", "降噪")}>
+        <Module id="denoise" title={t("降噪")} tip={t("把冷氣、電扇這類一直都在的底噪壓低，人聲比較乾淨")} on={denoise.on} onToggle={toggle("denoise", "降噪")}>
           <Row label={t("雜音")} tip={t("冷氣、電扇、底噪壓低多少")} value={denoise.db} range={LIMITS.denoise} unit="dB" home={START.denoise.db} onChange={(db) => tuneDenoise("雜音", { db })} />
           <Row label={t("低頻")} tip={t("這個頻率以下的隆隆聲切掉\n0 是不切")} value={denoise.rumbleHz} range={LIMITS.rumble} unit="Hz" home={START.denoise.rumbleHz} onChange={(rumbleHz) => tuneDenoise("低頻", { rumbleHz })} />
           <Row label={t("齒音")} tip={t("刺耳的「嘶」「此」壓低多少")} value={Math.round(denoise.deess * 100)} range={[0, 100, 5]} unit="%" home={30} onChange={(v) => tuneDenoise("齒音", { deess: v / 100 })} />
         </Module>
-        <Module id="comp" title={t("壓縮器")} on={comp.on} onToggle={toggle("comp", "壓縮器")}>
+        <Module id="comp" title={t("壓縮器")} tip={t("把太大聲的地方壓小，整集聽起來一樣大聲\n壓完變小聲的，用下面的「補償」補回來；最後有「限制器」擋住破音")} on={comp.on} onToggle={toggle("comp", "壓縮器")}>
           <div className="flex gap-3">
             <CompGraph comp={comp} />
             <div className="min-w-0 flex-1">
@@ -183,13 +183,13 @@ function Panel({ mediaId }: { mediaId: string }) {
             </div>
           </div>
         </Module>
-        <Module id="eq" title="EQ" on={eq.on} onToggle={toggle("eq", "EQ")}>
+        <Module id="eq" title="EQ" tip={t("調音色：低音太悶就拉低，想更清楚就把高音拉高一點")} on={eq.on} onToggle={toggle("eq", "EQ")}>
           <EqGraph spec={spec} />
         </Module>
       </div>
       {/* 輸出前一定要看的就是這塊：視窗矮的時候捲上面的，它留在原地 */}
       <div className={`shrink-0 pb-1.5 transition-opacity ${dry ? "opacity-50" : ""}`}>
-        <Module id="loudness" title={t("響度")} on side={<Leveling />}>
+        <Module id="loudness" title={t("響度")} tip={t("整集聽起來多大聲。各平台有建議值，選好目標，補償會自動補到那裡")} on side={<Leveling />}>
           <Loudness mediaId={mediaId} />
         </Module>
       </div>

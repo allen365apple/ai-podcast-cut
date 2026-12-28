@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 18:22（台北時間）
+// 最後更新：2026-12-28 18:40（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：快轉說明改成每次加 0.5 倍
+// 修改摘要：補上限制器、補償與各區塊說明的字串
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2148,7 +2148,6 @@ const en: Catalog = {
   "跟目標差": "Off target by",
   "整體": "Overall",
   "現在的響度（最近 3 秒）\n直線是目標": "Loudness now (last 3 seconds)\nThe line is the target",
-  "整集一起變大聲或小聲": "Make the whole episode louder or quieter",
   "自動開到目標響度\n動一下拉桿就改成手動": "Follows the target loudness\nMove the slider to set it by hand",
   "自動開到目標響度": "Follow the target loudness",
   "逐段平衡": "Leveling",
@@ -2225,6 +2224,15 @@ const en: Catalog = {
   "整集的降噪、壓縮器、EQ 在「聲音」": "Whole-episode noise reduction, compressor and EQ are under Sound",
   "效果算不出來，這一段先播原本的聲音：{e}": "Couldn't render the effect, playing the original for this part: {e}",
   "正在算這一段的效果": "Rendering the effect for this part",
+  "補償": "Makeup",
+  "限制器": "Limiter",
+  "補償（增益）\n壓縮之後整體會變小聲，從這裡補回來\n自動＝剛好補到目標響度": "Makeup gain\nCompression makes everything quieter; bring it back up here\nAuto = exactly up to the loudness target",
+  "限制器（一直開著）\n最後一道保險：突然很大聲的地方壓在這條線以下，不會破音\n串流平台建議 −1 到 −2": "Limiter (always on)\nThe last safety net: sudden loud peaks are held under this line so nothing clips\nStreaming platforms suggest −1 to −2",
+  "把冷氣、電扇這類一直都在的底噪壓低，人聲比較乾淨": "Turns down steady background noise like air conditioning so voices sound cleaner",
+  "把太大聲的地方壓小，整集聽起來一樣大聲\n壓完變小聲的，用下面的「補償」補回來；最後有「限制器」擋住破音": "Turns down the loudest parts so the whole episode sounds even\nBring the level back with Makeup below; the Limiter at the end stops clipping",
+  "調音色：低音太悶就拉低，想更清楚就把高音拉高一點": "Shapes the tone: pull the lows down if it sounds muddy, raise the highs a little for clarity",
+  "整集聽起來多大聲。各平台有建議值，選好目標，補償會自動補到那裡": "How loud the whole episode sounds. Pick a platform target and Makeup follows it automatically",
+  "壓縮曲線\n往右是進來的音量，往上是出去的音量\n轉彎的地方是臨界值，之後越平壓得越多": "Compression curve\nRight is input level, up is output level\nThe bend is the threshold; flatter after it means more compression",
 };
 
 

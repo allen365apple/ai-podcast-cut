@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 12:38（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：動增益時先推算整集響度
+// 最後更新：2026-12-28 18:40（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：聲音設定多一格：限制器的上限
 // 聲音面板的設定：降噪、壓縮器、EQ、總音量。運算在 src-tauri/sound-dsp，這裡只決定數字。
 
 export interface Band {
@@ -31,9 +31,14 @@ export interface SoundSpec {
     /** 低音、中低、中高、高音。頭尾是整片一起抬，中間兩個是鐘形。 */
     bands: Band[];
   };
-  /** 總音量；null = 自動開到剛好是目標響度。 */
+  /** 總音量（壓縮後的補償）；null = 自動開到剛好是目標響度。 */
   gainDb: number | null;
+  /** 限制器的上限（dBTP）：最後一關，瞬間的峰值不會超過這裡。 */
+  ceilingDb: number;
 }
+
+/** 限制器預設的上限。跟 analysis/loudness/compliance.ts 的 TRUE_PEAK_DBTP 一樣。 */
+export const CEILING_DB = -2;
 
 /** [最小, 最大, 一格]。滑桿、讀檔都照這張表。 */
 export const LIMITS = {
@@ -45,6 +50,7 @@ export const LIMITS = {
   attack: [1, 50, 1],
   release: [50, 1000, 10],
   gain: [-24, 36, 0.1],
+  ceiling: [-9, -1, 0.5],
   hz: [20, 20_000, 1],
   db: [-12, 12, 0.5],
   q: [0.3, 4, 0.1],
@@ -65,6 +71,7 @@ export const START: SoundSpec = {
   comp: { on: false, threshold: -18, ratio: 3, attackMs: 10, releaseMs: 300 },
   eq: { on: false, bands: BANDS.map((b, i) => ({ ...b, db: VOICE_DB[i] })) },
   gainDb: null,
+  ceilingDb: CEILING_DB,
 };
 
 /** 後端聽過一遍的結果（Rust 的 sound::Heard）。 */
@@ -92,6 +99,7 @@ export function suggest(h: Heard): SoundSpec {
     comp: { on: true, threshold: clamp(round(h.steady_db - 2, 0.5), LIMITS.threshold), ratio: h.spread_db > UNEVEN_DB ? 4 : 2, attackMs: 10, releaseMs: 300 },
     eq: { on: true, bands: START.eq.bands.map((b) => ({ ...b })) },
     gainDb: null,
+    ceilingDb: CEILING_DB,
   };
 }
 
@@ -145,6 +153,7 @@ export function readSound(v: unknown): SoundSpec | null {
     },
     eq: { on: e.on === true, bands: START.eq.bands.map((b, i) => ({ hz: num(obj(bands[i]).hz, b.hz, LIMITS.hz), db: num(obj(bands[i]).db, b.db, LIMITS.db), q: num(obj(bands[i]).q, b.q, LIMITS.q) })) },
     gainDb: typeof gain === "number" && Number.isFinite(gain) ? clamp(gain, LIMITS.gain) : null,
+    ceilingDb: num(obj(v).ceilingDb, CEILING_DB, LIMITS.ceiling),
   };
 }
 

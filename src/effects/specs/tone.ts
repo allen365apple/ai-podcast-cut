@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 18:09（台北時間）
+// 最後更新：2026-12-28 18:40（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：套了效果的範圍播放時就聽得到
+// 修改摘要：變調標成輸出時才處理
 import { ArrowLeftRight, AudioLines, Gauge, Music2, Radio, SlidersHorizontal } from "lucide-react";
 import { effectId, type AudioEffect, type RangeEffectKind } from "../../analysis/effects";
 import { previewRangeEffects } from "../../pipeline/fxPreview";
@@ -187,6 +187,7 @@ export const pitchSpec: EffectSpec = {
     { id: "down5", label: "−5", values: { semitones: -5 } },
   ],
   scope: "selection",
+  exportOnly: true,
   keywords: ["pitch", "transpose", "semitone"],
   validate: (v) => (Number(v.semitones) === 0 ? "半音是 0，沒有東西要改" : null),
   build: pitchBuild,

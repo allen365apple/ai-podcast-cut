@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 08:01（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：沒調過聲音的節目，播放也跟輸出一樣大聲；響度固定在面板最下面
+// 最後更新：2026-12-28 18:40（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：輸出用設定裡的限制器上限
 // 輸出：時間軸 → 混音清單 → Rust（混音、聲音處理、響度、編碼）；進度與完成由事件回報。
 import { listen } from "@tauri-apps/api/event";
 import type { CutRange } from "../analysis/cuts";
@@ -117,7 +117,7 @@ export function buildRenderPlan(mediaId: string, opts: RenderOptions): BuiltPlan
       clips,
       ...(opts.preview ? { preview: true } : {}),
       target_lufs: opts.targetLufs,
-      true_peak_dbtp: TRUE_PEAK_DBTP,
+      true_peak_dbtp: (voice && spec?.ceilingDb) || TRUE_PEAK_DBTP,
       format: opts.format,
       ...(opts.bitDepth && opts.bitDepth !== 16 ? { bit_depth: opts.bitDepth } : {}),
       out_path: opts.outPath,

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 17:44（台北時間）
+// 最後更新：2026-12-28 18:40（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：左上角加節目標誌與名稱；效果與修復從選單搬到右上角的效果面板
+// 修改摘要：自動調整不動限制器的上限
 // 聲音面板的動作：改設定、自動調整。每一次拖曳是一筆復原。
 import { api, errMessage } from "../api";
 import { withUndoToast } from "../commands/undoToast";
@@ -49,7 +49,7 @@ export async function autoSound(): Promise<void> {
     else {
       regrab();
       if (useProject.getState().activeMediaId !== id) return;
-      const apply = () => tune("自動調整聲音", () => suggest(heard));
+      const apply = () => tune("自動調整聲音", (s) => ({ ...suggest(heard), ceilingDb: s.ceilingDb }));
       // 蓋掉手動調過的才講，而且一按就回得去；第一次用不必吵人
       if (useEdits.getState().sounds[id]) void withUndoToast(t("聲音換成自動的設定了"), apply);
       else apply();

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：指令改接多軌時間軸
+// 最後更新：2026-12-28 18:40（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：右鍵選單拿掉效果與修復（右上角的效果面板就有）
 import { t } from "../i18n";
 import type { MenuItem } from "../ui/MenuPanel";
 import { command, commandsIn, runCommandObject } from "./registry";
@@ -115,17 +115,13 @@ const SELECTION_WHY = ["先選一段", "先選一段剪掉的", "只能用在主
 /** 波形上有選取時的右鍵選單。 */
 export function selectionMenuItems(): MenuItem[] {
   const opts: ToMenuOpts = { hideWhy: SELECTION_WHY };
-  const effect = commandsToMenu(commandsIn("effect", "context"), opts);
-  const repair = commandsToMenu(commandsIn("repair", "context"), opts);
+  // 效果與修復不放這裡：右上角的「效果」面板一看就有，右鍵只留剪接用的
   return collapseSeparators([
     ...byIds(["playback.playSelection"], opts),
     { separator: true },
     ...byIds(["edit.cut", "edit.copy", "edit.paste", "edit.duplicate"], opts),
     { separator: true },
     ...byIds(["edit.restore", "edit.keepOnly"], opts),
-    { separator: true },
-    ...(effect.length ? [{ label: t("效果"), children: effect } as MenuItem] : []),
-    ...(repair.length ? [{ label: t("修復"), children: repair } as MenuItem] : []),
     { separator: true },
     ...byIds(["file.exportRange"], opts),
     { separator: true },

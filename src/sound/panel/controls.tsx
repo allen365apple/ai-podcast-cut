@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:54（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：聲音面板
+// 最後更新：2026-12-28 18:40（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：每一塊的標題可以帶說明
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { subscribeTick, TICK_PRIORITY } from "../../preview/ticker";
 import { usePlayback } from "../../store/playback";
@@ -97,12 +97,14 @@ export function Row({ label, tip, value, range, digits, unit, home, tight = fals
 }
 
 /** 面板裡的一塊。關著只剩標題。 */
-export function Module({ id, title, on, onToggle, side, children }: { id: string; title: string; on: boolean; onToggle?: (on: boolean) => void; side?: ReactNode; children?: ReactNode }) {
+export function Module({ id, title, tip, on, onToggle, side, children }: { id: string; title: string; tip?: string; on: boolean; onToggle?: (on: boolean) => void; side?: ReactNode; children?: ReactNode }) {
   return (
     <section data-testid={`sound-${id}`} className="border-t border-fg/10 px-3 py-1.5">
       <header className="flex h-6 items-center gap-2">
         {onToggle && <Switch label={title} on={on} onChange={onToggle} />}
-        <h3 className={`text-[13px] font-medium ${on ? "text-fg" : "text-fg/55"}`}>{title}</h3>
+        <h3 title={tip ? `${title}\n${tip}` : undefined} className={`cursor-default text-[13px] font-medium ${on ? "text-fg" : "text-fg/55"}`}>
+          {title}
+        </h3>
         <span className="ml-auto flex items-center gap-1.5">{side}</span>
       </header>
       {on && children && <div className="pb-0.5 pt-1">{children}</div>}

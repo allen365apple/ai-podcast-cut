@@ -1,9 +1,9 @@
-// 最後更新：2026-12-28 18:26（台北時間）
+// 最後更新：2026-12-28 18:40（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補上多算 3 秒與重試的測試
+// 修改摘要：測試跟著改
 import { describe, expect, it } from "vitest";
 import type { AudioEffect } from "../analysis/effects";
-import { FX_CHUNK, FX_LEAD, liveRegions, makeFxReader, type LiveRegion } from "./fx";
+import { FX_CHUNK, leadOf, liveRegions, makeFxReader, type LiveRegion } from "./fx";
 import type { ReadPcm } from "./render";
 
 const CHAIN = [{ kind: "dc" as const, shift: 0 }];
@@ -115,9 +115,13 @@ describe("播放時換成處理後的聲音", () => {
     expect(calls).toHaveLength(2);
   });
 
-  it("回音、殘響：第二塊起往前多算 3 秒，讀的時候跳過那 3 秒", async () => {
+  it("回音、殘響：第二塊起往前多算一段，讀的時候跳過那一段", async () => {
     const g: LiveRegion = { a: 0, b: FX_CHUNK * 2, chain: [{ kind: "echo", delay_ms: 600, decay: 0.5 }] };
     const { take, calls, reads } = setup([g]);
+    const FX_LEAD = leadOf(g.chain);
+    expect(FX_LEAD).toBe(700 * 48);
+    expect(leadOf([{ kind: "reverb", size: 2, mix: 0.5 }])).toBe(414 * 48);
+    expect(leadOf([{ kind: "eq", low_db: 0, mid_db: 0, high_db: 0 }])).toBe(0);
     take(FX_CHUNK + 1000, 10);
     await tick();
     expect(calls).toEqual([[FX_CHUNK - FX_LEAD, FX_CHUNK * 2]]);
