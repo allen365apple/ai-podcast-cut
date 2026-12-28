@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：改裝新的播放器，拿掉停用功能
+// 最後更新：2026-12-28 19:16（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：拖進來的檔一批一起開（幾個多聲道錄音會接成一份）
 import { useEffect } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { errMessage } from "./api";
@@ -91,7 +91,7 @@ export default function App() {
 
   // 拖放音檔 / 專案檔。
   useEffect(() => {
-    if (isWeb()) return installWebDrop((p) => void A.openMedia(p));
+    if (isWeb()) return installWebDrop((paths) => void A.openPaths(paths));
     let un: (() => void) | undefined;
     getCurrentWebview()
       .onDragDropEvent((ev) => {
@@ -102,9 +102,8 @@ export default function App() {
         }
         ui.setDragOver(false);
         if (ev.payload.type !== "drop") return;
-        for (const p of ev.payload.paths) {
-          if (A.isAudioPath(p) || p.endsWith(".aicut.json")) void A.openMedia(p);
-        }
+        const paths = ev.payload.paths.filter((p) => A.isAudioPath(p) || p.endsWith(".aicut.json"));
+        if (paths.length) void A.openPaths(paths);
       })
       .then((f) => {
         un = f;

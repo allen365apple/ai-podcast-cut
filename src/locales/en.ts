@@ -1,4 +1,4 @@
-// 最後更新：2026-12-28 19:09（台北時間）
+// 最後更新：2026-12-28 19:16（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
 // 修改摘要：補分軌錄音的字串
 import type { Catalog } from "../i18n";
@@ -2265,6 +2265,7 @@ const en: Catalog = {
   "靜音：這一條不出聲": "Mute: this track makes no sound",
   "輸出也不會有": "It's left out of the export too",
   "獨聽（S）不影響輸出：輸出照的是靜音（M）的設定": "Solo (S) doesn't affect the export: the export follows mute (M)",
+  "整條主軌的音量歸零（現在 {db} dB）": "Reset the whole main track's volume (now {db} dB)",
 };
 
 

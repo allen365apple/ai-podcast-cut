@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 19:09（台北時間）
+// 最後更新：2026-12-28 19:16（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：開檔認得錄音機的多聲道檔；可以幫開著的錄音加上分軌；開著獨聽按輸出會提醒
+// 修改摘要：開檔認得錄音機的多聲道檔，一次選或拖好幾個會接成一份；可以幫開著的錄音加上分軌；開著獨聽按輸出會提醒
 import { api, errMessage } from "../api";
 import { MEDIA_EXTENSIONS } from "../brand";
 import { t } from "../i18n";
@@ -62,6 +62,16 @@ export async function openMedia(path?: string): Promise<void> {
     if (await resume(p)) return rememberRecent(p);
     await useProject.getState().openMedia(p);
     rememberRecent(p);
+  } catch (e) {
+    toast.error(errMessage(e));
+  }
+}
+
+/** 一次進來好幾個檔（拖進來的）：跟在「開啟音檔」裡一次選好幾個一樣。 */
+export async function openPaths(paths: string[]): Promise<void> {
+  if (paths.length === 1) return openMedia(paths[0]);
+  try {
+    if (paths.length) await openSeveral(paths);
   } catch (e) {
     toast.error(errMessage(e));
   }

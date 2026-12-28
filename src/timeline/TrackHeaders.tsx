@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 19:09（台北時間）
+// 最後更新：2026-12-28 19:16（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：主錄音的每條分軌各有名字、獨聽、靜音、音量
+// 修改摘要：主錄音的每條分軌各有名字、獨聽、靜音、音量；主軌原本調過的音量可以歸零
 import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { ArrowDown, ArrowUp, AudioLines, Captions, Ellipsis, Eraser, FoldHorizontal, Headphones, Lock, LockOpen, Palette, Pencil, Plus, SquareDashed, Trash2, TrendingDown, TriangleAlert, Volume2, VolumeX, type LucideIcon } from "lucide-react";
 import { addStems } from "../commands/appActions";
@@ -107,6 +107,8 @@ export default function TrackHeaders({ mediaId, tl, rows, height, top, onDivider
           { separator: true },
           { label: x.muted ? t("取消靜音") : t("靜音"), icon: x.muted ? Volume2 : VolumeX, onClick: () => T.setTrack(x.id, { muted: !x.muted }, "靜音音軌") },
           { label: x.locked ? t("解除鎖定") : t("鎖定"), icon: x.locked ? LockOpen : Lock, onClick: () => T.setTrack(x.id, { locked: !x.locked }, "鎖定音軌") },
+          // 有分軌之後整條主軌的音量沒有拉桿了；之前調過的不能變成看不到的差距
+          ...(x.gainDb ? [{ label: t("整條主軌的音量歸零（現在 {db} dB）", { db: `${x.gainDb > 0 ? "+" : ""}${x.gainDb}` }), icon: Volume2, onClick: () => T.setTrack(x.id, { gainDb: 0 }, "音軌音量") } as MenuItem] : []),
         ] as MenuItem[])
       : []),
   ];
