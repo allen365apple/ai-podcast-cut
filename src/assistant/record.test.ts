@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 22:58（台北時間）
+// 最後更新：2026-12-28 23:08（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：對話紀錄與提示的測試
+// 修改摘要：補：講多久的時間不可點、講位置的照樣可點
 import { describe, expect, it } from "vitest";
 import { fitNotes, parseRound, pieces, recordOf, roundPrompt, systemPrompt, turnPrompt, type Msg } from "./record";
 import { blocksOf } from "./Rich";
@@ -119,6 +119,7 @@ describe("回覆裡可以點的位置", () => {
     const said = "剪掉第 1 句，少了 0:06，長度變成 1:30:06。在 2:00 接回去";
     expect(pieces(said).filter((p) => p.kind === "time").map((p) => p.text)).toEqual(["2:00"]);
     expect(pieces(said).map((p) => p.text).join("")).toBe(said);
+    expect(pieces("剪掉 12:34 到 12:40，現在 5:00 那句接得上").filter((p) => p.kind === "time").length).toBe(3);
     expect(pieces("少了一段，在 0:06 那裡").filter((p) => p.kind === "time").length).toBe(1);
   });
 

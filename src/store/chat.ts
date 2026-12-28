@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 22:58（台北時間）
+// 最後更新：2026-12-28 23:13（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：AI 對話的狀態（每一集一份、送出、停止、排隊、整則復原、換 AI 接手）
+// 修改摘要：AI 對話的狀態；每則回覆記下是哪一家回的
 // AI 對話窗格的對話：一個錄音一串，窗格自己記（存在這台電腦的瀏覽器裡），不靠哪一家 AI 記。
 //
 // 兩種送法，畫面看起來一樣：
@@ -230,9 +230,9 @@ export const useChat = create<ChatStore>((set, get) => {
       put(mediaId, (th) => ({
         ...th,
         usedAt: now,
-        messages: [...th.messages, { id: `${reqId}-u`, role: "user", parts: [{ kind: "text", text: ask }], ts: now }, { id: msgId, role: "assistant", parts: [], by: who(backend), ts: now }],
+        messages: [...th.messages, { id: `${reqId}-u`, role: "user", parts: [{ kind: "text", text: ask }], ts: now }, { id: msgId, role: "assistant", parts: [], by: who(backend), ai: backend, ts: now }],
       }));
-    else put(mediaId, (th) => ({ ...th, messages: [...th.messages.slice(0, -1), { id: msgId, role: "assistant", parts: [], by: who(backend), ts: now }] }));
+    else put(mediaId, (th) => ({ ...th, messages: [...th.messages.slice(0, -1), { id: msgId, role: "assistant", parts: [], by: who(backend), ai: backend, ts: now }] }));
     const th = thread(mediaId);
     const s = th.sessions[backend];
     const alive = !retry && !!s && s.epoch === epochOf(backend);

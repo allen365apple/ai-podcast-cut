@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 02:00（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：AI 選單改成三欄：哪一家、模型、推理強度；登入與安裝改成一顆按鈕
+// 最後更新：2026-12-28 23:13（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：選 AI 的選單：每一家、每個模型前面都有標誌
 // 選 AI：工具列的小選單與設定畫面共用這一份。
 //
 // 左邊選哪一家、中間選模型、右邊選推理強度。前三家用各自的訂閱（本機裝的官方程式），
@@ -33,7 +33,7 @@ const STATE: Record<AiState, { text: string; tone: BadgeTone; dot: string }> = {
 const FOCUS = "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent/60";
 
 /** 清單的一列：選中的右邊打勾。 */
-function Item({ label, note, tip, active, onPick }: { label: string; note?: string; tip?: string; active: boolean; onPick: () => void }) {
+function Item({ label, note, tip, active, onPick, brand }: { label: string; note?: string; tip?: string; active: boolean; onPick: () => void; brand?: string }) {
   return (
     <button
       type="button"
@@ -43,6 +43,7 @@ function Item({ label, note, tip, active, onPick }: { label: string; note?: stri
       onClick={onPick}
       className={`flex h-8 w-full items-center gap-2 rounded px-2.5 text-left text-[13px] transition-colors ${FOCUS} ${active ? "bg-fg/12 text-fg" : "text-fg/70 hover:bg-fg/5 hover:text-fg"}`}
     >
+      {brand && <BrandIcon id={brand} size={14} tint className="shrink-0" />}
       <span className="min-w-0 flex-1 truncate">{label}</span>
       {active ? <Icon icon={Check} size={14} className="shrink-0 text-accent" /> : note && <span className="shrink-0 text-[11px] text-fg/40">{note}</span>}
     </button>
@@ -88,7 +89,7 @@ export default function AiBackendSettings({ className = "" }: { className?: stri
               onClick={() => void save({ agent_backend: v.id })}
               className={`relative grid h-9 w-9 place-items-center rounded transition-colors ${FOCUS} ${on ? "bg-fg/12 text-fg" : "text-fg/45 hover:bg-fg/5 hover:text-fg"}`}
             >
-              {isApiBackendId(v.id) ? <Icon icon={KeyRound} size={18} /> : <BrandIcon id={v.id} />}
+              {isApiBackendId(v.id) ? <Icon icon={KeyRound} size={18} /> : <BrandIcon id={v.id} tint className={on ? "" : "opacity-60"} />}
               {on && <span className="absolute -right-[7px] h-5 w-0.5 rounded-full bg-accent" aria-hidden />}
               <span className={`absolute right-1 top-1 h-1.5 w-1.5 rounded-full ${STATE[st].dot}`} aria-hidden />
             </button>
@@ -98,6 +99,7 @@ export default function AiBackendSettings({ className = "" }: { className?: stri
 
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex h-9 shrink-0 items-center gap-2 border-b border-fg/8 px-3">
+          {cli && <BrandIcon id={cli.id} size={15} tint className="shrink-0" />}
           <span className="flex-1 text-[13px] font-medium text-fg/85">{t(cli?.name ?? "API 金鑰")}</span>
           <Badge tone={STATE[state].tone}>{t(STATE[state].text)}</Badge>
         </div>
@@ -109,7 +111,7 @@ export default function AiBackendSettings({ className = "" }: { className?: stri
           <div className="flex min-h-0 flex-1">
             <div role="radiogroup" aria-label={t("模型")} className="min-w-0 flex-1 space-y-0.5 overflow-y-auto p-1.5">
               {models.map((m) => (
-                <Item key={m.id} label={m.name} tip={MODEL_TIP[m.id] && t(MODEL_TIP[m.id])} active={m === model} onPick={() => void save(pickModel(backend, m, effort))} />
+                <Item key={m.id} brand={cli.id} label={m.name} tip={MODEL_TIP[m.id] && t(MODEL_TIP[m.id])} active={m === model} onPick={() => void save(pickModel(backend, m, effort))} />
               ))}
             </div>
             {model && model.efforts.length > 0 && (
@@ -158,7 +160,7 @@ function Connect({ vendor, state }: { vendor: (typeof SUBSCRIPTIONS)[number]; st
   return (
     <div className="flex flex-1 flex-col p-3">
       <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
-        <BrandIcon id={vendor.id} size={28} className="text-fg/70" />
+        <BrandIcon id={vendor.id} size={28} tint />
         {mine ? (
           <>
             <span className="flex items-center gap-2 text-[13px] text-fg/75">

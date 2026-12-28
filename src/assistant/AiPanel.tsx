@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 22:58（台北時間）
+// 最後更新：2026-12-28 23:13（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：AI 對話窗格（訊息、動手的步驟、復原、排隊、停止、選 AI）
+// 修改摘要：AI 對話窗格；選 AI 的按鈕和每則回覆都畫上那一家的標誌
 // AI 對話窗格：跟自己接的 AI（Claude、ChatGPT、Gemini、API 金鑰）聊這一集，也能請它動手剪。
 // 預設開在最右邊，跟其他面板一樣可以拖走或浮著。右上角的機器人就是它的開關。
 //
@@ -20,7 +20,7 @@ import { aiName, aiState, isApiBackend, useSettings } from "../store/settings";
 import { useTranscript } from "../store/transcript";
 import { useUi } from "../store/ui";
 import { copyToClipboard } from "../ui";
-import { Button, Icon, IconButton, Spinner } from "../ui/index";
+import { BrandIcon, brandOf, Button, Icon, IconButton, Spinner } from "../ui/index";
 import Rich from "./Rich";
 import { textOf, type Msg, type Part } from "./record";
 
@@ -283,6 +283,7 @@ function Reply({ m, live, startedAt, mediaId, onRetry }: { m: Msg; live: boolean
       )}
       {!live && (
         <div className="flex min-h-6 items-center gap-1 text-[11px] text-fg/40">
+          {brandOf(m.ai) && <BrandIcon id={brandOf(m.ai)!} size={12} tint className="shrink-0" />}
           <span className="truncate">{[m.by, m.stopped ? t("已停止") : null, m.ms ? t("{n} 秒", { n: Math.max(1, Math.round(m.ms / 1000)) }) : null].filter(Boolean).join(" · ")}</span>
           <span className="flex-1" />
           {undoable && (
@@ -374,7 +375,7 @@ function AiPicker() {
         className={`flex h-7 min-w-0 items-center gap-1.5 rounded px-1.5 text-xs transition-colors ${open ? "bg-fg/10 text-fg" : "text-fg/65 hover:bg-fg/10 hover:text-fg"}`}
         data-testid="ai-picker"
       >
-        <Icon icon={Bot} size={14} className="shrink-0" />
+        {brandOf(backend) ? <BrandIcon id={brandOf(backend)!} size={14} tint className="shrink-0" /> : <Icon icon={Bot} size={14} className="shrink-0" />}
         <span className="min-w-0 truncate">{picked}</span>
         {state !== "ready" && state !== "checking" && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-warning" aria-hidden />}
         <Icon icon={ChevronDown} size={12} className="shrink-0 text-fg/45" />

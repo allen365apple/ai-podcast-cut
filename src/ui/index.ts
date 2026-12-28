@@ -1,9 +1,9 @@
-// 最後更新：2026-12-26 07:54（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增開關元件
+// 最後更新：2026-12-28 23:13（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：多匯出 brandOf
 // 共用 UI 元件單一進入點：import { Button, Modal, Input, Field, … } from "./ui";
 export { default as Icon } from "./Icon";
-export { default as BrandIcon } from "./BrandIcon";
+export { default as BrandIcon, brandOf } from "./BrandIcon";
 export type { IconProps } from "./Icon";
 export { default as Button } from "./Button";
 export type { ButtonProps, ButtonVariant, ButtonSize } from "./Button";
