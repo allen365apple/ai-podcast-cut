@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 12:38（台北時間）
+// 最後更新：2026-12-28 13:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加：關著自動接合時剪到播放線
+// 修改摘要：加：不相連的幾段一起取名
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const info = vi.fn();
@@ -284,7 +284,7 @@ describe("塗顏色分章節", () => {
     T.splitAtPlayhead();
     sel().setClips(ids().slice(0, 2));
     T.paintSelected(3);
-    T.setSection(M, T.sectionsOf(M)[0].id, { title: "自介" });
+    T.setSection(M, [T.sectionsOf(M)[0].id], { title: "自介" });
     expect(list()).toEqual([[0, 20_000, "自介"]]);
     T.cutRanges(M, [{ startMs: 5000, endMs: 8000 }]);
     T.selectSection(M, T.sectionsOf(M)[0].id);
@@ -292,6 +292,18 @@ describe("塗顏色分章節", () => {
     T.restoreRange(M, { startMs: 5000, endMs: 8000 });
     T.selectSection(M, T.sectionsOf(M)[0].id);
     expect(sel().range).toEqual({ startMs: 0, endMs: 20_000 });
+  });
+
+  it("選不相連的幾段一起塗：取名的時候一起改", () => {
+    for (const x of [10_000, 20_000, 30_000]) {
+      at = x;
+      T.splitAtPlayhead();
+    }
+    sel().setClips([ids()[0], ids()[2]]);
+    T.paintSelected(3);
+    const { naming, mates } = sel();
+    T.setSection(M, [naming!, ...mates], { title: "閒聊" });
+    expect(list()).toEqual([[0, 10_000, "閒聊"], [20_000, 30_000, "閒聊"]]);
   });
 
   it("拿掉顏色；選的是配樂就講一聲", () => {

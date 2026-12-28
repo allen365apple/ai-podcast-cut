@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 12:58（台北時間）
+// 最後更新：2026-12-28 13:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加：放大時播放線前後都看得到
+// 修改摘要：加：符合畫面再按一次回到剛才的大小
 import { describe, expect, it } from "vitest";
 import { usePlayback } from "./playback";
 import { clampZoom, MAX_PX_PER_SEC, nextZoom, pxPerSecOf, useTimeline } from "./timeline";
@@ -35,6 +35,20 @@ describe("timeline zoom", () => {
     reset(10_000);
     useTimeline.getState().zoomBy(50, 10);
     expect(x()).toBeCloseTo(10);
+  });
+  it("符合畫面再按一次回到剛才的大小，沒放大過就看半分鐘", () => {
+    usePlayback.setState({ outMs: 400_000 });
+    useTimeline.setState({ viewWidth: 1000, durMs: 1_000_000, fitPxPerSec: 1, pxPerSec: null, zoomed: null, viewStartMs: 0 });
+    const go = () => {
+      useTimeline.getState().toggleFit();
+      return useTimeline.getState().pxPerSec;
+    };
+    expect(go()).toBeCloseTo(1000 / 30);
+    expect(go()).toBeNull();
+    useTimeline.getState().setPxPerSec(80);
+    expect(go()).toBeNull();
+    expect(go()).toBeCloseTo(80);
+    expect(useTimeline.getState().viewStartMs).toBeGreaterThan(390_000);
   });
   it("setRange 正規化並丟掉過短的選取", () => {
     const st = useTimeline.getState();

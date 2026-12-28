@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 12:58（台北時間）
+// 最後更新：2026-12-28 13:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：放大時播放線不會卡在畫面邊上
+// 修改摘要：⇧Z 在全長和剛才的大小之間切換；放大一次 1.5 倍
 import { create } from "zustand";
 import type { CutRange } from "../analysis/cuts";
 import { derivedOf, timelineOf } from "../tracks/current";
@@ -11,6 +11,8 @@ import { useProject } from "./project";
 
 // 縮放、捲動、選取都用剪完之後的時間。只有逐字稿選的字例外：字是釘在錄音上的。
 export const MAX_PX_PER_SEC = 500;
+/** 按一次放大、縮小差幾倍。 */
+export const ZOOM_STEP = 1.5;
 /** 選取的範圍最短這麼長，比這短當作沒選。 */
 const MIN_RANGE_MS = 20;
 
@@ -57,7 +59,9 @@ interface TimelineStore extends Selection {
   rowH: Record<string, number>;
   /** 正在改名字的章節。 */
   naming: string | null;
-  setNaming: (section: string | null) => void;
+  /** 跟它同一次塗的其他幾段，名字和顏色一起改。 */
+  mates: readonly string[];
+  setNaming: (section: string | null, mates?: readonly string[]) => void;
   setViewTop: (px: number) => void;
   setRowH: (track: string, px: number) => void;
   toggleSnap: () => void;
@@ -78,7 +82,10 @@ interface TimelineStore extends Selection {
   /** 縮放。anchorX = 固定住的位置（px）；不給就固定播放線，播放線不在畫面上時把它帶到中間。 */
   zoomBy: (factor: number, anchorX?: number) => void;
   setPxPerSec: (px: number | null) => void;
-  fit: () => void;
+  /** 看全長；已經是全長就回到剛才放大的大小（⇧Z）。 */
+  toggleFit: () => void;
+  /** 按「符合畫面」之前放多大。 */
+  zoomed: number | null;
   zoomToSelection: () => void;
   setViewStart: (ms: number) => void;
 }
@@ -155,8 +162,10 @@ export const useTimeline = create<TimelineStore>((set, get) => ({
   showLoudness: readBool("aicut:showLoudness", false),
   viewTop: 0,
   rowH: readHeights(),
+  zoomed: null,
   naming: null,
-  setNaming: (naming) => set({ naming }),
+  mates: [],
+  setNaming: (naming, mates = []) => set({ naming, mates }),
   setViewTop: (px) => set((s) => (s.viewTop === px ? s : { viewTop: px })),
   setRowH: (track, px) =>
     set((s) => {
@@ -232,7 +241,12 @@ export const useTimeline = create<TimelineStore>((set, get) => ({
       }
       return withStart(s, { pxPerSec }, at - x / to);
     }),
-  fit: () => set((s) => ({ pxPerSec: null, fitPxPerSec: fitOf(s.durMs, s.viewWidth), viewStartMs: 0 })),
+  toggleFit: () => {
+    const s = get();
+    // 已經是全長了：回到剛才的大小，還沒放大過就看播放線附近半分鐘
+    if (s.pxPerSec === null) s.setPxPerSec(s.zoomed ?? s.viewWidth / 30);
+    else set({ zoomed: s.pxPerSec, pxPerSec: null, fitPxPerSec: fitOf(s.durMs, s.viewWidth), viewStartMs: 0 });
+  },
   zoomToSelection: () =>
     set((s) => {
       const r = activeRange(s);

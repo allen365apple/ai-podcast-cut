@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 12:58（台北時間）
+// 最後更新：2026-12-28 13:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加：復原的動作名稱
+// 修改摘要：加：縮放切換、自動接合、手動增益的說明
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2187,6 +2187,9 @@ const en: Catalog = {
   "調整軌道順序": "Reorder tracks",
   "複製一份": "Duplicate",
   "EQ": "EQ",
+  "放大到剛才的大小": "Back to the previous zoom",
+  "刪掉、搬走片段之後，後面自動補上": "After you delete or move a clip, the rest closes up automatically",
+  "手動增益": "Manual gain",
 };
 
 

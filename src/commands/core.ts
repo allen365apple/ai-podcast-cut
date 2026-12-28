@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:02（台北時間）
+// 最後更新：2026-12-28 13:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：語音辨識指令改用新的流程
+// 修改摘要：⇧Z 再按一次回到剛才的大小；放大一次 1.5 倍
 import {
   ArchiveRestore,
   ArrowLeftToLine,
@@ -57,7 +57,7 @@ import { openDialog, useDialogs } from "../store/dialogs";
 import { usePlayback } from "../store/playback";
 import { useProject } from "../store/project";
 import { useSettings } from "../store/settings";
-import { activeRange, useTimeline } from "../store/timeline";
+import { activeRange, useTimeline, ZOOM_STEP } from "../store/timeline";
 import { timelineOf } from "../tracks/current";
 import { useUi, type Density } from "../store/ui";
 import { useTheme } from "../theme";
@@ -277,9 +277,9 @@ export const CORE_COMMANDS: Command[] = [
   { id: "view.skim", title: "滑過波形就聽得到（skimming）開關", group: "view", section: "波形", icon: Volume2, shortcuts: ["Shift+S"], checked: () => useTimeline.getState().skim, enabled: () => OK, run: () => useTimeline.getState().toggleSkim() },
   { id: "view.loudness", title: "顯示響度（即時表 + 整集形狀）", group: "view", section: "波形", icon: Volume2, keywords: ["loudness", "lufs", "meter", "quiet"], checked: () => useTimeline.getState().showLoudness, enabled: () => OK, run: () => useTimeline.getState().toggleLoudness() },
   { id: "view.follow", title: "跟隨播放線：翻頁 / 置中 / 關", group: "view", section: "波形", icon: MoveHorizontal, enabled: () => OK, run: () => usePlayback.getState().cycleFollow() },
-  { id: "view.zoomIn", title: "放大", group: "view", section: "縮放", icon: ZoomIn, shortcuts: ["Ctrl+=", "Ctrl+Shift+="], simple: true, enabled: needsMedia, run: () => useTimeline.getState().zoomBy(1.25) },
-  { id: "view.zoomOut", title: "縮小", group: "view", section: "縮放", icon: ZoomOut, shortcuts: ["Ctrl+-"], simple: true, enabled: needsMedia, run: () => useTimeline.getState().zoomBy(0.8) },
-  { id: "view.zoomFit", title: "符合畫面", group: "view", section: "縮放", icon: ZoomOut, shortcuts: ["Ctrl+0", "Shift+Z"], simple: true, enabled: needsMedia, run: () => useTimeline.getState().fit() },
+  { id: "view.zoomIn", title: "放大", group: "view", section: "縮放", icon: ZoomIn, shortcuts: ["Ctrl+=", "Ctrl+Shift+="], simple: true, enabled: needsMedia, run: () => useTimeline.getState().zoomBy(ZOOM_STEP) },
+  { id: "view.zoomOut", title: "縮小", group: "view", section: "縮放", icon: ZoomOut, shortcuts: ["Ctrl+-"], simple: true, enabled: needsMedia, run: () => useTimeline.getState().zoomBy(1 / ZOOM_STEP) },
+  { id: "view.zoomFit", title: "符合畫面", group: "view", section: "縮放", icon: ZoomOut, shortcuts: ["Ctrl+0", "Shift+Z"], simple: true, enabled: needsMedia, run: () => useTimeline.getState().toggleFit() },
   ...(canSwitchWindow()
     ? [
         {

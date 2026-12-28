@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 12:58（台北時間）
+// 最後更新：2026-12-28 13:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：按警示的時間就直接播給你聽
+// 修改摘要：手動增益時，目標響度直接寫會輸出多大聲
 import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, FileMusic, FolderOpen, Play, Scissors } from "lucide-react";
 import { api, errMessage, type RenderDone, type RenderProgress } from "../api";
@@ -29,6 +29,8 @@ import { alreadyRepaired, repairsForQc, type RepairPlan } from "../analysis/fx/r
 import type { AudioEffect } from "../analysis/effects";
 import { useProject } from "../store/project";
 import { useSettings } from "../store/settings";
+import { useSound } from "../store/sound";
+import { outlook } from "../sound/spec";
 import { checkCompliance, explainMiss } from "../analysis/loudness/compliance";
 import { formatMs } from "../time";
 import { useDerived } from "../tracks/current";
@@ -115,7 +117,9 @@ export default function RenderDialog({
   const findings = useMemo(() => preflight({ srcMs: d.srcMs, outMs: d.outMs, loudMusic: loudMusic(d.tl, mediaId), qc: qc?.summary, qcAt: qc?.at }), [d, mediaId, qc]);
   const blocked = hasBlocker(findings);
   // 聲音體檢的一鍵修：削波 → 去削波效果、DC → 整檔 DC 修正（輸出時才套，可 undo）
-  const manual = useEdits((s) => s.sounds[mediaId]?.gainDb != null);
+  const gainDb = useEdits((s) => s.sounds[mediaId]?.gainDb ?? null);
+  const manual = gainDb !== null;
+  const { lufs } = outlook(gainDb, useSound((s) => s.fits[mediaId]), target);
   const storedEffects = useEdits((s) => s.effects[mediaId] ?? NO_EFFECTS);
   const repairPlans = useMemo(() => (qc ? repairsForQc(qc.findings, media?.probe?.duration_ms ?? 0) : []), [qc, media]);
   const repairFor = (id: string): RepairPlan | undefined => repairPlans.find((p) => (id === "qc-clipping" ? p.kind === "clipping" : id === "qc-dc" ? p.kind === "dc_offset" : false));
@@ -323,12 +327,17 @@ export default function RenderDialog({
             </Select>
           </Field>
           <Field label={t("目標響度")}>
-            <Select value={String(target)} onChange={(e) => setTarget(Number(e.target.value))} disabled={busy}>
-              {LOUDNESS_TARGETS.map((x) => (
-                <option key={x.value} value={x.value}>
-                  {t(x.label)}
-                </option>
-              ))}
+            {/* 增益是手動的就照它輸出，選目標沒有用 */}
+            <Select value={manual ? "" : String(target)} onChange={(e) => setTarget(Number(e.target.value))} disabled={busy || manual}>
+              {manual ? (
+                <option value="">{Number.isFinite(lufs) ? `${t("手動增益")}　${lufs.toFixed(1).replace("-", "−")}` : t("手動增益")}</option>
+              ) : (
+                LOUDNESS_TARGETS.map((x) => (
+                  <option key={x.value} value={x.value}>
+                    {t(x.label)}
+                  </option>
+                ))
+              )}
             </Select>
           </Field>
         </FormGrid>

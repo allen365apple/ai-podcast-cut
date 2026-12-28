@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 12:38（台北時間）
+// 最後更新：2026-12-28 13:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：放大縮小時上面的按鈕跟逐字稿不再跳動
+// 修改摘要：符合畫面再按一次回到剛才的大小
 import { useEffect, useMemo, useState } from "react";
 import { ArchiveRestore, AudioLines, Flag, FoldHorizontal, ListPlus, Palette, Play, Slice, SquareDashed, Trash, Undo2, WandSparkles, ZoomIn } from "lucide-react";
 import { errMessage } from "../api";
@@ -70,7 +70,7 @@ export default function Workspace() {
 
   if (!active || !mediaId) return null;
 
-  const fit: MenuItem = { label: t("符合畫面"), icon: ZoomIn, shortcut: formatShortcut("Shift+Z"), onClick: useTimeline.getState().fit };
+  const fit: MenuItem = { label: t("符合畫面"), icon: ZoomIn, shortcut: formatShortcut("Shift+Z"), onClick: useTimeline.getState().toggleFit };
 
   /** 接點：聽、放回來、AI 接順；只是切開的可以接回去。 */
   const seamItems = (left: Clip): MenuItem[] => {

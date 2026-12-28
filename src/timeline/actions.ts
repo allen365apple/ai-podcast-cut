@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 12:58（台北時間）
+// 最後更新：2026-12-28 13:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：切在切口上時說「已經切開了」
+// 修改摘要：一次塗好幾段時，名字和顏色一起改
 // 在時間軸上做的每一件事：剪、切、修、搬、貼、音量、接點、標記。
 // 直接操作 store，滑鼠、快捷鍵、選單、逐字稿、章節共用。鎖住的軌道動不了時講一聲。
 import { baseOf, coverage, cutWordIds, wordCut, wordRestore, type Cut, type CutRange } from "../analysis/cuts";
@@ -523,15 +523,21 @@ export function paintSelected(color?: number | null): void {
   if (color === null) return void commit(id, "拿掉章節顏色", { sections: ranges.reduce((x, r) => erase(x, r, heard), list) });
   const pick = color ?? nextColor(list, { startMs: ranges[0].startMs, endMs: ranges[ranges.length - 1].endMs });
   let next = list;
-  let last = "";
-  for (const r of ranges) ({ list: next, id: last } = paint(next, r, pick, heard));
+  const ids: string[] = [];
+  for (const r of ranges) {
+    const done = paint(next, r, pick, heard);
+    next = done.list;
+    ids.push(done.id);
+  }
   commit(id, "上色分章節", { sections: next });
   // 播放中不跳出來搶鍵盤，之後點一下名字就能改
-  if (!usePlayback.getState().playing) s.setNaming(last);
+  if (usePlayback.getState().playing) return;
+  const made = [...new Set(ids)].filter((x) => next.some((y) => y.id === x));
+  s.setNaming(made[made.length - 1], made.slice(0, -1));
 }
 
-export function setSection(mediaId: string, id: string, patch: Partial<Pick<Section, "title" | "color">>): void {
-  useEdits.getState().commit(mediaId, "調整章節", { sections: sectionsOf(mediaId).map((s) => (s.id === id ? { ...s, ...patch } : s)) });
+export function setSection(mediaId: string, ids: readonly string[], patch: Partial<Pick<Section, "title" | "color">>): void {
+  useEdits.getState().commit(mediaId, "調整章節", { sections: sectionsOf(mediaId).map((s) => (ids.includes(s.id) ? { ...s, ...patch } : s)) });
 }
 
 export function removeSection(mediaId: string, id: string): void {
