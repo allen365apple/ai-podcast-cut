@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 21:17（台北時間）
+// 最後更新：2026-12-28 21:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：章節與聲音／效果改用同一套可拖曳停靠的外框
+// 修改摘要：章節可拖曳停靠；播放線停在交界不會兩段一起亮
 import { Fragment, useEffect, useMemo, useRef } from "react";
 import { ArchiveRestore, Bot, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ListOrdered, MessagesSquare, Paintbrush, Play, RefreshCw, Trash2, WandSparkles } from "lucide-react";
 import { coverage, type Cut, type CutRange } from "../analysis/cuts";
@@ -263,7 +263,8 @@ function Row({
   const t = useT();
   const ref = useRef<HTMLDivElement>(null);
   const span = range ?? spanOf(transcript, block.from, block.to);
-  const until = transcript.sentences[block.to + 1]?.startMs ?? Infinity;
+  // 塗了顏色的照顏色的範圍算，不然播放線停在交界上會前後兩段一起亮
+  const until = range ? range.endMs : (transcript.sentences[block.to + 1]?.startMs ?? Infinity);
   const here = usePlayback((s) => s.currentMs >= span.startMs - 1 && s.currentMs < until);
   const playing = usePlayback((s) => s.playing);
   const at = toOut(d, span.startMs);
