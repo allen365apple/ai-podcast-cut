@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 23:39（台北時間）
+// 最後更新：2026-12-28 23:48（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：換 AI 的地方（handovers）；開關打開時的提示；在剪輯台以外做的事也交接
+// 修改摘要：同一家、名字只是長短不同（模型清單載入前後）不算換 AI
 // 對話紀錄怎麼交給 AI（純函式）。
 //
 // 對話是窗格自己記的，不靠哪一家 AI 記：換 AI、對方的記憶過期、主程式重開，都把紀錄整理成一段文字交給接手的那一個，
@@ -50,13 +50,22 @@ export interface Handover {
   to: { by: string; ai?: string };
 }
 
+/**
+ * 兩個名字是不是同一個 AI。模型清單還沒載入時名字只有那一家（「ChatGPT」），載入後才有模型（「ChatGPT・GPT」）：
+ * 同一家、一個是另一個的開頭，當成同一個，不然一載入就會冒出一個假的「換了 AI」。
+ */
+export function sameAi(a: { by: string; ai?: string }, b: { by: string; ai?: string }): boolean {
+  if (a.by === b.by) return true;
+  return (!a.ai || !b.ai || a.ai === b.ai) && (a.by.startsWith(b.by) || b.by.startsWith(a.by));
+}
+
 /** 哪幾輪換了人回答：換一家或換模型都算，只調推理強度不算（名字裡沒有它）。只是畫面上的提示，不存進對話。 */
 export function handovers(messages: readonly Msg[]): Handover[] {
   const out: Handover[] = [];
   let prev: Msg | null = null;
   messages.forEach((m, i) => {
     if (m.role !== "assistant" || !m.by) return;
-    if (prev?.by && prev.by !== m.by) out.push({ at: messages[i - 1]?.role === "user" ? messages[i - 1].id : m.id, from: { by: prev.by, ai: prev.ai }, to: { by: m.by, ai: m.ai } });
+    if (prev?.by && !sameAi({ by: prev.by, ai: prev.ai }, { by: m.by, ai: m.ai })) out.push({ at: messages[i - 1]?.role === "user" ? messages[i - 1].id : m.id, from: { by: prev.by, ai: prev.ai }, to: { by: m.by, ai: m.ai } });
     prev = m;
   });
   return out;

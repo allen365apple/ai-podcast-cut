@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 23:39（台北時間）
+// 最後更新：2026-12-28 23:48（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：剪輯台以外的工具列進對話；開關開、關各用各的記憶
+// 修改摘要：ChatGPT 的模型清單還沒載入時不猜是哪個模型
 // AI 對話窗格的對話：一個錄音一串，窗格自己記（存在這台電腦的瀏覽器裡），不靠哪一家 AI 記。
 //
 // 兩種送法，畫面看起來一樣：
@@ -126,7 +126,9 @@ export function canUndo(msgId: string, past: readonly object[]): boolean {
 export const who = (backend: string): string => {
   const st = useSettings.getState();
   const { model } = choiceOf(backend, st.s, st.models[backend]);
-  return aiLabel(t(aiName(backend)), isApiBackend(backend) ? null : model?.name);
+  // ChatGPT 沒選過模型時用的是 codex 自己的設定，清單載入前不知道是哪個：先只講哪一家，不猜
+  const unsure = backend === "codex" && !st.s.codex_model && !st.models.codex;
+  return aiLabel(t(aiName(backend)), isApiBackend(backend) || unsure ? null : model?.name);
 };
 
 /** 開始聽後端的回覆、登記工具。整個程式只做一次：窗格關掉再開不會多聽一份（不然同一個修改會做兩次）。 */

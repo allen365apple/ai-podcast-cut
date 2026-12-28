@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 23:39（台北時間）
+// 最後更新：2026-12-28 23:48（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：AI 對話窗格：不再每則標是誰回的，換 AI 時有一行小提示；選單多一個「讓 Claude 用這台電腦上的工具」開關
+// 修改摘要：窗格一開就先問 ChatGPT／Gemini 用哪個模型；不再冒出假的「換了 AI」
 // AI 對話窗格：跟自己接的 AI（Claude、ChatGPT、Gemini、API 金鑰）聊這一集，也能請它動手剪。
 // 預設開在最右邊，跟其他面板一樣可以拖走或浮著。右上角的機器人就是它的開關。
 //
@@ -22,7 +22,7 @@ import { useUi } from "../store/ui";
 import { copyToClipboard } from "../ui";
 import { BrandIcon, brandOf, Button, Icon, IconButton, Spinner, Switch } from "../ui/index";
 import Rich from "./Rich";
-import { handovers, textOf, type Handover, type Msg, type Part } from "./record";
+import { handovers, sameAi, textOf, type Handover, type Msg, type Part } from "./record";
 
 const close = () => useUi.getState().setAiOpen(false);
 const NO_MSGS: Msg[] = [];
@@ -50,7 +50,12 @@ export default function AiPanel() {
   useSettings((x) => x.s);
   useSettings((x) => x.models[backend]);
   const last = [...messages].reverse().find((m) => m.role === "assistant" && m.by);
-  const next: Handover | null = last?.by && !busy && ready && who(backend) !== last.by ? { at: "", from: { by: last.by, ai: last.ai }, to: { by: who(backend), ai: backend } } : null;
+  const next: Handover | null = last?.by && !busy && ready && !sameAi({ by: last.by, ai: last.ai }, { by: who(backend), ai: backend }) ? { at: "", from: { by: last.by, ai: last.ai }, to: { by: who(backend), ai: backend } } : null;
+  // ChatGPT、Gemini 用哪個模型要問它們的程式才知道：窗格一開就先問，不等人打開選單
+  const probeAi = useSettings((x) => x.probeAi);
+  useEffect(() => {
+    if (byRounds(backend) && !useSettings.getState().models[backend]) void probeAi();
+  }, [backend, probeAi]);
   const [draft, setDraft] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
   const list = useRef<HTMLDivElement>(null);

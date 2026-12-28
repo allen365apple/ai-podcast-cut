@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 23:39（台北時間）
+// 最後更新：2026-12-28 23:48（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補：開關與剪輯台以外的工具
+// 修改摘要：補：ChatGPT 模型清單沒載入時只講哪一家
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const claudeSend = vi.fn(async (..._a: unknown[]) => {});
@@ -352,6 +352,14 @@ describe("AI 對話", () => {
       { label: "Read：/etc/hosts", ok: false, outside: true },
     ]);
     expect(canUndo(msgs()[1].id, useEdits.getState().past)).toBe(false);
+  });
+
+  it("ChatGPT 的模型清單還沒載入：只講哪一家，不猜是哪個模型", async () => {
+    use("codex");
+    claudeStructured.mockResolvedValueOnce({ reply: "嗨", calls: [] });
+    chat().send(M, "嗨");
+    await vi.waitFor(() => expect(chat().running).toBeNull());
+    expect(msgs()[1].by).toBe("ChatGPT");
   });
 
   it("新對話：清掉這一串和它的記憶", () => {

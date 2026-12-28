@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 23:39（台北時間）
+// 最後更新：2026-12-28 23:48（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補：換 AI 的提示、開關的提示、外面做的事的交接
+// 修改摘要：補：模型清單載入前後不算換 AI
 import { describe, expect, it } from "vitest";
 import { fitNotes, handovers, parseRound, pieces, recordOf, roundPrompt, systemPrompt, turnPrompt, type Msg } from "./record";
 import { blocksOf } from "./Rich";
@@ -69,6 +69,14 @@ describe("換 AI 的提示", () => {
       { at: "u三", from: { by: "Claude Haiku", ai: undefined }, to: { by: "ChatGPT・GPT", ai: "codex" } },
       { at: "u四", from: { by: "ChatGPT・GPT", ai: "codex" }, to: { by: "Claude Opus", ai: undefined } },
     ]);
+  });
+  it("模型清單載入前後名字長短不同（同一家），不算換", () => {
+    const a = { ...ai("1", "ChatGPT"), ai: "codex" };
+    const b = { ...ai("2", "ChatGPT・GPT"), ai: "codex" };
+    expect(handovers([user("一"), a, user("二"), b])).toEqual([]);
+    expect(handovers([user("一"), b, user("二"), a])).toEqual([]);
+    // 不同家就算名字是開頭也算換
+    expect(handovers([user("一"), { ...ai("1", "Claude"), ai: "claude" }, user("二"), { ...ai("2", "Claude Haiku"), ai: "anthropic-api" }])).toHaveLength(1);
   });
   it("沒換就沒有；只有一則回覆也沒有", () => {
     expect(handovers([user("一"), ai("1"), user("二"), ai("2")])).toEqual([]);
