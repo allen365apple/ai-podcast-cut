@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 05:45（台北時間）
+// 最後更新：2026-12-29 07:43（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：大小聲差距存在聲音設定裡，並記住它接手前的壓縮器
+// 修改摘要：自動調整的 EQ 照量到的音色調，並說得出它聽到什麼
 // 聲音面板的設定：降噪、壓縮器、EQ、總音量。運算在 src-tauri/sound-dsp，這裡只決定數字。
 import { LEVEL_RANGE } from "../analysis/loudness/plan";
 
@@ -111,7 +111,60 @@ export interface Heard {
   voice_db: number;
   steady_db: number;
   spread_db: number;
+  /** 說話的音色：低、中低、中、中高、高五段各有多少能量（dB，只有彼此的差有意義）。舊的主程式沒有這一欄。 */
+  tone_db?: number[];
 }
+
+/**
+ * 一般清楚的人聲，低／中低／中高／高四段比中段（500–2000 Hz）多多少 dB。
+ * 來源是公開的長時平均語音頻譜（Byrne et al. 1994，十二種語言、男女合併），照後端同樣的分段
+ * （src-tauri/src/sound.rs 的 TONE_HZ）積分算出來的。
+ */
+export const TONE_NORMAL: readonly number[] = [-2.5, 2, -12, -15];
+/** 差這麼多以內算正常：人和人、麥克風和麥克風本來就不一樣。低音那段受距離影響最大，放最寬。 */
+const TONE_SLACK = [3, 2, 2, 2.5];
+/** 超出的部分補回多少。不補滿：量的是整集的平均，耳朵聽到的沒有差那麼多。 */
+const TONE_PULL = [0.4, 0.6, 0.5, 0.5];
+/** 每個點最多比「人聲清楚」多動這麼多。 */
+export const TONE_MAX_DB = 4;
+/** 跟一般人聲差超過這麼多就不像在說話（音樂、音效、測試音）：不照它調。 */
+const TONE_SANE_DB = 18;
+/** 每一段太多、太少時怎麼講。 */
+const TONE_WORDS: readonly (readonly [string, string])[] = [
+  ["低音偏多", "低音偏少"],
+  ["偏悶", "偏薄"],
+  ["中高音偏亮", "不夠清楚"],
+  ["高音偏亮", "高音不足"],
+];
+
+/** 這集說話的音色跟一般人聲差多少（dB，正的是比較多）：低、中低、中高、高。沒量到回 null。 */
+export function toneOff(h: Heard): number[] | null {
+  const t = h.tone_db;
+  if (!t || t.length !== 5 || !t.every(Number.isFinite)) return null;
+  const off = TONE_NORMAL.map((want, i) => t[i < 2 ? i : i + 1] - t[2] - want);
+  return off.every((v) => Math.abs(v) <= TONE_SANE_DB) ? off : null;
+}
+
+/** 聽過之後的 EQ：四個點，和它聽到了什麼（照「太多／太少」的說法，沒有就是音色正常）。 */
+export interface ToneAdvice {
+  bands: Band[];
+  words: string[];
+}
+
+/** 從「人聲清楚」出發：比一般人聲多的那段少補（或減），少的多補。 */
+export function toneAdvice(off: readonly number[]): ToneAdvice {
+  const words: string[] = [];
+  const bands = START.eq.bands.map((b, i) => {
+    const over = Math.sign(off[i]) * Math.max(0, Math.abs(off[i]) - TONE_SLACK[i]);
+    const move = clamp(round(-over * TONE_PULL[i], 0.5), [-TONE_MAX_DB, TONE_MAX_DB, 0.5]);
+    if (move !== 0) words.push(TONE_WORDS[i][move < 0 ? 0 : 1]);
+    return { ...b, db: clamp(b.db + move, LIMITS.db) };
+  });
+  return { bands, words };
+}
+
+/** 兩組 EQ 的點一模一樣。 */
+export const sameBands = (a: readonly Band[], b: readonly Band[]): boolean => a.length === b.length && a.every((x, i) => x.hz === b[i].hz && x.db === b[i].db && x.q === b[i].q);
 
 const clamp = (v: number, [lo, hi]: readonly [number, number, number]) => Math.max(lo, Math.min(hi, v));
 const round = (v: number, step: number) => Math.round(v / step) * step;
@@ -124,11 +177,13 @@ const UNEVEN_DB = 7;
 /** 照錄音的狀況給一組設定。 */
 export function suggest(h: Heard): SoundSpec {
   const short = CLEAN_DB - (h.voice_db - h.floor_db);
+  const off = toneOff(h);
   return {
     denoise: { on: true, db: clamp(Math.round(short), [6, 18, 1]), rumbleHz: 80, deess: 0.3 },
     // 臨界值比平穩的段落低 2 dB；忽大忽小 4:1，平穩 2:1
     comp: { on: true, threshold: clamp(round(h.steady_db - 2, 0.5), LIMITS.threshold), ratio: h.spread_db > UNEVEN_DB ? 4 : 2, attackMs: 10, releaseMs: 300 },
-    eq: { on: true, bands: START.eq.bands.map((b) => ({ ...b })) },
+    // 有量到音色就照它調；舊的主程式沒量，照舊用「人聲清楚」
+    eq: { on: true, bands: off ? toneAdvice(off).bands : START.eq.bands.map((b) => ({ ...b })) },
     gainDb: null,
     ceilingDb: CEILING_DB,
     rangeDb: 0,

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 07:15（台北時間）
+// 最後更新：2026-12-29 07:44（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補分軌拆開前說明視窗的字串
+// 修改摘要：自動調整聽到的音色：EQ 旁邊那一句
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2609,6 +2609,21 @@ const en: Catalog = {
   "EQ 的現成設定": "EQ presets",
   "人聲清楚": "Clear voice",
   "聲音太悶": "Too muddy",
+  "低音偏多": "Too much bass",
+  "低音偏少": "Light on bass",
+  "偏悶": "Muddy",
+  "偏薄": "Thin",
+  "中高音偏亮": "Bright upper mids",
+  "不夠清楚": "Not clear enough",
+  "高音偏亮": "Bright highs",
+  "高音不足": "Dull highs",
+  "音色正常": "Tone is fine",
+  "照這集調的": "Fitted to this episode",
+  "聽完這集說話的音色，照它調的": "Set from how the voices in this episode actually sound",
+  "{hz}：跟一般人聲一樣": "{hz}: same as a typical voice",
+  "{hz}：比一般人聲多 {n} dB": "{hz}: {n} dB more than a typical voice",
+  "{hz}：比一般人聲少 {n} dB": "{hz}: {n} dB less than a typical voice",
+  "、": ", ",
   "聲音太尖": "Too harsh",
   "聲音太薄": "Too thin",
   "電話、線上來賓": "Phone / remote guest",

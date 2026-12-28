@@ -1,8 +1,8 @@
-// 最後更新：2026-12-29 05:46（台北時間）
+// 最後更新：2026-12-29 07:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補大小聲差距接手、還原壓縮器的測試
+// 修改摘要：補「聽過再調 EQ」的測試
 import { describe, expect, it } from "vitest";
-import { EQ_PRESETS, eqPresetOf, LIMITS, outlook, ownComp, packSound, PARAM_LEN, readSound, savedSound, START, suggest, withAim, withRange } from "./spec";
+import { EQ_PRESETS, eqPresetOf, LIMITS, outlook, ownComp, packSound, PARAM_LEN, readSound, sameBands, savedSound, START, suggest, TONE_MAX_DB, TONE_NORMAL, toneAdvice, toneOff, withAim, withRange } from "./spec";
 
 describe("聲音設定", () => {
   it("給運算核心的順序固定，關掉的歸零", () => {
@@ -126,5 +126,63 @@ describe("大小聲差距跟壓縮器", () => {
   });
   it("自動調整的建議不帶差距", () => {
     expect([suggest({ floor_db: -60, voice_db: -20, steady_db: -14, spread_db: 3 }).rangeDb, suggest({ floor_db: -60, voice_db: -20, steady_db: -14, spread_db: 3 }).compWas]).toEqual([0, null]);
+  });
+});
+
+describe("聽過再調 EQ", () => {
+  /** 低、中低、中高、高四段比中段多多少 dB。 */
+  const heard = (rel: number[]) => ({ floor_db: -70, voice_db: -28, steady_db: -16, spread_db: 5, tone_db: [rel[0], rel[1], 0, rel[2], rel[3]].map((v) => v + 30) });
+  const dbs = (h: Parameters<typeof suggest>[0]) => suggest(h).eq.bands.map((b) => b.db);
+
+  it("一般的人聲：就是「人聲清楚」，沒什麼好說的", () => {
+    const h = heard([...TONE_NORMAL]);
+    expect(toneOff(h)!.map((v) => Math.abs(v) < 1e-9)).toEqual([true, true, true, true]);
+    expect(eqPresetOf(suggest(h).eq.bands)).toBe("voice");
+    expect(toneAdvice(toneOff(h)!).words).toEqual([]);
+    // 人跟人差一點點不算
+    expect(dbs(heard([-5, 3.5, -13.5, -13]))).toEqual([0, -2, 2, 1.5]);
+  });
+
+  it("中低那段太多：偏悶，300 Hz 多減", () => {
+    const h = heard([-2.5, 9, -12, -15]);
+    expect(dbs(h)).toEqual([0, -5, 2, 1.5]);
+    expect(toneAdvice(toneOff(h)!).words).toEqual(["偏悶"]);
+  });
+
+  it("高音本來就亮：少補一點，不是照樣加", () => {
+    const h = heard([-2.5, 1.9, -7.5, -10.7]);
+    expect(dbs(h)).toEqual([0, -2, 1, 0.5]);
+    expect(toneAdvice(toneOff(h)!).words).toEqual(["中高音偏亮", "高音偏亮"]);
+  });
+
+  it("太薄、不清楚、沒高音：往回補", () => {
+    const a = toneAdvice([-9, -8, -8, -8.5]);
+    expect(a.bands.map((b) => b.db)).toEqual([2.5, 1.5, 5, 4.5]);
+    expect(a.words).toEqual(["低音偏少", "偏薄", "不夠清楚", "高音不足"]);
+  });
+
+  it("差再多，每個點也只比「人聲清楚」多動 4 dB", () => {
+    expect(toneAdvice([40, 40, 40, 40]).bands.map((b) => b.db)).toEqual([-4, -6, -2, -2.5]);
+    expect(toneAdvice([-40, -40, -40, -40]).bands.map((b) => b.db)).toEqual([4, 2, 6, 5.5]);
+    expect(TONE_MAX_DB).toBe(4);
+  });
+
+  it("舊的主程式沒量音色、或量壞了：照舊用「人聲清楚」", () => {
+    const old = { floor_db: -70, voice_db: -28, steady_db: -16, spread_db: 5 };
+    expect(toneOff(old)).toBeNull();
+    expect(toneOff({ ...old, tone_db: [1, 2, NaN, 4, 5] })).toBeNull();
+    expect(toneOff({ ...old, tone_db: [1, 2, 3] })).toBeNull();
+    // 不像人在說話的聲音（差太多）也不照它調
+    expect(toneOff(heard([40, 2, -12, -15]))).toBeNull();
+    expect(toneOff(heard([-2.5, 2, -12, -34]))).toBeNull();
+    expect(toneOff(heard([-2.5, 2, -12, -30]))).not.toBeNull();
+    expect(eqPresetOf(suggest(old).eq.bands)).toBe("voice");
+  });
+
+  it("EQ 還是不是它給的那一組", () => {
+    const a = toneAdvice([0, 7, 0, 0]).bands;
+    expect(sameBands(a, a.map((b) => ({ ...b })))).toBe(true);
+    expect(sameBands(a, a.map((b, i) => (i === 1 ? { ...b, db: b.db + 0.5 } : b)))).toBe(false);
+    expect(sameBands(a, a.slice(1))).toBe(false);
   });
 });

@@ -1,16 +1,16 @@
-// 最後更新：2026-12-29 05:45（台北時間）
+// 最後更新：2026-12-29 07:44（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：手動開關壓縮器時，大小聲差距放手
-import { RotateCcw, WandSparkles } from "lucide-react";
+// 修改摘要：EQ 旁邊寫一句自動調整聽到了什麼
+import { Ear, RotateCcw, WandSparkles } from "lucide-react";
 import EffectPanel from "../../effects/panel/EffectPanel";
 import { useT } from "../../i18n";
 import { DockFrame, DockHeader } from "../../shell/DockPanel";
 import { useEdits } from "../../store/edits";
 import { useProject } from "../../store/project";
-import { useSound } from "../../store/sound";
+import { useSound, type HeardTone } from "../../store/sound";
 import { useSoundPanel } from "../../store/soundPanel";
-import { Button, IconButton, Segmented, Select } from "../../ui/index";
-import { EQ_PRESETS, eqPresetOf, LIMITS, ownComp, START, type Band, type SoundSpec } from "../spec";
+import { Button, Icon, IconButton, Segmented, Select } from "../../ui/index";
+import { EQ_PRESETS, eqPresetOf, LIMITS, ownComp, sameBands, START, type Band, type SoundSpec } from "../spec";
 import { autoSound, clearSound, regrab, tune, tuneDenoise } from "../tune";
 import Dynamics from "./Dynamics";
 import { Module, Row } from "./controls";
@@ -40,8 +40,25 @@ export default function SoundPanel() {
   );
 }
 
+const TONE_HZ = ["120 Hz", "300 Hz", "3.5 kHz", "10 kHz"];
+
+/** 自動調整聽到了什麼：一句話，細節在提示裡。只在 EQ 還是它給的那一組時出現。 */
+function ToneNote({ tone }: { tone: HeardTone }) {
+  const t = useT();
+  const lines = tone.off.map((v, i) => {
+    const n = Math.round(Math.abs(v));
+    return n === 0 ? t("{hz}：跟一般人聲一樣", { hz: TONE_HZ[i] }) : v > 0 ? t("{hz}：比一般人聲多 {n} dB", { hz: TONE_HZ[i], n }) : t("{hz}：比一般人聲少 {n} dB", { hz: TONE_HZ[i], n });
+  });
+  return (
+    <p className="mt-1 flex items-center gap-1 text-[11px] text-fg/55" title={[t("聽完這集說話的音色，照它調的"), ...lines].join("\n")} data-testid="eq-heard">
+      <Icon icon={Ear} size={12} className="shrink-0 text-accent" />
+      <span className="truncate">{tone.words.length ? tone.words.map((w) => t(w)).join(t("、")) : t("音色正常")}</span>
+    </p>
+  );
+}
+
 /** EQ 的現成設定：照聽起來哪裡不對挑一個，四個點再自己拉。拉過就是「自訂」。 */
-function EqPreset({ bands }: { bands: readonly Band[] }) {
+function EqPreset({ bands, heard }: { bands: readonly Band[]; heard: boolean }) {
   const t = useT();
   const now = eqPresetOf(bands);
   return (
@@ -58,7 +75,7 @@ function EqPreset({ bands }: { bands: readonly Band[] }) {
           tune("EQ", (s) => ({ ...s, eq: { on: true, bands: p.bands.map((b) => ({ ...b })) } }));
         }}
       >
-        {now === null && <option value="">{t("自訂")}</option>}
+        {now === null && <option value="">{heard ? t("照這集調的") : t("自訂")}</option>}
         {EQ_PRESETS.map((x) => (
           <option key={x.id} value={x.id}>
             {t(x.label)}
@@ -73,8 +90,11 @@ function Panel({ mediaId }: { mediaId: string }) {
   const t = useT();
   const saved = useEdits((s) => s.sounds[mediaId] ?? null);
   const { dry, broken, listening } = useSound();
+  const tone = useSound((s) => s.tones[mediaId]);
   const spec: SoundSpec = saved ?? START;
   const { denoise, comp, eq } = spec;
+  /** EQ 還是自動調整給的那一組。 */
+  const heard = !!tone && eq.on && sameBands(tone.bands, eq.bands);
   const toggle = (key: "denoise" | "comp" | "eq", label: string) => (on: boolean) => {
     regrab();
     // 人自己開關壓縮器：大小聲差距就不再管它
@@ -117,8 +137,9 @@ function Panel({ mediaId }: { mediaId: string }) {
         <Module id="comp" always title={t("壓縮器")} tip={t("聲音忽大忽小時開\n太大聲的壓小，音量才穩；變小聲的由「補償」補回")} on={comp.on} onToggle={toggle("comp", "壓縮器")}>
           <Dynamics mediaId={mediaId} spec={spec} />
         </Module>
-        <Module id="eq" title="EQ" tip={t("聲音悶、不夠清楚時開\n悶就降低音，不清楚就加高音")} on={eq.on} onToggle={toggle("eq", "EQ")} side={<EqPreset bands={eq.bands} />}>
+        <Module id="eq" title="EQ" tip={t("聲音悶、不夠清楚時開\n悶就降低音，不清楚就加高音")} on={eq.on} onToggle={toggle("eq", "EQ")} side={<EqPreset bands={eq.bands} heard={heard} />}>
           <EqGraph spec={spec} />
+          {heard && <ToneNote tone={tone} />}
         </Module>
       </div>
       {/* 輸出前一定要看的就是這塊：視窗矮的時候捲上面的，它留在原地 */}

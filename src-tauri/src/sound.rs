@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:54（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：輸出與量響度用的聲音處理
+// 最後更新：2026-12-29 07:41（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：自動調整多量一件事：說話的音色（五段各有多少能量），EQ 的建議看這個
 //! 聲音面板的原生這一半：量測，以及輸出時把整集算完。
 //! 運算本身在 `sound-dsp`，播放器（`src/sound/rack.ts`）用的是同一份，所以聽到的就是輸出的。
 //!
@@ -411,7 +411,32 @@ pub fn measure(show: &Show, target: f64, ceiling_db: f64, gain_db: Option<f64>) 
     }
 }
 
-/// 自動調整要知道的三件事。
+/// 人聲的五段：低、中低、中（當基準）、中高、高。跟 src/sound/spec.ts 的說明同一張表；
+/// 頭尾和中間兩段各對到 EQ 的一個點（120 / 300 / 3500 / 10k Hz）。
+pub const TONE_HZ: [(f64, f64); 5] = [(80.0, 200.0), (200.0, 500.0), (500.0, 2000.0), (2000.0, 5000.0), (5000.0, 12_000.0)];
+/// 量音色用的視窗（一格 50 毫秒 = 2400 點，取前 2048 點）。
+const TONE_N: usize = 2048;
+
+/// 一小格聲音在五段各有多少能量（線性）。立體聲先合成一軌。
+fn tone_of(l: &[f32], r: &[f32], re: &mut [f64], im: &mut [f64]) -> [f64; 5] {
+    for i in 0..TONE_N {
+        let v = if r.is_empty() { l[i] as f64 } else { (l[i] as f64 + r[i] as f64) / 2.0 };
+        // Hann 視窗
+        re[i] = v * (0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / TONE_N as f64).cos());
+        im[i] = 0.0;
+    }
+    crate::spectrum::fft_in_place(re, im);
+    let hz = FS as f64 / TONE_N as f64;
+    TONE_HZ.map(|(a, b)| ((a / hz).ceil() as usize..(b / hz).ceil() as usize).map(|k| re[k] * re[k] + im[k] * im[k]).sum())
+}
+
+/// 說話時每一段的平均能量，扣掉沒人說話時的（底噪會把高音那段灌水）。回 dB。
+fn tone_db(talk: [f64; 5], quiet: [f64; 5]) -> [f64; 5] {
+    // 最多扣到剩一成：整段幾乎都是雜音的話，量到的也不可靠，別扣成負的
+    std::array::from_fn(|i| 10.0 * ((talk[i] - quiet[i]).max(talk[i] * 0.1) + 1e-20).log10())
+}
+
+/// 自動調整要知道的幾件事。
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Heard {
     /// 沒人說話時多大聲（dBFS，切掉低頻之後的平均音量）。
@@ -422,6 +447,8 @@ pub struct Heard {
     pub steady_db: f64,
     /// 每一小段說話的大小聲差多少（dB）。
     pub spread_db: f64,
+    /// 說話的音色：TONE_HZ 五段各有多少能量（dB，只有彼此的差有意義）。EQ 的建議看這個。
+    pub tone_db: [f64; 5],
 }
 
 pub fn listen(show: &Show) -> AppResult<Option<Heard>> {
@@ -431,24 +458,27 @@ pub fn listen(show: &Show) -> AppResult<Option<Heard>> {
     let mut p = [0f32; PARAM_LEN];
     (p[0], p[3], p[5], p[6], p[7]) = (80.0, 1.0, 1.0, 10.0, 300.0);
     let params = Params::from_slice(&p);
-    // （原本多大聲, 調過逐段音量之後壓縮器看到多少），每 50 毫秒一格
+    // （原本多大聲, 調過逐段音量之後壓縮器看到多少, 五段各多少能量），每 50 毫秒一格
     let rows = spread(at.len(), |i| {
         let (from, to) = at[i];
         let (mut voice, mut curve) = (show.voice()?, show.curve());
         let (mut raw, mut fixed) = (Chain::new(FS, show.ch, params, &[]), Chain::new(FS, show.ch, params, &[]));
         let mut rows = Vec::new();
         let (mut l, mut r, mut level) = (vec![0f32; slot], vec![0f32; slot], vec![0f32; slot]);
+        let (mut re, mut im) = (vec![0f64; TONE_N], vec![0f64; TONE_N]);
         let mut t = from;
         while t + slot as u64 <= to {
             voice.read(t, &mut l, &mut r)?;
             curve.fill(t as f64, &mut level);
             fold(show.ch, &mut l, &r);
             let r = if show.ch == 1 { &mut [][..] } else { &mut r[..] };
+            // 音色要量原本的聲音：下面那兩條會先切掉低頻
+            let tone = tone_of(&l, r, &mut re, &mut im);
             let (mut l2, mut r2) = (l.clone(), r.to_vec());
             fixed.process(&mut l2, &mut r2, &level);
             raw.process(&mut l, r, &[]);
             let power: f64 = l.iter().chain(r.iter()).map(|v| (*v as f64).powi(2)).sum::<f64>() / (l.len() + r.len()) as f64;
-            rows.push((10.0 * (power + 1e-12).log10(), fixed.take_readout().in_db as f64));
+            rows.push((10.0 * (power + 1e-12).log10(), fixed.take_readout().in_db as f64, tone));
             t += slot as u64;
         }
         // 開頭一格還沒暖身
@@ -462,7 +492,17 @@ pub fn listen(show: &Show) -> AppResult<Option<Heard>> {
     let mut all: Vec<f64> = rows.iter().flatten().map(|x| x.0).filter(|v| *v > -100.0).collect();
     let (Some(floor), Some(top)) = (pick(&mut all, 0.05), pick(&mut all, 0.9)) else { return Ok(None) };
     let gate = floor + (top - floor) * 0.6;
-    let talk = |r: &[(f64, f64)]| -> Vec<(f64, f64)> { r.iter().copied().filter(|x| x.0 > gate).collect() };
+    let talk = |r: &[(f64, f64, [f64; 5])]| -> Vec<(f64, f64)> { r.iter().filter(|x| x.0 > gate).map(|x| (x.0, x.1)).collect() };
+    // 五段的平均能量：說話的格子，和安靜的格子（底噪附近 3 dB 內）
+    let mean = |keep: &dyn Fn(f64) -> bool| -> [f64; 5] {
+        let (mut sum, mut n) = ([0f64; 5], 0usize);
+        for x in rows.iter().flatten().filter(|x| keep(x.0)) {
+            (0..5).for_each(|i| sum[i] += x.2[i]);
+            n += 1;
+        }
+        sum.map(|v| v / n.max(1) as f64)
+    };
+    let tone = tone_db(mean(&|db| db > gate), mean(&|db| db > -100.0 && db <= floor + 3.0));
     let mut voice: Vec<f64> = rows.iter().flat_map(|r| talk(r)).map(|x| x.0).collect();
     let mut peaks: Vec<f64> = rows.iter().flat_map(|r| talk(r)).map(|x| x.1).collect();
     // 每 6 秒取一個「這段多大聲」，看段跟段差多少；說話不到半秒的不算
@@ -472,7 +512,7 @@ pub fn listen(show: &Show) -> AppResult<Option<Heard>> {
     }).collect();
     let (Some(voice_db), Some(steady_db)) = (pick(&mut voice, 0.5), pick(&mut peaks, 0.5)) else { return Ok(None) };
     let spread_db = pick(&mut each, 0.9).unwrap_or(0.0) - pick(&mut each, 0.1).unwrap_or(0.0);
-    Ok(Some(Heard { floor_db: floor, voice_db, steady_db, spread_db }))
+    Ok(Some(Heard { floor_db: floor, voice_db, steady_db, spread_db, tone_db: tone }))
 }
 
 #[cfg(test)]
@@ -586,9 +626,45 @@ mod tests {
         let (desk, none) = (Desk::new("listen", 60), SoundPlan::default());
         let h = listen(&desk.show(2, &none)).unwrap().unwrap();
         assert!(h.floor_db < -48.0 && h.voice_db > -26.0 && h.steady_db > h.voice_db && h.spread_db > 5.0, "{h:?}");
+        // 測試的聲音是 143 Hz 加上小 8 dB 的 414 Hz：低的那段最多，中低少一截，再上去幾乎沒有
+        let t = h.tone_db;
+        assert!(t[0] - t[1] > 5.0 && t[0] - t[1] < 11.0 && t[1] - t[2] > 15.0 && t[1] - t[4] > 15.0, "{t:?}");
         // 逐段音量拉平之後，忽大忽小要變少
         let even = SoundPlan { params: vec![], level: vec![Point { ms: 0.0, db: 8.0 }, Point { ms: 19_990.0, db: 8.0 }, Point { ms: 20_010.0, db: 0.0 }, Point { ms: 39_990.0, db: 0.0 }, Point { ms: 40_010.0, db: 8.0 }] };
         assert!(listen(&desk.show(2, &even)).unwrap().unwrap().spread_db < 2.0);
+    }
+
+    #[test]
+    fn tone_lands_in_the_right_band_and_ignores_the_noise_floor() {
+        let (mut re, mut im) = (vec![0f64; TONE_N], vec![0f64; TONE_N]);
+        let sine = |hz: f32| -> Vec<f32> { (0..TONE_N).map(|i| (i as f32 / FS * hz * std::f32::consts::TAU).sin() * 0.3).collect() };
+        for (hz, band) in [(120.0, 0), (300.0, 1), (1000.0, 2), (3500.0, 3), (8000.0, 4)] {
+            let t = tone_of(&sine(hz), &[], &mut re, &mut im);
+            let top = (0..5).max_by(|a, b| t[*a].total_cmp(&t[*b])).unwrap();
+            assert_eq!(top, band, "{hz} Hz {t:?}");
+            assert!((0..5).filter(|i| *i != band).all(|i| t[i] < t[band] / 100.0), "{hz} Hz 漏到別段 {t:?}");
+        }
+        // 立體聲：兩邊合起來量
+        let (a, b) = (sine(300.0), sine(3500.0));
+        let both = tone_of(&a, &b, &mut re, &mut im);
+        assert!((10.0 * (both[1] / both[3]).log10()).abs() < 1.0, "{both:?}");
+        // 高音那段有一半是嘶聲：扣掉；整段都是嘶聲：最多扣到剩一成
+        let db = tone_db([8.0, 8.0, 8.0, 8.0, 8.0], [0.0, 0.0, 0.0, 4.0, 8.0]);
+        assert!((db[0] - db[3] - 3.01).abs() < 0.01 && (db[0] - db[4] - 10.0).abs() < 0.01, "{db:?}");
+    }
+
+    /// 拿真的錄音看「聽一遍」量到什麼（只讀）：AICUT_REAL=檔案 cargo test real_listen -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn real_listen() {
+        let path = PathBuf::from(std::env::var("AICUT_REAL").unwrap());
+        let total = Reader::open(&path).unwrap().unwrap().frames();
+        let files = HashMap::from([("a".to_string(), path)]);
+        let clips = vec![MixClip { path: "a".into(), src: 0, out: 0, len: total, gain_db: 0.0, fade_in: 0, fade_out: 0, linear_in: true, linear_out: true, points: vec![], bed: false }];
+        let none = SoundPlan::default();
+        let h = listen(&Show { clips: &clips, files: &files, ch: 2, total, sound: &none, noise: vec![], voice: None }).unwrap().unwrap();
+        println!("{h:?}");
+        println!("相對中段：{:?}", h.tone_db.map(|v| ((v - h.tone_db[2]) * 10.0).round() / 10.0));
     }
 
     /// 拿真的錄音量速度與抽樣誤差：AICUT_REAL=檔案 cargo test --release real_episode -- --ignored --nocapture

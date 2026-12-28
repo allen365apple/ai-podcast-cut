@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 05:45（台北時間）
+// 最後更新：2026-12-29 07:44（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：大小聲差距跟壓縮器算同一筆復原；回到不指定時壓縮器還原
+// 修改摘要：自動調整時記下聽到的音色
 // 聲音面板的動作：改設定、自動調整。每一次拖曳是一筆復原。
 import { api, errMessage } from "../api";
 import { withUndoToast } from "../commands/undoToast";
@@ -11,7 +11,7 @@ import { useSound } from "../store/sound";
 import { useSoundPanel } from "../store/soundPanel";
 import { toast } from "../ui";
 import { aimFor, jobOf, levelOf } from "./live";
-import { ownComp, START, suggest, withAim, withRange, type SoundSpec } from "./spec";
+import { ownComp, START, suggest, toneAdvice, toneOff, withAim, withRange, type SoundSpec } from "./spec";
 
 let grab = 0;
 /** 開始一次新的拖曳（或打字）：之後的修改算另一筆復原。 */
@@ -68,6 +68,12 @@ export async function autoSound(): Promise<void> {
     else {
       regrab();
       if (useProject.getState().activeMediaId !== id) return;
+      // 記下它聽到的音色：EQ 旁邊那一句從這裡來
+      const off = toneOff(heard);
+      useSound.setState((s) => {
+        const { [id]: _old, ...rest } = s.tones;
+        return { tones: off ? { ...rest, [id]: { ...toneAdvice(off), off } } : rest };
+      });
       // 有設大小聲差距的話留著：建議的壓縮器當成原本的樣子，再照差距算該多用力
       const apply = () =>
         tune("自動調整聲音", (s) => {
