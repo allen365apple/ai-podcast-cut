@@ -1,10 +1,10 @@
-// 最後更新：2026-12-28 22:12（台北時間）
+// 最後更新：2026-12-29 00:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：交代 AI 之後：合併的那一刀接回去、復原後名字跟著回來、沒改分段時只換名字
+// 修改摘要：換掉的大綱掛在這一筆復原上：從沒有章節開始分、再復原，章節清單也回到空的
 // 照 AI 分的章節，把時間軸切開、上色（一筆復原）。
 import { basisOf, sentenceBlocks, transcriptKey, type Outline } from "../analysis/outline";
 import { useEdits } from "../store/edits";
-import { freeOutlineOf, useOutline } from "../store/outline";
+import { freeOutlineOf, outlineSide, useOutline } from "../store/outline";
 import { useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { rejoinMainAt, sectionsOfParts, sectionsOfRevision, splitMainAt } from "../tracks/chapterize";
@@ -36,14 +36,17 @@ export function chapterize(mediaId: string, outline: Outline, { revise = false }
   );
   // 切開之後片段的編號變了，原本選的不能留著
   useTimeline.getState().clearSelection();
-  useEdits.getState().commit(mediaId, old.length ? "重新分章節" : "照章節切開上色", { sections, ...(timeline === before ? {} : { timeline }) }, false);
+  // 這一筆同時換掉大綱：復原時大綱也回到這之前（原本沒有章節的，清單回到空的）
+  const tied = outlineSide(mediaId);
+  useEdits.getState().commit(mediaId, old.length ? "重新分章節" : "照章節切開上色", { sections, ...(timeline === before ? {} : { timeline }) }, false, undefined, tied.side);
   const { basis: _old, ...plain } = outline;
   const store = useOutline.getState();
-  // 大綱不進 undo：被換掉的這份留著，按復原之後面板才找得回對應的名字
+  // 被換掉的這份另外留著：大綱中途又被重新分析過、沒跟著復原回去時，面板還找得回對應的名字（見 pickOutline）
   const replaced = store.byMedia[mediaId];
   if (replaced) store.keep(mediaId, replaced);
   if (!old.length || !freeOutlineOf(mediaId)) store.setFree(mediaId, plain);
   store.set(mediaId, { ...plain, basis: basisOf(sections, t) });
   store.setView(mediaId, "color");
+  tied.done();
   return sections.length;
 }

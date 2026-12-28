@@ -1,17 +1,20 @@
-// 最後更新：2026-12-28 22:12（台北時間）
+// 最後更新：2026-12-29 00:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：交代 AI 之後：合併的那一刀接回去、復原後名字跟著回來、沒改分段時只換名字
+// 修改摘要：照章節切開時換掉的大綱跟著那一筆復原走：從沒有章節開始分、再復原，清單也回到空的
 import { create } from "zustand";
 import { basisOf, transcriptKey, type Outline } from "../analysis/outline";
 import type { Transcript } from "../analysis/types";
 import type { Section } from "../tracks/sections";
-import { useEdits } from "./edits";
+import { useEdits, type Side } from "./edits";
 import { useProject } from "./project";
 import { useTranscript } from "./transcript";
 
 /**
  * 章節大綱。跟節目筆記一樣不進 undo：它是 AI 讀完整集寫出來的東西，不是編輯。
  * 存進專案檔，重開不用再等 AI 讀一次。
+ *
+ * 例外是「照章節切開上色」那一類修改：它同時換掉大綱和時間軸，所以換掉的大綱掛在那一筆復原紀錄上
+ * （見 outlineSide），復原時跟著回去 —— 原本沒有章節的，復原之後清單也是空的。
  *
  * 哪些章節刪掉了**不記在這裡**，由剪除範圍推出來 —— 記兩份的話，按復原之後兩邊就對不起來。
  */
@@ -102,4 +105,50 @@ export function freeOutlineOf(mediaId: string): Outline | null {
   const o = useOutline.getState().free[mediaId];
   const t = useTranscript.getState().byMedia[mediaId];
   return o && t && o.transcript === transcriptKey(t) ? o : null;
+}
+
+/** 存著的兩份（不管對不對得上現在的範圍）。 */
+export interface OutlinePair {
+  main: Outline | null;
+  free: Outline | null;
+}
+
+const pairOf = (mediaId: string): OutlinePair => {
+  const s = useOutline.getState();
+  return { main: s.byMedia[mediaId] ?? null, free: s.free[mediaId] ?? null };
+};
+
+/** 同一份，或同一種分法、中途只換過名字和小重點的。 */
+const sameSplit = (a: Outline | null, b: Outline | null): boolean => a === b || (!!a && !!b && !!a.basis && a.basis === b.basis && a.transcript === b.transcript);
+
+/**
+ * 把 `placed`（那一筆修改放進去的）換回 `back`。只換還是那一筆放的那一份：
+ * 之後使用者又請 AI 重新分析過的，是他另外花額度換來的，不跟著復原消失。
+ * 回實際換下來的那兩份，反方向再走一次時放回去的就是它（中途改過的名字不會掉）。
+ */
+function swapOutline(mediaId: string, placed: OutlinePair, back: OutlinePair): OutlinePair {
+  const store = useOutline.getState();
+  const now = pairOf(mediaId);
+  const seen = { ...placed };
+  if (sameSplit(now.main, placed.main)) {
+    seen.main = now.main;
+    if (now.main !== back.main) store.set(mediaId, back.main);
+  }
+  if (now.free === placed.free && now.free !== back.free) store.setFree(mediaId, back.free);
+  return seen;
+}
+
+/**
+ * 一筆修改會順手換掉大綱時用：先拿 `side` 交給 commit，大綱換好之後叫 `done()`。
+ * 復原那一筆，大綱回到 commit 之前；重做再換回來。
+ */
+export function outlineSide(mediaId: string): { side: Side; done: () => void } {
+  const rec = { before: pairOf(mediaId), after: pairOf(mediaId) };
+  return {
+    side: {
+      undo: () => void (rec.after = swapOutline(mediaId, rec.after, rec.before)),
+      redo: () => void (rec.before = swapOutline(mediaId, rec.before, rec.after)),
+    },
+    done: () => void (rec.after = pairOf(mediaId)),
+  };
 }

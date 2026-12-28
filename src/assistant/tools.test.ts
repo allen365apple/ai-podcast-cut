@@ -1,12 +1,13 @@
-// 最後更新：2026-12-28 22:58（台北時間）
+// 最後更新：2026-12-29 00:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：AI 工具的測試
+// 修改摘要：新增：從沒有章節開始分、再復原，章節清單回到空的；重做拿得回來
 import { beforeEach, describe, expect, it } from "vitest";
 import { normalizeOutline } from "../analysis/outline";
 import type { Transcript } from "../analysis/types";
 import { chapterize } from "../pipeline/chapterize";
+import { enrichAnalysis } from "../pipeline/persist";
 import { useEdits } from "../store/edits";
-import { useOutline } from "../store/outline";
+import { freeOutlineOf, outlineOf, useOutline } from "../store/outline";
 import { useProject } from "../store/project";
 import { useTranscript } from "../store/transcript";
 import { derivedOf, timelineOf } from "../tracks/current";
@@ -114,6 +115,71 @@ describe("AI 的剪輯工具", () => {
     expect(useEdits.getState().sections[M]).toHaveLength(3);
     expect(timelineOf(M).tracks[0].clips).toHaveLength(3);
     expect(names().map((l) => l.replace(/，.*：/, " "))).toEqual(["1. 第 0–2 句 「開場」", "2. 第 3–6 句 「寵物」", "3. 第 7–9 句 「報稅」"]);
+  });
+
+  it("從沒有章節開始分、再復原：章節清單也回到空的；重做連名字一起回來", () => {
+    const three = { chapters: [{ from: 0, title: "開場" }, { from: 3, title: "寵物" }, { from: 7, title: "報稅" }] };
+    run("set_chapters", three);
+    expect(names()).toHaveLength(3);
+    useEdits.getState().undo();
+    expect(useEdits.getState().sections[M] ?? []).toHaveLength(0);
+    expect(run("get_state").text).toContain("章節：還沒分。");
+    expect(outlineOf(M)).toBeNull();
+    expect(freeOutlineOf(M)).toBeNull();
+    // 這時候存檔，檔案裡也不會留著那份章節（不然重新整理又冒出來）
+    const saved = enrichAnalysis({})[M] as Record<string, unknown>;
+    expect(saved.outline).toBeUndefined();
+    expect(saved.outlineFree).toBeUndefined();
+    useEdits.getState().redo();
+    expect((enrichAnalysis({})[M] as Record<string, unknown>).outline).toBeTruthy();
+    expect(names().map((l) => l.replace(/，.*：/, " "))).toEqual(["1. 第 0–2 句 「開場」", "2. 第 3–6 句 「寵物」", "3. 第 7–9 句 「報稅」"]);
+    expect(freeOutlineOf(M)?.parts).toHaveLength(3);
+    // 再來一次也一樣：復原、重新分、再復原，最後還是空的
+    useEdits.getState().undo();
+    run("set_chapters", { chapters: [{ from: 0, title: "前半" }, { from: 5, title: "後半" }] });
+    expect(names()).toHaveLength(2);
+    run("undo_last");
+    expect(run("get_state").text).toContain("章節：還沒分。");
+    expect(outlineOf(M)).toBeNull();
+    expect(freeOutlineOf(M)).toBeNull();
+  });
+
+  it("復原 AI 分的章節之後自己塗顏色：AI 那份的名字不會冒回來", () => {
+    run("set_chapters", { chapters: [{ from: 0, title: "開場" }, { from: 3, title: "寵物" }] });
+    useEdits.getState().undo();
+    useEdits.getState().commit(M, "塗章節", { sections: [{ id: "s1", startMs: 0, endMs: 4000, color: 1, title: "" }] });
+    expect(outlineOf(M)).toBeNull();
+    expect(run("get_state").text).not.toContain("開場");
+  });
+
+  it("已經有分析好的章節時請 AI 重分、再復原：回到原本那一份", () => {
+    useOutline.getState().set(M, normalizeOutline({ parts: [0, 5].map((from, i) => ({ title: `原本${i + 1}`, summary: "", from, points: [] })) }, tr())!);
+    run("set_chapters", { chapters: [{ from: 0, title: "開場" }, { from: 3, title: "寵物" }, { from: 7, title: "報稅" }] });
+    useEdits.getState().undo();
+    expect(names().map((l) => l.replace(/^.*「(.*)」$/, "$1"))).toEqual(["原本1", "原本2"]);
+    expect(useOutline.getState().free[M]).toBeUndefined();
+  });
+
+  it("復原之後又另外重新分析過：重做不會把新分析的那份蓋掉", () => {
+    run("set_chapters", { chapters: [{ from: 0, title: "開場" }, { from: 3, title: "寵物" }] });
+    useEdits.getState().undo();
+    const fresh = normalizeOutline({ parts: [0, 6].map((from, i) => ({ title: `新的${i + 1}`, summary: "", from, points: [] })) }, tr())!;
+    useOutline.getState().set(M, fresh);
+    useEdits.getState().redo();
+    expect(useOutline.getState().byMedia[M]).toBe(fresh);
+  });
+
+  it("名字和小重點一起改：復原那一筆，小重點也回去", () => {
+    chapters([0, 3, 7]);
+    const was = outlineOf(M)?.parts[1].points.map((x) => x.title);
+    run("set_chapters", { chapters: [{ from: 0, title: "第1段" }, { from: 3, title: "貓狗", points: [{ from: 4, title: "還有" }] }, { from: 7, title: "第3段" }] });
+    const points = () => outlineOf(M)?.parts[1].points.map((x) => x.title);
+    expect(points()).toContain("還有");
+    useEdits.getState().undo();
+    expect(points()).toEqual(was);
+    expect(points()).not.toContain("還有");
+    useEdits.getState().redo();
+    expect(points()).toContain("還有");
   });
 
   it("合併：拿掉中間的 from，沒改到的段落顏色不變，合起來是一個片段", () => {

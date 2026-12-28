@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 22:58（台北時間）
+// 最後更新：2026-12-29 00:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：放標記可以帶名字
+// 修改摘要：一筆修改可以帶著「順手換掉的東西」，復原、重做時跟著換回去（章節大綱用）
 // 每個錄音的剪輯：軌道與片段、範圍效果（降噪…）、標記。每次修改是一筆可復原的動作。
 import { create } from "zustand";
 import type { AudioEffect } from "../analysis/effects";
@@ -25,6 +25,15 @@ interface Snapshot {
   stems: Stems | null;
 }
 
+/**
+ * 一筆修改順手換掉、但不在 Snapshot 裡的東西（章節大綱）：復原、重做這一筆時跟著換回去。
+ * 寫在那一筆紀錄上，紀錄被丟掉（超過上限、之後又做了別的事不能重做）它也跟著沒了。
+ */
+export interface Side {
+  undo: () => void;
+  redo: () => void;
+}
+
 interface Patch {
   label: string;
   mediaId: string;
@@ -34,6 +43,7 @@ interface Patch {
   follow: boolean;
   /** 同一次拖曳裡的修改共用一個名字，合成一筆復原。 */
   merge?: string;
+  side?: Side;
 }
 
 const MAX_HISTORY = 200;
@@ -50,7 +60,7 @@ interface EditsStore {
   /** 最近一次修改的 follow，播放引擎看這個決定播放線放哪。 */
   follow: boolean;
   /** 換掉其中幾份（一筆復原）。內容都沒變就不記，回 false。 */
-  commit: (mediaId: string, label: string, next: Partial<Snapshot>, follow?: boolean, merge?: string) => boolean;
+  commit: (mediaId: string, label: string, next: Partial<Snapshot>, follow?: boolean, merge?: string, side?: Side) => boolean;
   addMarker: (mediaId: string, ms: number, title?: string) => string;
   updateMarker: (mediaId: string, id: string, patch: Partial<Omit<Marker, "id">>) => void;
   removeMarker: (mediaId: string, id: string) => void;
@@ -91,14 +101,15 @@ export const useEdits = create<EditsStore>((set, get) => {
       sections: s.sections[id] === x.sections ? s.sections : { ...s.sections, [id]: x.sections },
     };
   };
-  const commit: EditsStore["commit"] = (mediaId, label, next, follow = true, merge) => {
+  const commit: EditsStore["commit"] = (mediaId, label, next, follow = true, merge, side) => {
     const before = snapshot(mediaId);
     const after = { ...before, ...next };
     if ((Object.keys(after) as (keyof Snapshot)[]).every((k) => after[k] === before[k])) return false;
     const { past } = get();
     const last = past[past.length - 1];
     const same = !!merge && last?.merge === merge && last.mediaId === mediaId;
-    const patch: Patch = { label, mediaId, before: same ? last.before : before, after, follow, ...(merge ? { merge } : {}) };
+    const tied = side ?? (same ? last.side : undefined);
+    const patch: Patch = { label, mediaId, before: same ? last.before : before, after, follow, ...(merge ? { merge } : {}), ...(tied ? { side: tied } : {}) };
     set((s) => ({ ...put(s, mediaId, after), follow, past: [...(same ? past.slice(0, -1) : past.slice(-(MAX_HISTORY - 1))), patch], future: [] }));
     useProject.getState().markDirty();
     return true;
@@ -109,6 +120,7 @@ export const useEdits = create<EditsStore>((set, get) => {
     if (!p) return;
     const to = from === "past" ? "future" : "past";
     set((s) => ({ ...put(s, p.mediaId, from === "past" ? p.before : p.after), follow: p.follow, [from]: s[from].slice(0, -1), [to]: [...s[to], p] }));
+    p.side?.[from === "past" ? "undo" : "redo"]();
     useProject.getState().markDirty();
   };
 

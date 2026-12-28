@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 22:58（台北時間）
+// 最後更新：2026-12-29 00:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：AI 對話能用的工具（看狀態、讀逐字稿、找字、剪／還原、改章節、放標記）
+// 修改摘要：改章節時換掉的大綱跟著那一筆復原走
 // AI 對話窗格裡，AI 能用的剪輯工具：看現在的狀態、讀逐字稿、找字、剪掉／放回幾句、改章節、下標記、跳過去聽。
 // 句子一律用編號（從 0 開始，跟「分析章節」給 AI 看的編號同一套）；時間一律是成品時間（時間軸上看到的）。
 // 每個會改東西的工具都是一筆復原。兩條路共用：Claude 走內建的工具橋接，ChatGPT／Gemini 由對話那邊直接呼叫。
@@ -13,7 +13,7 @@ import { t as tr } from "../i18n";
 import { chapterize } from "../pipeline/chapterize";
 import { shownChapters } from "../store/chapters";
 import { useEdits } from "../store/edits";
-import { freeOutlineOf, outlineOf, useOutline } from "../store/outline";
+import { freeOutlineOf, outlineOf, outlineSide, useOutline } from "../store/outline";
 import { useProject } from "../store/project";
 import { useTranscript } from "../store/transcript";
 import { formatDuration } from "../time";
@@ -375,11 +375,14 @@ function setChapters(mediaId: string, args: Record<string, unknown>): ToolOut {
     // 分段沒變：只換名字，不動時間軸
     const titles = new Map(old.flatMap((p, i) => (p.title !== outline.parts[i].title ? [[p.section!.id, outline.parts[i].title] as const] : [])));
     if (!titles.size && !list.some((c) => c.points)) throw new ToolError("沒有變化：章節跟現在的一樣。");
-    if (titles.size) useEdits.getState().commit(mediaId, "改章節名字", { sections: sections.map((s) => (titles.has(s.id) ? { ...s, title: titles.get(s.id)! } : s)) });
+    // 名字和小重點一起改的時候，小重點跟著改名字那一筆復原
+    const tied = outlineSide(mediaId);
+    if (titles.size) useEdits.getState().commit(mediaId, "改章節名字", { sections: sections.map((s) => (titles.has(s.id) ? { ...s, title: titles.get(s.id)! } : s)) }, true, undefined, tied.side);
     if (list.some((c) => c.points)) {
       const stored = outlineOf(mediaId);
       useOutline.getState().set(mediaId, { ...outline, ...(stored?.basis ? { basis: stored.basis } : {}) });
     }
+    tied.done();
     return { edit: titles.size > 0, label: tr("改了 {n} 段的章節名字", { n: titles.size }), text: `分段沒變，改了 ${titles.size} 段的名字。\n${chapterLines(mediaId, t, derivedOf(mediaId))}` };
   }
   const n = chapterize(mediaId, outline, { revise: sections.length > 0 });

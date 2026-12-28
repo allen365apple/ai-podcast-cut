@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 19:57（台北時間）
+// 最後更新：2026-12-29 00:05（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：測試：連續改同一個效果，復原只算一筆
+// 修改摘要：測試：一筆修改帶著的東西，復原、重做時跟著換
 import { beforeEach, describe, expect, it } from "vitest";
 import { newTimeline } from "../tracks/model";
 import { addTrack } from "../tracks/ops";
@@ -49,6 +49,22 @@ describe("剪輯的復原", () => {
     s().addMarker(M, 5);
     s().commit(M, "音量", { timeline: C }, false, "vol1");
     expect(s().past).toHaveLength(3);
+  });
+
+  it("一筆修改帶著順手換掉的東西：復原、重做那一筆時各叫一次，別筆不叫", () => {
+    const log: string[] = [];
+    s().commit(M, "x", { timeline: A }, true, undefined, { undo: () => log.push("undo"), redo: () => log.push("redo") });
+    s().commit(M, "y", { timeline: B });
+    s().undo();
+    expect(log).toEqual([]);
+    s().undo();
+    s().redo();
+    s().redo();
+    expect(log).toEqual(["undo", "redo"]);
+    // 沒有變化、沒記成一筆的，帶著的東西也不留
+    expect(s().commit(M, "y", { timeline: B }, true, undefined, { undo: () => log.push("no"), redo: () => log.push("no") })).toBe(false);
+    s().undo();
+    expect(log).toEqual(["undo", "redo"]);
   });
 
   it("只改標記：時間軸與效果還是同一個物件", () => {
