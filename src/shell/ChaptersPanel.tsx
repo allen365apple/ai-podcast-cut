@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 21:14（台北時間）
+// 最後更新：2026-12-28 21:17（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：分析前先確認 AI；AI 自己分的可以一鍵切開上色
+// 修改摘要：章節與聲音／效果改用同一套可拖曳停靠的外框
 import { Fragment, useEffect, useMemo, useRef } from "react";
 import { ArchiveRestore, Bot, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ListOrdered, MessagesSquare, Paintbrush, Play, RefreshCw, Trash2, WandSparkles } from "lucide-react";
 import { coverage, type Cut, type CutRange } from "../analysis/cuts";
@@ -20,6 +20,7 @@ import { usePlayback } from "../store/playback";
 import { selectActiveMedia, useProject } from "../store/project";
 import { aiState, agentBackend, useSettings } from "../store/settings";
 import { useTimeline } from "../store/timeline";
+import type { Dock } from "../store/dock";
 import { useUi } from "../store/ui";
 import { formatDuration } from "../time";
 import { cutRanges, restoreRange, revertJoin } from "../timeline/actions";
@@ -29,6 +30,7 @@ import { toOut, type Derived } from "../tracks/derive";
 import { heardIn } from "../tracks/sections";
 import { Button, EmptyState, IconButton, Segmented, Spinner } from "../ui/index";
 import Icon from "../ui/Icon";
+import { DockFrame, DockHeader } from "./DockPanel";
 import { toast } from "../ui";
 
 /** 剪掉九成以上就當作整塊不要了（頭尾可能留了一點呼吸）。 */
@@ -38,8 +40,13 @@ const NO_JOINS: ReadonlyMap<string, Cut> = new Map();
 
 type Block = Pick<OutlinePoint, "from" | "to">;
 
-/** 右側：AI 分好的章節。點一下跳過去聽，垃圾桶整塊剪掉。 */
-export default function ChaptersPanel({ width }: { width: number }) {
+const SIZING = { storageKey: "aicut:chaptersW", initial: 340, min: 240, max: () => window.innerWidth * 0.45 };
+/** 浮著的時候這麼高（放不下就到視窗底）。 */
+const FLOAT_H = 560;
+const close = () => useUi.getState().setRailOpen(false);
+
+/** AI 分好的章節。點一下跳過去聽，垃圾桶整塊剪掉。預設在逐字稿右邊，可以拖到最右邊變成直的一整條，或浮著。 */
+export default function ChaptersPanel({ at }: { at: Dock }) {
   const t = useT();
   const media = useProject(selectActiveMedia);
   const mediaId = media?.id ?? null;
@@ -55,7 +62,13 @@ export default function ChaptersPanel({ width }: { width: number }) {
   // 預設全部收著：一集十幾段全展開太長，先看大段再點開要看的
   const opened = useChapterFold((s) => openChapters(s, mediaId));
 
-  if (!mediaId || !transcript) return <div className="shrink-0 border-l border-fg/10 bg-panel" style={{ width }} />;
+  const frame = { id: "chapters", at, sizing: SIZING, label: t("章節"), testid: "chapters", tall: FLOAT_H } as const;
+  if (!mediaId || !transcript)
+    return (
+      <DockFrame {...frame}>
+        <DockHeader id="chapters" title={t("章節")} onClose={close} />
+      </DockFrame>
+    );
 
   // 看哪一種就重分哪一種，另一種留著。每次都先讓他確認用哪個 AI，按了開始才跑
   const run = () => useDialogs.getState().open("aiPick", { free: view === "free" });
@@ -63,9 +76,8 @@ export default function ChaptersPanel({ width }: { width: number }) {
   const anyOpen = foldable.some((id) => opened.has(id));
 
   return (
-    <aside data-testid="chapters" className="flex min-h-0 shrink-0 flex-col border-l border-fg/10 bg-panel" style={{ width }}>
-      <div className="flex h-9 shrink-0 items-center gap-1 border-b border-fg/8 pl-3 pr-1.5">
-        <span className="flex-1 text-[13px] font-medium text-fg/80">{t("章節")}</span>
+    <DockFrame {...frame}>
+      <DockHeader id="chapters" title={t("章節")} onClose={close}>
         {foldable.length > 0 && (
           <IconButton
             icon={anyOpen ? ChevronsDownUp : ChevronsUpDown}
@@ -88,7 +100,7 @@ export default function ChaptersPanel({ width }: { width: number }) {
           />
         )}
         {busy ? <Spinner size={14} className="mx-1.5 text-accent" /> : outline && !stale && <IconButton icon={RefreshCw} label={t("重新分析章節")} iconSize={14} onClick={run} />}
-      </div>
+      </DockHeader>
       {sections.length > 0 && (
         <div className="shrink-0 border-b border-fg/8 px-3 py-1.5" data-testid="chapters-view">
           <Segmented
@@ -142,7 +154,7 @@ export default function ChaptersPanel({ width }: { width: number }) {
           }
         />
       )}
-    </aside>
+    </DockFrame>
   );
 }
 

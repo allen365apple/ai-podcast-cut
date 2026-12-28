@@ -1,7 +1,8 @@
-// 最後更新：2026-12-28 17:44（台北時間）
+// 最後更新：2026-12-28 21:17（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：左上角加節目標誌與名稱；效果與修復從選單搬到右上角的效果面板
-// 右邊的面板（聲音、效果）開著沒、開哪一頁、停在哪裡。這是個人習慣，存在 localStorage，不進專案檔。
+// 修改摘要：章節與聲音／效果改用同一套可拖曳停靠的外框
+// 聲音／效果面板開著沒、開哪一頁。這是個人習慣，存在 localStorage，不進專案檔。
+// 停在哪裡改由 store/dock.ts 記；這裡的 dock、x、y 只剩讀舊版存檔時用。
 import { create } from "zustand";
 
 export type Dock = "right" | "left" | "float";
@@ -30,15 +31,12 @@ export function readPlace(raw: string | null): Place {
   return { open: v.open === true, tab: v.tab === "effect" ? "effect" : "sound", dock: v.dock === "left" || v.dock === "float" ? v.dock : "right", x: num(v.x), y: num(v.y) };
 }
 
-interface SoundPanelStore extends Place {
-  /** 拖到邊上、放開就會停在那裡。 */
-  drop: "left" | "right" | null;
+interface SoundPanelStore {
+  open: boolean;
+  tab: PanelTab;
   /** 同一頁再按一次是關掉；按另一頁是換過去。 */
   toggle: (tab?: PanelTab) => void;
   show: (tab?: PanelTab) => void;
-  place: (p: Partial<Pick<Place, "dock" | "x" | "y">> & { drop?: "left" | "right" | null }) => void;
-  /** 記住現在的位置。 */
-  keep: () => void;
 }
 
 const stored = () => {
@@ -51,9 +49,10 @@ const stored = () => {
 
 export const useSoundPanel = create<SoundPanelStore>((set, get) => {
   const keep = () => {
-    const { open, tab, dock, x, y } = get();
+    const { open, tab } = get();
     try {
-      localStorage.setItem(KEY, JSON.stringify({ open, tab, dock, x, y }));
+      // 舊版記的位置留著不動：還沒升級過的資料要靠它搬到新的地方
+      localStorage.setItem(KEY, JSON.stringify({ ...readPlace(stored()), open, tab }));
     } catch {
       /* 存不了就算了 */
     }
@@ -62,12 +61,11 @@ export const useSoundPanel = create<SoundPanelStore>((set, get) => {
     set({ open: v, tab });
     keep();
   };
+  const init = readPlace(stored());
   return {
-    ...readPlace(stored()),
-    drop: null,
+    open: init.open,
+    tab: init.tab,
     toggle: (tab = get().tab) => open(!(get().open && get().tab === tab), tab),
     show: (tab = get().tab) => open(true, tab),
-    place: (p) => set(p),
-    keep,
   };
 });
