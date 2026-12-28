@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 12:58（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：切在切口上時說「已經切開了」
+// 最後更新：2026-12-28 19:09（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：開檔認得錄音機的多聲道檔；可以幫開著的錄音加上分軌；開著獨聽按輸出會提醒
 import { api, errMessage } from "../api";
 import { MEDIA_EXTENSIONS } from "../brand";
 import { t } from "../i18n";
@@ -14,12 +14,14 @@ import { openDialog, type SettingsFocus } from "../store/dialogs";
 import { usePlayback } from "../store/playback";
 import { selectActiveMedia, useProject } from "../store/project";
 import { useSettings } from "../store/settings";
+import { useSolo } from "../store/solo";
 import { outlineOf } from "../store/outline";
 import { activeModel, useSpeech } from "../store/speech";
 import { activeRange, useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { onSeam, restoreSelected, splitAtPlayhead, trimToPlayhead } from "../timeline/actions";
-import { pickOpenFile, pickSaveFile, toast, uiConfirm } from "../ui";
+import { attachStems, byName, MULTI, openMulti, outPaths } from "../stems/import";
+import { pickOpenFile, pickOpenFiles, pickSaveFile, toast, uiConfirm } from "../ui";
 import { isWeb } from "../web/env";
 import { earlierProject, isDraftPath } from "../web/session";
 import { switchWindow } from "../web/window";
@@ -43,26 +45,77 @@ export function isAudioPath(p: string): boolean {
 
 export async function openMedia(path?: string): Promise<void> {
   try {
-    const p = path ?? (await pickOpenFile([{ name: t("音訊 / 影片"), extensions: MEDIA_EXTENSIONS }]));
-    if (!p) return;
+    const picked = path ? [path] : await pickOpenFiles([{ name: t("音訊 / 影片"), extensions: MEDIA_EXTENSIONS }]);
+    if (!picked.length) return;
+    if (picked.length > 1) return await openSeveral(picked);
+    const p = picked[0];
     if (p.endsWith(".aicut.json")) {
       await loadProject(p);
       rememberRecent(p);
       return;
     }
-    // 瀏覽器版會自動暫存：同一個音檔剪過就接著剪，不要從頭來
-    if (isWeb() && !useProject.getState().media.length) {
-      const earlier = await earlierProject(p);
-      if (earlier) {
-        await loadProject(earlier);
-        rememberRecent(p);
-        return;
-      }
+    if (await isMulti(p)) {
+      // 拆好的混音才是主錄音：之前拆過、剪過，就接著剪
+      if (await resume(outPaths([p]).mix)) return;
+      if (await openStems([p])) return;
     }
+    if (await resume(p)) return rememberRecent(p);
     await useProject.getState().openMedia(p);
     rememberRecent(p);
   } catch (e) {
     toast.error(errMessage(e));
+  }
+}
+
+/** 瀏覽器版會自動暫存：同一個音檔剪過就接著剪，不要從頭來。 */
+async function resume(p: string): Promise<boolean> {
+  if (!isWeb() || useProject.getState().media.length) return false;
+  const earlier = await earlierProject(p).catch(() => null);
+  if (!earlier) return false;
+  await loadProject(earlier);
+  return true;
+}
+
+/** 錄音機的多聲道檔（混音之外還有每支麥克風）。 */
+async function isMulti(p: string): Promise<boolean> {
+  return ((await api.mediaProbe(p)).audio?.channels ?? 0) >= MULTI;
+}
+
+/** 當成分軌錄音開。開不了（後端還是舊的、不是 WAV）回 false，照一般的音檔開。 */
+async function openStems(paths: string[]): Promise<boolean> {
+  try {
+    const id = await openMulti(paths);
+    if (id) rememberRecent(useProject.getState().media.find((m) => m.id === id)?.path ?? paths[0]);
+    return true;
+  } catch (e) {
+    const why = errMessage(e);
+    // 舊版後端沒有這個指令：不吵，照舊開
+    if (!/not found|stems_/i.test(why)) toast.error(why);
+    return false;
+  }
+}
+
+/** 一次選了好幾個：都是同一台錄音機的多聲道檔就接成一份，不然一個一個開。 */
+async function openSeveral(paths: string[]): Promise<void> {
+  const multi = await Promise.all(paths.map((p) => (p.endsWith(".aicut.json") ? false : isMulti(p))));
+  if (multi.every(Boolean)) {
+    const list = byName(paths);
+    if (await resume(outPaths(list).mix)) return;
+    if (!(await uiConfirm(t("這 {n} 個檔會照檔名接成一份錄音。", { n: list.length }), { title: t("分軌錄音"), confirmText: t("接起來") }))) return;
+    if (await openStems(list)) return;
+  }
+  for (const p of paths) await openMedia(p);
+}
+
+/** 幫現在這份主錄音加上分軌（每支麥克風各一條）。 */
+export async function addStems(): Promise<void> {
+  const id = useProject.getState().activeMediaId;
+  if (!id) return;
+  try {
+    await attachStems(id);
+  } catch (e) {
+    const why = errMessage(e);
+    toast.error(/not found|stems_/i.test(why) ? t("這個功能要先換上新版的程式") : why);
   }
 }
 
@@ -167,6 +220,9 @@ export async function importTranscript(): Promise<void> {
 
 /** range：只輸出剪完之後的這一段。 */
 export function openRender(range?: { startMs: number; endMs: number } | null): void {
+  // 獨聽只是用來聽的；輸出看的是靜音。開著獨聽按輸出的人多半以為會照現在聽到的出
+  const id = useProject.getState().activeMediaId;
+  if (id && useSolo.getState().ids[id]?.length) toast.info(t("獨聽（S）不影響輸出：輸出照的是靜音（M）的設定"));
   openDialog("render", { range: range ?? null });
 }
 

@@ -1,15 +1,20 @@
-// 最後更新：2026-12-28 14:54（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補上軌道選單的整條選取、收掉空白、刪除空的音軌，? 開快捷鍵說明
-import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { ArrowDown, ArrowUp, Captions, Ellipsis, FoldHorizontal, Lock, LockOpen, Palette, Pencil, Plus, SquareDashed, Trash2, TrendingDown, Volume2, VolumeX, type LucideIcon } from "lucide-react";
+// 最後更新：2026-12-28 19:09（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：主錄音的每條分軌各有名字、獨聽、靜音、音量
+import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { ArrowDown, ArrowUp, AudioLines, Captions, Ellipsis, Eraser, FoldHorizontal, Headphones, Lock, LockOpen, Palette, Pencil, Plus, SquareDashed, Trash2, TrendingDown, TriangleAlert, Volume2, VolumeX, type LucideIcon } from "lucide-react";
+import { addStems } from "../commands/appActions";
 import { useT } from "../i18n";
+import { useEdits } from "../store/edits";
+import { useSolo } from "../store/solo";
 import { useTimeline } from "../store/timeline";
+import { dropEmptyLanes, listenTo, removeLanes, setLane } from "../stems/actions";
+import { audible, GAIN as LANE_GAIN, lanesOf, MIX, type Lane } from "../stems/model";
 import type { Timeline, Track } from "../tracks/model";
 import { trackName } from "../tracks/names";
 import { emptyTracks, hasGaps } from "../tracks/ops";
 import { uiConfirm } from "../ui";
-import { Icon, IconButton, Slider } from "../ui/index";
+import { Button, Icon, IconButton, Slider } from "../ui/index";
 import * as T from "./actions";
 import { follow } from "./follow";
 import { CAPTION_H, DIVIDER_PX, rowAt, RULER_H, STRIP_H, type Row } from "./geometry";
@@ -20,12 +25,19 @@ const TWO_LINES = 52;
 const GAIN = { min: -30, max: 12 };
 
 /** 時間軸左邊：每條軌的名字、靜音、閃避、鎖定與音量。拖名字換順序，拉分隔線改高度。 */
-export default function TrackHeaders({ tl, rows, height, top, onDivider, onDividerReset }: { tl: Timeline; rows: readonly Row[]; height: number; top: number; onDivider: (e: ReactPointerEvent, i: number) => void; onDividerReset: (i: number) => void }) {
+export default function TrackHeaders({ mediaId, tl, rows, height, top, onDivider, onDividerReset }: { mediaId: string; tl: Timeline; rows: readonly Row[]; height: number; top: number; onDivider: (e: ReactPointerEvent, i: number) => void; onDividerReset: (i: number) => void }) {
   const t = useT();
   const viewTop = useTimeline((s) => s.viewTop);
   const box = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
+  const stems = useEdits((s) => s.stems[mediaId]);
+  const solo = useSolo((s) => s.ids[mediaId]);
+  /** 主錄音的分軌：混音加每支麥克風。 */
+  const lanes = useMemo(() => lanesOf(mediaId, stems), [mediaId, stems]);
+  const heard = useMemo(() => new Set(audible(lanes, solo).map((l) => l.id)), [lanes, solo]);
+  const [laneMenu, setLaneMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [laneRenaming, setLaneRenaming] = useState<string | null>(null);
   /** 正在拖的軌道會放到第幾條。 */
   const [move, setMove] = useState<{ id: string; to: number } | null>(null);
 
@@ -60,6 +72,7 @@ export default function TrackHeaders({ tl, rows, height, top, onDivider, onDivid
       { label: t("重新命名"), icon: Pencil, onClick: () => setRenaming(id) },
       { label: t("選取整條軌"), icon: SquareDashed, disabled: !x.clips.length, onClick: () => T.selectTrack(id) },
       ...(i ? [] : [{ label: t("收掉空白"), icon: FoldHorizontal, disabled: !hasGaps(x), onClick: T.closeAllGaps } as MenuItem]),
+      ...(i ? [] : mainItems(x)),
       { separator: true },
       ...(i ? [{ label: t("上面加一條軌"), icon: Plus, onClick: () => T.addTrack({ id, where: "above" }) } as MenuItem] : []),
       { label: t("下面加一條軌"), icon: Plus, onClick: () => T.addTrack({ id, where: "below" }) },
@@ -76,11 +89,61 @@ export default function TrackHeaders({ tl, rows, height, top, onDivider, onDivid
     ];
   };
 
+  const empties = lanes.filter((l) => !l.mediaId).length;
+  const mics = lanes.filter((l) => l.id !== MIX && l.mediaId);
+  /** 主軌才有的：分軌。有分軌時靜音、鎖定的按鈕讓位給每一條，改放這裡。 */
+  const mainItems = (x: Track): MenuItem[] => [
+    { separator: true },
+    { label: t("加入分軌錄音…"), icon: AudioLines, onClick: () => void addStems() },
+    ...(lanes.length
+      ? ([
+          ...(mics.length
+            ? [
+                { label: t("只聽混音"), icon: Headphones, disabled: heard.has(MIX) && !mics.some((l) => heard.has(l.id)), onClick: () => listenTo(mediaId, "mix") },
+                { label: t("改聽各支麥克風"), icon: Headphones, disabled: !heard.has(MIX) && mics.every((l) => heard.has(l.id)), onClick: () => listenTo(mediaId, "mics") },
+              ]
+            : []),
+          { label: t("拿掉空的聲道（{n}）", { n: empties }), icon: Eraser, disabled: !empties, onClick: () => dropEmptyLanes(mediaId) },
+          { separator: true },
+          { label: x.muted ? t("取消靜音") : t("靜音"), icon: x.muted ? Volume2 : VolumeX, onClick: () => T.setTrack(x.id, { muted: !x.muted }, "靜音音軌") },
+          { label: x.locked ? t("解除鎖定") : t("鎖定"), icon: x.locked ? LockOpen : Lock, onClick: () => T.setTrack(x.id, { locked: !x.locked }, "鎖定音軌") },
+        ] as MenuItem[])
+      : []),
+  ];
+  const laneItems = (id: string): MenuItem[] => {
+    const l = lanes.find((x) => x.id === id);
+    if (!l) return [];
+    return [
+      { label: t("重新命名"), icon: Pencil, onClick: () => setLaneRenaming(id) },
+      ...(id === MIX ? [] : [{ label: t("拿掉這一條"), icon: Trash2, danger: true, onClick: () => removeLanes(mediaId, [id], "拿掉分軌") } as MenuItem]),
+      { separator: true },
+      { label: t("拿掉空的聲道（{n}）", { n: empties }), icon: Eraser, disabled: !empties, onClick: () => dropEmptyLanes(mediaId) },
+      { label: t("加入分軌錄音…"), icon: AudioLines, onClick: () => void addStems() },
+    ];
+  };
+
   const line = move && rows[move.to];
   return (
     <div ref={box} className="relative w-[152px] shrink-0 select-none overflow-hidden border-r border-fg/10" style={{ height }} data-testid="track-headers">
       <div className="absolute inset-x-0" style={{ top: top - viewTop }}>
-        {tl.tracks.map((x, i) => (
+        {tl.tracks.map((x, i) =>
+          i === 0 && lanes.length ? (
+            <LaneHeads
+              key={x.id}
+              track={x}
+              row={rows[0]}
+              mediaId={mediaId}
+              lanes={lanes}
+              heard={heard}
+              solo={solo}
+              renaming={laneRenaming}
+              onRenaming={setLaneRenaming}
+              onLaneMenu={(id, px, py) => setLaneMenu({ id, x: px, y: py })}
+              onMenu={(px, py) => setMenu({ id: x.id, x: px, y: py })}
+              onDivider={tl.tracks.length > 1 ? (e) => onDivider(e, 0) : undefined}
+              onDividerReset={() => onDividerReset(0)}
+            />
+          ) : (
           <Head
             key={x.id}
             track={x}
@@ -99,7 +162,8 @@ export default function TrackHeaders({ tl, rows, height, top, onDivider, onDivid
             onDivider={i < tl.tracks.length - 1 ? (e) => onDivider(e, i) : undefined}
             onDividerReset={() => onDividerReset(i)}
           />
-        ))}
+          ),
+        )}
         {line && <div className="pointer-events-none absolute inset-x-0 z-10 h-0.5 bg-accent" style={{ top: (move.to > tl.tracks.findIndex((x) => x.id === move.id) ? line.top + line.h : line.top) - 1 }} />}
       </div>
       <div className="absolute inset-x-0 top-0 bg-well" style={{ height: top }}>
@@ -113,6 +177,7 @@ export default function TrackHeaders({ tl, rows, height, top, onDivider, onDivid
         )}
       </div>
       {menu && <WaveContextMenu x={menu.x} y={menu.y} items={items(menu.id)} onClose={() => setMenu(null)} />}
+      {laneMenu && <WaveContextMenu x={laneMenu.x} y={laneMenu.y} items={laneItems(laneMenu.id)} onClose={() => setLaneMenu(null)} />}
     </div>
   );
 }
@@ -213,6 +278,151 @@ function Head({
           </span>
         </div>
       )}
+      {onDivider && <div title={`${t("拉動改變高度")}\n${t("按兩下還原")}`} onPointerDown={onDivider} onDoubleClick={onDividerReset} data-divider={x.id} className="absolute inset-x-0 z-[1] cursor-row-resize hover:bg-accent/50 active:bg-accent" style={{ bottom: -DIVIDER_PX, height: DIVIDER_PX * 2 }} />}
+    </div>
+  );
+}
+
+/** 分軌預設叫什麼：混音，或第幾支麥克風。 */
+function laneLabel(t: ReturnType<typeof useT>, lanes: readonly Lane[], l: Lane): string {
+  if (l.name) return l.name;
+  if (l.id === MIX) return t("混音");
+  return t("麥克風 {n}", { n: lanes.filter((x) => x.id !== MIX).indexOf(l) + 1 });
+}
+
+/** 主錄音有分軌時的左邊：一條一行，名字、獨聽、靜音、音量。跟右邊的波形一條對一條。 */
+function LaneHeads({
+  track: x,
+  row,
+  mediaId,
+  lanes,
+  heard,
+  solo = [],
+  renaming,
+  onRenaming,
+  onLaneMenu,
+  onMenu,
+  onDivider,
+  onDividerReset,
+}: {
+  track: Track;
+  row: Row | undefined;
+  mediaId: string;
+  lanes: readonly Lane[];
+  /** 現在聽得到的是哪幾條。 */
+  heard: ReadonlySet<string>;
+  solo?: readonly string[];
+  renaming: string | null;
+  onRenaming: (id: string | null) => void;
+  onLaneMenu: (id: string, x: number, y: number) => void;
+  onMenu: (x: number, y: number) => void;
+  onDivider?: (e: ReactPointerEvent) => void;
+  onDividerReset: () => void;
+}) {
+  const t = useT();
+  const pull = useRef(0);
+  if (!row) return null;
+  // 混音和麥克風一起開：同一個人的聲音會疊兩次
+  const doubled = heard.has(MIX) && lanes.some((l) => l.id !== MIX && heard.has(l.id));
+  const letter = "!h-5 !w-5 !px-0 !text-[10px] !font-semibold shrink-0";
+  return (
+    <div
+      className={`absolute inset-x-0 flex flex-col border-b border-fg/10 pb-0.5 pl-1.5 pr-1 pt-px ${x.muted ? "opacity-60" : ""}`}
+      style={{ top: row.top, height: row.h }}
+      data-track={x.id}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        onMenu(e.clientX, e.clientY);
+      }}
+    >
+      {lanes.map((l, i) => {
+        const name = laneLabel(t, lanes, l);
+        const empty = !l.mediaId;
+        const soloed = solo.includes(l.id);
+        return (
+          <div
+            key={l.id}
+            data-lane={l.id}
+            className={`flex min-h-0 flex-1 items-center gap-0.5 ${i ? "border-t border-fg/[0.07]" : ""}`}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onLaneMenu(l.id, e.clientX, e.clientY);
+            }}
+          >
+            {renaming === l.id ? (
+              <input
+                autoFocus
+                defaultValue={l.name || name}
+                aria-label={t("重新命名")}
+                onFocus={(e) => e.currentTarget.select()}
+                onBlur={(e) => {
+                  const v = e.currentTarget.value.trim();
+                  onRenaming(null);
+                  if (v !== name) setLane(mediaId, l.id, { name: v }, "重新命名分軌");
+                }}
+                onKeyDown={(e) => {
+                  e.stopPropagation();
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing) e.currentTarget.blur();
+                  if (e.key === "Escape") onRenaming(null);
+                }}
+                className="h-5 min-w-0 flex-1 select-text rounded-sm border border-accent/60 bg-inset px-1 text-[11px] outline-none"
+              />
+            ) : (
+              <span
+                title={`${name}${empty ? `\n${t("空的聲道，沒有聲音")}` : l.id === MIX ? `\n${t("錄音機混好的那一軌")}` : l.channel ? `\n${t("錄音檔的第 {n} 聲道", { n: l.channel })}` : ""}\n${t("按兩下改名字")}`}
+                onDoubleClick={() => onRenaming(l.id)}
+                className={`min-w-0 flex-1 truncate px-0.5 text-[11px] ${heard.has(l.id) ? "text-fg/85" : "text-fg/40"}`}
+              >
+                {name}
+              </span>
+            )}
+            {l.id === MIX && x.locked && <IconButton icon={Lock} label={t("解除鎖定")} iconSize={12} box="h-5 w-5" className="!text-warning" onClick={() => T.setTrack(x.id, { locked: false }, "鎖定音軌")} />}
+            {l.id === MIX && doubled && (
+              <span title={t("混音和麥克風一起開，同一個人的聲音會疊兩次。\n留一邊就好：把混音關掉（M），或把麥克風關掉")} className="grid h-5 w-4 shrink-0 place-items-center text-warning" data-testid="lane-doubled">
+                <Icon icon={TriangleAlert} size={12} />
+              </span>
+            )}
+            {empty ? (
+              <span className="shrink-0 pr-1 text-[10px] text-fg/35">{t("空的")}</span>
+            ) : (
+              <>
+                <Button
+                  variant="ghost"
+                  aria-pressed={soloed}
+                  data-lane-action="solo"
+                  title={`${t("獨聽：只聽這一條")}\n${t("只是用來聽的，輸出不受影響")}`}
+                  className={`${letter} ${soloed ? "!bg-warning/25 !text-warning" : "!text-fg/55"}`}
+                  onClick={() => useSolo.getState().toggle(mediaId, l.id)}
+                >
+                  S
+                </Button>
+                <Button
+                  variant="ghost"
+                  aria-pressed={l.muted}
+                  data-lane-action="mute"
+                  title={l.muted ? t("取消靜音") : `${t("靜音：這一條不出聲")}\n${t("輸出也不會有")}`}
+                  className={`${letter} ${l.muted ? "!bg-danger/25 !text-danger" : "!text-fg/55"}`}
+                  onClick={() => setLane(mediaId, l.id, { muted: !l.muted }, "靜音分軌")}
+                >
+                  M
+                </Button>
+                <span className="flex shrink-0" onPointerDown={() => pull.current++} onDoubleClick={() => setLane(mediaId, l.id, { gainDb: 0 }, "分軌音量")}>
+                  <Slider
+                    label={`${t("音量")} ${l.gainDb > 0 ? "+" : ""}${l.gainDb} dB\n${t("按兩下歸零")}`}
+                    min={LANE_GAIN.min}
+                    max={LANE_GAIN.max}
+                    step={LANE_GAIN.step}
+                    value={l.gainDb}
+                    onChange={(v) => setLane(mediaId, l.id, { gainDb: v }, "分軌音量", `lane:${l.id}:${pull.current}`)}
+                    className="w-11"
+                  />
+                </span>
+              </>
+            )}
+          </div>
+        );
+      })}
       {onDivider && <div title={`${t("拉動改變高度")}\n${t("按兩下還原")}`} onPointerDown={onDivider} onDoubleClick={onDividerReset} data-divider={x.id} className="absolute inset-x-0 z-[1] cursor-row-resize hover:bg-accent/50 active:bg-accent" style={{ bottom: -DIVIDER_PX, height: DIVIDER_PX * 2 }} />}
     </div>
   );

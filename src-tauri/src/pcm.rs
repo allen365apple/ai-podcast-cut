@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 04:40（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：把任何音檔變成可以從任一格讀的 48 kHz 樣本
+// 最後更新：2026-12-28 19:09（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：讀 WAV 檔頭的部分拆出來，多聲道的錄音也看得懂
 //! 聲音資料的唯一入口：把任何音檔變成「48 kHz 立體聲、隨便從哪一格讀都行」。
 //!
 //! 時間軸的播放與輸出都從這裡拿，所以聽到的跟輸出的是同一份樣本。
@@ -27,7 +27,7 @@ const CACHE_MAX: u64 = 20 << 30;
 const FLOAT_MAX_SECS: f64 = 900.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Sample {
+pub(crate) enum Sample {
     I16,
     I24,
     I32,
@@ -40,6 +40,15 @@ impl Sample {
             Sample::I16 => 2,
             Sample::I24 => 3,
             _ => 4,
+        }
+    }
+
+    fn value(self, b: &[u8]) -> f32 {
+        match self {
+            Sample::I16 => i16::from_le_bytes([b[0], b[1]]) as f32 / 32_768.0,
+            Sample::I24 => (i32::from_le_bytes([0, b[0], b[1], b[2]]) >> 8) as f32 / 8_388_608.0,
+            Sample::I32 => (i32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f64 / 2_147_483_648.0) as f32,
+            Sample::F32 => f32::from_le_bytes([b[0], b[1], b[2], b[3]]),
         }
     }
 }
@@ -62,6 +71,36 @@ fn u32le(b: &[u8]) -> u32 {
 
 /// 能直接讀的 WAV（48 kHz、單或雙聲道、沒壓縮）才回 Some。RF64（超過 4 GB）也認得。
 fn layout(f: &mut File) -> std::io::Result<Option<Layout>> {
+    Ok(wav_of(f)?.filter(|w| w.rate == SR && (1..=2).contains(&w.ch)).map(|w| Layout { data: w.data, frames: w.frames, ch: w.ch, sample: w.sample }))
+}
+
+/// 沒壓縮的 WAV 的樣子，幾聲道、多少取樣率都認（分軌錄音一個檔十幾聲道）。
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Wav {
+    /// 樣本從檔案的第幾個 byte 開始。
+    pub data: u64,
+    pub frames: u64,
+    pub ch: usize,
+    pub rate: u32,
+    pub(crate) sample: Sample,
+}
+
+impl Wav {
+    /// 一個樣本幾個 byte。
+    pub fn width(&self) -> usize {
+        self.sample.bytes()
+    }
+    /// 樣本是浮點數（不是整數）。
+    pub fn float(&self) -> bool {
+        self.sample == Sample::F32
+    }
+    /// 一個樣本的 byte → −1…1。
+    pub fn value(&self, b: &[u8]) -> f32 {
+        self.sample.value(b)
+    }
+}
+
+pub(crate) fn wav_of(f: &mut File) -> std::io::Result<Option<Wav>> {
     let len = f.metadata()?.len();
     let mut head = [0u8; 12];
     if f.read_exact(&mut head).is_err() || !matches!(&head[0..4], b"RIFF" | b"RF64") || &head[8..12] != b"WAVE" {
@@ -69,7 +108,7 @@ fn layout(f: &mut File) -> std::io::Result<Option<Layout>> {
     }
     let mut at = 12u64;
     let mut big = 0u64;
-    let mut fmt: Option<(usize, Sample)> = None;
+    let mut fmt: Option<(usize, Sample, u32)> = None;
     while at + 8 <= len {
         f.seek(SeekFrom::Start(at))?;
         let mut h = [0u8; 8];
@@ -98,18 +137,18 @@ fn layout(f: &mut File) -> std::io::Result<Option<Layout>> {
                     _ => return Ok(None),
                 };
                 let ch = u16le(&b[2..]) as usize;
-                if u32le(&b[4..]) != SR || !(1..=2).contains(&ch) {
+                if ch == 0 {
                     return Ok(None);
                 }
-                fmt = Some((ch, sample));
+                fmt = Some((ch, sample, u32le(&b[4..])));
             }
             b"data" => {
-                let Some((ch, sample)) = fmt else { return Ok(None) };
+                let Some((ch, sample, rate)) = fmt else { return Ok(None) };
                 // 錄到一半沒收尾的檔案，長度會是 0 或 0xFFFFFFFF：以檔案實際大小為準
                 let said = if size == 0xFFFF_FFFF { big } else { size };
                 let room = len - body;
                 let bytes = if said == 0 { room } else { said.min(room) };
-                return Ok(Some(Layout { data: body, frames: bytes / (ch * sample.bytes()) as u64, ch, sample }));
+                return Ok(Some(Wav { data: body, frames: bytes / (ch * sample.bytes()) as u64, ch, rate, sample }));
             }
             _ => {}
         }
@@ -150,14 +189,7 @@ impl Reader {
         self.f.read_exact(&mut self.buf)?;
         let one = self.l.sample.bytes();
         let kind = self.l.sample;
-        let value = |b: &[u8]| -> f32 {
-            match kind {
-                Sample::I16 => i16::from_le_bytes([b[0], b[1]]) as f32 / 32_768.0,
-                Sample::I24 => (i32::from_le_bytes([0, b[0], b[1], b[2]]) >> 8) as f32 / 8_388_608.0,
-                Sample::I32 => (i32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f64 / 2_147_483_648.0) as f32,
-                Sample::F32 => f32::from_le_bytes([b[0], b[1], b[2], b[3]]),
-            }
-        };
+        let value = |b: &[u8]| -> f32 { kind.value(b) };
         let skip = (from - start) as usize * 2;
         for (frame, o) in self.buf.chunks_exact(step).zip(out[skip..].chunks_exact_mut(2)) {
             o[0] = value(frame);

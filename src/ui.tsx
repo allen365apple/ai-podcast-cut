@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:54（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：通知讓開右邊的面板
+// 最後更新：2026-12-28 19:09（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：確認視窗的另一顆按鈕可以換字
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { open, save } from "@tauri-apps/plugin-dialog";
@@ -60,6 +60,8 @@ interface ConfirmReq {
   title?: string;
   danger?: boolean;
   confirmText?: string;
+  /** 另一顆按鈕不是「取消」的時候（例如「留著」）。 */
+  cancelText?: string;
   resolve: (ok: boolean) => void;
 }
 
@@ -131,7 +133,7 @@ export const toast = {
 /** 以 Promise 取代瀏覽器 confirm()，配合 <UiHost /> 的樣式化對話框。 */
 export function uiConfirm(
   message: string,
-  opts?: { title?: string; danger?: boolean; confirmText?: string }
+  opts?: { title?: string; danger?: boolean; confirmText?: string; cancelText?: string }
 ): Promise<boolean> {
   return new Promise((resolve) => {
     useUi.getState().requestConfirm({ message, resolve, ...opts });
@@ -300,7 +302,7 @@ export function UiHost() {
                 onClick={() => resolveConfirm(false)}
                 className="px-3 py-1.5 text-sm rounded border border-fg/15 hover:bg-fg/5"
               >
-                {t("取消")}
+                {confirmReq.cancelText ?? t("取消")}
               </button>
               <button
                 type="button"

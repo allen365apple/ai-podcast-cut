@@ -1,8 +1,10 @@
-// 最後更新：2026-12-28 13:20（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：符合畫面再按一次回到剛才的大小
+// 最後更新：2026-12-28 19:09（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：分軌的波形一起準備；時間軸右鍵可以拿掉空的聲道
 import { useEffect, useMemo, useState } from "react";
-import { ArchiveRestore, AudioLines, Flag, FoldHorizontal, ListPlus, Palette, Play, Slice, SquareDashed, Trash, Undo2, WandSparkles, ZoomIn } from "lucide-react";
+import { ArchiveRestore, AudioLines, Eraser, Flag, FoldHorizontal, ListPlus, Palette, Play, Slice, SquareDashed, Trash, Undo2, WandSparkles, ZoomIn } from "lucide-react";
+import { dropEmptyLanes } from "../stems/actions";
+import { emptyStems } from "../stems/model";
 import { errMessage } from "../api";
 import { effectLabel, type AudioEffect } from "../analysis/effects";
 import { joinSpot } from "../analysis/join";
@@ -59,7 +61,8 @@ export default function Workspace() {
   const height = box.size + (whole ? OVERVIEW_H : 0);
 
   // 用到的每個音檔都要有波形。算不出來會留在工作清單，畫面上看得到
-  const used = useMemo(() => [...new Set([mediaId, ...d.tl.tracks.flatMap((x) => x.clips.map((c) => c.mediaId))])], [mediaId, d.tl]);
+  const stems = useEdits((s) => (mediaId ? s.stems[mediaId] : undefined));
+  const used = useMemo(() => [...new Set([mediaId, ...d.tl.tracks.flatMap((x) => x.clips.map((c) => c.mediaId)), ...(stems?.list ?? []).flatMap((x) => (x.mediaId ? [x.mediaId] : []))])], [mediaId, d.tl, stems]);
   useEffect(() => {
     for (const m of media) if (m.probe && used.includes(m.id) && !local[m.id]) void ensureLocalAnalysis(m.id).catch(() => {});
   }, [media, used, local]);
@@ -121,6 +124,9 @@ export default function Workspace() {
     const seam = info.seam ? seamItems(info.seam) : [];
     if (seam.length) return seam;
     // 主軌的空白處放音檔會變成插進節目裡，所以一律放到別條軌
+    const empties = emptyStems(stems).length;
+    // 空的聲道不會每次都有，有的時候才出現
+    const tidy = empties ? [{ label: t("拿掉空的聲道（{n}）", { n: empties }), icon: Eraser, onClick: () => dropEmptyLanes(mediaId) } as MenuItem] : [];
     const extra = [{ label: t("在這裡下標記"), icon: Flag, onClick: () => useEdits.getState().addMarker(mediaId, toSrc(d, info.ms)) } as MenuItem, ...addItems(info.ms, null)];
     if (!info.clip) {
       return [
@@ -128,6 +134,7 @@ export default function Workspace() {
         { label: t("全選"), icon: SquareDashed, shortcut: formatShortcut("Ctrl+A"), onClick: T.selectAll },
         ...extra,
         { label: t("新增音軌"), icon: ListPlus, onClick: () => T.addTrack() },
+        ...tidy,
         { separator: true },
         fit,
       ];
@@ -141,6 +148,7 @@ export default function Workspace() {
       ...(fx ? [{ label: t("移除「{name}」", { name: effectLabel(fx) }), icon: Trash, onClick: () => useEdits.getState().removeEffect(mediaId, fx.id) } as MenuItem] : []),
       { label: t("在這裡切一刀"), icon: Slice, onClick: () => void T.splitClip(clip.id, info.ms) },
       ...extra,
+      ...tidy,
       { separator: true },
       fit,
     ];

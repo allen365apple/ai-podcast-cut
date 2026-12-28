@@ -1,12 +1,14 @@
-// 最後更新：2026-12-26 05:45（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：媒體可以拖進時間軸
+// 最後更新：2026-12-28 19:09（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：分軌的音檔不列在清單裡；工作清單認得拆軌
+import { useMemo } from "react";
 import { AudioLines, Check, ListX, Music, Plus, ScanText, Trash, TriangleAlert, X } from "lucide-react";
 import Icon from "../ui/Icon";
 import { IconButton, Spinner } from "../ui/index";
 import { useT } from "../i18n";
 import { cancelLocalAnalysis } from "../pipeline/waveform";
 import { pause, seek, togglePlayback } from "../engine/player";
+import { useEdits } from "../store/edits";
 import { useJobs, type JobKind } from "../store/jobs";
 import { useProject, type MediaItem } from "../store/project";
 import { useTranscript } from "../store/transcript";
@@ -34,13 +36,20 @@ const KIND_LABEL: Record<JobKind, string> = {
   align: "對齊",
   outline: "分析章節",
   join: "接順",
+  stems: "分軌",
 };
 
 export default function Sidebar({ width }: { width: number }) {
   const t = useT();
   const onOpen = () => void A.openMedia();
   const onAnalyze = (mediaId: string) => A.analyzeWithPreflight(mediaId);
-  const media = useProject((s) => s.media);
+  const all = useProject((s) => s.media);
+  // 分軌拆出來的檔案跟著主錄音走，不用自己佔一格
+  const stems = useEdits((s) => s.stems);
+  const media = useMemo(() => {
+    const hide = new Set(Object.values(stems).flatMap((x) => x.list.flatMap((y) => (y.mediaId ? [y.mediaId] : []))));
+    return hide.size ? all.filter((m) => !hide.has(m.id)) : all;
+  }, [all, stems]);
   const activeId = useProject((s) => s.activeMediaId);
   const setActive = useProject((s) => s.setActive);
   const removeMedia = useProject((s) => s.removeMedia);

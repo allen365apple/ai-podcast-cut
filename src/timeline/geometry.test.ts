@@ -1,9 +1,9 @@
-// 最後更新：2026-12-28 14:38（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拉音量時波形跟著變高變矮；兩條軌中間的分隔線可以拉高度
+// 最後更新：2026-12-28 19:09（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：補分軌高度的測試
 import { describe, expect, it } from "vitest";
 import type { Clip, Timeline } from "../tracks/model";
-import { clipsIn, dividerAt, fadeDots, hitAt, layoutRows, MIN_ROW_H, pullDivider, rowAt, snapBy, snapPoints } from "./geometry";
+import { clipsIn, dividerAt, fadeDots, hitAt, LANE_MIN_H, layoutRows, mainMinH, MIN_ROW_H, pullDivider, rowAt, snapBy, snapPoints } from "./geometry";
 
 const c = (id: string, inMs: number, outMs: number, startMs: number): Clip => ({ id, mediaId: "m", inMs, outMs, startMs });
 /** 主軌 a 0–1000、b 1000–2000（相連）、d 3000–4000；第二軌 x 500–1500。0.1 px / ms → 每段 100 px。 */
@@ -20,6 +20,21 @@ const at = (ms: number, y = 10, solo: string | null = null, t = tl) => {
   const h = hitAt(t, rows, ms, y, PX, solo);
   return [h.clip?.id ?? null, h.grip];
 };
+
+describe("主錄音有分軌", () => {
+  it("每一條都要放得下：主軌最矮照條數算，放不下就往下長", () => {
+    expect(mainMinH(0)).toBe(mainMinH(1));
+    expect(mainMinH(13)).toBe(13 * LANE_MIN_H + 3);
+    const r = layoutRows(tl.tracks, 120, {}, mainMinH(13));
+    expect(r.rows[0].h).toBe(mainMinH(13));
+    expect(r.height).toBeGreaterThan(120);
+  });
+  it("拉分隔線不會把主軌壓得比分軌需要的還矮", () => {
+    const from = layoutRows(tl.tracks, 500, {}, mainMinH(13)).rows;
+    const { id, h } = pullDivider(from, 0, -1000, false, mainMinH(13));
+    expect(layoutRows(tl.tracks, 500, { [id]: h }, mainMinH(13)).rows[0].h).toBeGreaterThanOrEqual(mainMinH(13));
+  });
+});
 
 describe("layoutRows", () => {
   it("主軌吃剩下的高度，下面留一點空", () => {

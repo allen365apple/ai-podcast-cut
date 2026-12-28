@@ -1,9 +1,16 @@
-// 最後更新：2026-12-28 14:38（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拉音量時波形跟著變高變矮；兩條軌中間的分隔線可以拉高度
+// 最後更新：2026-12-28 19:09（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：一個錄音可以拆成好幾條各自出聲（分軌）
 // 軌道與片段 → 混音清單。播放（render.ts）與輸出（src-tauri/src/timeline.rs）吃同一份清單，
 // 所以剪接點、淡化、音量在兩邊是同一個樣子。
-import { endOf, gainOf, lenOf, type Clip, type Timeline, type Track } from "../tracks/model";
+import {
+  endOf,
+  gainOf,
+  lenOf,
+  type Clip,
+  type Timeline,
+  type Track,
+} from "../tracks/model";
 import { planDuck, type GainPoint, type Region } from "./duck";
 
 export const SR = 48_000;
@@ -28,7 +35,14 @@ export interface MixClip {
 export interface MixInput {
   /** 主錄音。 */
   mediaId: string;
-  source: (mediaId: string) => { path: string; durationMs: number } | null;
+  /** lanes：這個音檔有分軌時，實際要放的是哪幾條（各自的檔案與音量）；空的 = 全部靜音。 */
+  source: (
+    mediaId: string,
+  ) => {
+    path: string;
+    durationMs: number;
+    lanes?: readonly { path: string; gainDb: number }[];
+  } | null;
   /** 成品時間裡有人說話的區間；要自動壓低的軌道用。 */
   voice?: readonly Region[];
 }
@@ -51,7 +65,11 @@ export interface Seam {
 }
 
 /** 同一條軌上前後兩段怎麼接。中間有空白（或其中一段靜音）回 null。 */
-export function seamOf(a: Clip, b: Clip, durationOf: (mediaId: string) => number): Seam | null {
+export function seamOf(
+  a: Clip,
+  b: Clip,
+  durationOf: (mediaId: string) => number,
+): Seam | null {
   if (a.muted || b.muted) return null;
   const lap = endOf(a) - b.startMs;
   if (lap < 0) return null;
@@ -59,15 +77,26 @@ export function seamOf(a: Clip, b: Clip, durationOf: (mediaId: string) => number
   const same = a.mediaId === b.mediaId;
   const third = Math.min(lenOf(a), lenOf(b)) / 3;
   if (same && a.outMs === b.inMs) {
-    if ((a.gainDb ?? 0) === (b.gainDb ?? 0) && !a.fadeOutMs && !b.fadeInMs) return { halfMs: 0, fadeMs: 0, linear: true };
+    if ((a.gainDb ?? 0) === (b.gainDb ?? 0) && !a.fadeOutMs && !b.fadeInMs)
+      return { halfMs: 0, fadeMs: 0, linear: true };
     if (a.fadeOutMs || b.fadeInMs) return null;
-    const half = Math.floor(Math.min(LEVEL_HALF_MS, third, durationOf(a.mediaId) - a.outMs, b.inMs));
+    const half = Math.floor(
+      Math.min(LEVEL_HALF_MS, third, durationOf(a.mediaId) - a.outMs, b.inMs),
+    );
     return half > 0 ? { halfMs: half, fadeMs: half * 2, linear: true } : null;
   }
   // 人自己拉了淡化，就照人拉的
   if (a.fadeOutMs || b.fadeInMs) return null;
   const removed = same && b.inMs > a.outMs ? b.inMs - a.outMs : Infinity;
-  const half = Math.floor(Math.min(removed >= LONG_CUT_MS ? LONG_HALF_MS : SHORT_HALF_MS, removed / 2, third, durationOf(a.mediaId) - a.outMs, b.inMs));
+  const half = Math.floor(
+    Math.min(
+      removed >= LONG_CUT_MS ? LONG_HALF_MS : SHORT_HALF_MS,
+      removed / 2,
+      third,
+      durationOf(a.mediaId) - a.outMs,
+      b.inMs,
+    ),
+  );
   return half > 0 ? { halfMs: half, fadeMs: half * 2, linear: false } : null;
 }
 
@@ -77,14 +106,21 @@ function add(a: GainPoint[], b: GainPoint[]): GainPoint[] {
   const at = (p: GainPoint[], ms: number) => {
     const i = p.findIndex((x) => x.ms > ms);
     if (i <= 0) return i === 0 ? p[0].db : p[p.length - 1].db;
-    return p[i - 1].db + ((p[i].db - p[i - 1].db) * (ms - p[i - 1].ms)) / (p[i].ms - p[i - 1].ms);
+    return (
+      p[i - 1].db +
+      ((p[i].db - p[i - 1].db) * (ms - p[i - 1].ms)) / (p[i].ms - p[i - 1].ms)
+    );
   };
-  return [...new Set([...a, ...b].map((p) => p.ms))].sort((x, y) => x - y).map((ms) => ({ ms, db: at(a, ms) + at(b, ms) }));
+  return [...new Set([...a, ...b].map((p) => p.ms))]
+    .sort((x, y) => x - y)
+    .map((ms) => ({ ms, db: at(a, ms) + at(b, ms) }));
 }
 
 function mixTrack(t: Track, input: MixInput): MixClip[] {
   const dur = (id: string) => input.source(id)?.durationMs ?? 0;
-  const seams = t.clips.map((c, i) => (t.clips[i + 1] ? seamOf(c, t.clips[i + 1], dur) : null));
+  const seams = t.clips.map((c, i) =>
+    t.clips[i + 1] ? seamOf(c, t.clips[i + 1], dur) : null,
+  );
   return t.clips.flatMap((c, i): MixClip[] => {
     const src = input.source(c.mediaId);
     if (c.muted || !src) return [];
@@ -94,33 +130,44 @@ function mixTrack(t: Track, input: MixInput): MixClip[] {
     // 前面那一段比淡化還早結束（三段疊在一起不會發生，ops 擋掉了），所以淡化一定放得下
     const fadeIn = Math.max(c.fadeInMs ?? 0, head ? head.fadeMs : EDGE_MS);
     const fadeOut = Math.max(c.fadeOutMs ?? 0, tail ? tail.fadeMs : EDGE_MS);
-    const shift = (p: GainPoint[]) => (before ? p.map((x) => ({ ms: x.ms + before, db: x.db })) : p);
-    const duck = t.duck && input.voice ? planDuck(input.voice, c.startMs, lenOf(c)) : [];
-    return [
-      {
-        path: src.path,
-        src: (c.inMs - before) * FRAMES_PER_MS,
-        out: (c.startMs - before) * FRAMES_PER_MS,
-        len: len * FRAMES_PER_MS,
-        gain_db: gainOf(t, c),
-        fade_in: Math.min(fadeIn, len) * FRAMES_PER_MS,
-        fade_out: Math.min(fadeOut, len) * FRAMES_PER_MS,
-        linear_in: head ? head.linear || (c.fadeInMs ?? 0) > head.fadeMs : true,
-        linear_out: tail ? tail.linear || (c.fadeOutMs ?? 0) > tail.fadeMs : true,
-        points: shift(duck),
-        bed: c.mediaId !== input.mediaId,
-      },
-    ];
+    const shift = (p: GainPoint[]) =>
+      before ? p.map((x) => ({ ms: x.ms + before, db: x.db })) : p;
+    const duck =
+      t.duck && input.voice ? planDuck(input.voice, c.startMs, lenOf(c)) : [];
+    // 有分軌：同一段每一條各放一份，位置、淡化都一樣，只有檔案和音量不同
+    return (src.lanes ?? [{ path: src.path, gainDb: 0 }]).map((lane) => ({
+      path: lane.path,
+      src: (c.inMs - before) * FRAMES_PER_MS,
+      out: (c.startMs - before) * FRAMES_PER_MS,
+      len: len * FRAMES_PER_MS,
+      gain_db: gainOf(t, c) + lane.gainDb,
+      fade_in: Math.min(fadeIn, len) * FRAMES_PER_MS,
+      fade_out: Math.min(fadeOut, len) * FRAMES_PER_MS,
+      linear_in: head ? head.linear || (c.fadeInMs ?? 0) > head.fadeMs : true,
+      linear_out: tail ? tail.linear || (c.fadeOutMs ?? 0) > tail.fadeMs : true,
+      points: shift(duck),
+      bed: c.mediaId !== input.mediaId,
+    }));
   });
 }
 
 /** 整條時間軸的混音清單，依成品位置排。only 只留某幾條軌（分軌輸出）。 */
-export function mixOf(tl: Timeline, input: MixInput, only?: (t: Track) => boolean): MixClip[] {
-  return tl.tracks.flatMap((t) => (t.muted || (only && !only(t)) ? [] : mixTrack(t, input))).sort((a, b) => a.out - b.out);
+export function mixOf(
+  tl: Timeline,
+  input: MixInput,
+  only?: (t: Track) => boolean,
+): MixClip[] {
+  return tl.tracks
+    .flatMap((t) => (t.muted || (only && !only(t)) ? [] : mixTrack(t, input)))
+    .sort((a, b) => a.out - b.out);
 }
 
 /** 只留成品的 [from, to) 格，並移到從 0 開始。切在片段中間的地方加上最短的淡化。 */
-export function sliceMix(clips: readonly MixClip[], from: number, to: number): MixClip[] {
+export function sliceMix(
+  clips: readonly MixClip[],
+  from: number,
+  to: number,
+): MixClip[] {
   const edge = EDGE_MS * FRAMES_PER_MS;
   return clips.flatMap((c): MixClip[] => {
     const a = Math.max(0, from - c.out);
@@ -130,10 +177,28 @@ export function sliceMix(clips: readonly MixClip[], from: number, to: number): M
     const ms = a / FRAMES_PER_MS;
     // 切在淡化中間時，剩下的那一截沒辦法原樣表示，改成音量曲線（每 10 毫秒一點）
     const partIn = a < c.fade_in && (a > 0 || b < c.fade_in);
-    const partOut = c.len - b < c.fade_out && (b < c.len || c.len - a < c.fade_out);
+    const partOut =
+      c.len - b < c.fade_out && (b < c.len || c.len - a < c.fade_out);
     let points = a ? shiftPoints(c.points, ms) : c.points;
-    if (partIn) points = add(points, fadePoints((k) => (a + k) / c.fade_in, c.linear_in, Math.min(len, c.fade_in - a)));
-    if (partOut) points = add(points, fadePoints((k) => (c.len - a - k) / c.fade_out, c.linear_out, len, Math.max(0, c.len - c.fade_out - a)));
+    if (partIn)
+      points = add(
+        points,
+        fadePoints(
+          (k) => (a + k) / c.fade_in,
+          c.linear_in,
+          Math.min(len, c.fade_in - a),
+        ),
+      );
+    if (partOut)
+      points = add(
+        points,
+        fadePoints(
+          (k) => (c.len - a - k) / c.fade_out,
+          c.linear_out,
+          len,
+          Math.max(0, c.len - c.fade_out - a),
+        ),
+      );
     return [
       {
         ...c,
@@ -157,12 +222,20 @@ function shiftPoints(p: readonly GainPoint[], ms: number): GainPoint[] {
 const toDb = (g: number) => (g <= 0.00003 ? -90 : 20 * Math.log10(g));
 
 /** 淡化剩下的那一截寫成音量曲線。p(k) 是第 k 格走到淡化的幾成。 */
-function fadePoints(p: (k: number) => number, linear: boolean, to: number, from = 0): GainPoint[] {
+function fadePoints(
+  p: (k: number) => number,
+  linear: boolean,
+  to: number,
+  from = 0,
+): GainPoint[] {
   const step = 10 * FRAMES_PER_MS;
   const out: GainPoint[] = [];
   for (let k = from; ; k = Math.min(to, k + step)) {
     const x = Math.min(1, Math.max(0, p(k)));
-    out.push({ ms: k / FRAMES_PER_MS, db: toDb(linear ? x : Math.sin((x * Math.PI) / 2)) });
+    out.push({
+      ms: k / FRAMES_PER_MS,
+      db: toDb(linear ? x : Math.sin((x * Math.PI) / 2)),
+    });
     if (k >= to) return out;
   }
 }

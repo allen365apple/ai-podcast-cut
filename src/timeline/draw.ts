@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 14:38（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拉音量時波形跟著變高變矮；兩條軌中間的分隔線可以拉高度
+// 最後更新：2026-12-28 19:09（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：主錄音有分軌時，片段裡一條一條畫波形
 // 時間軸的畫面：時間尺、字幕、每條軌的片段與波形、接點、選取。只負責畫，不碰 store。
 import type { CutRange } from "../analysis/cuts";
 import { effectLabel, type AudioEffect } from "../analysis/effects";
@@ -64,6 +64,8 @@ export interface Scene {
   viewTop: number;
   /** 主錄音。 */
   mediaId: string;
+  /** 主錄音的分軌，由上到下；沒有就是空的。on = 現在聽得到。 */
+  lanes: readonly { mediaId: string | null; gainDb: number; on: boolean }[];
   /** 一毫秒幾個像素；左邊捲掉幾個像素（整數，波形捲動時才不會閃）。 */
   pxPerMs: number;
   scroll: number;
@@ -197,6 +199,23 @@ function drawRow(g: CanvasRenderingContext2D, s: Scene, t: Track, row: Row, top:
   }
 }
 
+/** 在一塊高 hh 的帶子裡畫波形。pad 是上下留的邊。 */
+function waveIn(g: CanvasRenderingContext2D, s: Scene, wave: Wave, c: Clip, x0: number, l: number, r: number, top: number, hh: number, db: number, pad: number) {
+  const { pxPerMs, w } = s;
+  const half = hh / 2;
+  const mid = top + half;
+  const amp = ((half - pad - 1) / 127) * wave.gain * scaleOf(db);
+  const level = levelFor(wave, 1 / pxPerMs);
+  const out: [number, number] = [0, 0];
+  for (let px = Math.max(0, Math.ceil(l)); px < Math.min(w, Math.floor(r)); px++) {
+    const at = c.inMs + (px - x0) / pxPerMs;
+    peakIn(level, at, at + 1 / pxPerMs, out);
+    const hi = Math.min(half - pad, out[1] * amp);
+    const lo = Math.max(pad - half, out[0] * amp);
+    g.fillRect(px, mid - hi, 1, Math.max(1, hi - lo));
+  }
+}
+
 function drawClip(g: CanvasRenderingContext2D, s: Scene, t: Track, c: Clip, top: number, rowH: number, x: (ms: number) => number) {
   const { pxPerMs, w } = s;
   const x0 = x(c.startMs);
@@ -234,22 +253,30 @@ function drawClip(g: CanvasRenderingContext2D, s: Scene, t: Track, c: Clip, top:
 
   const named = bed && r - l > 34 && h >= 34;
   const head = named ? NAME_H : 0;
-  const wave = s.waveOf(c.mediaId);
-  if (wave) {
-    const half = (h - head) / 2;
-    const mid = y + head + half;
-    const amp = ((half - 3) / 127) * wave.gain * scaleOf(gainOf(t, c));
-    const level = levelFor(wave, 1 / pxPerMs);
-    const out: [number, number] = [0, 0];
-    // 塗過顏色之後底色不只一種，波形改用中性的白
-    g.fillStyle = !bed && s.sections.length ? "rgb(255 255 255 / 0.84)" : ink("--c-clip-wave", 0.92);
-    for (let px = Math.max(0, Math.ceil(l)); px < Math.min(w, Math.floor(r)); px++) {
-      const at = c.inMs + (px - x0) / pxPerMs;
-      peakIn(level, at, at + 1 / pxPerMs, out);
-      const hi = Math.min(half - 2, out[1] * amp);
-      const lo = Math.max(2 - half, out[0] * amp);
-      g.fillRect(px, mid - hi, 1, Math.max(1, hi - lo));
-    }
+  // 塗過顏色之後底色不只一種，波形改用中性的白
+  g.fillStyle = !bed && s.sections.length ? "rgb(255 255 255 / 0.84)" : ink("--c-clip-wave", 0.92);
+  const lanes = bed ? [] : s.lanes;
+  if (lanes.length) {
+    // 分軌：同一個片段從上到下一條一條，跟左邊的名字對齊
+    const bh = h / lanes.length;
+    const paint = g.fillStyle;
+    lanes.forEach((ln, i) => {
+      const by = y + i * bh;
+      if (i) {
+        g.fillStyle = "rgb(0 0 0 / 0.3)";
+        g.fillRect(l, Math.round(by), r - l, 1);
+        g.fillStyle = paint;
+      }
+      const wv = ln.mediaId ? s.waveOf(ln.mediaId) : null;
+      if (!wv) return;
+      const was = g.globalAlpha;
+      if (!ln.on) g.globalAlpha = was * 0.28;
+      waveIn(g, s, wv, c, x0, l, r, by, bh, gainOf(t, c) + ln.gainDb, 1);
+      g.globalAlpha = was;
+    });
+  } else {
+    const wave = s.waveOf(c.mediaId);
+    if (wave) waveIn(g, s, wave, c, x0, l, r, y + head, h - head, gainOf(t, c), 2);
   }
 
   // 被淡化壓下去的部分變暗

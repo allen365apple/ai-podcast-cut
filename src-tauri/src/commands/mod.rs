@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:54（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上量響度、聽整集的指令
+// 最後更新：2026-12-28 19:09（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：新增分軌錄音的掃描與拆軌指令
 //! Tauri command 薄層：`AppState` + 設定 / ffmpeg / 媒體 / 專案 / 開啟路徑。
 use std::path::PathBuf;
 use std::collections::HashMap;
@@ -473,6 +473,43 @@ pub async fn convert_file(state: State<'_, AppState>, spec: crate::convert::Conv
 pub async fn merge_files(state: State<'_, AppState>, spec: crate::merge::MergeSpec) -> AppResult<crate::merge::MergeDone> {
     let bins = state.ffmpeg_bins().await?;
     crate::merge::merge_files(&bins, &spec).await
+}
+
+#[derive(Serialize, Clone)]
+struct StemsProgress {
+    job_id: String,
+    pct: f64,
+}
+
+/// 進度一秒最多講十次：一塊 16384 格，整份錄音有上萬塊。
+fn stems_progress(app: AppHandle, job_id: String) -> impl FnMut(f64) {
+    let mut last = std::time::Instant::now() - std::time::Duration::from_secs(1);
+    move |pct| {
+        if pct >= 100.0 || last.elapsed().as_millis() >= 100 {
+            last = std::time::Instant::now();
+            let _ = app.emit("stems-progress", StemsProgress { job_id: job_id.clone(), pct });
+        }
+    }
+}
+
+/// 分軌錄音：每個聲道最大聲到哪（都沒聲音的就是空聲道）。被取消回 null。
+#[tauri::command]
+pub async fn stems_scan(app: AppHandle, state: State<'_, AppState>, job_id: String, paths: Vec<String>) -> AppResult<Option<crate::stems::Scan>> {
+    let flag = state.cancel_flag(&job_id);
+    let id = job_id.clone();
+    let r = tokio::task::spawn_blocking(move || crate::stems::scan(&paths, &flag, stems_progress(app, id))).await.map_err(|e| AppError::Io(e.to_string()));
+    state.clear_flag(&job_id);
+    r?
+}
+
+/// 分軌錄音：把要的聲道拆成各自的 WAV。被取消回 null。
+#[tauri::command]
+pub async fn stems_extract(app: AppHandle, state: State<'_, AppState>, job_id: String, paths: Vec<String>, picks: Vec<crate::stems::Pick>) -> AppResult<Option<Vec<String>>> {
+    let flag = state.cancel_flag(&job_id);
+    let id = job_id.clone();
+    let r = tokio::task::spawn_blocking(move || crate::stems::extract(&paths, &picks, &flag, stems_progress(app, id))).await.map_err(|e| AppError::Io(e.to_string()));
+    state.clear_flag(&job_id);
+    r?
 }
 
 /// 時間對齊：把 dub 依分段速率扭到 guide 的時間軸，輸出 wav。

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 17:28（台北時間）
+// 最後更新：2026-12-28 19:09（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：預設只亮現在這句、加行距、每一列前面有播放鈕、縮放以播放線為中心
+// 修改摘要：把分軌交給畫面與左邊的軌道標題
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { CutRange } from "../analysis/cuts";
 import type { AudioEffect } from "../analysis/effects";
@@ -8,6 +8,9 @@ import type { Marker, Transcript } from "../analysis/types";
 import { scrub, seek } from "../engine/player";
 import { useT } from "../i18n";
 import { useChapters } from "../store/chapters";
+import { useEdits } from "../store/edits";
+import { useSolo } from "../store/solo";
+import { audible, lanesOf } from "../stems/model";
 import { usePlayback } from "../store/playback";
 import { useProject } from "../store/project";
 import { pxPerSecOf, useTimeline } from "../store/timeline";
@@ -22,7 +25,7 @@ import { applyDraft, dropClips, placeMedia, sayLocked } from "./actions";
 import { drawTimeline, lengthText, sentenceAt, type Scene } from "./draw";
 import ChapterStrip from "./ChapterStrip";
 import { follow } from "./follow";
-import { CAPTION_H, clipsIn, dividerAt, hitAt, layoutRows, pullDivider, rowAt, RULER_H, snapBy, snapPoints, STRIP_H, type Grip, type Hit } from "./geometry";
+import { CAPTION_H, clipsIn, dividerAt, hitAt, layoutRows, mainMinH, pullDivider, rowAt, RULER_H, snapBy, snapPoints, STRIP_H, type Grip, type Hit } from "./geometry";
 import MarkerOverlay from "./MarkerOverlay";
 import PlayheadOverlay from "./PlayheadOverlay";
 import TimelinePlaceholder from "./TimelinePlaceholder";
@@ -113,7 +116,16 @@ export default function Timeline(props: TimelineProps) {
   /** 拖出一條新軌道時，畫面要先長出那一列。 */
   const [extra, setExtra] = useState<Tracks | null>(null);
   const shown = extra ?? tl;
-  const { rows, height: rowsH } = useMemo(() => layoutRows(shown.tracks, stageH - top, heights), [shown.tracks, stageH, top, heights]);
+  const stems = useEdits((s) => s.stems[mediaId]);
+  const solo = useSolo((s) => s.ids[mediaId]);
+  /** 主錄音的分軌（混音加每支麥克風），畫波形用。 */
+  const lanes = useMemo(() => {
+    const all = lanesOf(mediaId, stems);
+    const on = new Set(audible(all, solo).map((l) => l.id));
+    return all.map((l) => ({ mediaId: l.mediaId, gainDb: l.gainDb, on: on.has(l.id) }));
+  }, [mediaId, stems, solo]);
+  const mainMin = mainMinH(lanes.length);
+  const { rows, height: rowsH } = useMemo(() => layoutRows(shown.tracks, stageH - top, heights, mainMin), [shown.tracks, stageH, top, heights, mainMin]);
   const maxTop = Math.max(0, rowsH - (stageH - top));
   useEffect(() => {
     const s = useTimeline.getState();
@@ -123,8 +135,8 @@ export default function Timeline(props: TimelineProps) {
   const live = useRef<Live>({ ...IDLE });
   /** ⇧ 連選從哪一段開始算。 */
   const anchor = useRef<string | null>(null);
-  const latest = useRef({ props, rows, stageH, top, sections, maxTop, local, media, t });
-  latest.current = { props, rows, stageH, top, sections, maxTop, local, media, t };
+  const latest = useRef({ props, rows, stageH, top, sections, maxTop, local, media, t, lanes });
+  latest.current = { props, rows, stageH, top, sections, maxTop, local, media, t, lanes };
 
   const raf = useRef(0);
   const redraw = useRef(() => {
@@ -154,6 +166,7 @@ export default function Timeline(props: TimelineProps) {
         rows: v.rows,
         viewTop: s.viewTop,
         mediaId: p.mediaId,
+        lanes: v.lanes,
         pxPerMs,
         scroll: Math.round(s.viewStartMs * pxPerMs),
         waveOf: (id) => (v.local[id] ? waveOf(v.local[id]) : null),
@@ -190,7 +203,7 @@ export default function Timeline(props: TimelineProps) {
     return () => ro.disconnect();
   }, [ready]);
 
-  useEffect(redraw, [redraw, d, local, media, rows, stageH, sections, props.transcript, props.effects, themeId]);
+  useEffect(redraw, [redraw, d, local, media, rows, lanes, stageH, sections, props.transcript, props.effects, themeId]);
   useEffect(() => {
     const offs = [
       useTimeline.subscribe(redraw),
@@ -368,7 +381,7 @@ export default function Timeline(props: TimelineProps) {
     follow(
       e,
       (ev) => {
-        const { id, h } = pullDivider(rows, i, ev.clientY - e.clientY, maxTop > 0);
+        const { id, h } = pullDivider(rows, i, ev.clientY - e.clientY, maxTop > 0, mainMin);
         useTimeline.getState().setRowH(id, h);
       },
       () => {
@@ -581,7 +594,7 @@ export default function Timeline(props: TimelineProps) {
   return (
     <div className="relative h-full overflow-hidden px-2 py-2" style={{ height }}>
       <div className="flex h-full w-full">
-        <TrackHeaders tl={shown} rows={rows} height={stageH} top={top} onDivider={dividerDrag} onDividerReset={dividerReset} />
+        <TrackHeaders mediaId={mediaId} tl={shown} rows={rows} height={stageH} top={top} onDivider={dividerDrag} onDividerReset={dividerReset} />
         <div ref={stageRef} className="relative h-full min-w-0 flex-1 touch-none select-none overflow-hidden">
           <canvas
             ref={canvasRef}

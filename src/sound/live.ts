@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 18:40（台北時間）
+// 最後更新：2026-12-28 19:09（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：播放與量響度用設定裡的限制器上限
+// 修改摘要：分軌一改就重新量響度
 // 聲音設定 → 播放器與後端要的數字。設定變了就重量一次響度，總音量才會一直對著目標。
 import { api, errMessage, type SoundFit, type SoundJob, type SoundPlan } from "../api";
 import { levelCurve, planLevels } from "../analysis/loudness/plan";
@@ -151,6 +151,8 @@ export function installSound(retune: () => void): () => void {
       }
       // 剪了東西整集的響度會差一點點，不急
       if (s.timelines[id] !== p.timelines[id]) measureSoon(1500);
+      // 開關某一條麥克風、調它的音量，整集多大聲就變了
+      if (s.stems[id] !== p.stems[id]) measureSoon(600);
     }),
     useProject.subscribe((s, p) => {
       if (s.activeMediaId !== p.activeMediaId) useSound.setState({ dry: false });

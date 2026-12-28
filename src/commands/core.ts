@@ -1,53 +1,7 @@
-// 最後更新：2026-12-28 17:47（台北時間）
+// 最後更新：2026-12-28 19:09（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：章節的圖示換成編號清單
-import {
-  ArchiveRestore,
-  ArrowLeftToLine,
-  ArrowRightToLine,
-  AppWindow,
-  PanelTop,
-  Captions,
-  ChevronsLeft,
-  ChevronsRight,
-  Cog,
-  Crop,
-  FileMusic,
-  FilePlus,
-  FileText,
-  Flag,
-  FolderOpen,
-  History,
-  Info,
-  Keyboard,
-  Languages,
-  Layers,
-  ListOrdered,
-  MoveHorizontal,
-  Music,
-  Palette,
-  Play,
-  Redo2,
-  Save,
-  Scissors,
-  Search,
-  Share2,
-  Copy,
-  CopyPlus,
-  ClipboardPaste,
-  ArrowUpToLine,
-  ArrowDownToLine,
-  ListPlus,
-  SkipBack,
-  SkipForward,
-  Slice,
-  SquareDashed,
-  Undo2,
-  Volume2,
-  ScanText,
-  ZoomIn,
-  ZoomOut,
-} from "lucide-react";
+// 修改摘要：新增指令：加入分軌錄音
+import { ArchiveRestore, ArrowLeftToLine, ArrowRightToLine, AppWindow, PanelTop, Captions, ChevronsLeft, ChevronsRight, Cog, Crop, FileMusic, FilePlus, FileText, Flag, FolderOpen, History, Info, Keyboard, Languages, Layers, ListOrdered, MoveHorizontal, Music, Palette, Play, Redo2, Save, Scissors, Search, Share2, Copy, CopyPlus, ClipboardPaste, ArrowUpToLine, ArrowDownToLine, ListPlus, SkipBack, SkipForward, Slice, SquareDashed, Undo2, Volume2, ScanText, ZoomIn, ZoomOut, AudioLines } from "lucide-react";
 import { LANGUAGES, useLang } from "../i18n";
 import { playAround, playRange, seek, togglePlayback } from "../engine/player";
 import { useEdits } from "../store/edits";
@@ -92,6 +46,7 @@ const DENSITIES: { id: Density; title: string }[] = [
 export const CORE_COMMANDS: Command[] = [
   // ---- 檔案 ----
   { id: "file.open", title: "開啟音檔", group: "file", section: "檔案", icon: FolderOpen, shortcuts: ["Ctrl+O"], surfaces: ["menu", "palette", "toolbar", "simple"], simple: true, keywords: ["open"], enabled: () => OK, run: () => A.openMedia() },
+  { id: "file.addStems", title: "加入分軌錄音…", group: "file", section: "檔案", icon: AudioLines, surfaces: ["menu", "palette"], keywords: ["stems", "multitrack", "mic", "麥克風", "多軌"], enabled: needsMedia, run: () => A.addStems() },
   {
     id: "file.recent",
     title: "最近開啟",

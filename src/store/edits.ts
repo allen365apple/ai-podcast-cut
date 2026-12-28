@@ -1,11 +1,12 @@
-// 最後更新：2026-12-28 18:22（台北時間）
+// 最後更新：2026-12-28 19:09（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：同一段再套一次同一種效果會換掉舊的，不會疊兩層
+// 修改摘要：剪輯紀錄多了分軌，一樣可以復原
 // 每個錄音的剪輯：軌道與片段、範圍效果（降噪…）、標記。每次修改是一筆可復原的動作。
 import { create } from "zustand";
 import type { AudioEffect } from "../analysis/effects";
 import { markerId, type Marker } from "../analysis/types";
 import type { SoundSpec } from "../sound/spec";
+import type { Stems } from "../stems/model";
 import type { Timeline } from "../tracks/model";
 import type { Section } from "../tracks/sections";
 import { useProject } from "./project";
@@ -20,6 +21,8 @@ interface Snapshot {
   sections: Section[];
   /** 降噪、壓縮器、EQ。null = 沒動過聲音。 */
   sound: SoundSpec | null;
+  /** 分軌（混音以外每支麥克風各一條）。null = 沒有。 */
+  stems: Stems | null;
 }
 
 interface Patch {
@@ -41,6 +44,7 @@ interface EditsStore {
   markers: Record<string, Marker[]>;
   sections: Record<string, Section[]>;
   sounds: Record<string, SoundSpec>;
+  stems: Record<string, Stems>;
   past: Patch[];
   future: Patch[];
   /** 最近一次修改的 follow，播放引擎看這個決定播放線放哪。 */
@@ -67,7 +71,7 @@ const byStart = (a: AudioEffect, b: AudioEffect) => a.startMs - b.startMs;
 const spot = (e: AudioEffect) => `${e.kind}|${e.startMs}|${e.endMs}`;
 
 export const useEdits = create<EditsStore>((set, get) => {
-  const snapshot = (id: string): Snapshot => ({ timeline: get().timelines[id] ?? null, effects: get().effects[id] ?? NONE, markers: get().markers[id] ?? NONE, sections: get().sections[id] ?? NONE, sound: get().sounds[id] ?? null });
+  const snapshot = (id: string): Snapshot => ({ timeline: get().timelines[id] ?? null, effects: get().effects[id] ?? NONE, markers: get().markers[id] ?? NONE, sections: get().sections[id] ?? NONE, sound: get().sounds[id] ?? null, stems: get().stems[id] ?? null });
   const put = (s: EditsStore, id: string, x: Snapshot) => {
     const swap = <T,>(all: Record<string, T>, v: T | null): Record<string, T> => {
       if (all[id] === (v ?? undefined)) return all;
@@ -80,6 +84,7 @@ export const useEdits = create<EditsStore>((set, get) => {
     return {
       timelines: swap(s.timelines, x.timeline),
       sounds: swap(s.sounds, x.sound),
+      stems: swap(s.stems, x.stems),
       effects: s.effects[id] === x.effects ? s.effects : { ...s.effects, [id]: x.effects },
       markers: s.markers[id] === x.markers ? s.markers : { ...s.markers, [id]: x.markers },
       sections: s.sections[id] === x.sections ? s.sections : { ...s.sections, [id]: x.sections },
@@ -112,6 +117,7 @@ export const useEdits = create<EditsStore>((set, get) => {
     markers: {},
     sections: {},
     sounds: {},
+    stems: {},
     past: [],
     future: [],
     follow: true,
@@ -149,7 +155,7 @@ export const useEdits = create<EditsStore>((set, get) => {
 
     undo: () => step("past"),
     redo: () => step("future"),
-    load: (id, next) => set((s) => put(s, id, { timeline: null, effects: NONE, markers: NONE, sections: NONE, sound: null, ...next })),
+    load: (id, next) => set((s) => put(s, id, { timeline: null, effects: NONE, markers: NONE, sections: NONE, sound: null, stems: null, ...next })),
     clear: (id) =>
       set((s) => {
         const drop = <T,>(r: Record<string, T>) => {
@@ -157,7 +163,7 @@ export const useEdits = create<EditsStore>((set, get) => {
           delete next[id];
           return next;
         };
-        return { timelines: drop(s.timelines), effects: drop(s.effects), markers: drop(s.markers), sections: drop(s.sections), sounds: drop(s.sounds), past: s.past.filter((p) => p.mediaId !== id), future: s.future.filter((p) => p.mediaId !== id) };
+        return { timelines: drop(s.timelines), effects: drop(s.effects), markers: drop(s.markers), sections: drop(s.sections), sounds: drop(s.sounds), stems: drop(s.stems), past: s.past.filter((p) => p.mediaId !== id), future: s.future.filter((p) => p.mediaId !== id) };
       }),
   };
 });

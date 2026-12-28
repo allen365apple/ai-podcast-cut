@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 18:40（台北時間）
+// 最後更新：2026-12-28 19:09（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：變調改回輸出時才處理；回音與殘響多算的長度照延遲算；每條分軌各算各的
+// 修改摘要：分軌的音檔套用主錄音的範圍效果
 // 範圍效果（降噪、去爆音、等化…）的播放：效果是 ffmpeg 的濾鏡，沒辦法邊播邊算，
 // 所以把套了效果的範圍切成 30 秒一塊，播到之前請後端對來源檔算好，讀聲音時換進去。
 //
@@ -205,8 +205,19 @@ export function liveRegions(list: readonly AudioEffect[]): LiveRegion[] {
     .filter((g) => g.chain.length > 0 && g.b > g.a);
 }
 
+/** 這個檔案的效果記在誰身上：分軌的檔案跟著主錄音（效果是套在「這一段時間」，每一條都要一樣）。 */
+function ownerOf(path: string): string | null {
+  const all = useProject.getState().media;
+  const media = all.find((m) => m.path === path);
+  if (!media) return null;
+  const stems = useEdits.getState().stems;
+  for (const id in stems) if (stems[id].list.some((x) => x.mediaId === media.id)) return id;
+  return media.id;
+}
+
 function regionsOf(path: string): readonly LiveRegion[] {
-  const media = useProject.getState().media.find((m) => m.path === path);
+  const owner = ownerOf(path);
+  const media = owner ? { id: owner } : null;
   const list = media && useEdits.getState().effects[media.id];
   if (!media || !list?.length) return NONE;
   const hit = memo.get(media.id);

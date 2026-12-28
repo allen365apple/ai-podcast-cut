@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:54（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：存聲音設定；舊的修聲設定搬進來
+// 最後更新：2026-12-28 19:09（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：分軌的設定跟著專案存檔
 // 專案檔 ↔ 執行期 store 的橋：存檔時把剪輯寫進 analysis[mediaId]；載入時還原。
 import type { AudioEffect } from "../analysis/effects";
 import type { NoisePrint } from "../analysis/levels";
@@ -15,6 +15,7 @@ import { outlineOf, useOutline } from "../store/outline";
 import { useProject } from "../store/project";
 import { useTranscript } from "../store/transcript";
 import { savedSound, type SoundSpec } from "../sound/spec";
+import { readStems, type Stems } from "../stems/model";
 import type { Timeline } from "../tracks/model";
 import type { Section } from "../tracks/sections";
 
@@ -28,6 +29,8 @@ export interface StoredAnalysis extends MediaAnalysisV1, Legacy {
   sections?: Section[];
   /** 聲音面板的設定。 */
   sound?: SoundSpec;
+  /** 分軌（每支麥克風各一條）。 */
+  stems?: Stems;
   /** 舊版的修聲設定；讀檔時搬進 sound。 */
   cleanup?: unknown;
   /** 噪音樣本（量測值，不進 undo）。 */
@@ -47,7 +50,7 @@ export function enrichAnalysis(analysis: Record<string, MediaAnalysisV1>): Recor
   const d = useEdits.getState();
   const prints = useNoisePrint.getState().byMedia;
   const out: Record<string, MediaAnalysisV1> = { ...analysis };
-  const ids = new Set([analysis, ts.byMedia, d.timelines, d.effects, d.markers, d.sections, d.sounds, prints].flatMap((x) => Object.keys(x)));
+  const ids = new Set([analysis, ts.byMedia, d.timelines, d.effects, d.markers, d.sections, d.sounds, d.stems, prints].flatMap((x) => Object.keys(x)));
   for (const id of ids) {
     const rec: StoredAnalysis = { ...(analysis[id] as StoredAnalysis | undefined) };
     // 還沒開過的檔案 store 裡什麼都沒有：檔案裡原有的照留，不能當成「被清空了」
@@ -69,6 +72,7 @@ export function enrichAnalysis(analysis: Record<string, MediaAnalysisV1>): Recor
     put("markers", d.markers[id]);
     put("sections", d.sections[id]);
     put("sound", d.sounds[id]);
+    put("stems", d.stems[id]);
     if (loaded) delete rec.cleanup;
     put("noisePrint", prints[id]);
     put("outline", outlineOf(id));
@@ -88,7 +92,7 @@ export function restoreEdits(mediaId: string, rec: StoredAnalysis | undefined): 
   const durationMs = useProject.getState().media.find((m) => m.id === mediaId)?.probe?.duration_ms ?? rec?.transcript?.durationMs ?? 0;
   const timeline =
     sanitizeTimeline(rec?.timeline, r) ?? (legacy && durationMs && hasLegacyEdits(legacy) ? migrate({ ...legacy, effects: sanitizeEffects(legacy.effects, r) }, mediaId, durationMs, rec?.transcript?.words ?? []) : null);
-  useEdits.getState().load(mediaId, { timeline, effects: effects.filter(isRangeEffect), markers: sanitizeMarkers(rec?.markers, r), sections: sanitizeSections(rec?.sections, r), sound: savedSound(rec?.sound, rec?.cleanup) });
+  useEdits.getState().load(mediaId, { timeline, effects: effects.filter(isRangeEffect), markers: sanitizeMarkers(rec?.markers, r), sections: sanitizeSections(rec?.sections, r), sound: savedSound(rec?.sound, rec?.cleanup), stems: readStems(rec?.stems, (id) => useProject.getState().media.some((m) => m.id === id)) });
   // 靜靜地少東西比壞掉更難查，所以要留下痕跡
   if (r.total > 0) console.warn("[project] 專案檔有壞掉的欄位，已略過：", r.dropped);
 }

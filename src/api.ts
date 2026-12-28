@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:54（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上聲音面板用的指令
+// 最後更新：2026-12-28 19:09（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：新增分軌錄音的掃描與拆軌
 import { invoke } from "@tauri-apps/api/core";
 import type { Heard } from "./sound/spec";
 import type { RenderFxRegion, RenderRangeFx } from "./analysis/fx/regions";
@@ -152,6 +152,26 @@ export interface TranscribeJobInfo {
   result_url: string | null;
   waiting_sec: number;
   running_sec: number | null;
+}
+
+/** 分軌錄音掃出來的樣子：幾個聲道、每個檔多長、每個聲道最大聲到哪（dB，完全沒聲音是 −200）。 */
+export interface StemScan {
+  channels: number;
+  sample_rate: number;
+  files: { path: string; frames: number }[];
+  peak_db: number[];
+}
+
+/** 要拆出來的一個檔：哪幾個聲道（從 0 算，一或兩個）、寫到哪。 */
+export interface StemPick {
+  channels: number[];
+  out: string;
+}
+
+/** `stems-progress` 事件 payload。 */
+export interface StemsProgress {
+  job_id: string;
+  pct: number;
 }
 
 /** `media-progress` 事件 payload。 */
@@ -464,6 +484,10 @@ export const api = {
   mediaAnalyzeLocal: (jobId: string, path: string, fingerprint: string, durationMs: number) =>
     invoke<ArrayBuffer>("media_analyze_local", { jobId, path, fingerprint, durationMs }),
   mediaCancel: (jobId: string) => invoke<void>("media_cancel", { jobId }),
+  /** 分軌錄音：每個聲道有沒有聲音（幾個檔照順序當成一份）。被取消回 null。 */
+  stemsScan: (jobId: string, paths: string[]) => invoke<StemScan | null>("stems_scan", { jobId, paths }),
+  /** 分軌錄音：把要的聲道拆成各自的 WAV，回寫好的檔案。被取消回 null。 */
+  stemsExtract: (jobId: string, paths: string[], picks: StemPick[]) => invoke<string[] | null>("stems_extract", { jobId, paths, picks }),
   /** 把 [startMs, endMs] 切成 wav（曲風轉換的參考片段）；回輸出路徑。 */
   /** 多支麥克風對齊後併成一軌（delaysMs 都必須 ≥ 0；adelay 只能往後推）。gates 為每軌的串音衰減（null = 不處理）。 */
   mediaCombine: (srcs: string[], delaysMs: number[], outPath: string, gates?: (RenderGate | null)[]) =>

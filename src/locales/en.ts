@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 18:40（台北時間）
+// 最後更新：2026-12-28 19:09（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補上限制器、補償與各區塊說明的字串
+// 修改摘要：補分軌錄音的字串
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2233,6 +2233,38 @@ const en: Catalog = {
   "調音色：低音太悶就拉低，想更清楚就把高音拉高一點": "Shapes the tone: pull the lows down if it sounds muddy, raise the highs a little for clarity",
   "整集聽起來多大聲。各平台有建議值，選好目標，補償會自動補到那裡": "How loud the whole episode sounds. Pick a platform target and Makeup follows it automatically",
   "壓縮曲線\n往右是進來的音量，往上是出去的音量\n轉彎的地方是臨界值，之後越平壓得越多": "Compression curve\nRight is input level, up is output level\nThe bend is the threshold; flatter after it means more compression",
+  "這 {n} 個檔會照檔名接成一份錄音。": "These {n} files will be joined into one recording, in file-name order.",
+  "分軌錄音": "Multitrack recording",
+  "接起來": "Join",
+  "這個功能要先換上新版的程式": "This needs the newer version of the app",
+  "加入分軌錄音…": "Add mic tracks…",
+  "多軌": "multitrack",
+  "拿掉空的聲道（{n}）": "Remove empty channels ({n})",
+  "檢查每個聲道有沒有聲音": "Checking each channel for sound",
+  "分軌錄音（{a}）跟主錄音（{b}）不一樣長，對不起來": "The multitrack recording ({a}) and the main recording ({b}) are different lengths, so they can't be lined up",
+  "這份錄音有 {n} 個聲道，其中 {e} 個是空的（完全沒有聲音）。\n空的要拿掉嗎？": "This recording has {n} channels and {e} of them are empty (no sound at all).\nRemove the empty ones?",
+  "空的聲道": "Empty channels",
+  "拿掉": "Remove",
+  "把每個聲道拆開": "Splitting the channels apart",
+  "第 {n} 聲道跟另一條分不出來，沒有加進來": "Channel {n} can't be told apart from another track, so it wasn't added",
+  "麥克風那幾條先關著（M），現在聽到的還是混音": "The mic tracks start muted (M); you're still hearing the mix",
+  "錄音機的多聲道檔和一般音檔要分兩次加": "Add the recorder's multichannel files and ordinary audio files separately",
+  "「{name}」（{a}）跟主錄音（{b}）不一樣長，對不起來": "\"{name}\" ({a}) and the main recording ({b}) are different lengths, so they can't be lined up",
+  "只聽混音": "Listen to the mix only",
+  "改聽各支麥克風": "Listen to the mics instead",
+  "拿掉這一條": "Remove this track",
+  "麥克風 {n}": "Mic {n}",
+  "空的聲道，沒有聲音": "Empty channel, no sound",
+  "錄音機混好的那一軌": "The recorder's own mix",
+  "錄音檔的第 {n} 聲道": "Channel {n} of the recording",
+  "按兩下改名字": "Double-click to rename",
+  "混音和麥克風一起開，同一個人的聲音會疊兩次。\n留一邊就好：把混音關掉（M），或把麥克風關掉": "The mix and the mics are both on, so each voice plays twice.\nKeep one side: mute the mix (M), or mute the mics",
+  "空的": "empty",
+  "獨聽：只聽這一條": "Solo: hear only this track",
+  "只是用來聽的，輸出不受影響": "For listening only; the export isn't affected",
+  "靜音：這一條不出聲": "Mute: this track makes no sound",
+  "輸出也不會有": "It's left out of the export too",
+  "獨聽（S）不影響輸出：輸出照的是靜音（M）的設定": "Solo (S) doesn't affect the export: the export follows mute (M)",
 };
 
 

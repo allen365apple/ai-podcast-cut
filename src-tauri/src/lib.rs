@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:54（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：換成新的聲音處理
+// 最後更新：2026-12-28 19:09（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：註冊分軌錄音的指令
 mod agent;
 mod agy;
 mod ai_setup;
@@ -26,6 +26,7 @@ mod record;
 mod render;
 mod sound;
 mod spectrum;
+mod stems;
 mod store;
 mod timeline;
 mod web;
@@ -144,6 +145,8 @@ pub fn run() {
             commands::media_spectrum,
             commands::convert_file,
             commands::merge_files,
+            commands::stems_scan,
+            commands::stems_extract,
             commands::align_render,
             commands::align_preview,
             commands::record_start,

@@ -1,9 +1,9 @@
-// 最後更新：2026-12-26 07:02（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：分析的階段改成準備模型、辨識
+// 最後更新：2026-12-28 19:09（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：工作種類多了拆軌
 import { create } from "zustand";
 
-export type JobKind = "prepare" | "waveform" | "analyze" | "render" | "separate" | "verify" | "convert" | "merge" | "align" | "outline" | "join";
+export type JobKind = "prepare" | "waveform" | "analyze" | "render" | "separate" | "verify" | "convert" | "merge" | "align" | "outline" | "join" | "stems";
 /** 分析 job 的穩定階段（UI 的小清單靠它，不比對 step 字串）。 */
 export type JobPhase = "prepare" | "setup" | "transcribe" | "normalize";
 export type JobStatus = "queued" | "running" | "done" | "error" | "canceled";

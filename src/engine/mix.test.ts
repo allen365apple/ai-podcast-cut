@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:54（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：跟著逐段音量的新做法改
+// 最後更新：2026-12-28 19:09（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：補分軌的測試
 import { describe, expect, it } from "vitest";
 import type { Clip, Timeline, Track } from "../tracks/model";
 import { mixOf, seamOf, sliceMix, type MixInput } from "./mix";
@@ -30,6 +30,27 @@ describe("兩段之間怎麼接", () => {
   ])("%s", (_n, b, want) => expect(seamOf(a, b, dur)).toEqual(want));
   it("留下來的很短：最多借三分之一", () => {
     expect(seamOf(c("a", 0, 90, 0), c("b", 8000, 12_000, 90), dur)).toMatchObject({ halfMs: 30, fadeMs: 60 });
+  });
+});
+
+describe("分軌", () => {
+  const lanes = (list: { path: string; gainDb: number }[]): MixInput => ({ mediaId: "m", source: (id) => ({ path: `/${id}`, durationMs: DUR, ...(id === "m" ? { lanes: list } : {}) }) });
+  const main = [c("a", 0, 5000, 0, { gainDb: -3 }), c("b", 8000, 12_000, 5000)];
+  it("每一條各出一份，位置和淡化跟主錄音一模一樣，音量是片段的加上那一條的", () => {
+    const plain = mixOf(tl(main), input);
+    const out = mixOf(tl(main), lanes([{ path: "/mic1", gainDb: 6 }, { path: "/mic2", gainDb: 0 }]));
+    expect(out.map((x) => x.path)).toEqual(["/mic1", "/mic2", "/mic1", "/mic2"]);
+    const strip = ({ path: _p, gain_db: _g, ...rest }: (typeof out)[number]) => rest;
+    expect(out.filter((x) => x.path === "/mic2").map(strip)).toEqual(plain.map(strip));
+    expect(out.filter((x) => x.path === "/mic1").map(strip)).toEqual(plain.map(strip));
+    expect(out.map((x) => x.gain_db)).toEqual([plain[0].gain_db + 6, plain[0].gain_db, plain[1].gain_db + 6, plain[1].gain_db]);
+  });
+  it("一條都聽不到就是沒有聲音，不會退回去放混音", () => {
+    expect(mixOf(tl(main), lanes([]))).toEqual([]);
+  });
+  it("別條軌上的同一個錄音也照分軌出", () => {
+    const out = mixOf(tl([], { clips: [c("x", 0, 1000, 0)] }), lanes([{ path: "/mic1", gainDb: 0 }]));
+    expect(out.map((x) => x.path)).toEqual(["/mic1"]);
   });
 });
 

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 14:38（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拉音量時波形跟著變高變矮；兩條軌中間的分隔線可以拉高度
+// 最後更新：2026-12-28 19:09（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：主錄音有分軌時，主軌至少高到每一條都放得下
 // 時間軸的版面：每條軌在哪裡、滑鼠指著什麼、磁吸貼到哪。純函式。
 import type { CutRange } from "../analysis/cuts";
 import { clipAtMs, endOf, gapAtMs, lastStartingBy, lenOf, type Clip, type Timeline, type Track } from "../tracks/model";
@@ -13,6 +13,10 @@ const AUDIO_H = 58;
 export const MIN_ROW_H = 34;
 const MAX_ROW_H = 260;
 const MAIN_MIN_H = 72;
+/** 主錄音有分軌時，每一條至少這麼高（放得下名字、S、M 和音量）。 */
+export const LANE_MIN_H = 26;
+/** 主軌最矮多矮：有分軌就照條數算。 */
+export const mainMinH = (lanes: number): number => Math.max(MAIN_MIN_H, lanes * LANE_MIN_H + 3);
 /** 最下面留一點空：從這裡拉出框選，片段拖過去就多一條軌。 */
 const FOOT_H = 18;
 
@@ -23,9 +27,9 @@ export interface Row {
 }
 
 /** 其他軌照設定的高度，主軌吃剩下的。放不下就往下長，用捲的。 */
-export function layoutRows(tracks: readonly Track[], boxH: number, heights: Readonly<Record<string, number>>): { rows: Row[]; height: number } {
+export function layoutRows(tracks: readonly Track[], boxH: number, heights: Readonly<Record<string, number>>, mainMin = MAIN_MIN_H): { rows: Row[]; height: number } {
   const hs = tracks.map((t) => Math.min(MAX_ROW_H, Math.max(MIN_ROW_H, heights[t.id] ?? AUDIO_H)));
-  hs[0] = Math.max(MAIN_MIN_H, boxH - FOOT_H - hs.slice(1).reduce((s, h) => s + h, 0));
+  hs[0] = Math.max(mainMin, boxH - FOOT_H - hs.slice(1).reduce((s, h) => s + h, 0));
   let top = 0;
   const rows = tracks.map((t, i) => {
     const row = { id: t.id, top, h: hs[i] };
@@ -48,10 +52,10 @@ export function dividerAt(rows: readonly Row[], y: number): number | null {
  * 第 i 條下面的分隔線拉了 dy，哪一條要變多高。rows 是剛按下去時的樣子，over 是軌道多到要捲。
  * 主軌吃剩下的高度，所以平常改下面那一條，分隔線才會跟著滑鼠走；要捲的時候主軌已經最矮，改上面那一條。
  */
-export function pullDivider(rows: readonly Row[], i: number, dy: number, over: boolean): { id: string; h: number } {
+export function pullDivider(rows: readonly Row[], i: number, dy: number, over: boolean, mainMin = MAIN_MIN_H): { id: string; h: number } {
   const up = over && i > 0;
   const row = rows[up ? i : i + 1];
-  const max = up ? MAX_ROW_H : Math.min(MAX_ROW_H, row.h + rows[0].h - MAIN_MIN_H);
+  const max = up ? MAX_ROW_H : Math.min(MAX_ROW_H, row.h + rows[0].h - mainMin);
   return { id: row.id, h: Math.min(max, Math.max(MIN_ROW_H, row.h + (up ? dy : -dy))) };
 }
 
