@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 20:15（台北時間）
+// 最後更新：2026-12-28 20:26（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：效果群組預設收著、欄位一次只攤開一個；連著拉算一筆復原；效果範圍跟選取不同時提示
+// 修改摘要：每個效果：箭頭在左、開關在右；群組裡的項目往內縮一格
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, MousePointerClick, Pause, Play, X } from "lucide-react";
 import { effectLabel, type AudioEffect } from "../../analysis/effects";
@@ -125,7 +125,7 @@ export default function EffectPanel({ mediaId }: { mediaId: string }) {
                 )}
                 <span className="ml-auto tabular-nums text-fg/35">{g.list.length}</span>
               </button>
-              {open && g.list.map(item)}
+              {open && <div className="pl-3">{g.list.map(item)}</div>}
             </section>
           );
         })}
@@ -289,6 +289,7 @@ function Item({ spec, mediaId, ctx, mine, open, onOpen }: { spec: EffectSpec; me
   const name = t(spec.simpleLabel ?? spec.title);
   const spots = mine.map(spotOf).join(",");
   const hasFields = spec.params.length > 0 || !!spec.exportOnly;
+  const can = on && hasFields;
 
   const turn = async (next: boolean) => {
     const edits = useEdits.getState();
@@ -323,20 +324,20 @@ function Item({ spec, mediaId, ctx, mine, open, onOpen }: { spec: EffectSpec; me
   return (
     <section className="border-t border-fg/10" data-testid={`fx-${spec.id}`}>
       <header className="flex h-9 items-center gap-2 px-3">
-        <Switch label={name} on={on} disabled={busy || (!on && !en.ok)} title={!on && !en.ok ? t(en.why) : undefined} onChange={(v) => void turn(v)} />
-        {on && hasFields ? (
-          <button type="button" aria-expanded={open} title={tipOf(spec, t)} onClick={() => onOpen(!open)} className="flex h-9 min-w-0 flex-1 items-center gap-1.5 text-left text-[13px] font-medium text-fg" data-testid="fx-open">
-            <Icon icon={spec.icon} size={15} className="text-accent" />
-            {name}
-            <Icon icon={open ? ChevronDown : ChevronRight} size={14} className="ml-auto text-fg/35" />
-          </button>
-        ) : (
-          <h3 title={tipOf(spec, t)} className={`flex cursor-default items-center gap-1.5 text-[13px] ${on ? "font-medium text-fg" : "text-fg/70"}`}>
-            <Icon icon={spec.icon} size={15} className={on ? "text-accent" : "text-fg/45"} />
-            {name}
-          </h3>
-        )}
+        <button
+          type="button"
+          aria-expanded={can ? open : undefined}
+          title={tipOf(spec, t)}
+          onClick={() => can && onOpen(!open)}
+          className={`flex h-9 min-w-0 flex-1 items-center gap-1.5 text-left text-[13px] ${on ? "font-medium text-fg" : "cursor-default text-fg/70"}`}
+          data-testid="fx-open"
+        >
+          <Icon icon={can && open ? ChevronDown : ChevronRight} size={14} className={can ? "text-fg/45" : hasFields ? "text-fg/20" : "invisible"} />
+          <Icon icon={spec.icon} size={15} className={on ? "text-accent" : "text-fg/45"} />
+          {name}
+        </button>
         {busy && <Spinner size={12} />}
+        <Switch label={name} on={on} disabled={busy || (!on && !en.ok)} title={!on && !en.ok ? t(en.why) : undefined} onChange={(v) => void turn(v)} />
       </header>
       {on && spots !== ctx.ranges.map(spotOf).join(",") && (
         <p className="px-3 pb-1.5 text-[11px] leading-snug text-fg/45" data-testid="fx-where">

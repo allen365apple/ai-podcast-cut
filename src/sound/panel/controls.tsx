@@ -1,10 +1,11 @@
-// 最後更新：2026-12-28 18:40（台北時間）
+// 最後更新：2026-12-28 20:26（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：每一塊的標題可以帶說明
+// 修改摘要：每一塊的標題：箭頭在左可以收合，開關在右
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { subscribeTick, TICK_PRIORITY } from "../../preview/ticker";
 import { usePlayback } from "../../store/playback";
-import { Slider, Switch } from "../../ui/index";
+import { Icon, Slider, Switch } from "../../ui/index";
 import { regrab } from "../tune";
 
 type Range = readonly [number, number, number];
@@ -96,18 +97,30 @@ export function Row({ label, tip, value, range, digits, unit, home, tight = fals
   );
 }
 
-/** 面板裡的一塊。關著只剩標題。 */
+/** 這次開著的期間，哪幾塊被收起來了。面板關掉再開還記得。 */
+const folded: Record<string, boolean> = {};
+
+/** 面板裡的一塊：左邊箭頭收合，右邊開關。關著只剩標題。 */
 export function Module({ id, title, tip, on, onToggle, side, children }: { id: string; title: string; tip?: string; on: boolean; onToggle?: (on: boolean) => void; side?: ReactNode; children?: ReactNode }) {
+  const [shut, setShut] = useState(!!folded[id]);
+  const can = on && !!children;
+  const open = can && !shut;
+  const fold = () => {
+    if (!can) return;
+    folded[id] = !shut;
+    setShut(!shut);
+  };
   return (
     <section data-testid={`sound-${id}`} className="border-t border-fg/10 px-3 py-1.5">
       <header className="flex h-6 items-center gap-2">
-        {onToggle && <Switch label={title} on={on} onChange={onToggle} />}
-        <h3 title={tip ? `${title}\n${tip}` : undefined} className={`cursor-default text-[13px] font-medium ${on ? "text-fg" : "text-fg/55"}`}>
+        <button type="button" aria-expanded={can ? open : undefined} title={tip ? `${title}\n${tip}` : undefined} onClick={fold} className={`flex h-6 min-w-0 flex-1 items-center gap-1 text-left text-[13px] font-medium ${on ? "text-fg" : "cursor-default text-fg/55"}`} data-testid="sound-fold">
+          <Icon icon={open ? ChevronDown : ChevronRight} size={14} className={can ? "text-fg/45" : "text-fg/20"} />
           {title}
-        </h3>
-        <span className="ml-auto flex items-center gap-1.5">{side}</span>
+        </button>
+        <span className="flex items-center gap-1.5">{side}</span>
+        {onToggle && <Switch label={title} on={on} onChange={onToggle} />}
       </header>
-      {on && children && <div className="pb-0.5 pt-1">{children}</div>}
+      {open && <div className="pb-0.5 pt-1">{children}</div>}
     </section>
   );
 }

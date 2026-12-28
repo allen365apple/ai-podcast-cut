@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 19:57（台北時間）
+// 最後更新：2026-12-28 20:26（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：說明改成先講使用時機，整體更短；變聲預設 +2，開關一開就有效果
+// 修改摘要：復原清單上的名稱跟面板一致
 import { ArrowLeftRight, AudioLines, Gauge, Music2, Radio, SlidersHorizontal } from "lucide-react";
 import { effectId, type AudioEffect, type RangeEffectKind } from "../../analysis/effects";
 import { previewRangeEffects } from "../../pipeline/fxPreview";
@@ -115,7 +115,7 @@ export const echoSpec: EffectSpec = {
   preview: previewOf(echoBuild),
 };
 
-const reverbBuild = (v: ParamValues, range: CutRange) => rangeEffect("reverb", range, { size: Number(v.size), mix: Number(v.mix) }, "殘響");
+const reverbBuild = (v: ParamValues, range: CutRange) => rangeEffect("reverb", range, { size: Number(v.size), mix: Number(v.mix) }, "加空間感");
 
 export const reverbSpec: EffectSpec = {
   id: "effect.reverb",
@@ -142,7 +142,7 @@ export const reverbSpec: EffectSpec = {
   preview: previewOf(reverbBuild),
 };
 
-const reverseBuild = (_v: ParamValues, range: CutRange) => rangeEffect("reverse", range, {}, "反轉");
+const reverseBuild = (_v: ParamValues, range: CutRange) => rangeEffect("reverse", range, {}, "倒著播");
 
 /** 沒有參數 → registry 直接產一條指令。 */
 export const reverseSpec: EffectSpec = {
@@ -163,7 +163,7 @@ export const reverseSpec: EffectSpec = {
   preview: previewOf(reverseBuild),
 };
 
-const pitchBuild = (v: ParamValues, range: CutRange) => rangeEffect("pitch", range, { semitones: Number(v.semitones) }, `變調 ${sign(Number(v.semitones))}`);
+const pitchBuild = (v: ParamValues, range: CutRange) => rangeEffect("pitch", range, { semitones: Number(v.semitones) }, `變聲 ${sign(Number(v.semitones))}`);
 
 export const pitchSpec: EffectSpec = {
   id: "effect.pitch",

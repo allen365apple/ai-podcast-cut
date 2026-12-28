@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 18:09（台北時間）
+// 最後更新：2026-12-28 20:26（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：套了效果的範圍播放時就聽得到
+// 修改摘要：時間軸標籤的名稱跟效果面板一致（去啪聲、修破音、波形置中、加空間感、倒著播、變聲）
 // 區段效果（Wave Editor 式）。時間為來源時間軸（ms）。
 //
 // 兩類：
@@ -46,16 +46,16 @@ export const EFFECT_LABEL: Record<EffectKind, string> = {
   fade_out: "淡出",
   invert: "反相",
   denoise: "降噪",
-  declick: "去爆音",
-  declip: "去削波",
+  declick: "去啪聲",
+  declip: "修破音",
   hum: "去嗡聲",
-  dc: "DC 偏移",
+  dc: "波形置中",
   eq: "等化",
   compressor: "壓縮",
   echo: "回音",
-  reverb: "殘響",
-  reverse: "反轉",
-  pitch: "變調",
+  reverb: "加空間感",
+  reverse: "倒著播",
+  pitch: "變聲",
 };
 
 export const SHAPE_LABEL: Record<FadeShape, string> = {
@@ -88,7 +88,7 @@ export function effectLabel(e: AudioEffect): string {
     case "hum":
       return p.baseHz != null ? `去嗡聲 ${p.baseHz} Hz` : EFFECT_LABEL.hum;
     case "pitch":
-      return p.semitones != null ? `變調 ${sign(p.semitones)}${p.semitones}` : EFFECT_LABEL.pitch;
+      return p.semitones != null ? `變聲 ${sign(p.semitones)}${p.semitones}` : EFFECT_LABEL.pitch;
     default:
       return EFFECT_LABEL[e.kind];
   }

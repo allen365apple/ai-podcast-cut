@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 19:57（台北時間）
+// 最後更新：2026-12-28 20:26（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：說明改成先講使用時機，整體更短；修破音、波形置中有白話名稱
+// 修改摘要：復原清單上的名稱跟面板一致
 import { MoveVertical, Radio, AudioLines, Waves, Zap } from "lucide-react";
 import { effectId, type AudioEffect, type RangeEffectKind } from "../../analysis/effects";
 import { suggestDenoise } from "../../analysis/levels";
@@ -80,7 +80,7 @@ export const denoiseSpec: EffectSpec = {
   preview: previewOf(denoiseBuild),
 };
 
-const declickBuild = (v: ParamValues, range: CutRange) => rangeEffect("declick", range, { threshold: Number(v.threshold) }, "去爆音");
+const declickBuild = (v: ParamValues, range: CutRange) => rangeEffect("declick", range, { threshold: Number(v.threshold) }, "去啪聲");
 
 export const declickSpec: EffectSpec = {
   id: "repair.declick",
@@ -117,7 +117,7 @@ export const declickSpec: EffectSpec = {
   preview: previewOf(declickBuild),
 };
 
-const declipBuild = (v: ParamValues, range: CutRange) => rangeEffect("declip", range, { threshold: Number(v.threshold) }, "去削波");
+const declipBuild = (v: ParamValues, range: CutRange) => rangeEffect("declip", range, { threshold: Number(v.threshold) }, "修破音");
 
 export const declipSpec: EffectSpec = {
   id: "repair.declip",
@@ -198,7 +198,7 @@ export const humSpec: EffectSpec = {
   preview: previewOf(humBuild),
 };
 
-const dcBuild = (_v: ParamValues, range: CutRange) => rangeEffect("dc", range, { shift: 0 }, "DC 修正");
+const dcBuild = (_v: ParamValues, range: CutRange) => rangeEffect("dc", range, { shift: 0 }, "波形置中");
 
 /** 沒有參數：registry 直接產一條指令（不開對話框）。 */
 export const dcSpec: EffectSpec = {
