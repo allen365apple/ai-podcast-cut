@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 06:24（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：章節的上色、接合、拆開、移動邊界與在成品裡的位置
+// 最後更新：2026-12-28 21:11（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：章節顏色從八個加到十六個，自動選色十六段以內都不重複
 import { describe, expect, it } from "vitest";
 import { derive } from "./derive";
 import { newTimeline } from "./model";
@@ -70,7 +70,7 @@ describe("自動選色", () => {
     let list: Section[] = [];
     for (let i = 0; i < 20; i++) list = paint(list, r(i * 10, i * 10 + 10), nextColor(list, r(i * 10, i * 10 + 10)), all).list;
     expect(list).toHaveLength(20);
-    expect(new Set(list.slice(0, 8).map((s) => s.color)).size).toBe(8);
+    expect(new Set(list.slice(0, 16).map((s) => s.color)).size).toBe(16);
     list.slice(1).forEach((s, i) => expect(s.color).not.toBe(list[i].color));
   });
   it("同一段再選一次會換一個", () => {

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 06:24（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：章節的上色、接合、拆開、移動邊界與在成品裡的位置
+// 最後更新：2026-12-28 21:11（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：章節顏色從八個加到十六個，自動選色十六段以內都不重複
 // 章節：時間軸上塗成同一個顏色的一段，可以取名字。
 //
 // 位置記的是主錄音的來源時間，所以剪掉、搬動、放回來之後顏色都還在原本的內容上。
@@ -23,8 +23,8 @@ export type Heard = (r: CutRange) => number;
 /** 剩下聽得到的不到這麼多，就當作沒有。 */
 export const SLIVER_MS = 500;
 
-/** 自動選色的順序：前後兩段的顏色差很多，一眼分得開。 */
-const ORDER = [0, 5, 2, 6, 3, 7, 4, 1];
+/** 自動選色的順序：前後兩段的顏色差很多，一眼分得開。十六段以內每段都不一樣。 */
+export const ORDER = [0, 5, 2, 6, 3, 7, 4, 1, 9, 12, 14, 8, 11, 13, 10, 15];
 
 const overlaps = (a: CutRange, b: CutRange) => a.startMs < b.endMs && b.startMs < a.endMs;
 const inside = (s: Section, ms: number) => s.startMs <= ms && ms < s.endMs;

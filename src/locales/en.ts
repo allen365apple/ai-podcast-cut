@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 21:09（台北時間）
+// 最後更新：2026-12-28 21:11（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：全部收合、全部展開
+// 修改摘要：補上十六個顏色的名字
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2310,6 +2310,22 @@ const en: Catalog = {
   "匯入剪接": "Import cuts",
   "全部收合": "Collapse all",
   "全部展開": "Expand all",
+  "紅": "Red",
+  "橘": "Orange",
+  "黃": "Yellow",
+  "綠": "Green",
+  "青": "Cyan",
+  "藍": "Blue",
+  "紫": "Purple",
+  "粉紅": "Pink",
+  "棕": "Brown",
+  "翠綠": "Emerald",
+  "深藍": "Navy",
+  "洋紅": "Magenta",
+  "酒紅": "Wine",
+  "橄欖": "Olive",
+  "天藍": "Sky",
+  "灰": "Gray",
 };
 
 
