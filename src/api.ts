@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 20:47（台北時間）
+// 最後更新：2026-12-28 23:39（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：匯入別的軟體的剪接（DaVinci .drt、Final Cut Pro 7 XML）：讀時間軸檔的指令
+// 修改摘要：設定多 ai_open_tools；串流事件多 call_id
 import { invoke } from "@tauri-apps/api/core";
 import type { Heard } from "./sound/spec";
 import type { RenderFxRegion, RenderRangeFx } from "./analysis/fx/regions";
@@ -73,6 +73,8 @@ export interface AppSettings {
   filler_observations: string[];
   /** 按過「不要」的詞表建議（norm）。不存的話下次打開又會跳出同一條。 */
   filler_dismissed: string[];
+  /** AI 對話裡的 Claude 能不能用這台電腦上其他的工具（指令、檔案、自己接的連接器）。預設不行。 */
+  ai_open_tools: boolean;
 }
 
 /** HTTP AI 後端的狀態（Base URL 正規化與地端判定都由 Rust 端算，前端不重複實作）。 */
@@ -196,6 +198,8 @@ export interface ClaudeStreamEvent {
   session_id?: string;
   model?: string;
   tool?: string;
+  /** 這一次工具呼叫的編號。有它＝剪輯台以外的工具，`text` 是它要做什麼。 */
+  call_id?: string;
   is_error?: boolean;
   duration_ms?: number;
   code?: number;

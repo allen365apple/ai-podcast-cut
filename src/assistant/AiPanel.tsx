@@ -1,28 +1,28 @@
-// 最後更新：2026-12-28 23:13（台北時間）
+// 最後更新：2026-12-28 23:39（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：AI 對話窗格；選 AI 的按鈕和每則回覆都畫上那一家的標誌
+// 修改摘要：AI 對話窗格：不再每則標是誰回的，換 AI 時有一行小提示；選單多一個「讓 Claude 用這台電腦上的工具」開關
 // AI 對話窗格：跟自己接的 AI（Claude、ChatGPT、Gemini、API 金鑰）聊這一集，也能請它動手剪。
 // 預設開在最右邊，跟其他面板一樣可以拖走或浮著。右上角的機器人就是它的開關。
 //
 // 操作：Enter 送出、Shift+Enter 換行；AI 還在回的時候可以按停，也可以先打下一句排著；
 // 回覆一路跟到最下面，往上捲去看前面的就不再自動捲；AI 做的修改列在回覆裡，可以整則復原。
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { ArrowDown, ArrowUp, Bot, Check, ChevronDown, ChevronRight, Copy, RotateCcw, Scissors, Square, SquarePen, Undo2, X } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUp, Bot, Check, ChevronDown, ChevronRight, Copy, Lock, LockOpen, RotateCcw, Scissors, Square, SquarePen, Terminal, Undo2, X } from "lucide-react";
 import AiBackendSettings from "../dialogs/AiBackendSettings";
 import { useT } from "../i18n";
 import { aiLabel, choiceOf, EFFORT_LABEL } from "../llm/models";
 import { DockFrame, DockHeader } from "../shell/DockPanel";
-import { byRounds, canUndo, useChat } from "../store/chat";
+import { byRounds, canUndo, useChat, who } from "../store/chat";
 import { useEdits } from "../store/edits";
 import { selectActiveMedia, useProject } from "../store/project";
 import { aiName, aiState, isApiBackend, useSettings } from "../store/settings";
 import { useTranscript } from "../store/transcript";
 import { useUi } from "../store/ui";
 import { copyToClipboard } from "../ui";
-import { BrandIcon, brandOf, Button, Icon, IconButton, Spinner } from "../ui/index";
+import { BrandIcon, brandOf, Button, Icon, IconButton, Spinner, Switch } from "../ui/index";
 import Rich from "./Rich";
-import { textOf, type Msg, type Part } from "./record";
+import { handovers, textOf, type Handover, type Msg, type Part } from "./record";
 
 const close = () => useUi.getState().setAiOpen(false);
 const NO_MSGS: Msg[] = [];
@@ -44,6 +44,13 @@ export default function AiPanel() {
   const ready = useSettings((x) => aiState(backend, x) === "ready");
   const hasText = useTranscript((s) => !!(mediaId && s.byMedia[mediaId]?.sentences.length));
   const busy = !!running && running.mediaId === mediaId;
+  // 換了 AI 的地方（畫面上的小提示，不存進對話）
+  const changed = useMemo(() => new Map(handovers(messages).map((h) => [h.at, h])), [messages]);
+  // 選了別的 AI 但還沒送下一句：先在最下面講一聲
+  useSettings((x) => x.s);
+  useSettings((x) => x.models[backend]);
+  const last = [...messages].reverse().find((m) => m.role === "assistant" && m.by);
+  const next: Handover | null = last?.by && !busy && ready && who(backend) !== last.by ? { at: "", from: { by: last.by, ai: last.ai }, to: { by: who(backend), ai: backend } } : null;
   const [draft, setDraft] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -54,7 +61,7 @@ export default function AiPanel() {
   useLayoutEffect(() => {
     const el = list.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [messages, busy, queue.length]);
+  }, [messages, busy, queue.length, next?.to.by]);
   // 換了一個錄音：回到最下面
   useLayoutEffect(() => {
     stick.current = true;
@@ -151,15 +158,19 @@ export default function AiPanel() {
             </div>
           ) : (
             <ol className="space-y-4">
-              {messages.map((m, i) =>
-                m.role === "user" ? (
-                  <li key={m.id} className="flex justify-end" data-testid="ai-user">
-                    <p className="max-w-[88%] whitespace-pre-wrap break-words rounded-lg bg-fg/8 px-3 py-2 text-[13px] leading-relaxed text-fg">{textOf(m)}</p>
-                  </li>
-                ) : (
-                  <Reply key={m.id} m={m} live={busy && running?.msgId === m.id} startedAt={running?.startedAt ?? 0} mediaId={mediaId} onRetry={i === messages.length - 1 && !busy && lastAsk(i) ? () => send(lastAsk(i)) : undefined} />
-                ),
-              )}
+              {messages.map((m, i) => (
+                <Fragment key={m.id}>
+                  {changed.has(m.id) && <Handoff h={changed.get(m.id)!} />}
+                  {m.role === "user" ? (
+                    <li className="flex justify-end" data-testid="ai-user">
+                      <p className="max-w-[88%] whitespace-pre-wrap break-words rounded-lg bg-fg/8 px-3 py-2 text-[13px] leading-relaxed text-fg">{textOf(m)}</p>
+                    </li>
+                  ) : (
+                    <Reply m={m} live={busy && running?.msgId === m.id} startedAt={running?.startedAt ?? 0} mediaId={mediaId} onRetry={i === messages.length - 1 && !busy && lastAsk(i) ? () => send(lastAsk(i)) : undefined} />
+                  )}
+                </Fragment>
+              ))}
+              {next && <Handoff h={next} pending />}
             </ol>
           )}
         </div>
@@ -233,11 +244,16 @@ export default function AiPanel() {
 function Steps({ steps, live }: { steps: Extract<Part, { kind: "step" }>[]; live: boolean }) {
   const t = useT();
   const [open, setOpen] = useState(false);
-  const looks = steps.filter((s) => !s.edit);
+  const looks = steps.filter((s) => !s.edit && !s.outside);
   const fold = !live && looks.length > 1;
   const row = (s: Extract<Part, { kind: "step" }>, i: number) => (
-    <li key={i} className={`flex items-start gap-1.5 text-xs leading-relaxed ${s.edit && s.ok ? "text-fg/80" : "text-fg/50"} ${s.undone ? "line-through decoration-fg/40" : ""}`} data-testid={s.edit ? "ai-edit" : "ai-look"}>
-      <Icon icon={!s.ok ? X : s.edit ? Scissors : Check} size={12} className={`mt-[3px] shrink-0 ${!s.ok ? "text-danger" : ""}`} />
+    <li
+      key={i}
+      title={s.outside ? t("這一步是在剪輯台以外做的，「復原」收不回來") : undefined}
+      className={`flex items-start gap-1.5 text-xs leading-relaxed ${(s.edit || s.outside) && s.ok ? "text-fg/80" : "text-fg/50"} ${s.undone ? "line-through decoration-fg/40" : ""}`}
+      data-testid={s.outside ? "ai-outside" : s.edit ? "ai-edit" : "ai-look"}
+    >
+      <Icon icon={!s.ok ? X : s.outside ? Terminal : s.edit ? Scissors : Check} size={12} className={`mt-[3px] shrink-0 ${!s.ok ? "text-danger" : ""}`} />
       <span className="min-w-0 break-words">{s.label}</span>
     </li>
   );
@@ -251,7 +267,7 @@ function Steps({ steps, live }: { steps: Extract<Part, { kind: "step" }>[]; live
           </button>
         </li>
       )}
-      {steps.map((s, i) => (fold && !s.edit && !open ? null : row(s, i)))}
+      {steps.map((s, i) => (fold && !s.edit && !s.outside && !open ? null : row(s, i)))}
     </ul>
   );
 }
@@ -283,8 +299,7 @@ function Reply({ m, live, startedAt, mediaId, onRetry }: { m: Msg; live: boolean
       )}
       {!live && (
         <div className="flex min-h-6 items-center gap-1 text-[11px] text-fg/40">
-          {brandOf(m.ai) && <BrandIcon id={brandOf(m.ai)!} size={12} tint className="shrink-0" />}
-          <span className="truncate">{[m.by, m.stopped ? t("已停止") : null, m.ms ? t("{n} 秒", { n: Math.max(1, Math.round(m.ms / 1000)) }) : null].filter(Boolean).join(" · ")}</span>
+          <span className="truncate">{[m.stopped ? t("已停止") : null, m.ms ? t("{n} 秒", { n: Math.max(1, Math.round(m.ms / 1000)) }) : null].filter(Boolean).join(" · ")}</span>
           <span className="flex-1" />
           {undoable && (
             <button type="button" onClick={() => useChat.getState().undo(mediaId, m.id)} title={t("把這一則做的修改全部復原")} className="flex h-6 items-center gap-1 rounded px-1.5 text-xs text-fg/70 hover:bg-fg/10 hover:text-fg" data-testid="ai-undo">
@@ -296,6 +311,30 @@ function Reply({ m, live, startedAt, mediaId, onRetry }: { m: Msg; live: boolean
           {said && <IconButton icon={Copy} label={t("複製")} iconSize={13} box="w-6 h-6" className="opacity-0 focus-visible:opacity-100 group-hover:opacity-100" onClick={() => void copyToClipboard(said)} />}
         </div>
       )}
+    </li>
+  );
+}
+
+/** 換了 AI 的小提示：從誰換到誰。pending＝選好了、下一句才開始。 */
+function Handoff({ h, pending = false }: { h: Handover; pending?: boolean }) {
+  const t = useT();
+  const side = (x: Handover["from"]) => (
+    <span className="flex min-w-0 items-center gap-1">
+      {brandOf(x.ai) && <BrandIcon id={brandOf(x.ai)!} size={11} tint className="shrink-0" />}
+      <span className="truncate">{x.by}</span>
+    </span>
+  );
+  return (
+    <li
+      className={`flex items-center gap-2 text-[11px] ${pending ? "text-fg/55" : "text-fg/40"}`}
+      title={pending ? t("下一句開始換它回答，前面的對話會交給它") : t("從這裡換了 AI，前面的對話已經交給它")}
+      data-testid="ai-handoff"
+    >
+      <span className="h-px min-w-3 flex-1 bg-fg/10" aria-hidden />
+      {side(h.from)}
+      <Icon icon={ArrowRight} size={11} className="shrink-0" />
+      {side(h.to)}
+      <span className="h-px min-w-3 flex-1 bg-fg/10" aria-hidden />
     </li>
   );
 }
@@ -328,6 +367,9 @@ function AiPicker() {
   const chip = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<{ left: number; top?: number; bottom?: number; width: number } | null>(null);
+  const save = useSettings((x) => x.save);
+  const wide = !!s.ai_open_tools;
+  const wideTip = `${t("關（預設）：AI 只看得到逐字稿、只能動剪輯。")}\n${t("開：Claude 還能執行指令、讀寫檔案、用你在 Claude Code 接的連接器。照你 Claude Code 的允許清單直接做，不會再問你；這些事「復原」收不回來。每一句也會慢很多。")}\n${t("只管 Claude，ChatGPT、Gemini 不受影響。")}`;
   const { model, effort } = choiceOf(backend, s, live);
   const picked = aiLabel(t(aiName(backend)), isApiBackend(backend) ? null : model?.name, effort ? t(EFFORT_LABEL[effort] ?? effort) : null);
 
@@ -371,12 +413,13 @@ function AiPicker() {
         onClick={() => setOpen(!open)}
         aria-haspopup="dialog"
         aria-expanded={open}
-        title={`${t("選 AI")}\n${t("換了之後下一句就是跟新的那一個講，前面聊的會交給它")}${byRounds(backend) ? `\n${t("ChatGPT、Gemini 的回答是整段出現，不會一個字一個字跑")}` : ""}`}
+        title={`${t("選 AI")}\n${t("換了之後下一句就是跟新的那一個講，前面聊的會交給它")}${byRounds(backend) ? `\n${t("ChatGPT、Gemini 的回答是整段出現，不會一個字一個字跑")}` : ""}${wide && backend === "claude" ? `\n${t("Claude 現在可以用這台電腦上的工具")}` : ""}`}
         className={`flex h-7 min-w-0 items-center gap-1.5 rounded px-1.5 text-xs transition-colors ${open ? "bg-fg/10 text-fg" : "text-fg/65 hover:bg-fg/10 hover:text-fg"}`}
         data-testid="ai-picker"
       >
         {brandOf(backend) ? <BrandIcon id={brandOf(backend)!} size={14} tint className="shrink-0" /> : <Icon icon={Bot} size={14} className="shrink-0" />}
         <span className="min-w-0 truncate">{picked}</span>
+        {wide && backend === "claude" && <Icon icon={LockOpen} size={12} className="shrink-0 text-warning" />}
         {state !== "ready" && state !== "checking" && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-warning" aria-hidden />}
         <Icon icon={ChevronDown} size={12} className="shrink-0 text-fg/45" />
       </button>
@@ -385,6 +428,11 @@ function AiPicker() {
         createPortal(
           <div ref={menu} role="dialog" aria-label={t("選 AI")} style={at} className="fixed z-50 max-h-[80vh] overflow-y-auto rounded-md border border-fg/10 bg-elevated shadow-e3" data-testid="ai-picker-menu">
             <AiBackendSettings />
+            <div className="flex items-center gap-2 border-t border-fg/8 px-3 py-2" title={wideTip}>
+              <Icon icon={wide ? LockOpen : Lock} size={14} className={`shrink-0 ${wide ? "text-warning" : "text-fg/50"}`} />
+              <span className="min-w-0 flex-1 text-xs text-fg/75">{t("讓 Claude 用這台電腦上的工具")}</span>
+              <Switch label={t("讓 Claude 用這台電腦上的工具")} on={wide} onChange={(on) => void save({ ai_open_tools: on })} title={wideTip} />
+            </div>
           </div>,
           document.body,
         )}

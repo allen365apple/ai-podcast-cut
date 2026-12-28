@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:02（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：模型資料夾的設定
+// 最後更新：2026-12-28 23:39（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：多一個設定 ai_open_tools（預設關）
 import { create } from "zustand";
 import { setFillerRules } from "../analysis/lexicon";
 import { api, errMessage, type AiModels, type AppPaths, type AppSettings, type ClaudeStatus, type FfmpegStatus, type LlmStatus } from "../api";
@@ -27,6 +27,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   project_templates: [],
   filler_observations: [],
   filler_dismissed: [],
+  ai_open_tools: false,
   claude_review_model: "haiku",
   judge_roles: "editor+reviewer",
   default_aggressiveness: 50,

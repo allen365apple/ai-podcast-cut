@@ -1,8 +1,8 @@
-// 最後更新：2026-12-28 23:08（台北時間）
+// 最後更新：2026-12-28 23:39（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補：講多久的時間不可點、講位置的照樣可點
+// 修改摘要：補：換 AI 的提示、開關的提示、外面做的事的交接
 import { describe, expect, it } from "vitest";
-import { fitNotes, parseRound, pieces, recordOf, roundPrompt, systemPrompt, turnPrompt, type Msg } from "./record";
+import { fitNotes, handovers, parseRound, pieces, recordOf, roundPrompt, systemPrompt, turnPrompt, type Msg } from "./record";
 import { blocksOf } from "./Rich";
 
 const user = (text: string): Msg => ({ id: `u${text}`, role: "user", parts: [{ kind: "text", text }], ts: 0 });
@@ -59,6 +59,41 @@ describe("交接對話紀錄", () => {
     const r = recordOf([{ ...ai(""), parts: [], stopped: true }, { ...ai(""), parts: [], error: "逾時" }]);
     expect(r).toContain("回到一半被使用者按停");
     expect(r).toContain("這一次出錯");
+  });
+});
+
+describe("換 AI 的提示", () => {
+  it("換一家或換模型才算，提示放在那一輪使用者那一則前面", () => {
+    const talk = [user("一"), ai("1", "Claude Haiku"), user("二"), ai("2", "Claude Haiku"), user("三"), { ...ai("3", "ChatGPT・GPT"), ai: "codex" }, user("四"), ai("4", "Claude Opus")];
+    expect(handovers(talk)).toEqual([
+      { at: "u三", from: { by: "Claude Haiku", ai: undefined }, to: { by: "ChatGPT・GPT", ai: "codex" } },
+      { at: "u四", from: { by: "ChatGPT・GPT", ai: "codex" }, to: { by: "Claude Opus", ai: undefined } },
+    ]);
+  });
+  it("沒換就沒有；只有一則回覆也沒有", () => {
+    expect(handovers([user("一"), ai("1"), user("二"), ai("2")])).toEqual([]);
+    expect(handovers([user("一"), ai("1")])).toEqual([]);
+    expect(handovers([])).toEqual([]);
+  });
+});
+
+describe("可以用這台電腦上的工具時", () => {
+  it("沒開：講明只有剪輯工具、不要執行指令；開了：改成可以，收不回來的事先講", () => {
+    expect(systemPrompt("")).toContain("不要執行指令");
+    const open = systemPrompt("", true);
+    expect(open).not.toContain("不要執行指令");
+    expect(open).not.toContain("都不存在");
+    expect(open).toContain("cut_sentences");
+    expect(open).toContain("等他說好再做");
+  });
+  it("在外面做過的事也交接給下一個 AI，沒做成的講明", () => {
+    const m = ai("好了", "Claude", [
+      { kind: "step", label: "Bash：ls", ok: true, outside: true },
+      { kind: "step", label: "Read：/a", ok: false, outside: true },
+    ]);
+    const r = recordOf([user("看一下"), m]);
+    expect(r).toContain("〔用了這台電腦上的工具〕Bash：ls");
+    expect(r).toContain("〔用了這台電腦上的工具，沒做成〕Read：/a");
   });
 });
 

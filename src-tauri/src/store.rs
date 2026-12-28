@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:03（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：記住使用者選的模型資料夾
+// 最後更新：2026-12-28 23:39（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：多一個設定 ai_open_tools（預設關）
 //! App 設定持久化 + OS keychain。
 //!
 //! - `settings.json` 放 `<app_config_dir>`（原子寫入：tmp + rename）。
@@ -150,6 +150,10 @@ pub struct AppSettings {
     /// 那會把使用者訓練成不看內容就按掉，連真的該看的也一起按掉。
     #[serde(default)]
     pub filler_dismissed: Vec<String>,
+    /// AI 對話裡的 Claude 能不能用這台電腦上其他的工具（執行指令、讀寫檔案、使用者自己接的連接器）。
+    /// 預設不行：只拿得到剪輯台給的工具。
+    #[serde(default)]
+    pub ai_open_tools: bool,
 }
 
 impl Default for AppSettings {
@@ -186,6 +190,7 @@ impl Default for AppSettings {
             project_templates: Vec::new(),
             filler_observations: Vec::new(),
             filler_dismissed: Vec::new(),
+            ai_open_tools: false,
         }
     }
 }

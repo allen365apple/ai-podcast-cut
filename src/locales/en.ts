@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 22:58（台北時間）
+// 最後更新：2026-12-28 23:39（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增 AI 對話窗格的字
+// 修改摘要：新增換 AI 提示與開關的字
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2396,6 +2396,14 @@ const en: Catalog = {
   "章節重新分成 {n} 段": "Chapters re-divided into {n}",
   "在第 {a} 句下標記「{title}」": "Added marker \"{title}\" at line {a}",
   "復原「{what}」": "Undid \"{what}\"",
+  "這一步是在剪輯台以外做的，「復原」收不回來": "This step happened outside the editor; Undo cannot take it back",
+  "下一句開始換它回答，前面的對話會交給它": "It answers from your next message; the conversation so far is handed over",
+  "從這裡換了 AI，前面的對話已經交給它": "The AI changed here; the conversation so far was handed over",
+  "關（預設）：AI 只看得到逐字稿、只能動剪輯。": "Off (default): the AI only sees the transcript and can only edit the cut.",
+  "開：Claude 還能執行指令、讀寫檔案、用你在 Claude Code 接的連接器。照你 Claude Code 的允許清單直接做，不會再問你；這些事「復原」收不回來。每一句也會慢很多。": "On: Claude can also run commands, read and write files, and use the connectors you set up in Claude Code. It follows your Claude Code allow list and acts without asking again; Undo cannot take those actions back. Every reply also gets much slower.",
+  "只管 Claude，ChatGPT、Gemini 不受影響。": "Applies to Claude only; ChatGPT and Gemini are not affected.",
+  "讓 Claude 用這台電腦上的工具": "Let Claude use tools on this computer",
+  "Claude 現在可以用這台電腦上的工具": "Claude can use tools on this computer right now",
 };
 
 

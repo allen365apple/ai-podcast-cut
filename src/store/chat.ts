@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 23:13（台北時間）
+// 最後更新：2026-12-28 23:39（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：AI 對話的狀態；每則回覆記下是哪一家回的
+// 修改摘要：剪輯台以外的工具列進對話；開關開、關各用各的記憶
 // AI 對話窗格的對話：一個錄音一串，窗格自己記（存在這台電腦的瀏覽器裡），不靠哪一家 AI 記。
 //
 // 兩種送法，畫面看起來一樣：
@@ -45,7 +45,11 @@ const EMPTY: Thread = { messages: [], sessions: {}, usedAt: 0 };
 export const byRounds = (backend: string): boolean => backend === "codex" || backend === "antigravity";
 
 /** Claude 的記憶在它自己的檔案裡，重開也在；API 金鑰那邊的只在後端的記憶體裡。 */
-const epochOf = (backend: string): string => (isApiBackend(backend) ? `mem:${useWebLink.getState().boots}` : "disk");
+const epochOf = (backend: string): string => (isApiBackend(backend) ? `mem:${useWebLink.getState().boots}` : openTools(backend) ? "disk:open" : "disk");
+
+/** 這一家現在是不是連這台電腦上其他的工具都能用。只有 Claude 有這個開關；開、關各記各的，免得它記著「這裡不能用」。 */
+export const openTools = (backend: string): boolean => backend === "claude" && !!useSettings.getState().s.ai_open_tools;
+const onDisk = (epoch: unknown): boolean => epoch === "disk" || epoch === "disk:open";
 
 function load(): Record<string, Thread> {
   try {
@@ -54,7 +58,7 @@ function load(): Record<string, Thread> {
     for (const [id, th] of Object.entries(v && typeof v === "object" ? v : {})) {
       if (!Array.isArray(th?.messages)) continue;
       const messages = th.messages.filter((m): m is Msg => !!m && Array.isArray(m.parts) && (m.role === "user" || m.role === "assistant"));
-      const sessions = Object.fromEntries(Object.entries(th.sessions ?? {}).filter(([, s]) => s?.epoch === "disk" && typeof s.id === "string"));
+      const sessions = Object.fromEntries(Object.entries(th.sessions ?? {}).filter(([, s]) => onDisk(s?.epoch) && typeof s.id === "string"));
       out[id] = { messages, sessions, usedAt: Number(th.usedAt) || 0 };
     }
     return out;
@@ -72,7 +76,7 @@ function save(threads: Record<string, Thread>): void {
       .map(([id, th]) => {
         const drop = Math.max(0, th.messages.length - MAX_MSGS);
         // 只留 Claude 的：其他家的記憶重新整理就沒了。前面的訊息丟掉之後，它記得到第幾則也要跟著往前移
-        const sessions = Object.fromEntries(Object.entries(th.sessions).flatMap(([k, s]) => (s.epoch === "disk" ? [[k, { ...s, known: Math.max(0, s.known - drop) }]] : [])));
+        const sessions = Object.fromEntries(Object.entries(th.sessions).flatMap(([k, s]) => (onDisk(s.epoch) ? [[k, { ...s, known: Math.max(0, s.known - drop) }]] : [])));
         return [id, { ...th, messages: th.messages.slice(drop), sessions }];
       });
     localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(keep)));
@@ -118,7 +122,8 @@ export function canUndo(msgId: string, past: readonly object[]): boolean {
   return !!list?.length && list.length <= past.length && list.every((p, i) => past[past.length - list.length + i] === p);
 }
 
-const who = (backend: string): string => {
+/** 現在選的這一個叫什麼（哪一家・模型）。 */
+export const who = (backend: string): string => {
   const st = useSettings.getState();
   const { model } = choiceOf(backend, st.s, st.models[backend]);
   return aiLabel(t(aiName(backend)), isApiBackend(backend) ? null : model?.name);
@@ -181,7 +186,7 @@ export const useChat = create<ChatStore>((set, get) => {
     // 最後兩則是這一次的問與答，不算在要補給它的紀錄裡
     const prompt = turnPrompt(th.messages.slice(0, -2), known, extra(r.mediaId), r.ask);
     try {
-      await api.claudeSend(r.reqId, prompt, sessionId, primaryModel(), "agent", systemPrompt(uiLanguageLine()));
+      await api.claudeSend(r.reqId, prompt, sessionId, primaryModel(), "agent", systemPrompt(uiLanguageLine(), openTools(r.backend)));
     } catch (e) {
       finish(r, { error: errMessage(e) });
     }
@@ -253,6 +258,14 @@ export const useChat = create<ChatStore>((set, get) => {
         break;
       case "text":
         if (p.text) say(r, p.text);
+        break;
+      case "tool":
+        // 剪輯台以外的工具：列一行讓人看得到它做了什麼（剪輯工具走 mcp-tool-call，那邊自己會列）
+        // ToolSearch 只是它在翻自己有哪些工具，不算做了什麼
+        if (p.call_id && p.tool !== "ToolSearch") step(r, { kind: "step", label: [p.tool, p.text].filter(Boolean).join("："), ok: true, outside: true, callId: p.call_id });
+        break;
+      case "tool_result":
+        if (p.call_id && p.is_error) patch(r.mediaId, r.msgId, (m) => ({ ...m, parts: m.parts.map((x) => (x.kind === "step" && x.callId === p.call_id ? { ...x, ok: false } : x)) }));
         break;
       case "error":
         patch(r.mediaId, r.msgId, (m) => ({ ...m, error: p.text || t("AI 那邊出錯了") }));

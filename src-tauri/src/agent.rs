@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 23:08（台北時間）
+// 最後更新：2026-12-28 23:39（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：對話用的 claude 鎖成只能用剪輯台的工具、帶上推理強度；ChatGPT／Gemini 不走這條路
+// 修改摘要：開關打開時不鎖 claude；剪輯台以外的工具呼叫回報給窗格
 //! AI 助手 / AI 判讀：驅動本機 `claude` CLI（使用者的 Claude 訂閱登入）、`codex` CLI，
 //! 或直接以 HTTP 打 Anthropic / OpenAI 相容端點（見 `llm/`）。承襲 db-kit agent.rs。
 //!
@@ -56,6 +56,9 @@ struct AgentEvent {
     model: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     tool: Option<String>,
+    /// 這一次工具呼叫的編號：`tool`（帶著它要做什麼）和之後的 `tool_result` 用它對起來。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    call_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     is_error: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -169,6 +172,23 @@ pub(crate) async fn workspace_dir(app: &AppHandle) -> AppResult<PathBuf> {
     Ok(dir)
 }
 
+/// 剪輯台以外的工具要做什麼，一行講完：指令、檔案、網址優先，其他的整包縮短。
+pub fn outside_summary(input: Option<&serde_json::Value>) -> String {
+    let Some(v) = input else { return String::new() };
+    let pick = ["command", "file_path", "path", "url", "query", "pattern", "prompt"].iter().find_map(|k| v.get(*k).and_then(|x| x.as_str()));
+    let text = match pick {
+        Some(s) => s.to_string(),
+        None if v.as_object().is_some_and(|o| o.is_empty()) => String::new(),
+        None => v.to_string(),
+    };
+    let one_line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if one_line.chars().count() > 160 {
+        format!("{}…", one_line.chars().take(160).collect::<String>())
+    } else {
+        one_line
+    }
+}
+
 fn emit(app: &AppHandle, ev: AgentEvent) {
     let _ = app.emit("claude-stream", ev);
 }
@@ -192,6 +212,31 @@ fn parse_and_emit(app: &AppHandle, req: &str, line: &str) {
                         ..Default::default()
                     },
                 );
+            }
+        }
+        Some("assistant") => {
+            // 剪輯台以外的工具（使用者打開了「用這台電腦上的工具」才會有）：把它要做什麼講給窗格，讓使用者看得到
+            if let Some(content) = v.pointer("/message/content").and_then(|c| c.as_array()) {
+                for c in content {
+                    if c.get("type").and_then(|t| t.as_str()) != Some("tool_use") {
+                        continue;
+                    }
+                    let name = c.get("name").and_then(|n| n.as_str()).unwrap_or("tool");
+                    if name.starts_with(&format!("mcp__{}__", crate::mcp::SERVER_NAME)) {
+                        continue;
+                    }
+                    emit(
+                        app,
+                        AgentEvent {
+                            req_id: req.to_string(),
+                            kind: "tool".into(),
+                            tool: Some(name.to_string()),
+                            text: Some(outside_summary(c.get("input"))),
+                            call_id: c.get("id").and_then(|i| i.as_str()).map(String::from),
+                            ..Default::default()
+                        },
+                    );
+                }
             }
         }
         Some("stream_event") => {
@@ -228,7 +273,17 @@ fn parse_and_emit(app: &AppHandle, req: &str, line: &str) {
                             _ => String::new(),
                         };
                         let short: String = text.chars().take(300).collect();
-                        emit(app, AgentEvent { req_id: req.to_string(), kind: "tool_result".into(), text: Some(short), is_error: c.get("is_error").and_then(|b| b.as_bool()), ..Default::default() });
+                        emit(
+                            app,
+                            AgentEvent {
+                                req_id: req.to_string(),
+                                kind: "tool_result".into(),
+                                text: Some(short),
+                                is_error: c.get("is_error").and_then(|b| b.as_bool()),
+                                call_id: c.get("tool_use_id").and_then(|i| i.as_str()).map(String::from),
+                                ..Default::default()
+                            },
+                        );
                     }
                 }
             }
@@ -288,7 +343,7 @@ pub async fn claude_detect() -> ClaudeStatus {
 
 /// 對話裡的 claude 只碰得到剪輯台給的工具：內建工具（執行指令、讀寫檔案、上網）不給，
 /// 使用者自己的 Claude Code 設定、規則檔、技能、其他 MCP 連接器、瀏覽器外掛都不載入。
-/// 少了這幾個，它會帶著使用者平常在終端機的全部權限進來。
+/// 少了這幾個，它會帶著使用者平常在終端機的全部權限進來（設定裡的 `ai_open_tools` 打開時就是那樣）。
 pub const CHAT_LOCKDOWN: [&str; 7] = ["--tools", "", "--disable-slash-commands", "--setting-sources", "", "--no-chrome", "--strict-mcp-config"];
 
 /// 助手送出一次問答（多輪以 session_id + --resume 串接）。mode: "agent"（MCP 工具）| "advise"（純聊天）。
@@ -314,7 +369,10 @@ pub async fn claude_send(
     if !backend.is_empty() && backend != "claude" {
         return Err(AppError::Agent(format!("這個 AI 不走這條路：{backend}")));
     }
-    let effort = state.settings.read().claude_effort.clone();
+    let (effort, open) = {
+        let s = state.settings.read();
+        (s.claude_effort.clone(), s.ai_open_tools)
+    };
 
     let bin = resolve_claude_bin().await.ok_or_else(|| AppError::Agent("找不到 claude CLI，請先安裝 Claude Code 並登入".into()))?;
     let workspace = workspace_dir(&app).await?;
@@ -326,8 +384,11 @@ pub async fn claude_send(
         .arg("--verbose")
         .arg("--include-partial-messages")
         .arg("--permission-mode")
-        .arg("dontAsk")
-        .args(CHAT_LOCKDOWN);
+        .arg("dontAsk");
+    // 使用者自己打開「用這台電腦上的工具」才不鎖；權限仍照他 Claude Code 的允許清單，這裡不替他多放
+    if !open {
+        cmd.args(CHAT_LOCKDOWN);
+    }
     if mode == "agent" {
         // 內建 MCP server：每次寫最新 port/token 的設定檔（token 每次啟動隨機）
         let mcp = state.mcp.clone();
@@ -731,6 +792,18 @@ pub fn app_state(app: &AppHandle) -> tauri::State<'_, AppState> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn outside_tool_summary_is_one_short_line() {
+        let v = serde_json::json!({ "command": "echo a\n  && ls", "description": "x" });
+        assert_eq!(outside_summary(Some(&v)), "echo a && ls");
+        assert_eq!(outside_summary(Some(&serde_json::json!({ "file_path": "/a/b.txt" }))), "/a/b.txt");
+        assert_eq!(outside_summary(Some(&serde_json::json!({}))), "");
+        assert_eq!(outside_summary(None), "");
+        let long = serde_json::json!({ "command": "x".repeat(500) });
+        assert_eq!(outside_summary(Some(&long)).chars().count(), 161);
+        assert!(outside_summary(Some(&serde_json::json!({ "n": 1 }))).contains("\"n\":1"));
+    }
 
     #[test]
     fn chat_claude_gets_no_builtin_tools_or_user_settings() {

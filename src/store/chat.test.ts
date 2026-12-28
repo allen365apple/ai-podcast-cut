@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 22:58（台北時間）
+// 最後更新：2026-12-28 23:39（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：AI 對話狀態的測試
+// 修改摘要：補：開關與剪輯台以外的工具
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const claudeSend = vi.fn(async (..._a: unknown[]) => {});
@@ -315,6 +315,43 @@ describe("AI 對話", () => {
     expect(saved[M].messages).toHaveLength(4);
     expect(Object.keys(saved[M].sessions)).toEqual(["claude"]);
     expect(saved[M].sessions.claude.id).toBe("s1");
+  });
+
+  it("預設不讓它用電腦上的工具；打開之後提示跟著改，而且開一個新的記憶", () => {
+    chat().send(M, "嗨");
+    expect(sent()[5]).toContain("不要執行指令");
+    answer("哈囉", "s1");
+    useSettings.setState({ s: { ...DEFAULT_SETTINGS, agent_backend: "claude", ai_open_tools: true } });
+    chat().send(M, "幫我看桌面有什麼");
+    // 關著的時候它記得「這裡不能用」，所以不接那個記憶，整份紀錄重新交接
+    expect(sent()[2]).toBeNull();
+    expect(sent()[1]).toContain("先前的紀錄");
+    expect(sent()[5]).not.toContain("不要執行指令");
+    answer("好", "s2");
+    // 關回去：開著時的記憶裡它以為可以用，所以也是重新交接
+    use("claude");
+    chat().send(M, "再來");
+    expect(sent()[5]).toContain("不要執行指令");
+    expect(sent()[2]).toBeNull();
+  });
+
+  it("它用了剪輯台以外的工具：對話裡列一行，被擋下來的標成沒做成，不算能復原的修改", () => {
+    useSettings.setState({ s: { ...DEFAULT_SETTINGS, agent_backend: "claude", ai_open_tools: true } });
+    chat().send(M, "看一下桌面");
+    ev({ kind: "system", session_id: "s1" });
+    ev({ kind: "tool", tool: "Bash" }); // 開頭那一下還不知道它要做什麼，不列
+    ev({ kind: "tool", tool: "Bash", text: "ls ~/Desktop", call_id: "t1" });
+    ev({ kind: "tool", tool: "Read", text: "/etc/hosts", call_id: "t2" });
+    ev({ kind: "tool_result", call_id: "t1", text: "a.txt" });
+    ev({ kind: "tool_result", call_id: "t2", text: "denied", is_error: true });
+    ev({ kind: "text", text: "有 a.txt" });
+    ev({ kind: "done", code: 0 });
+    const steps = msgs()[1].parts.filter((p) => p.kind === "step");
+    expect(steps).toMatchObject([
+      { label: "Bash：ls ~/Desktop", ok: true, outside: true },
+      { label: "Read：/etc/hosts", ok: false, outside: true },
+    ]);
+    expect(canUndo(msgs()[1].id, useEdits.getState().past)).toBe(false);
   });
 
   it("新對話：清掉這一串和它的記憶", () => {
