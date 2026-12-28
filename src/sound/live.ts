@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 12:58（台北時間）
+// 最後更新：2026-12-28 14:31（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：量過的響度記著，按回自動馬上就準
+// 修改摘要：還沒量完就復原時，晚到的舊結果不再蓋掉現在的響度
 // 聲音設定 → 播放器與後端要的數字。設定變了就重量一次響度，總音量才會一直對著目標。
 import { api, errMessage, type SoundFit, type SoundJob, type SoundPlan } from "../api";
 import { TRUE_PEAK_DBTP } from "../analysis/loudness/compliance";
@@ -105,7 +105,12 @@ async function measureNow(): Promise<void> {
   const job = jobOf(id);
   const ask = [job, targetOf(), specOf(id).gainDb] as const;
   const key = `${id}${JSON.stringify(ask)}`;
-  if (key === measured) return;
+  if (key === measured) {
+    // 改了又改回來：手上的數字就是對的，還在量的那一次不要了，不然晚到會蓋掉
+    round++;
+    useSound.setState({ measuring: false });
+    return;
+  }
   const mine = ++round;
   const seen = known.get(key);
   if (seen === undefined) useSound.setState({ measuring: true });
