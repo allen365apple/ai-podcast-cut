@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 12:38（台北時間）
+// 最後更新：2026-12-28 12:58（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：⌘[、⌘] 關著自動接合也會補上
+// 修改摘要：切在切口上時說「已經切開了」
 // 在時間軸上做的每一件事：剪、切、修、搬、貼、音量、接點、標記。
 // 直接操作 store，滑鼠、快捷鍵、選單、逐字稿、章節共用。鎖住的軌道動不了時講一聲。
 import { baseOf, coverage, cutWordIds, wordCut, wordRestore, type Cut, type CutRange } from "../analysis/cuts";
@@ -14,7 +14,7 @@ import { activeRange, selectedClips, useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { derivedOf, editTimeline, sourceMs, timelineOf } from "../tracks/current";
 import { srcRanges, toSrc } from "../tracks/derive";
-import { clipAtMs, clipId, endOf, findClip, lenOf, type Clip, type Timeline, type Track } from "../tracks/model";
+import { clipAtMs, clipId, endOf, findClip, lenOf, MIN_CLIP_MS, type Clip, type Timeline, type Track } from "../tracks/model";
 import * as ops from "../tracks/ops";
 import { erase, heardIn, moveEdge, nextColor, paint, sectionRuns, SLIVER_MS, upTo, type Heard, type Section } from "../tracks/sections";
 import { toast } from "../ui";
@@ -163,6 +163,13 @@ function underPlayhead(tl: Timeline, at: number): Clip[] {
     if (c) return [c];
   }
   return [];
+}
+
+/** 播放線正好在切口上。 */
+export function onSeam(): boolean {
+  const id = active();
+  const at = heardMs();
+  return !!id && timelineOf(id).tracks.some((x) => x.clips.some((c) => Math.abs(c.startMs - at) < MIN_CLIP_MS || Math.abs(endOf(c) - at) < MIN_CLIP_MS));
 }
 
 /** 在播放線切一刀。切不了（離邊緣太近、沒有片段）回 false。 */

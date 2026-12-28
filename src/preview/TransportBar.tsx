@@ -1,4 +1,4 @@
-// 最後更新：2026-12-28 12:38（台北時間）
+// 最後更新：2026-12-28 12:58（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：速率按一下在 1× 和快速之間切換，右鍵選別的
 import { useState } from "react";
@@ -14,7 +14,7 @@ import { useDerived } from "../tracks/current";
 import LoudnessMeter from "./LoudnessMeter";
 import { nextShuttle, shuttleLabel, SHUTTLE_STOPPED } from "./shuttle";
 
-const FASTER = [1.25, 1.5, 2];
+const RATES = [1, 1.25, 1.5, 2];
 
 export default function TransportBar() {
   const t = useT();
@@ -72,11 +72,11 @@ export default function TransportBar() {
         <MenuPanel
           anchor={menu}
           onClose={() => setMenu(null)}
-          items={FASTER.map((x) => ({
+          items={RATES.map((x) => ({
             label: `${x}×`,
-            checked: x === fast,
+            checked: x === rate,
             onClick: () => {
-              setFast(x);
+              if (x > 1) setFast(x);
               setRate(x);
             },
           }))}

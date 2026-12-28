@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 06:24（台北時間）
+// 最後更新：2026-12-28 12:58（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：記住正在改名字的章節
+// 修改摘要：放大時播放線不會卡在畫面邊上
 import { create } from "zustand";
 import type { CutRange } from "../analysis/cuts";
 import { derivedOf, timelineOf } from "../tracks/current";
@@ -227,7 +227,8 @@ export const useTimeline = create<TimelineStore>((set, get) => ({
       if (x === undefined) {
         at = usePlayback.getState().outMs;
         x = (at - s.viewStartMs) * from;
-        if (x < 0 || x > s.viewWidth) x = s.viewWidth / 2;
+        // 播放線不在畫面上就放中間；太靠邊就往裡面收，放大之後才看得到它前後的東西
+        x = x < 0 || x > s.viewWidth ? s.viewWidth / 2 : Math.min(s.viewWidth * 0.75, Math.max(s.viewWidth * 0.25, x));
       }
       return withStart(s, { pxPerSec }, at - x / to);
     }),

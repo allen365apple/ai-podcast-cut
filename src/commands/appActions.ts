@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:08（台北時間）
+// 最後更新：2026-12-28 12:58（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：語音辨識：第一次直接跑，重新辨識先確認並說明章節會重分
+// 修改摘要：切在切口上時說「已經切開了」
 import { api, errMessage } from "../api";
 import { MEDIA_EXTENSIONS } from "../brand";
 import { t } from "../i18n";
@@ -18,7 +18,7 @@ import { outlineOf } from "../store/outline";
 import { activeModel, useSpeech } from "../store/speech";
 import { activeRange, useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
-import { restoreSelected, splitAtPlayhead, trimToPlayhead } from "../timeline/actions";
+import { onSeam, restoreSelected, splitAtPlayhead, trimToPlayhead } from "../timeline/actions";
 import { pickOpenFile, pickSaveFile, toast, uiConfirm } from "../ui";
 import { isWeb } from "../web/env";
 import { earlierProject, isDraftPath } from "../web/session";
@@ -199,7 +199,7 @@ export function gotoOut(): void {
 
 /** 切在播放線正下方，不吸附：線畫在哪裡就切在哪裡。 */
 export function bladeWithToast(): void {
-  if (!splitAtPlayhead()) toast.info(t("這裡切不了"));
+  if (!splitAtPlayhead()) toast.info(onSeam() ? t("這裡已經切開了") : t("這裡切不了"));
 }
 
 export function cutToEditPointWithToast(side: "before" | "after"): void {

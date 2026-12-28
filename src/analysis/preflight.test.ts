@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-28 12:58（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：測試改用多軌時間軸
+// 修改摘要：音量落差改用 dB 說
 import { describe, expect, it } from "vitest";
 import { CUT_RATIO_NOTE, hasBlocker, preflight, type PreflightContext } from "./preflight";
 
@@ -74,7 +74,7 @@ describe("聲音體檢（逐字稿看不出來的）", () => {
     const f = preflight(ctx({ qc: { ...CLEAN_QC, levelJumps: 2, maxJumpLu: 11.53 } }));
     const jump = f.find((x) => x.id === "qc-jump")!;
     expect(jump.severity).toBe("warning");
-    expect(jump.title).toContain("11.5");
+    expect(jump.title).toContain("12 dB");
   });
 
   it("直流偏移只是提醒（聽不出來，但值得知道）", () => {

@@ -1,11 +1,12 @@
-// 最後更新：2026-12-26 06:24（台北時間）
+// 最後更新：2026-12-28 12:58（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：工具列加上色分章節
+// 修改摘要：復原、重做的提示寫出是哪個動作
 import { Maximize2, Trash2, ZoomIn, ZoomOut } from "lucide-react";
 import { commandLabel } from "../commands/menuModel";
 import { command, runCommand, useCommandTick } from "../commands/registry";
 import { formatShortcut } from "../commands/shortcut";
 import { useT } from "../i18n";
+import { useEdits } from "../store/edits";
 import { MAX_PX_PER_SEC, pxPerSecOf, useTimeline } from "../store/timeline";
 import { IconButton, Slider } from "../ui/index";
 import SelectionBar from "./SelectionBar";
@@ -19,6 +20,9 @@ const Line = () => <span className="mx-1.5 h-4 w-px bg-fg/10" aria-hidden />;
 export default function TimelineToolbar() {
   const t = useT();
   useCommandTick();
+  // 接下來會復原／重做哪一個動作
+  const undo = useEdits((s) => s.past[s.past.length - 1]?.label);
+  const redo = useEdits((s) => s.future[s.future.length - 1]?.label);
   const px = useTimeline(pxPerSecOf);
   const fitted = useTimeline((s) => s.pxPerSec === null);
   const fitPx = useTimeline((s) => s.fitPxPerSec);
@@ -32,7 +36,8 @@ export default function TimelineToolbar() {
     if (!c || !icon) return null;
     const en = c.enabled();
     const on = c.checked?.();
-    const label = `${commandLabel(c)}${c.shortcuts?.length ? `（${formatShortcut(c.shortcuts[0])}）` : ""}${en.ok ? "" : `\n${t(en.why)}`}`;
+    const what = id === "edit.undo" ? undo : id === "edit.redo" ? redo : undefined;
+    const label = `${commandLabel(c)}${what ? `：${t(what)}` : ""}${c.shortcuts?.length ? `（${formatShortcut(c.shortcuts[0])}）` : ""}${en.ok ? "" : `\n${t(en.why)}`}`;
     return <IconButton icon={icon} label={label} disabled={!en.ok} active={on} aria-pressed={on} className={on ? "text-accent" : ""} data-cmd={id} onClick={() => void runCommand(id, "toolbar")} />;
   };
 

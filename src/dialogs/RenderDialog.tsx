@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:54（台北時間）
+// 最後更新：2026-12-28 12:58（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：手動調過增益時講清楚為什麼沒到目標
+// 修改摘要：按警示的時間就直接播給你聽
 import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, FileMusic, FolderOpen, Play, Scissors } from "lucide-react";
 import { api, errMessage, type RenderDone, type RenderProgress } from "../api";
@@ -9,7 +9,7 @@ import { Button, Field, FormGrid, Input, Modal, Select } from "../ui/index";
 import { pickSaveFile, toast, uiPrompt } from "../ui";
 import { useT } from "../i18n";
 import { withUndoToast } from "../commands/undoToast";
-import { pause, seekSrc } from "../engine/player";
+import { pause, seekSrc, togglePlayback } from "../engine/player";
 import { buildRenderPlan, defaultOutPath, runRender, withSuffix, type RenderFormat } from "../pipeline/render";
 import { FORMATS, RENDER_FORMATS } from "../analysis/formats";
 import { renderStems, stemsOf, type StemProgress } from "../pipeline/stems";
@@ -238,8 +238,9 @@ export default function RenderDialog({
                       title={t("去聽")}
                       className="mono ml-2 inline-flex items-center gap-1 text-[11px] tabular-nums text-fg/60 hover:text-fg"
                       onClick={() => {
-                        seekSrc(Math.max(0, f.atMs! - 500));
+                        seekSrc(Math.max(0, f.atMs! - 1500));
                         onClose();
+                        togglePlayback();
                       }}
                     >
                       <Play size={12} aria-hidden />
