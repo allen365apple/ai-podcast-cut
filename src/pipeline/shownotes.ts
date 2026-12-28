@@ -1,16 +1,18 @@
-// 最後更新：2026-12-29 03:13（台北時間）
+// 最後更新：2026-12-29 03:53（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：寫好的通知不用再帶「看一下」：文案就出現在上架台那一頁
+// 修改摘要：剪輯台交過來的東西集中算一次（章節、精華、詞表、可疑字、集數），畫面和給 AI 的話用同一份
 // 只在使用者按了、確認過用哪個 AI 才跑（讀完整集要花他的額度）；失敗不自動重試。
 import { api, errMessage } from "../api";
 import { buildCues } from "../analysis/captions";
 import { outputLanguageLine } from "../analysis/lang";
 import { applySections } from "../analysis/outline";
-import { assemble, chapterHints, hintTimes, landHints, normalizeShownotes, SHOWNOTES_SCHEMA, SHOWNOTES_SYSTEM, shownotesPrompt, teaserAtStart, timedTranscript, type ChapterHint } from "../analysis/shownotes";
+import { findFixes, tally } from "../analysis/glossary";
+import { assemble, chapterHints, hintTimes, landHints, namesUsed, normalizeShownotes, SHOWNOTES_SCHEMA, SHOWNOTES_SYSTEM, shownotesPrompt, teaserAtStart, teaserWords, timedTranscript, titledHints, withEpisode, type ChapterHint, type Suspect, type Timed } from "../analysis/shownotes";
 import { aiOutputLanguage, t } from "../i18n";
 import { choiceOf } from "../llm/models";
 import { shownChapters } from "../store/chapters";
 import { useEdits } from "../store/edits";
+import { useProject } from "../store/project";
 import { newJobId, useJobs } from "../store/jobs";
 import { freeOutlineOf, outlineOf, useOutline } from "../store/outline";
 import { agentBackend, aiName, primaryModel, useSettings } from "../store/settings";
@@ -18,6 +20,7 @@ import { packOrGeneric, publishOf, usePublish } from "../store/shownotes";
 import { useTranscript } from "../store/transcript";
 import { derivedOf } from "../tracks/current";
 import { useUi as useToasts } from "../ui";
+import { glossary } from "./glossary";
 
 /** 跟分析章節一樣：推理強度開到最高，一集可能要十幾分鐘。 */
 const TIMEOUT_MS = 1_800_000;
@@ -35,6 +38,47 @@ export function hintsOf(mediaId: string): ChapterHint[] {
   return chapterHints(parts, tr, derivedOf(mediaId).keeps);
 }
 
+const SUSPECTS_MAX = 40;
+
+/** 剪輯台手上、上架用得到的東西。畫面上列的和交給 AI 的是同一份。 */
+export interface Handoff {
+  timed: Timed;
+  /** 章節，時間已經對到逐字稿上的標記。標題是剪輯台原本的（上架台改的另外套）。 */
+  hints: ChapterHint[];
+  /** 開頭的精華：到成品的哪裡結束、說了什麼。沒有精華是 null。 */
+  teaser: { endMs: number; text: string } | null;
+  /** 詞表上、這一集出現過的正確寫法。 */
+  names: string[];
+  /** 照詞表看可能聽錯、還留在成品裡的寫法。 */
+  suspects: Suspect[];
+  /** 成品現在多長。 */
+  outMs: number;
+}
+
+/** 沒有逐字稿回 null。只讀不寫；整集算一次大約幾十毫秒。 */
+export function handoffOf(mediaId: string): Handoff | null {
+  const tr = useTranscript.getState().byMedia[mediaId];
+  if (!tr?.sentences.length) return null;
+  const { keeps, outMs } = derivedOf(mediaId);
+  const cues = buildCues({ words: tr.words, sentences: tr.sentences, keeps });
+  const found = hintsOf(mediaId);
+  const timed = timedTranscript(cues, hintTimes(found));
+  const head = teaserAtStart(keeps);
+  const words = glossary();
+  // 被剪掉的那幾句不用管
+  const kept = (ms: number) => keeps.some((k) => ms >= k.srcStartMs && ms < k.srcEndMs);
+  return {
+    timed,
+    hints: landHints(found, timed.forced),
+    teaser: head ? { endMs: head.endMs, text: teaserWords(cues, head.endMs) } : null,
+    names: namesUsed(cues.map((c) => c.text).join(" "), words.map((e) => e.right)),
+    suspects: words.length ? tally(findFixes(tr, words).filter((f) => kept(f.startMs))).slice(0, SUSPECTS_MAX) : [],
+    outMs,
+  };
+}
+
+const nameOf = (mediaId: string): string => useProject.getState().media.find((m) => m.id === mediaId)?.name ?? "";
+
 function by(): string {
   const backend = agentBackend();
   const s = useSettings.getState();
@@ -47,10 +91,9 @@ export async function runShownotes(mediaId: string, feedback = ""): Promise<void
   const tr = useTranscript.getState().byMedia[mediaId];
   if (!tr?.sentences.length || usePublish.getState().running[mediaId]) return;
   const push = useToasts.getState().pushToast;
-  const { keeps } = derivedOf(mediaId);
-  const found = hintsOf(mediaId);
-  const timed = timedTranscript(buildCues({ words: tr.words, sentences: tr.sentences, keeps }), hintTimes(found));
-  const hints = landHints(found, timed.forced);
+  const hand = handoffOf(mediaId);
+  if (!hand) return;
+  const { timed } = hand;
   if (!timed.text) {
     push("error", t("剪完之後沒有留下任何一句話，沒有東西可以寫。"));
     return;
@@ -62,9 +105,23 @@ export async function runShownotes(mediaId: string, feedback = ""): Promise<void
   upsert({ id, kind: "shownotes", mediaId, step: t("AI 正在寫上架文案"), pct: null, status: "running", cancel: () => void ((canceled = true), busy(mediaId, false)) });
   try {
     const pack = packOrGeneric();
-    const { meta, result: old, picked } = publishOf(mediaId);
+    const { meta: typed, result: old, picked, chapterTitles } = publishOf(mediaId);
+    // 沒填集數就用檔名認出來的；封面上的集數也跟著這個
+    const meta = withEpisode(typed, nameOf(mediaId));
     const who = by();
-    const prompt = shownotesPrompt({ pack, meta, timed, feedback, languageLine: outputLanguageLine(aiOutputLanguage(tr.language)), teaser: !!teaserAtStart(keeps), hints, previous: old ? { result: old, picked } : null });
+    const prompt = shownotesPrompt({
+      pack,
+      meta,
+      timed,
+      feedback,
+      languageLine: outputLanguageLine(aiOutputLanguage(tr.language)),
+      teaser: !!hand.teaser,
+      teaserText: hand.teaser?.text ?? "",
+      hints: titledHints(hand.hints, chapterTitles),
+      names: hand.names,
+      suspects: hand.suspects,
+      previous: old ? { result: old, picked } : null,
+    });
     const raw = await api.claudeStructured(prompt, SHOWNOTES_SCHEMA, primaryModel(), SHOWNOTES_SYSTEM, TIMEOUT_MS, agentBackend());
     if (canceled) return;
     const draft = normalizeShownotes(raw);

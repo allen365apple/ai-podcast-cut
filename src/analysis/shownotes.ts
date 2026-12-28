@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 02:34（台北時間）
+// 最後更新：2026-12-29 03:53（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：上架台核心：重寫時把上一版和挑的標題一起給 AI；章節時間給的是逐字稿上真正的那個標記
+// 修改摘要：多了剪輯台交過來的東西：檔名裡的集數、可以直接貼的章節時間軸、精華說了什麼、詞表上的寫法、成品檔
 // 上架台：剪完、輸出完之後，把這一集寫成可以直接貼上平台的文案（標題、簡介、章節、社群貼文、封面文字）。
 //
 // 這裡只有「怎麼做」，沒有任何一個節目自己的東西：寫作規則、固定要接在後面的段落、一定要有的 hashtag
@@ -223,6 +223,8 @@ export function teaserAtStart(keeps: readonly Keep[]): { endMs: number } | null 
 }
 
 export interface ChapterHint {
+  /** 章節自己的編號（剪輯台那一份的），上架台改的標題靠它對回來。 */
+  id: string;
   /** 成品時間。 */
   ms: number;
   title: string;
@@ -258,7 +260,7 @@ export function chapterHints(parts: readonly OutlinePart[], t: Transcript, keeps
       const at = x.chat ? null : outOf(x.from, x.to);
       return at == null || !x.title.trim() ? [] : [{ ms: at, title: x.title.trim() }];
     });
-    out.push({ ms, title: p.title.trim(), summary: p.summary.trim(), points: points.sort((a, b) => a.ms - b.ms) });
+    out.push({ id: p.id, ms, title: p.title.trim(), summary: p.summary.trim(), points: points.sort((a, b) => a.ms - b.ms) });
   }
   return out.sort((a, b) => a.ms - b.ms);
 }
@@ -274,6 +276,118 @@ export function landHints(hints: readonly ChapterHint[], forced: readonly number
   if (forced.length !== hintTimes(hints).length) return [...hints];
   let i = 0;
   return hints.map((h) => ({ ...h, ms: forced[i++] * 1000, points: h.points.map((p) => ({ ...p, ms: forced[i++] * 1000 })) }));
+}
+
+// ---------------------------------------------------------------------------------------------
+// 剪輯台交過來的其他東西：集數、可以直接貼的章節時間軸、精華說了什麼、詞表、成品檔
+// ---------------------------------------------------------------------------------------------
+
+/** 檔名裡的集數。只認帶了記號的寫法（EP12、#12、第 12 集）；檔名裡別的數字（取樣率、日期）不算。 */
+export function episodeFromName(name: string): string {
+  const m = /(?:^|[^a-z])ep\.?\s*0*(\d{1,4})(?!\d)/i.exec(name) ?? /[#＃]\s*0*(\d{1,4})(?!\d)/.exec(name) ?? /第\s*0*(\d{1,4})\s*[集話话回期]/.exec(name);
+  return m ? m[1] : "";
+}
+
+/** 沒填集數就用檔名認出來的；填了以填的為準。 */
+export function withEpisode(meta: Meta, mediaName: string): Meta {
+  return meta.episodeNo.trim() ? meta : { ...meta, episodeNo: episodeFromName(mediaName) };
+}
+
+/** 章節時間軸最前面補的那一條（成品不是從第一段章節開始的時候）。 */
+export const START_ID = "@start";
+
+export interface ChapterLine {
+  id: string;
+  time: string;
+  title: string;
+}
+
+/**
+ * 剪輯時分好的章節 → 可以直接貼的時間軸，一段一條（小重點不列）。不用叫 AI。
+ * `titles`：上架台改過的標題。`first`：規則包規定第一條要叫什麼（沒有規定就空的）；`start`：前面要補一條時的預設名字。
+ */
+export function chapterLines(hints: readonly ChapterHint[], opts: { titles?: Readonly<Record<string, string>>; first?: string; start?: string } = {}): ChapterLine[] {
+  const mine = (id: string) => (opts.titles?.[id] ?? "").trim();
+  const rows = hints.map((h) => ({ id: h.id, time: markerTime(h.ms / 1000), title: mine(h.id) || h.title }));
+  if (!rows.length) return rows;
+  const zero = markerTime(0);
+  if (rows[0].time === zero) {
+    if (!mine(rows[0].id) && opts.first) rows[0].title = opts.first;
+    return rows;
+  }
+  return [{ id: START_ID, time: zero, title: mine(START_ID) || opts.first || opts.start || "" }, ...rows];
+}
+
+/** 給 AI 的章節也用上架台改過的標題。 */
+export function titledHints(hints: readonly ChapterHint[], titles: Readonly<Record<string, string>>): ChapterHint[] {
+  return hints.map((h) => ({ ...h, title: (titles[h.id] ?? "").trim() || h.title }));
+}
+
+export const chapterText = (lines: readonly ChapterLine[]): string => lines.map((l) => `${l.time} ${l.title}`.trim()).join("\n");
+
+const TEASER_MAX = 600;
+
+/** 精華裡說的話（成品開頭到 `endMs`）。太長只留前面。 */
+export function teaserWords(cues: readonly { startMs: number; text: string }[], endMs: number): string {
+  const text = cues
+    .filter((c) => c.startMs < endMs)
+    .map((c) => c.text.trim())
+    .filter(Boolean)
+    .join(" ");
+  return text.length > TEASER_MAX ? `${text.slice(0, TEASER_MAX)}…` : text;
+}
+
+const NAMES_MAX = 80;
+const squash = (x: string) => x.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
+
+/** 詞表上的正確寫法，哪些在這一集（剪完之後）真的出現過。一個字的不算，太容易碰巧對到。 */
+export function namesUsed(text: string, rights: readonly string[]): string[] {
+  const hay = squash(text);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const r of rights) {
+    const k = squash(r);
+    if (Array.from(k).length < 2 || seen.has(k) || !hay.includes(k)) continue;
+    seen.add(k);
+    out.push(r.trim());
+    if (out.length >= NAMES_MAX) break;
+  }
+  return out;
+}
+
+/** 逐字稿裡照詞表看可能聽錯、還沒改的寫法。ask = 得看那一句在講什麼才知道。 */
+export interface Suspect {
+  wrong: string;
+  right: string;
+  ask: boolean;
+  count: number;
+}
+
+/** 輸出的成品檔。outMs = 輸出當下的成品長度，之後又剪過就會跟現在的對不上。 */
+export interface Output {
+  path: string;
+  at: string;
+  outMs: number;
+}
+
+export function sanitizeOutput(raw: unknown): Output | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.path !== "string" || !r.path.trim()) return null;
+  return { path: r.path.slice(0, 4000), at: typeof r.at === "string" ? r.at.slice(0, 40) : "", outMs: typeof r.outMs === "number" && Number.isFinite(r.outMs) && r.outMs >= 0 ? r.outMs : 0 };
+}
+
+const TITLES_MAX = 400;
+export const CHAPTER_TITLE_MAX = 120;
+
+export function sanitizeChapterTitles(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  return Object.fromEntries(
+    Object.entries(raw as Record<string, unknown>)
+      .filter((e): e is [string, string] => typeof e[1] === "string" && !!e[1].trim())
+      .slice(0, TITLES_MAX)
+      .map(([k, v]) => [k, v.slice(0, CHAPTER_TITLE_MAX)]),
+  );
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -329,11 +443,17 @@ export interface PromptInput {
   /** 開頭是不是剪進來的精華；null = 看不出來，不講。 */
   teaser?: boolean | null;
   hints?: readonly ChapterHint[];
+  /** 精華裡說的話：剪輯的人親手挑的，最抓人的地方。 */
+  teaserText?: string;
+  /** 詞表上、這一集出現過的正確寫法。 */
+  names?: readonly string[];
+  /** 逐字稿裡可能聽錯、還沒改的寫法。 */
+  suspects?: readonly Suspect[];
   /** 重寫時：上一版，和使用者挑的是第幾個標題。 */
   previous?: { result: Shownotes; picked: number } | null;
 }
 
-export function shownotesPrompt({ pack, meta, timed, feedback = "", languageLine = "", teaser = null, hints = [], previous = null }: PromptInput): string {
+export function shownotesPrompt({ pack, meta, timed, feedback = "", languageLine = "", teaser = null, hints = [], teaserText = "", names = [], suspects = [], previous = null }: PromptInput): string {
   const v = (k: keyof Meta) => meta[k].trim().slice(0, META_MAX) || "（沒有提供）";
   const out: string[] = [];
   if (pack.rules) out.push("# 寫作規則", pack.rules, "");
@@ -360,12 +480,23 @@ export function shownotesPrompt({ pack, meta, timed, feedback = "", languageLine
     const name = teaser ? pack.teaser : pack.plain;
     out.push("", "## 開頭判斷（程式看時間軸的結論，不用你再判斷）", teaser ? "開頭那一段是從後面複製到最前面的精華，同樣的話在正片裡會再出現一次。" : "開頭沒有從後面複製過來的精華。");
     if (name) out.push(`第一條章節（00:00）的 title 請寫「${name}」。`);
+    if (teaser && teaserText.trim()) out.push("精華是剪輯的人親手從正片挑出來放在最前面的，代表他覺得這一集最抓人的地方。想標題和貼文開頭時優先從這裡找角度（不用照抄）：", `「${teaserText.trim()}」`);
+  }
+  if (timed.totalSec > 0) out.push("", `成品全長 ${markerTime(timed.totalSec)}，章節的時間不能超過。`);
+  if (names.length || suspects.length) {
+    out.push("", "## 專有名詞（剪輯的人的詞表）");
+    if (names.length) out.push(`這一集出現過、一律照這個寫法：${names.join("、")}`);
+    if (suspects.length) {
+      out.push("逐字稿裡下面這些寫法可能是聽錯的、還沒改。文案裡用到時寫右邊的；標了「看上下文」的，判斷那一句是不是在講右邊那個詞再決定：");
+      for (const x of suspects) out.push(`- 「${x.wrong}」→「${x.right}」${x.ask ? "（看上下文）" : ""}`);
+    }
   }
   if (hints.length) {
     out.push(
       "",
       "## 剪輯時分好的章節（時間已經是成品時間）",
-      "章節以這一份為依據：time 優先從下面的時間裡挑（照抄方括號裡的寫法）；相鄰的可以合併，一段太長也可以用裡面小重點的時間再分。title 照寫作規則重寫，不要照抄段名。",
+      "這一份是參考，不是規定：要合併、刪掉哪幾段，或另外加一條，由你判斷。剪輯時通常分得比較細，成品的章節以 8 條左右為準（寫作規則有給條數範圍的話，在範圍裡取接近 8 的），同一個話題、相鄰的請併成一條。",
+      "time 優先從下面的時間裡挑（照抄方括號裡的寫法），也可以用小重點的時間；要用這裡沒有的時間，就從逐字稿每行開頭的時間裡挑。title 照寫作規則重寫，不要照抄段名。",
     );
     for (const h of hints) {
       out.push(`- [${markerTime(h.ms / 1000)}] ${h.title}${h.summary ? `：${h.summary}` : ""}`);

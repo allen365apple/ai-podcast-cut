@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 03:13（台北時間）
+// 最後更新：2026-12-29 03:53（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補上「上架台自己一頁」的字串
+// 修改摘要：補上上架台「剪輯台交過來的東西」的字串
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2500,7 +2500,6 @@ const en: Catalog = {
   "例如：這集的重點放在後半段；標題不要用問句": "e.g. the focus is the second half; no question titles",
   "其他交代": "Other notes",
   "剪完之後沒有留下任何一句話，沒有東西可以寫。": "Nothing spoken is left after editing, so there is nothing to write about.",
-  "剪輯時分析過章節的話，每一段在成品裡的時間會一起交給 AI，章節就照那一份寫。時間一律是剪完之後的時間。": "If you analysed chapters while editing, each one's time in the final cut is handed to the AI and the chapters follow them. Times are always those of the edited result.",
   "副標": "Sub",
   "匯入上架規則包（.json）": "Import a rule pack (.json)",
   "去上架": "Go publish",
@@ -2521,7 +2520,6 @@ const en: Catalog = {
   "用哪個 AI 寫上架文案？": "Which AI should write the show notes?",
   "用這個標題": "Use this title",
   "社群貼文": "Social post",
-  "章節沿用剪輯時分好的 {n} 段": "Chapters follow the {n} parts from editing",
   "節目描述欄": "Episode description",
   "節目裡提到的書、文章，有網址就貼在這裡；AI 自己寫的網址一律不會用。": "Paste links for books or articles mentioned in the episode here; links the AI makes up are never used.",
   "簡介": "summary",
@@ -2570,6 +2568,24 @@ const en: Catalog = {
   "回來剪輯": "Back to editing",
   "同一集同時只能在一頁動，免得兩邊互相蓋掉。上架台改的東西都存在同一份專案裡，回來不會不見。": "An episode can only be worked on in one page at a time, so the two never overwrite each other. Changes made on the publish desk are saved in the same project and will still be there.",
   "這一頁可以直接關掉。": "You can close this page.",
+  "還沒輸出成品": "Not exported yet",
+  "輸出之後又剪過，這個檔不是最新的。回剪輯台再輸出一次。": "The cut changed after this export, so the file is out of date. Go back to the editor and export again.",
+  "成品現在的長度": "Current length of the finished cut",
+  "在資料夾裡找到成品檔": "Show the exported file in its folder",
+  "成品檔不在原來的位置了。": "The exported file is no longer where it was.",
+  "空著就用檔名認出來的 {n}。": "Leave empty to use {n}, read from the file name.",
+  "剪輯時分好的章節 {n} 段": "{n} chapters from the edit",
+  "時間都是剪完之後的時間，現在就能複製去貼。\n寫文案時這一份會交給 AI 當參考，它會自己合併成 8 條左右。\n名字可以改，只改上架用的，不動剪輯台；清空就回到原本的名字。": "Times are in the finished cut and can be copied right now.\nWhen writing copy the AI gets this list as a reference and merges it down to about 8 chapters.\nYou can rename them: only the published names change, not the editor’s; clear a name to restore the original.",
+  "複製章節時間軸": "Copy the chapter timeline",
+  "開頭有精華，到 {time}": "Opens with a highlight reel, until {time}",
+  "精華是你親手挑的。這幾句會交給 AI，當標題和貼文開頭的線索：": "You picked the highlights yourself. These lines go to the AI as leads for titles and the post opening:",
+  "照詞表寫的名字 {n} 個": "{n} names written per the glossary",
+  "這一集沒有用到詞表上的名字": "No glossary names appear in this episode",
+  "還沒有詞表": "No glossary yet",
+  "詞表上、這一集出現過的寫法，AI 會照抄：": "Glossary spellings that appear in this episode; the AI copies them exactly:",
+  "在剪輯台匯入詞表之後，這一集出現過的人名和專有名詞會交給 AI 照正確的寫法寫。": "After you import a glossary in the editor, names and terms that appear in this episode are handed to the AI with the correct spelling.",
+  "逐字稿還有 {n} 種可能聽錯的字": "{n} possibly misheard spellings remain in the transcript",
+  "AI 會被提醒照右邊的寫。要改逐字稿本身，回剪輯台用「照詞表檢查逐字稿」。": "The AI is told to use the spelling on the right. To fix the transcript itself, go back to the editor and use “Check transcript against glossary”.",
 };
 
 

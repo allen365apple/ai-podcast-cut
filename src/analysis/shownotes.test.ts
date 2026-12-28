@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 02:34（台北時間）
+// 最後更新：2026-12-29 03:53（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：上架台核心的測試（時間標記、章節換成成品時間、整理 AI 的回答、組文案、規則包）
+// 修改摘要：補上剪輯台交過來的東西的測試（集數、章節時間軸、精華、詞表、成品檔）
 import { describe, expect, it } from "vitest";
 import type { Keep } from "../tracks/derive";
 import type { Cue } from "./captions";
@@ -8,6 +8,16 @@ import type { OutlinePart } from "./outline";
 import {
   assemble,
   chapterHints,
+  chapterLines,
+  chapterText,
+  episodeFromName,
+  namesUsed,
+  sanitizeChapterTitles,
+  sanitizeOutput,
+  START_ID,
+  teaserWords,
+  titledHints,
+  withEpisode,
   cjkNumber,
   composeDescription,
   EMPTY_META,
@@ -154,15 +164,17 @@ describe("shownotesPrompt", () => {
     expect(p).toContain("第一條章節（00:00）的 title 請寫「精華」");
   });
   it("剪輯時分好的章節連同小重點一起給", () => {
-    const p = shownotesPrompt({ pack: pack(), meta: EMPTY_META, timed, hints: [{ ms: 65_000, title: "大橋頭", summary: "夜班的規矩", points: [{ ms: 90_000, title: "交班" }] }] });
+    const p = shownotesPrompt({ pack: pack(), meta: EMPTY_META, timed, hints: [{ id: "a", ms: 65_000, title: "大橋頭", summary: "夜班的規矩", points: [{ ms: 90_000, title: "交班" }] }] });
     expect(p).toContain("- [01:05] 大橋頭：夜班的規矩");
     expect(p).toContain("  - [01:30] 交班");
+    expect(p).toContain("這一份是參考，不是規定");
+    expect(p).toContain("8 條左右");
   });
 });
 
 describe("landHints", () => {
   it("章節落在一則字幕中間時，給 AI 的時間改成逐字稿上真正的那個標記", () => {
-    const hints = [{ ms: 4500, title: "甲", summary: "", points: [{ ms: 6200, title: "子" }] }];
+    const hints = [{ id: "a", ms: 4500, title: "甲", summary: "", points: [{ ms: 6200, title: "子" }] }];
     const timed = timedTranscript([cue(0, 3000, "一"), cue(3000, 6000, "二"), cue(6000, 9000, "三")], hintTimes(hints));
     const landed = landHints(hints, timed.forced);
     expect(landed[0].ms).toBe(3000);
@@ -170,7 +182,7 @@ describe("landHints", () => {
     expect(shownotesPrompt({ pack: pack(), meta: EMPTY_META, timed, hints: landed })).toContain("- [00:03] 甲");
   });
   it("數量對不上就原樣還回去", () => {
-    const hints = [{ ms: 4500, title: "甲", summary: "", points: [] }];
+    const hints = [{ id: "a", ms: 4500, title: "甲", summary: "", points: [] }];
     expect(landHints(hints, [])).toEqual(hints);
   });
 });
@@ -288,5 +300,70 @@ describe("parsePack", () => {
     expect(parsePack("不是 JSON")).toHaveProperty("error");
     expect(parsePack(JSON.stringify({ rules: "有規則但不是這種檔" }))).toHaveProperty("error");
     expect(parsePack(JSON.stringify({ ...ok, rules: "  " }))).toHaveProperty("error");
+  });
+});
+
+describe("剪輯台交過來的東西", () => {
+  it("檔名裡的集數：只認帶了記號的，別的數字不算", () => {
+    expect(episodeFromName("EP12 夜班 48kHz.wav")).toBe("12");
+    expect(episodeFromName("ep.007_final.mp3")).toBe("7");
+    expect(episodeFromName("山海之間 #45.wav")).toBe("45");
+    expect(episodeFromName("第 3 集 大橋頭.m4a")).toBe("3");
+    expect(episodeFromName("2026-01-05 錄音 48000.wav")).toBe("");
+    expect(episodeFromName("STEP2 練習.wav")).toBe("");
+    expect(episodeFromName("第 3 版.wav")).toBe("");
+  });
+  it("集數：填了以填的為準，沒填才用檔名的", () => {
+    expect(withEpisode(EMPTY_META, "EP12.wav").episodeNo).toBe("12");
+    expect(withEpisode({ ...EMPTY_META, episodeNo: "30" }, "EP12.wav").episodeNo).toBe("30");
+    expect(withEpisode(EMPTY_META, "夜班.wav").episodeNo).toBe("");
+  });
+
+  const hints = [
+    { id: "a", ms: 65_000, title: "大橋頭", summary: "", points: [{ ms: 90_000, title: "交班" }] },
+    { id: "b", ms: 3_700_000, title: "夜班", summary: "", points: [] },
+  ];
+  it("章節時間軸：一段一條，前面不是 00:00 就補一條", () => {
+    const lines = chapterLines(hints, { start: "開場" });
+    expect(lines.map((l) => `${l.time} ${l.title}`)).toEqual(["00:00 開場", "01:05 大橋頭", "01:01:40 夜班"]);
+    expect(lines[0].id).toBe(START_ID);
+    expect(chapterText(lines)).toBe("00:00 開場\n01:05 大橋頭\n01:01:40 夜班");
+  });
+  it("章節時間軸：規則包規定的第一條名字、上架台改過的標題", () => {
+    const zero = [{ ...hints[0], ms: 400 }, hints[1]];
+    expect(chapterLines(zero, { first: "片頭" })[0]).toEqual({ id: "a", time: "00:00", title: "片頭" });
+    expect(chapterLines(zero, { first: "片頭", titles: { a: "我改的" } })[0].title).toBe("我改的");
+    expect(chapterLines(hints, { first: "片頭", start: "開場", titles: { b: "  夜班的事  ", [START_ID]: "先聊兩句" } }).map((l) => l.title)).toEqual(["先聊兩句", "大橋頭", "夜班的事"]);
+    expect(chapterLines([], { start: "開場" })).toEqual([]);
+  });
+  it("給 AI 的章節也用改過的標題，空白的不算改", () => {
+    expect(titledHints(hints, { a: "新名字", b: "   " }).map((h) => h.title)).toEqual(["新名字", "夜班"]);
+  });
+  it("精華說了什麼：只取開頭到精華結束，太長截掉", () => {
+    const cues = [cue(0, 3000, "阿土伯說"), cue(3000, 6000, "山不會跑"), cue(6000, 9000, "正片開始")];
+    expect(teaserWords(cues, 6000)).toBe("阿土伯說 山不會跑");
+    expect(teaserWords([cue(0, 1000, "山".repeat(900))], 1000).length).toBe(601);
+  });
+  it("詞表：只列這一集出現過的，一個字的不算", () => {
+    expect(namesUsed("今天阿土伯到大橋頭，講 Night Shift 的事", ["阿土伯", "山海之間", "nightshift", "大橋頭", "山", "阿土伯"])).toEqual(["阿土伯", "nightshift", "大橋頭"]);
+  });
+  it("精華、全長、詞表寫進給 AI 的話", () => {
+    const timed = timedTranscript([cue(0, 3000, "阿土伯說山不會跑"), cue(30_000, 33_000, "正片")]);
+    const p = shownotesPrompt({ pack: pack(), meta: EMPTY_META, timed, teaser: true, teaserText: "阿土伯說山不會跑", names: ["阿土伯"], suspects: [{ wrong: "阿土柏", right: "阿土伯", ask: false, count: 2 }, { wrong: "大橋", right: "大橋頭", ask: true, count: 1 }] });
+    expect(p).toContain("「阿土伯說山不會跑」");
+    expect(p).toContain("成品全長 00:33");
+    expect(p).toContain("一律照這個寫法：阿土伯");
+    expect(p).toContain("- 「阿土柏」→「阿土伯」\n");
+    expect(p).toContain("- 「大橋」→「大橋頭」（看上下文）");
+    const plain = shownotesPrompt({ pack: pack(), meta: EMPTY_META, timed, teaser: false, teaserText: "阿土伯說山不會跑" });
+    expect(plain).not.toContain("「阿土伯說山不會跑」");
+    expect(plain).not.toContain("## 專有名詞");
+  });
+  it("存檔讀回來：成品檔與改過的章節標題，壞掉的丟掉", () => {
+    expect(sanitizeOutput({ path: "/out/a.mp3", at: "2026-01-05T00:00:00Z", outMs: 1000 })).toEqual({ path: "/out/a.mp3", at: "2026-01-05T00:00:00Z", outMs: 1000 });
+    expect(sanitizeOutput({ path: "  " })).toBeNull();
+    expect(sanitizeOutput({ path: "/out/a.mp3", outMs: "x" })).toEqual({ path: "/out/a.mp3", at: "", outMs: 0 });
+    expect(sanitizeChapterTitles({ a: "夜班", b: 3, c: "  " })).toEqual({ a: "夜班" });
+    expect(sanitizeChapterTitles(["夜班"])).toEqual({});
   });
 });

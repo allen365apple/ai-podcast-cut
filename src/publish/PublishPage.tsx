@@ -1,16 +1,17 @@
-// 最後更新：2026-12-29 03:20（台北時間）
+// 最後更新：2026-12-29 03:53（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：上架台從剪輯台裡的視窗改成自己一頁：自己開專案、自己存，左上角回剪輯台
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, Copy, ListTree, ScrollText, Send, Sparkles, TriangleAlert, Upload, X } from "lucide-react";
-import { EMPTY_META, META_MAX, type Meta } from "../analysis/shownotes";
-import { errMessage } from "../api";
+// 修改摘要：左邊多了剪輯台交過來的東西：成品檔、檔名認出的集數、可以直接複製的章節時間軸、精華、詞表上的名字與可疑字
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ArrowLeft, BookMarked, Copy, FileAudio, FolderOpen, ListTree, Quote, ScrollText, Send, Sparkles, TriangleAlert, Upload, X } from "lucide-react";
+import { CHAPTER_TITLE_MAX, chapterLines, chapterText, EMPTY_META, episodeFromName, markerTime, META_MAX, type ChapterLine, type Meta } from "../analysis/shownotes";
+import { api, errMessage } from "../api";
 import { hideBootSplash } from "../bootSplash";
 import { STUDIO_LOGO } from "../brand";
 import * as A from "../commands/appActions";
 import { useT } from "../i18n";
 import { restoreAnalysis } from "../pipeline/analyze";
 import { installAutosave } from "../pipeline/persist";
+import { handoffOf } from "../pipeline/shownotes";
 import DialogHost from "../shell/DialogHost";
 import { useChapters } from "../store/chapters";
 import { openDialog } from "../store/dialogs";
@@ -19,6 +20,8 @@ import { selectActiveMedia, useProject } from "../store/project";
 import { useSettings } from "../store/settings";
 import { usePublish } from "../store/shownotes";
 import { applyAppTheme, useTheme } from "../theme";
+import { formatMs } from "../time";
+import { useDerived } from "../tracks/current";
 import { toast, UiHost } from "../ui";
 import { Button, EmptyState, Field, Hint, IconButton, Input, Textarea, TooltipHost } from "../ui/index";
 import { backToEditor } from "../web/publish";
@@ -87,7 +90,7 @@ export default function PublishPage() {
         {usable && <Actions mediaId={active.id} />}
       </header>
       {usable ? (
-        <Desk mediaId={active.id} />
+        <Desk mediaId={active.id} name={active.name} />
       ) : (
         <div className="grid flex-1 place-items-center">
           {ready && (
@@ -135,7 +138,9 @@ function Actions({ mediaId }: { mediaId: string }) {
   );
 }
 
-function Desk({ mediaId }: { mediaId: string }) {
+const NO_TITLES: Record<string, string> = {};
+
+function Desk({ mediaId, name }: { mediaId: string; name: string }) {
   const t = useT();
   const meta = usePublish((s) => s.byMedia[mediaId]?.meta) ?? EMPTY_META;
   const result = usePublish((s) => s.byMedia[mediaId]?.result) ?? null;
@@ -144,8 +149,22 @@ function Desk({ mediaId }: { mediaId: string }) {
   const pack = usePublish((s) => s.pack);
   const setMeta = usePublish((s) => s.setMeta);
   const edit = usePublish((s) => s.edit);
-  const chapters = useChapters(mediaId).parts.length;
+  const output = usePublish((s) => s.byMedia[mediaId]?.output) ?? null;
+  const titles = usePublish((s) => s.byMedia[mediaId]?.chapterTitles) ?? NO_TITLES;
   const file = useRef<HTMLInputElement>(null);
+
+  // 剪輯台交過來的東西：章節、精華、詞表。只讀不寫，逐字稿、剪輯、章節或詞表變了才重算
+  const { parts, transcript } = useChapters(mediaId);
+  const d = useDerived(mediaId);
+  const hotwords = useSettings((x) => x.s.hotwords);
+  const corrections = useSettings((x) => x.s.corrections);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const hand = useMemo(() => handoffOf(mediaId), [mediaId, parts, transcript, d, hotwords, corrections]);
+  const first = (hand?.teaser ? pack?.teaser : pack?.plain) ?? "";
+  const start = hand?.teaser ? t("精華片段") : t("開場");
+  const lines = useMemo(() => chapterLines(hand?.hints ?? [], { titles, first, start }), [hand, titles, first, start]);
+  const guess = episodeFromName(name);
+  const stale = !!output && Math.abs(output.outMs - d.outMs) > 50;
 
   const copy = (text: string) => {
     void navigator.clipboard.writeText(text);
@@ -161,7 +180,7 @@ function Desk({ mediaId }: { mediaId: string }) {
       {key === "episodeNo" ? (
         <Input value={meta[key]} maxLength={20} placeholder={placeholder} onChange={(e) => setMeta(mediaId, { [key]: e.target.value })} data-testid={`publish-${key}`} />
       ) : (
-        <Textarea rows={3} value={meta[key]} maxLength={META_MAX} placeholder={placeholder} onChange={(e) => setMeta(mediaId, { [key]: e.target.value })} className="resize-y text-[13px] leading-relaxed" data-testid={`publish-${key}`} />
+        <Textarea rows={2} value={meta[key]} maxLength={META_MAX} placeholder={placeholder} onChange={(e) => setMeta(mediaId, { [key]: e.target.value })} className="resize-y text-[13px] leading-relaxed" data-testid={`publish-${key}`} />
       )}
     </Field>
   );
@@ -180,7 +199,22 @@ function Desk({ mediaId }: { mediaId: string }) {
           if (f) void load(f).catch((err) => toast.error(String(err)));
         }}
       />
-      <aside className="w-[320px] shrink-0 space-y-3 overflow-y-auto border-r border-fg/10 bg-panel p-4">
+      <aside className="w-[340px] shrink-0 space-y-3 overflow-y-auto border-r border-fg/10 bg-panel p-4">
+        <div className="flex h-7 items-center gap-1.5" data-testid="publish-output">
+          <FileAudio size={14} className="shrink-0 text-fg/45" />
+          <span className={`min-w-0 flex-1 truncate text-[12px] ${output ? "text-fg/80" : "text-fg/45"}`} title={output?.path}>
+            {output ? output.path.split(/[\\/]/).pop() : t("還沒輸出成品")}
+          </span>
+          {stale && (
+            <span title={t("輸出之後又剪過，這個檔不是最新的。回剪輯台再輸出一次。")} className="grid h-7 w-5 shrink-0 place-items-center text-warning">
+              <TriangleAlert size={13} />
+            </span>
+          )}
+          <span title={t("成品現在的長度")} className="mono shrink-0 text-[11px] tabular-nums text-fg/45">
+            {formatMs(d.outMs, { millis: false })}
+          </span>
+          {output && <IconButton icon={FolderOpen} label={t("在資料夾裡找到成品檔")} onClick={() => void api.openPath(output.path).catch(() => toast.error(t("成品檔不在原來的位置了。")))} />}
+        </div>
         <div className="flex h-7 items-center gap-1.5" data-testid="publish-pack">
           <ScrollText size={14} className="shrink-0 text-fg/45" />
           <span className={`min-w-0 flex-1 truncate text-[12px] ${pack ? "text-fg/80" : "text-fg/45"}`}>{pack ? pack.name || t("已匯入規則包") : t("沒有規則包")}</span>
@@ -188,16 +222,41 @@ function Desk({ mediaId }: { mediaId: string }) {
           <IconButton icon={Upload} label={t("匯入上架規則包（.json）")} onClick={() => file.current?.click()} />
           {pack && <IconButton icon={X} label={t("拿掉規則包，改用一般的寫法")} onClick={() => usePublish.getState().clearPack()} />}
         </div>
-        {field("episodeNo", t("集數"), "12")}
+        {field("episodeNo", t("集數"), guess || "12", guess && !meta.episodeNo.trim() ? t("空著就用檔名認出來的 {n}。", { n: guess }) : undefined)}
         {field("guests", t("來賓"), t("名字、頭銜、社群帳號"), t("沒有來賓就空著。名字照這裡寫的為準。"))}
         {field("sponsor", t("工商"), t("廠商給的介紹與連結"), t("有業配才填。AI 只會用你貼的內容，不會自己寫宣傳詞。"))}
         {field("links", t("連結"), t("要附在描述欄的網址"), t("節目裡提到的書、文章，有網址就貼在這裡；AI 自己寫的網址一律不會用。"))}
         {field("notes", t("其他交代"), t("例如：這集是上下集的上集"))}
-        <div className="flex items-center gap-1.5 text-[12px] text-fg/55" data-testid="publish-chapters">
-          <ListTree size={14} className="shrink-0 text-fg/45" />
-          <span className="min-w-0 flex-1">{chapters ? t("章節沿用剪輯時分好的 {n} 段", { n: chapters }) : t("還沒分析章節，AI 會自己分")}</span>
-          <Hint text={t("剪輯時分析過章節的話，每一段在成品裡的時間會一起交給 AI，章節就照那一份寫。時間一律是剪完之後的時間。")} />
+        <section className="space-y-1" data-testid="publish-chapters">
+          <div className="flex h-7 items-center gap-1.5 text-[12px] text-fg/55">
+            <ListTree size={14} className="shrink-0 text-fg/45" />
+            <span className="min-w-0 flex-1">{lines.length ? t("剪輯時分好的章節 {n} 段", { n: lines.length }) : t("還沒分析章節，AI 會自己分")}</span>
+            <Hint text={t("時間都是剪完之後的時間，現在就能複製去貼。\n寫文案時這一份會交給 AI 當參考，它會自己合併成 8 條左右。\n名字可以改，只改上架用的，不動剪輯台；清空就回到原本的名字。")} />
+            {lines.length > 0 && <IconButton icon={Copy} label={t("複製章節時間軸")} onClick={() => copy(chapterText(lines))} />}
+          </div>
+          {lines.map((l) => (
+            <ChapterRow key={l.id} line={l} onChange={(v) => usePublish.getState().setChapterTitle(mediaId, l.id, v)} />
+          ))}
+        </section>
+        {hand?.teaser && (
+          <div className="flex h-7 items-center gap-1.5 text-[12px] text-fg/55" data-testid="publish-teaser">
+            <Quote size={14} className="shrink-0 text-fg/45" />
+            <span className="min-w-0 flex-1">{t("開頭有精華，到 {time}", { time: markerTime(hand.teaser.endMs / 1000) })}</span>
+            <Hint text={`${t("精華是你親手挑的。這幾句會交給 AI，當標題和貼文開頭的線索：")}\n${hand.teaser.text}`} />
+          </div>
+        )}
+        <div className="flex h-7 items-center gap-1.5 text-[12px] text-fg/55" data-testid="publish-names">
+          <BookMarked size={14} className="shrink-0 text-fg/45" />
+          <span className="min-w-0 flex-1">{hand?.names.length ? t("照詞表寫的名字 {n} 個", { n: hand.names.length }) : hotwords.trim() || corrections.trim() ? t("這一集沒有用到詞表上的名字") : t("還沒有詞表")}</span>
+          <Hint text={hand?.names.length ? `${t("詞表上、這一集出現過的寫法，AI 會照抄：")}\n${hand.names.join("、")}` : t("在剪輯台匯入詞表之後，這一集出現過的人名和專有名詞會交給 AI 照正確的寫法寫。")} />
         </div>
+        {!!hand?.suspects.length && (
+          <div className="flex h-7 items-center gap-1.5 text-[12px] text-fg/70" data-testid="publish-suspects">
+            <TriangleAlert size={14} className="shrink-0 text-warning" />
+            <span className="min-w-0 flex-1">{t("逐字稿還有 {n} 種可能聽錯的字", { n: hand.suspects.length })}</span>
+            <Hint text={`${t("AI 會被提醒照右邊的寫。要改逐字稿本身，回剪輯台用「照詞表檢查逐字稿」。")}\n${hand.suspects.map((x) => `「${x.wrong}」→「${x.right}」×${x.count}`).join("\n")}`} />
+          </div>
+        )}
       </aside>
 
       <main className="min-w-0 flex-1 overflow-y-auto">
@@ -271,6 +330,28 @@ function Desk({ mediaId }: { mediaId: string }) {
           </div>
         )}
       </main>
+    </div>
+  );
+}
+
+/** 章節時間軸的一條：時間不能改，名字可以。打字的時候先留著手上的字，清空再離開才回到原本的名字。 */
+function ChapterRow({ line, onChange }: { line: ChapterLine; onChange: (title: string) => void }) {
+  const [text, setText] = useState<string | null>(null);
+  return (
+    <div className="flex items-center gap-1.5">
+      <span className="mono w-[58px] shrink-0 text-right text-[11px] tabular-nums text-fg/45">{line.time}</span>
+      <Input
+        value={text ?? line.title}
+        maxLength={CHAPTER_TITLE_MAX}
+        onFocus={() => setText(line.title)}
+        onBlur={() => setText(null)}
+        onChange={(e) => {
+          setText(e.target.value);
+          onChange(e.target.value);
+        }}
+        className="text-[12px]"
+        data-testid="publish-chapter"
+      />
     </div>
   );
 }

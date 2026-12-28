@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 03:20（台北時間）
+// 最後更新：2026-12-29 03:53（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：「去上架」改成開上架台那一頁（只有瀏覽器版有）
+// 修改摘要：整集輸出成功就記下成品檔在哪，上架台用得到；「去上架」開上架台那一頁
 import { useEffect, useMemo, useState } from "react";
 import { useTranscript } from "../store/transcript";
 import { ArrowDownToLine, ArrowRight, FolderOpen, Play, Scissors, Send } from "lucide-react";
@@ -32,6 +32,7 @@ import { alreadyRepaired, repairsForQc, type RepairPlan } from "../analysis/fx/r
 import type { AudioEffect } from "../analysis/effects";
 import { usePlayback } from "../store/playback";
 import { useProject } from "../store/project";
+import { usePublish } from "../store/shownotes";
 import { useSettings } from "../store/settings";
 import { useSound } from "../store/sound";
 import { outlook } from "../sound/spec";
@@ -150,6 +151,8 @@ export default function RenderDialog({
       const split = stems && canSplit ? await renderStems(mediaId, d.tl, base, setStemStep) : null;
       const r = split?.done ?? (await runRender(mediaId, base, setProgress));
       setDone(r);
+      // 整集的成品（不是只輸出一段、也不是分軌）：記下在哪裡，上架台可以直接帶人去找
+      if (r.ok && r.out_path && !range && !split) usePublish.getState().setOutput(mediaId, { path: r.out_path, at: new Date().toISOString(), outMs: d.outMs });
       if (!r.ok) {
         if (r.error !== "已取消") toast.error(r.error ?? t("輸出失敗"));
       } else if (split) toast.success(t("分軌輸出完成：{files}", { files: split.labels.join("、") }));
