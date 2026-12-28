@@ -1,5 +1,5 @@
 <!--
-最後更新：2026-12-29 06:40（台北時間）
+最後更新：2026-12-29 06:48（台北時間）
 誰幫忙的：Claude Code（Claude Fable 5.2）
 修改摘要：補上不能放註解的檔案的修改紀錄（Windows 內建的 ffmpeg 換成還下載得到的版本）
 -->
@@ -43,7 +43,7 @@ irm https://github.com/allen365apple/ai-podcast-cut/releases/latest/download/ins
 
 `install.ps1` 整個檔只能有英數字（原因寫在檔頭），所以它的修改紀錄記在這裡。
 
-- 最後更新：2026-12-29 05:36（台北時間）
+- 最後更新：2026-12-29 06:48（台北時間）
 - 誰幫忙的：Claude Code（Claude Fable 5.2）
 - 修改摘要：新增：Windows 的安裝程式，第一次安裝和之後更新都是同一支
 
@@ -51,6 +51,6 @@ irm https://github.com/allen365apple/ai-podcast-cut/releases/latest/download/ins
 
 這兩個檔不能放中文註解，修改紀錄記在這裡。
 
-- 最後更新：2026-12-29 06:40（台北時間）
+- 最後更新：2026-12-29 06:48（台北時間）
 - 誰幫忙的：Claude Code（Claude Fable 5.2）
-- 修改摘要：Windows 內建的 ffmpeg 從 n8.1.2（下載連結已失效）換成 n8.1.3，來源改用 BtbN 會長期保留的月底版本；授權寫成它實際的 LGPL v3，授權全文跟著執行檔一起放
+- 修改摘要：Windows 內建的 ffmpeg 從 n8.1.2（下載連結已失效）換成 n8.1.3，來源改用 BtbN 會長期保留的月底版本；授權寫成它實際的 LGPL v3，說明檔附上 LGPL v3 與 GPL v3 全文（取自 gnu.org），執行檔旁邊也放一份
