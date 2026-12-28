@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 03:53（台北時間）
+// 最後更新：2026-12-29 04:02（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：左邊多了剪輯台交過來的東西：成品檔、檔名認出的集數、可以直接複製的章節時間軸、精華、詞表上的名字與可疑字
+// 修改摘要：左邊多了剪輯台交過來的東西；設定讀好之後帶入團隊共用的詞表與規則包
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, BookMarked, Copy, FileAudio, FolderOpen, ListTree, Quote, ScrollText, Send, Sparkles, TriangleAlert, Upload, X } from "lucide-react";
 import { CHAPTER_TITLE_MAX, chapterLines, chapterText, EMPTY_META, episodeFromName, markerTime, META_MAX, type ChapterLine, type Meta } from "../analysis/shownotes";
@@ -27,6 +27,7 @@ import { Button, EmptyState, Field, Hint, IconButton, Input, Textarea, TooltipHo
 import { backToEditor } from "../web/publish";
 import { installWebSession, lastSession } from "../web/session";
 import { installTabs } from "../web/tabs";
+import { loadTeamDefaults } from "../web/team";
 import WebStatus from "../web/WebStatus";
 import { settled } from "../web/window";
 
@@ -35,6 +36,7 @@ let opening: Promise<void> | null = null;
 
 async function openLast(): Promise<void> {
   await useSettings.getState().load();
+  void loadTeamDefaults();
   // 跟剪輯台同一份：它交棒之前已經存好了
   const last = await lastSession().catch(() => null);
   if (last && !useProject.getState().media.length) await A.loadProject(last).catch((e) => toast.error(errMessage(e)));

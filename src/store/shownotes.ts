@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 03:53（台北時間）
+// 最後更新：2026-12-29 04:02（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：多存兩樣：輸出的成品檔在哪、在上架台改過的章節標題
+// 修改摘要：規則包分得出是共用帶入的、自己匯入的，還是拿掉了；共用的每次打開都換成最新的
 import { create } from "zustand";
 import { CHAPTER_TITLE_MAX, EMPTY_META, GENERIC_PACK, parsePack, sanitizeChapterTitles, sanitizeMeta, sanitizeOutput, sanitizeShownotes, type Meta, type Output, type Pack, type Shownotes } from "../analysis/shownotes";
 import { useProject } from "./project";
@@ -21,6 +21,26 @@ const EMPTY: PublishState = { meta: EMPTY_META, result: null, picked: 0, output:
 
 /** 規則包放在瀏覽器裡：它是這台電腦上這個人的設定，不跟著專案檔走，也不進設定檔（幾萬字，每存一次設定都要帶著）。 */
 const PACK_KEY = "publish.pack";
+/** 這份規則包怎麼來的：team = 共用的自動帶入；mine = 自己匯入的（不會被共用的蓋掉）。拿掉之後是空的，下次打開共用的會再帶回來。 */
+const SRC_KEY = "publish.pack.src";
+
+function source(): string {
+  try {
+    return globalThis.localStorage?.getItem(SRC_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function keep(text: string | null, src: string): void {
+  try {
+    if (text == null) globalThis.localStorage?.removeItem(PACK_KEY);
+    else globalThis.localStorage?.setItem(PACK_KEY, text);
+    globalThis.localStorage?.setItem(SRC_KEY, src);
+  } catch {
+    // 存不進去（空間滿了、無痕視窗）：這次照用，重開再來一次
+  }
+}
 
 function storedPack(): Pack | null {
   try {
@@ -48,6 +68,10 @@ interface PublishStore {
   /** 匯入規則包；不是規則包回給人看的原因。 */
   importPack: (text: string) => string | null;
   clearPack: () => void;
+  /** 要不要自動帶入共用的規則包：手上那份是自己匯入的就不要。 */
+  wantsTeamPack: () => boolean;
+  /** 帶入共用的規則包（每次打開都換成檔案裡最新的那一份）。不是規則包就不動。 */
+  adoptTeamPack: (text: string) => void;
 }
 
 export const usePublish = create<PublishStore>((set) => {
@@ -85,21 +109,23 @@ export const usePublish = create<PublishStore>((set) => {
     importPack: (text) => {
       const r = parsePack(text);
       if ("error" in r) return r.error;
-      try {
-        globalThis.localStorage?.setItem(PACK_KEY, text);
-      } catch {
-        // 存不進去（空間滿了、無痕視窗）：這次照用，重開要再匯入一次
-      }
+      keep(text, "mine");
       set({ pack: r.pack });
       return null;
     },
     clearPack: () => {
-      try {
-        globalThis.localStorage?.removeItem(PACK_KEY);
-      } catch {
-        // 一樣不擋
-      }
+      keep(null, "");
       set({ pack: null });
+    },
+    wantsTeamPack: () => {
+      // 沒有記來源的是這個功能之前匯入的，也算自己的
+      return source() === "team" || !storedPack();
+    },
+    adoptTeamPack: (text) => {
+      const r = parsePack(text);
+      if ("error" in r) return;
+      keep(text, "team");
+      set({ pack: r.pack });
     },
   };
 });

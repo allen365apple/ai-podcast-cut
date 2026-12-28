@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 03:53（台北時間）
+// 最後更新：2026-12-29 04:02（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補上上架台「剪輯台交過來的東西」的字串
+// 修改摘要：補上「帶入共用詞表」的字串
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2586,6 +2586,7 @@ const en: Catalog = {
   "在剪輯台匯入詞表之後，這一集出現過的人名和專有名詞會交給 AI 照正確的寫法寫。": "After you import a glossary in the editor, names and terms that appear in this episode are handed to the AI with the correct spelling.",
   "逐字稿還有 {n} 種可能聽錯的字": "{n} possibly misheard spellings remain in the transcript",
   "AI 會被提醒照右邊的寫。要改逐字稿本身，回剪輯台用「照詞表檢查逐字稿」。": "The AI is told to use the spelling on the right. To fix the transcript itself, go back to the editor and use “Check transcript against glossary”.",
+  "帶入共用詞表：{n} 個詞": "Loaded the shared glossary: {n} terms",
 };
 
 
