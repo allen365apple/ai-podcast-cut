@@ -11,6 +11,9 @@
 # %LOCALAPPDATA%\Programs\AIPodcastCut -> make Start Menu and Desktop shortcuts -> start it.
 # No administrator rights needed.
 #
+# When the app itself starts this (the "update" button) it sets AICUT_INSTALL_DIR to the folder
+# it runs from, AICUT_APP_PID to its own process id, and AICUT_UPDATE=1.
+#
 # For testing: AICUT_BASE (download source), AICUT_INSTALL_DIR (where to install),
 # AICUT_NO_OPEN (do not start it, and make no shortcuts).
 
@@ -29,6 +32,12 @@
     $msgDone = T '6KOd5aW95LqG77yM54CP6Ka95Zmo5pyD6Ieq5bex5omT6ZaL5Ymq6Lyv5Y+w44CC5LmL5b6M6KaB55So77ya6bue5qGM6Z2i5oiW6ZaL5aeL5Yqf6IO96KGo55qE44CMezB944CN44CC'  # Installed. The browser opens the editor by itself. Later: click "{0}" on the Desktop or in the Start Menu.
     $msgDoneQuiet = T '6KOd5aW95LqG77yaezB9'  # Installed: {0}
     $msgFailed = T '5a6J6KOd5rKS5pyJ5a6M5oiQ77yaezB9'  # The install did not finish: {0}
+
+    # Windows refuses to move a folder that is some process's current directory.
+    # If this PowerShell was started inside the install folder, step out of it for the duration.
+    $cwdBefore = [Environment]::CurrentDirectory
+    [Environment]::CurrentDirectory = [IO.Path]::GetTempPath()
+    Push-Location ([IO.Path]::GetTempPath())
 
     try {
         if (-not [Environment]::Is64BitOperatingSystem) { throw $msgNeed64 }
@@ -72,11 +81,15 @@
         $exe = Join-Path $dir 'ai-podcast-cut.exe'
         $old = Join-Path $tmp 'old'
         if (Test-Path $dir) {
-            # Stop only the copy that runs from this folder
-            Get-Process -Name 'ai-podcast-cut' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | ForEach-Object {
-                Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
-                $_.WaitForExit(10000) | Out-Null
+            # Stop only the copy that runs from this folder (plus the one that asked for this update)
+            $running = @(Get-Process -Name 'ai-podcast-cut' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe })
+            if ($env:AICUT_APP_PID) { $running += @(Get-Process -Id ([int]$env:AICUT_APP_PID) -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -eq 'ai-podcast-cut' }) }
+            foreach ($p in $running) {
+                Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+                $p.WaitForExit(10000) | Out-Null
             }
+            # Its helper programs (speech engine, ffmpeg) may hold files for a moment after it dies
+            Start-Sleep -Milliseconds 500
             Move-Item -Path $dir -Destination $old
         }
         else {
@@ -102,12 +115,13 @@
                 $plain = Join-Path $folder 'AIPodcastCut.lnk'
                 $lnk = $ws.CreateShortcut($plain)
                 $lnk.TargetPath = $exe
-                $lnk.WorkingDirectory = $dir
+                # Not the install folder: a program standing in it would block the next update
+                $lnk.WorkingDirectory = $env:USERPROFILE
                 $lnk.Save()
                 Move-Item -Path $plain -Destination (Join-Path $folder "$name.lnk") -Force
             }
             # AICUT_UPDATE (set when the app itself started this) is inherited: the open page reconnects, no new tab
-            Start-Process -FilePath $exe -WorkingDirectory $dir
+            Start-Process -FilePath $exe -WorkingDirectory $env:USERPROFILE
             if (-not $env:AICUT_UPDATE) { Write-Host ($msgDone -f $name) }
         }
         Remove-Item -Path $tmp -Recurse -Force -ErrorAction SilentlyContinue
@@ -116,5 +130,9 @@
         Write-Host ($msgFailed -f $_.Exception.Message) -ForegroundColor Red
         # No "exit": when pasted into a PowerShell window that would close the window
         $global:LASTEXITCODE = 1
+    }
+    finally {
+        Pop-Location
+        if (Test-Path $cwdBefore) { [Environment]::CurrentDirectory = $cwdBefore }
     }
 }

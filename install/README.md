@@ -1,5 +1,5 @@
 <!--
-最後更新：2026-12-29 05:27（台北時間）
+最後更新：2026-12-29 05:36（台北時間）
 誰幫忙的：Claude Code（Claude Fable 5.2）
 修改摘要：新增：說明發給夥伴的安裝方式；install.ps1 不能放中文註解，它的修改紀錄記在這裡
 -->
@@ -43,6 +43,6 @@ irm https://github.com/allen365apple/ai-podcast-cut/releases/latest/download/ins
 
 `install.ps1` 整個檔只能有英數字（原因寫在檔頭），所以它的修改紀錄記在這裡。
 
-- 最後更新：2026-12-29 05:27（台北時間）
+- 最後更新：2026-12-29 05:36（台北時間）
 - 誰幫忙的：Claude Code（Claude Fable 5.2）
 - 修改摘要：新增：Windows 的安裝程式，第一次安裝和之後更新都是同一支

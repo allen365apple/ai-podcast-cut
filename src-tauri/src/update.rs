@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 05:27（台北時間）
+// 最後更新：2026-12-29 05:36（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
 // 修改摘要：新增：打開時看 GitHub 上有沒有新的一版，按一下就換上（只有發給夥伴的版本會檢查）
 //! 發給夥伴的版本怎麼更新：打開時問 GitHub「最新一版是哪一個」，比手上的新就告訴介面；
@@ -130,8 +130,12 @@ pub fn apply(log_dir: &Path) -> AppResult<()> {
         // 安裝程式自己也要從同一個地方下載
         c.env("AICUT_BASE", b);
     }
-    // 換掉正在跑的這一份（install.sh 認 AICUT_APP_PATH，install.ps1 認 AICUT_INSTALL_DIR）
+    // 換掉正在跑的這一份（install.sh 認 AICUT_APP_PATH，install.ps1 認 AICUT_INSTALL_DIR），
+    // 並告訴它要關的是哪一個程序：從 Finder 開的程式沒有語系設定，安裝程式用路徑找不到中文名字的那一份
     c.env(if cfg!(target_os = "macos") { "AICUT_APP_PATH" } else { "AICUT_INSTALL_DIR" }, &at);
+    c.env("AICUT_APP_PID", std::process::id().to_string());
+    // 不能站在安裝資料夾裡跑：Windows 不讓人搬走「有程式正站在裡面」的資料夾
+    c.current_dir(std::env::temp_dir());
     c.env("AICUT_UPDATE", "1").stdin(std::process::Stdio::null()).stdout(log).stderr(err);
     c.spawn().map(|_| ()).map_err(|e| AppError::Agent(format!("啟動更新失敗：{e}")))
 }

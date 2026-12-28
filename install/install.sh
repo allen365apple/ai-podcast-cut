@@ -1,5 +1,5 @@
 #!/bin/bash
-# 最後更新：2026-12-29 05:27（台北時間）
+# 最後更新：2026-12-29 05:36（台北時間）
 # 誰幫忙的：Claude Code（Claude Fable 5.2）
 # 修改摘要：新增：Mac 的安裝程式，第一次安裝和之後更新都是同一支
 #
@@ -10,7 +10,8 @@
 # 舊的那一份會先搬到暫存資料夾（系統會自己清掉），換到一半失敗會搬回來。
 # 不需要管理員密碼，也不會動到其他程式。
 #
-# 從剪輯台裡按「更新」時，它會用 AICUT_APP_PATH 告訴這裡「正在跑的那一份在哪」，換的就是那一份。
+# 從剪輯台裡按「更新」時，它會用 AICUT_APP_PATH 告訴這裡「正在跑的那一份在哪」、
+# 用 AICUT_APP_PID 告訴這裡「要關的是哪一個程序」，換的就是那一份。
 # 測試用的變數：AICUT_BASE（下載來源）、AICUT_INSTALL_DIR（裝到哪）、AICUT_NO_OPEN（裝完不打開）。
 set -euo pipefail
 
@@ -18,7 +19,7 @@ main() {
   local repo="${AICUT_REPO:-allen365apple/ai-podcast-cut}"
   local base="${AICUT_BASE:-https://github.com/$repo/releases/latest/download}"
   local name="${AICUT_APP_NAME:-直男戰士剪輯台}"
-  local asset tmp want got dir app pid
+  local asset tmp want got dir app pid comm exe
 
   say() { printf '%s\n' "$*"; }
   fail() { printf '安裝沒有完成：%s\n' "$*" >&2; exit 1; }
@@ -56,14 +57,19 @@ main() {
   mkdir -p "$dir"
 
   if [ -d "$app" ]; then
-    # 只關這一份自己的主程式，不碰別的
-    ps -axo pid=,comm= | while read -r pid comm; do
-      if [ "$comm" = "$app/Contents/MacOS/ai-podcast-cut" ]; then kill "$pid" 2>/dev/null || true; fi
-    done
-    for _ in 1 2 3 4 5 6 7 8 9 10; do
-      ps -axo comm= | grep -qxF "$app/Contents/MacOS/ai-podcast-cut" || break
+    # 只關這一份自己的主程式，不碰別的。
+    # ps 要指定語系：沒有語系設定時（從程式裡跑就是這樣）它會把中文路徑印成別的樣子，比對不到。
+    exe="$app/Contents/MacOS/ai-podcast-cut"
+    running() { LC_ALL=en_US.UTF-8 ps -axo pid=,comm= | while read -r pid comm; do [ "$comm" != "$exe" ] || echo "$pid"; done; }
+    for pid in ${AICUT_APP_PID:-} $(running); do kill "$pid" 2>/dev/null || true; done
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+      if [ -z "$(running)" ] && ! { [ -n "${AICUT_APP_PID:-}" ] && kill -0 "$AICUT_APP_PID" 2>/dev/null; }; then break; fi
       sleep 0.5
     done
+    # 還沒動到任何東西：關不掉就停在這裡，原本那一份照舊能用
+    if [ -n "$(running)" ] || { [ -n "${AICUT_APP_PID:-}" ] && kill -0 "$AICUT_APP_PID" 2>/dev/null; }; then
+      fail "關不掉正在跑的那一份，請先把它關掉再試一次"
+    fi
     mv "$app" "$tmp/old.app" || fail "搬不動原本那一份，請先把它關掉再試一次"
   fi
   if ! mv "$tmp/new/Cut.app" "$app"; then

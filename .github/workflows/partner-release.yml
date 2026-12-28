@@ -1,4 +1,4 @@
-# 最後更新：2026-12-29 05:27（台北時間）
+# 最後更新：2026-12-29 05:36（台北時間）
 # 誰幫忙的：Claude Code（Claude Fable 5.2）
 # 修改摘要：新增：自動編出發給夥伴的 Mac（Apple 晶片、Intel）與 Windows 版
 name: partner-release
@@ -9,10 +9,16 @@ name: partner-release
 #   草稿要有人按發布，夥伴的剪輯台才會看到新版。號碼要比上一版大。
 # - 手動執行：只編、只測，檔案留在這次執行的 Artifacts，不會出現在 Releases。
 #   手動編的沒有版本編號，打開不會檢查更新。
+#
+# - 推到 partner-install 分支：同手動執行（只編、只測）。這個專案的預設分支是 main，
+#   而 GitHub 只認預設分支上的手動執行按鈕，所以開發這套流程時靠這個觸發。
+#   這個分支併回去之後把這一段拿掉。提交說明裡有 [engine] 的話，順便真的裝一次語音辨識。
 on:
   push:
     tags:
       - "cut-*"
+    branches:
+      - partner-install
   workflow_dispatch:
     inputs:
       engine:
@@ -107,6 +113,26 @@ jobs:
           cat "$RUNNER_TEMP/app.log"
           grep -q 'bundled dir' "$RUNNER_TEMP/app.log"
 
+      # 模擬從剪輯台裡按「更新」：程式是用「打開 App」的方式開的（沒有語系設定、名字是中文），
+      # 安裝程式要關得掉它、換上新的、再用同樣的方式打開。
+      - name: 更新試一次
+        run: |
+          set -euo pipefail
+          APP="$(ls -d "$RUNNER_TEMP"/apps/*.app)"
+          pkill -f "$RUNNER_TEMP/apps/" || true
+          sleep 1
+          open --env AICUT_WEB_NO_OPEN=1 "$APP"
+          for i in $(seq 1 30); do curl -fs http://localhost:5480/api/ping >/dev/null && break; sleep 1; done
+          OLD="$(pgrep -f "$RUNNER_TEMP/apps/.*/Contents/MacOS/ai-podcast-cut" | head -1)"
+          [ -n "$OLD" ]
+          env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin AICUT_BASE=http://127.0.0.1:8765 AICUT_UPDATE=1 AICUT_APP_PATH="$APP" AICUT_APP_PID="$OLD" bash install/install.sh
+          for i in $(seq 1 30); do curl -fs http://localhost:5480/api/ping >/dev/null && break; sleep 1; done
+          curl -fs http://localhost:5480/api/ping
+          NEW="$(pgrep -f "$RUNNER_TEMP/apps/.*/Contents/MacOS/ai-podcast-cut" | head -1)"
+          echo "原本 $OLD，現在 $NEW"
+          [ -n "$NEW" ] && [ "$NEW" != "$OLD" ]
+          ! kill -0 "$OLD" 2>/dev/null
+
       - uses: actions/upload-artifact@v4
         with:
           name: mac-${{ matrix.arch }}
@@ -182,10 +208,24 @@ jobs:
           if (-not $ok) { Get-Content $log -ErrorAction SilentlyContinue; throw '主程式沒有開起來' }
           $page = (Invoke-WebRequest -UseBasicParsing http://localhost:5760/).Content
           if ($page -notmatch 'assets/index-') { throw '頁面沒有出來' }
-          # 再裝一次＝更新：要能關掉正在跑的那一份、換上新的
-          irm http://127.0.0.1:8765/install.ps1 | iex
-          if ($LASTEXITCODE -eq 1) { throw '第二次安裝（更新）失敗' }
-          if (Get-Process -Name 'ai-podcast-cut' -ErrorAction SilentlyContinue) { throw '更新時沒有關掉正在跑的那一份' }
+          # 模擬從剪輯台裡按「更新」：另外開一個 PowerShell，站在安裝資料夾裡，帶著程式會給的那幾個變數。
+          # 要能關掉正在跑的那一份、搬得動資料夾、換上新的、再打開。
+          $old = (Get-Process -Name 'ai-podcast-cut' | Where-Object { $_.Path -eq $exe } | Select-Object -First 1).Id
+          Remove-Item Env:AICUT_NO_OPEN
+          $env:AICUT_UPDATE = '1'
+          $env:AICUT_APP_PID = "$old"
+          # 不用 -Wait：它會連安裝程式開起來的剪輯台一起等，永遠等不完
+          $ps = Start-Process powershell -WorkingDirectory $env:AICUT_INSTALL_DIR -PassThru -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'irm http://127.0.0.1:8765/install.ps1 | iex'
+          if (-not $ps.WaitForExit(180000)) { throw '安裝程式跑了三分鐘還沒結束' }
+          if (Get-Process -Id $old -ErrorAction SilentlyContinue) { throw '更新時沒有關掉正在跑的那一份' }
+          $ok = $false
+          foreach ($i in 1..30) {
+            try { $r = Invoke-WebRequest -UseBasicParsing http://localhost:5760/api/ping; if ($r.StatusCode -eq 200) { $ok = $true; break } } catch { Start-Sleep 1 }
+          }
+          if (-not $ok) { throw '更新之後主程式沒有再開起來' }
+          $new = (Get-Process -Name 'ai-podcast-cut' | Where-Object { $_.Path -eq $exe } | Select-Object -First 1).Id
+          Write-Host "before $old, after $new"
+          if (-not $new -or $new -eq $old) { throw '更新之後跑的還是原本那一份' }
           Get-Content $log -ErrorAction SilentlyContinue
 
       - uses: actions/upload-artifact@v4
@@ -196,7 +236,7 @@ jobs:
 
   # 真的從網路把語音辨識裝一次（幾百 MB）。只有手動執行時勾了才跑。
   engine:
-    if: github.event_name == 'workflow_dispatch' && inputs.engine
+    if: (github.event_name == 'workflow_dispatch' && inputs.engine) || contains(github.event.head_commit.message, '[engine]')
     strategy:
       fail-fast: false
       matrix:
