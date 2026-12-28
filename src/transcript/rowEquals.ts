@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 11:52（台北時間）
+// 最後更新：2026-12-28 17:17（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上早一點、晚一點
+// 修改摘要：逐字稿可以調字的大小，多了一句一行和只亮現在這句
 import type { Word } from "../analysis/types";
 import type { CutBarInfo, NudgeCut } from "./CutBar";
 import { picked, type CutRun, type Para } from "./paragraphs";
@@ -9,6 +9,10 @@ export interface RowProps {
   /** 量高度用（虛擬清單）。每次繪製都是新的函式，所以**不比較**它。 */
   rowRef?: (el: HTMLElement | null) => void;
   para: Para;
+  /** 字級（px）。變了要重畫，列高才會重量。 */
+  size: number;
+  /** 只亮現在這句的時候，別的句子淡下去。 */
+  dim: boolean;
   /** 這一段在剪完之後的哪裡。 */
   atMs: number;
   words: Word[];
@@ -46,6 +50,8 @@ export function sameRow(a: RowProps, b: RowProps): boolean {
   if (
     a.para !== b.para ||
     a.words !== b.words ||
+    a.size !== b.size ||
+    a.dim !== b.dim ||
     Math.floor(a.atMs / 1000) !== Math.floor(b.atMs / 1000) ||
     a.activeWordId !== b.activeWordId ||
     a.caretWordId !== b.caretWordId ||

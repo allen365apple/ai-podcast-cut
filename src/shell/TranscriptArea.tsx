@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 11:52（台北時間）
+// 最後更新：2026-12-28 17:17（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：接上剪接處的微調
+// 修改摘要：逐字稿可以調字的大小，多了一句一行和只亮現在這句
 import { useCallback, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, Pencil, Scissors } from "lucide-react";
 import { coverage } from "../analysis/cuts";
@@ -20,6 +20,7 @@ import WaveContextMenu, { type MenuItem } from "../timeline/WaveContextMenu";
 import { deleteSelected, nudgeCut, restoreRange, restoreSelected, selectedSource } from "../timeline/actions";
 import { useDerived } from "../tracks/current";
 import type { CutRun } from "../transcript/paragraphs";
+import TextViewBar from "../transcript/TextViewBar";
 import TranscriptEditor from "../transcript/TranscriptEditor";
 import TranscriptPlaceholder from "../transcript/TranscriptPlaceholder";
 import TranscriptSearch from "../transcript/TranscriptSearch";
@@ -162,6 +163,7 @@ export default function TranscriptArea() {
 
   return (
     <>
+      {transcript && <TextViewBar />}
       {transcript && searchOpen && mediaId && (
         <TranscriptSearch mediaId={mediaId} transcript={transcript} onHits={onSearchHits} onClose={() => setSearchOpen(false)} />
       )}

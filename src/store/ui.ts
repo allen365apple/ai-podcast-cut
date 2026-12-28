@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 01:52（台北時間）
+// 最後更新：2026-12-28 17:17（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：選 AI 的選單可以從別處打開
+// 修改摘要：逐字稿可以調字的大小，多了一句一行和只亮現在這句
 // 介面外觀狀態（右側欄分頁 / 寬度 / 密度）。存 localStorage —— 這些是「習慣」，
 // 不是專案內容，不該進專案檔、也不該跟著檔案走。
 import { create } from "zustand";
@@ -11,6 +11,11 @@ export type Density = "compact" | "normal" | "comfortable";
 export type UiMode = "simple" | "pro";
 /** 開始畫面選的「你想做什麼」。影響預設工具、側欄與拍線偵測。 */
 export type WorkProfile = "podcast" | "music" | "repair" | "convert" | "record";
+
+/** 逐字稿怎麼排：一段一段 / 一句一行 / 一句一行而且只亮現在這句。 */
+export type TextView = "para" | "line" | "focus";
+/** 逐字稿的字級（px）。 */
+export const TEXT_SIZE = { min: 14, max: 44, normal: 16 };
 
 /** 密度 → 根字級縮放。CSS 變數 --ui-scale 由 applyDensity 寫到 <html>。 */
 export const DENSITY_SCALE: Record<Density, number> = {
@@ -32,10 +37,13 @@ interface Persisted {
   profile: WorkProfile | null;
   /** 已經按過「知道了」的首次提示 id。 */
   hintsSeen: string[];
+  textSize: number;
+  textView: TextView;
 }
 
 const PROFILES: WorkProfile[] = ["podcast", "music", "repair", "convert", "record"];
-const DEFAULTS: Persisted = { tab: "decisions", railOpen: true, railWidth: 320, density: "normal", mode: "pro", profile: null, hintsSeen: [] };
+const DEFAULTS: Persisted = { tab: "decisions", railOpen: true, railWidth: 320, density: "normal", mode: "pro", profile: null, hintsSeen: [], textSize: TEXT_SIZE.normal, textView: "para" };
+const fitText = (px: number) => Math.max(TEXT_SIZE.min, Math.min(TEXT_SIZE.max, Math.round(px)));
 
 /**
  * 從 localStorage 的字串還原（純函式，測試用）。
@@ -53,6 +61,8 @@ export function parsePersisted(raw: string | null): Persisted {
       mode: v.mode === "simple" ? "simple" : "pro",
       profile: PROFILES.includes(v.profile as WorkProfile) ? (v.profile as WorkProfile) : null,
       hintsSeen: Array.isArray(v.hintsSeen) ? v.hintsSeen.filter((x): x is string => typeof x === "string") : [],
+      textSize: fitText(Number(v.textSize) || TEXT_SIZE.normal),
+      textView: v.textView === "line" || v.textView === "focus" ? v.textView : "para",
     };
   } catch {
     return DEFAULTS;
@@ -93,6 +103,8 @@ interface UiStore extends Persisted {
   setRailOpen: (v: boolean) => void;
   setRailWidth: (w: number) => void;
   setDensity: (d: Density) => void;
+  setTextSize: (px: number) => void;
+  setTextView: (v: TextView) => void;
   setMode: (m: UiMode) => void;
   toggleMode: () => void;
   setProfile: (p: WorkProfile | null) => void;
@@ -109,7 +121,7 @@ export const useUi = create<UiStore>((set, get) => {
   const init = load();
   const persist = () => {
     const s = get();
-    save({ tab: s.tab, railOpen: s.railOpen, railWidth: s.railWidth, density: s.density, mode: s.mode, profile: s.profile, hintsSeen: s.hintsSeen });
+    save({ tab: s.tab, railOpen: s.railOpen, railWidth: s.railWidth, density: s.density, mode: s.mode, profile: s.profile, hintsSeen: s.hintsSeen, textSize: s.textSize, textView: s.textView });
   };
   return {
     ...init,
@@ -147,6 +159,14 @@ export const useUi = create<UiStore>((set, get) => {
     setDensity: (density) => {
       set({ density });
       applyDensity(density);
+      persist();
+    },
+    setTextSize: (px) => {
+      set({ textSize: fitText(px) });
+      persist();
+    },
+    setTextView: (textView) => {
+      set({ textView });
       persist();
     },
     setMode: (mode) => {

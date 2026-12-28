@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 13:12（台北時間）
+// 最後更新：2026-12-28 17:17（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：微調過的字按復原之後照樣開著
+// 修改摘要：逐字稿可以調字的大小，多了一句一行和只亮現在這句
 // 逐字稿的排版資料。純函式，不碰 DOM。
 import type { Sentence, Word } from "../analysis/types";
 
@@ -11,6 +11,8 @@ export interface Para {
   sentences: Sentence[];
   startMs: number;
   endMs: number;
+  /** 一句一行的時候才有：這一句是不是一段的開頭。 */
+  lead?: boolean;
 }
 
 /** 一段的字數。用「幾個字」而不是文字長度：改錯字的時候分段才不會跟著跑掉。 */
@@ -48,6 +50,14 @@ export function paragraphs(sentences: readonly Sentence[]): Para[] {
   }
   return out;
 }
+
+/** 一句一行。原本一段的開頭記著，畫面上留一點空隙。 */
+export function lines(paras: readonly Para[]): Para[] {
+  return paras.flatMap((p) => p.sentences.map((s, i) => ({ id: s.id, key: String(s.id), sentences: [s], startMs: s.startMs, endMs: s.endMs, lead: i === 0 })));
+}
+
+/** 這個字級的一行多高：字愈大，行距的比例愈小。 */
+export const lineHeight = (size: number): number => Math.round(size * 1.5 + 8);
 
 /** 接起來的樣子前後各寫幾個字。 */
 const AROUND_CHARS = 5;

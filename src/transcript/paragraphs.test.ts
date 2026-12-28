@@ -1,10 +1,10 @@
-// 最後更新：2026-12-28 13:12（台北時間）
+// 最後更新：2026-12-28 17:17（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補微調後復原的測試
+// 修改摘要：逐字稿可以調字的大小，多了一句一行和只亮現在這句
 import { describe, expect, it } from "vitest";
 import type { Sentence, Word } from "../analysis/types";
 import { cutWordIds } from "../analysis/cuts";
-import { around, caretAt, cutRuns, keepOpen, paragraphs, picked, spaced, stillOpen } from "./paragraphs";
+import { around, caretAt, cutRuns, keepOpen, lineHeight, lines, paragraphs, picked, spaced, stillOpen } from "./paragraphs";
 
 /** 每句 n 個字、每字 100 ms，後面停 gap 毫秒。 */
 function make(list: [n: number, gap: number][]): Sentence[] {
@@ -35,6 +35,17 @@ describe("併成段落", () => {
   it("一句就超過上限也放得下；空的句子跳過", () => {
     expect(sizes([[150, 0], [10, 0]])).toEqual([1, 1]);
     expect(paragraphs([{ id: 0, wordIds: [], startMs: 0, endMs: 0, endsWithQuestion: false }])).toEqual([]);
+  });
+  it("一句一行：每一句都在，記得哪幾句是一段的開頭", () => {
+    const s = make([[30, 900], [30, 0], [10, 0]]);
+    const x = lines(paragraphs(s));
+    expect(x.map((p) => p.sentences)).toEqual(s.map((y) => [y]));
+    expect(x.map((p) => p.lead)).toEqual([true, true, false]);
+    expect(new Set(x.map((p) => p.key)).size).toBe(3);
+  });
+  it("字 16px 的時候行高跟以前一樣是兩倍，放大之後沒有那麼鬆", () => {
+    expect(lineHeight(16)).toBe(32);
+    expect(lineHeight(44) / 44).toBeLessThan(1.75);
   });
 });
 

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 13:12（台北時間）
+// 最後更新：2026-12-28 17:17（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：剪的開頭與結尾可以早一點、晚一點，按復原小列照樣開著
+// 修改摘要：逐字稿可以調字的大小，多了一句一行和只亮現在這句
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LocateFixed } from "lucide-react";
 import type { Cut } from "../analysis/cuts";
@@ -8,18 +8,34 @@ import type { Transcript } from "../analysis/types";
 import { pause, playRange, seek } from "../engine/player";
 import { t, useLang } from "../i18n";
 import { usePlayback } from "../store/playback";
+import { useUi } from "../store/ui";
 import { wordIndexAt } from "../store/transcript";
 import { formatMs } from "../time";
 import { derivedOf } from "../tracks/current";
 import { toOut, type Derived } from "../tracks/derive";
 import CutBar, { type CutBarInfo, type NudgeCut } from "./CutBar";
-import { around, caretAt, cutRuns, idsOf, keepOpen, paragraphs, picked, spaced, stillOpen, type CutRun, type Para } from "./paragraphs";
+import { around, caretAt, cutRuns, idsOf, keepOpen, lineHeight, lines, paragraphs, picked, spaced, stillOpen, type CutRun, type Para } from "./paragraphs";
 import { sameRow, type RowProps } from "./rowEquals";
 import { hearRange, seamOf } from "./seam";
 import { useFollow } from "./useFollow";
 import { useWordDrag } from "./useWordDrag";
-import { useVirtual } from "../ui/useVirtual";
+import { topOf, useVirtual } from "../ui/useVirtual";
 import { IconButton } from "../ui/index";
+
+/** 換字級、換排法的時候眼睛停在哪：現在這句看得到就是它，不然是畫面上第一句。 */
+function spotIn(box: HTMLElement | null, now: string | null): { sid: string; y: number } | null {
+  if (!box) return null;
+  const top = topOf(box);
+  const at = (el: Element | null) => (el?.getClientRects().length ? topOf(el) - top : -1);
+  const seen = (y: number) => y >= 0 && y < box.clientHeight;
+  const mine = now === null ? -1 : at(box.querySelector(`[data-sid="${now}"]`));
+  if (now !== null && seen(mine)) return { sid: now, y: mine };
+  for (const el of box.querySelectorAll<HTMLElement>("[data-sid]")) if (seen(at(el))) return { sid: el.dataset.sid!, y: at(el) };
+  return null;
+}
+
+/** 拉桿停手多久之後，畫面就不用再固定在那一句。 */
+const HOLD_MS = 300;
 
 export interface TranscriptEditorProps {
   transcript: Transcript | null;
@@ -97,7 +113,10 @@ export default function TranscriptEditor({
   }, [cutWordIds]);
   useEffect(() => setOpened(null), [d.mediaId]);
 
-  const paras = useMemo(() => paragraphs(transcript?.sentences ?? []), [transcript?.sentences]);
+  const size = useUi((s) => s.textSize);
+  const view = useUi((s) => s.textView);
+  const blocks = useMemo(() => paragraphs(transcript?.sentences ?? []), [transcript?.sentences]);
+  const paras = useMemo(() => (view === "para" ? blocks : lines(blocks)), [blocks, view]);
   const { sentenceOf, paraOf } = useMemo(() => {
     const sentenceOf = new Map<number, number>();
     const paraOf = new Map<string, string>();
@@ -115,8 +134,11 @@ export default function TranscriptEditor({
 
   // 逐字稿是會跟著節目長度一起長的清單：57 分鐘就有將近一萬五千個 DOM 節點，
   // 三小時的錄音會是它的三倍。只畫看得到的那幾段。
-  const rowKeys = useMemo(() => rows.map((p) => p.key), [rows]);
-  const v = useVirtual(rowKeys, 120, 3);
+  const look = `${view === "para" ? "p" : "l"}${size}:`;
+  const rowKeys = useMemo(() => rows.map((p) => look + p.key), [rows, look]);
+  const lineH = lineHeight(size);
+  const held = useRef<{ sid: string; y: number; timer: number } | null>(null);
+  const v = useVirtual(rowKeys, view === "para" ? lineH * Math.ceil(size / 7) + 16 : lineH + 4, view === "para" ? 3 : 8, held.current && { key: look + paraOf.get(held.current.sid), inner: `[data-sid="${held.current.sid}"]`, y: held.current.y });
   const win = rows.slice(v.start, v.end);
   // 選完字播放線會移到選取的開頭，拖很長的時候那裡已經捲出去了；點在打開來看的剪掉的字上，
   // 播放線會落到整段後面。手都還在這裡，畫面不要跟過去
@@ -134,18 +156,42 @@ export default function TranscriptEditor({
   });
 
   const { scrollToKey } = v;
-  const scrollToSentence = useCallback((key: string, opts: { block: "center" | "page" }) => scrollToKey(paraOf.get(key) ?? key, opts), [scrollToKey, paraOf]);
+  const scrollToSentence = useCallback(
+    (key: string, opts: { block: "center" | "page" }) => scrollToKey(look + (paraOf.get(key) ?? key), { ...opts, inner: `[data-sid="${key}"]` }),
+    [scrollToKey, paraOf, look],
+  );
+  // 停頓的時候沒有正在唸的字：回到剛唸完的那一句
+  const nowKey = () => {
+    const list = transcript?.sentences ?? [];
+    const i = list.findIndex((s) => s.startMs > currentMs);
+    const at = list[i < 0 ? list.length - 1 : Math.max(0, i - 1)];
+    return at ? String(at.id) : null;
+  };
+  const nowSentence = activeSentence >= 0 ? String(activeSentence) : view === "focus" ? nowKey() : null;
   const follow = useFollow({ scrollRef: v.scrollRef, scrollTo: scrollToSentence }, activeSentence >= 0 ? String(activeSentence) : null, {
     dragging: drag.dragging,
     quietJump,
-    // 停頓的時候沒有正在唸的字：回到剛唸完的那一句
-    nowKey: () => {
-      const list = transcript?.sentences ?? [];
-      const i = list.findIndex((s) => s.startMs > currentMs);
-      const at = list[i < 0 ? list.length - 1 : Math.max(0, i - 1)];
-      return at ? String(at.id) : null;
-    },
+    nowKey,
+    center: view === "focus",
   });
+  // 在重畫之前先記下眼睛停在哪。拖著拉桿的時候一路都是同一句，不會愈拖愈偏
+  const nowRef = useRef(nowKey);
+  nowRef.current = () => (activeSentence >= 0 ? String(activeSentence) : nowKey());
+  useEffect(
+    () =>
+      useUi.subscribe((s, was) => {
+        if (s.textSize === was.textSize && s.textView === was.textView) return;
+        const box = v.scrollRef.current;
+        const now = nowRef.current();
+        // 只亮現在這句：帶過去放中間，不然整片都是暗的
+        const lit = s.textView === "focus" && was.textView !== "focus" && box && now !== null;
+        const spot = lit ? { sid: now, y: (box.clientHeight - lineHeight(s.textSize)) / 2 } : (held.current ?? spotIn(box, now));
+        if (!spot) return;
+        window.clearTimeout(held.current?.timer);
+        held.current = { ...spot, timer: window.setTimeout(() => (held.current = null), HOLD_MS) };
+      }),
+    [v.scrollRef],
+  );
 
   const onParaClick = useCallback(
     (p: Para) => {
@@ -249,8 +295,10 @@ export default function TranscriptEditor({
         return (
           <ParaRow
             key={p.key}
-            rowRef={v.measure(p.key)}
+            rowRef={v.measure(look + p.key)}
             para={p}
+            size={size}
+            dim={view === "focus" && nowSentence !== null && paraOf.get(nowSentence) !== p.key && !(selection && p.startMs < selection.endMs && p.endMs > selection.startMs)}
             atMs={toOut(d, p.startMs)}
             words={words}
             activeWordId={playing ? here : -1}
@@ -288,6 +336,8 @@ const keepFocus = (e: React.MouseEvent) => e.preventDefault();
 const ParaRow = memo(function ParaRow({
   rowRef,
   para,
+  size,
+  dim,
   atMs,
   words,
   activeWordId,
@@ -310,19 +360,22 @@ const ParaRow = memo(function ParaRow({
     const text = words.slice(r.from, Math.min(r.to + 1, r.from + 60)).map((w, i, a) => spaced(w.text, a[i + 1]?.text)).join("");
     return r.to - r.from >= 60 ? `${text}…` : text;
   };
+  const line = para.lead !== undefined;
+  const lineH = lineHeight(size);
   return (
-    <div ref={rowRef} data-pid={para.id} className="flex gap-4 py-2">
+    <div ref={rowRef} data-pid={para.id} className={`group flex gap-4 ${line ? (para.lead ? "pt-3 pb-0.5" : "py-0.5") : "py-2"} ${dim ? "opacity-35 hover:opacity-100" : ""}`}>
       <button
         type="button"
         onMouseDown={keepFocus}
         onClick={() => onParaClick(para)}
-        className="mono w-12 shrink-0 cursor-pointer self-start pt-1.5 text-right text-[11px] text-fg/35 tabular-nums hover:text-accent"
-        title={t("選這一段")}
+        style={{ paddingTop: lineH / 2 - 10 }}
+        className={`mono w-12 shrink-0 cursor-pointer self-start text-right text-[11px] text-fg/35 tabular-nums hover:text-accent ${para.lead === false ? "opacity-0 group-hover:opacity-100 focus-visible:opacity-100" : ""}`}
+        title={line ? t("選這一句") : t("選這一段")}
       >
         {formatMs(atMs, { millis: false })}
       </button>
-      <div className="min-w-0 max-w-[46rem] flex-1">
-        <p className="text-[16px] leading-[2] break-words">
+      <div className={`min-w-0 flex-1 ${line ? "" : "max-w-[46rem]"}`}>
+        <p className="break-words" style={{ fontSize: size, lineHeight: `${lineH}px` }}>
           {para.sentences.map((s) => {
             const shown = s.wordIds.filter((id) => words[id] && !hidden.has(id));
             const tail = shown[shown.length - 1];

@@ -1,6 +1,6 @@
-/* 最後更新：2026-12-28 11:48（台北時間） */
+/* 最後更新：2026-12-28 17:17（台北時間） */
 /* 誰幫忙的：Claude Code（Claude Opus 5.6） */
-/* 修改摘要：剪掉的記號旁邊的按鈕改放到段落下面 */
+/* 修改摘要：逐字稿可以調字的大小，多了一句一行和只亮現在這句 */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -242,16 +242,17 @@ svg.lucide {
 /* 剪掉的字收成的記號；點開是原文 */
 .cut-mark {
   display: inline-block;
-  height: 14px;
-  margin: 0 3px;
-  padding: 0 4px;
-  border-radius: 7px;
+  /* 跟著字級走；字 16px 的時候是 11px 的字、14px 高 */
+  font-size: 0.6875em;
+  height: 1.2727em;
+  line-height: 1.1818em;
+  margin: 0 0.2727em;
+  padding: 0 0.3636em;
+  border-radius: 0.6364em;
   background-color: rgb(var(--c-fg) / 0.1);
   color: rgb(var(--c-fg) / 0.55);
   cursor: pointer;
-  font-size: 11px;
-  line-height: 13px;
-  vertical-align: 1px;
+  vertical-align: 0.0909em;
 }
 .cut-mark:hover,
 .cut-mark[aria-expanded="true"] {

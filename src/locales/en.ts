@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 15:21（台北時間）
+// 最後更新：2026-12-28 17:17（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：選取的按鈕接在左邊同一排，拿掉重複的剪掉、章節顏色和只保留
+// 修改摘要：逐字稿可以調字的大小，多了一句一行和只亮現在這句
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2203,6 +2203,13 @@ const en: Catalog = {
   "選取整條軌": "Select whole track",
   "刪除空的音軌": "Delete empty tracks",
   "刪除空的音軌（{n}）": "Delete empty tracks ({n})",
+  "一段一段": "Paragraphs",
+  "一句一行": "One sentence per line",
+  "一句一行，只亮現在這句": "One sentence per line, highlight the current one",
+  "字的大小": "Text size",
+  "字小一點": "Smaller text",
+  "字大一點": "Larger text",
+  "選這一句": "Select this sentence",
 };
 
 

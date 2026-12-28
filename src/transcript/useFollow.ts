@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 11:43（台北時間）
+// 最後更新：2026-12-28 17:17（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：在逐字稿上聽接起來的樣子時，畫面留在原地
+// 修改摘要：逐字稿可以調字的大小，多了一句一行和只亮現在這句
 import { useEffect, useRef, useState } from "react";
 import { usePlayback } from "../store/playback";
 import { catchUp, followMove, FREE, grab, type Hold, type Seen } from "./follow";
@@ -37,9 +37,12 @@ export function useFollow(
     /** 這一次跳轉（playback.jumps）畫面不跟。 */
     quietJump: React.RefObject<number>;
     nowKey: () => string | null;
+    /** 一直把現在這句放中間（使用者關掉跟隨就不管）。 */
+    center?: boolean;
   },
 ) {
-  const mode = usePlayback((s) => s.followMode);
+  const picked = usePlayback((s) => s.followMode);
+  const mode = opts.center && picked !== "off" ? "center" : picked;
   const playing = usePlayback((s) => s.playing);
   const jumps = usePlayback((s) => s.jumps);
   const previewing = usePlayback((s) => s.preview !== null);
