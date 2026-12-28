@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 03:53（台北時間）
+// 最後更新：2026-12-29 06:37（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：整集輸出成功就記下成品檔在哪，上架台用得到；「去上架」開上架台那一頁
+// 修改摘要：兩處太小的中文字放大一級
 import { useEffect, useMemo, useState } from "react";
 import { useTranscript } from "../store/transcript";
 import { ArrowDownToLine, ArrowRight, FolderOpen, Play, Scissors, Send } from "lucide-react";
@@ -280,9 +280,9 @@ export default function RenderDialog({
                   )}
                   {(f.id === "qc-clipping" || f.id === "qc-dc") && repairFor(f.id) && (
                     alreadyRepaired(f.id === "qc-clipping" ? "clipping" : "dc_offset", repairFor(f.id), storedEffects) ? (
-                      <span className="ml-1.5 text-[10px] text-success">{t("已加修復")}</span>
+                      <span className="ml-1.5 text-[11px] text-success">{t("已加修復")}</span>
                     ) : (
-                      <button type="button" className="ml-1.5 text-[10px] text-accent hover:underline" onClick={() => applyRepair(repairFor(f.id)!)} data-testid={`repair-${f.id}`}>
+                      <button type="button" className="ml-1.5 text-[11px] text-accent hover:underline" onClick={() => applyRepair(repairFor(f.id)!)} data-testid={`repair-${f.id}`}>
                         {t("一鍵修")}
                       </button>
                     )

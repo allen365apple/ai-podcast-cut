@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:20（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：快捷鍵改用新的顯示函式
+// 最後更新：2026-12-29 06:37（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：分類的小字放大一級、調亮
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import { rank, type Searchable } from "../commands/fuzzy";
@@ -153,7 +153,7 @@ export default function CommandPalette({ onClose, query: initial = "" }: { onClo
               <span className="flex-1 truncate">
                 <Highlight text={label} ranges={r.ranges} />
               </span>
-              <span className="text-[10px] text-fg/35 shrink-0">{t(GROUP_LABEL[r.e.cmd.group])}</span>
+              <span className="text-[11px] text-fg/50 shrink-0">{t(GROUP_LABEL[r.e.cmd.group])}</span>
               {en.ok ? (
                 r.e.cmd.shortcuts?.length ? <span className="mono text-[11px] text-fg/35 shrink-0 w-24 text-right">{formatShortcut(r.e.cmd.shortcuts[0])}</span> : <span className="w-24 shrink-0" />
               ) : (

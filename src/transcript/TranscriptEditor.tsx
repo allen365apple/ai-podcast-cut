@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 06:29（台北時間）
+// 最後更新：2026-12-29 06:37（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：回到正在播的地方那顆鈕做顯眼，暫停時捲走也有；跟著播放走時對準正在唸的那一句
+// 修改摘要：每句前面的時間和播放小三角調亮到看得清楚
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LocateFixed, Play } from "lucide-react";
 import type { Cut } from "../analysis/cuts";
@@ -407,7 +407,7 @@ const ParaRow = memo(function ParaRow({
         onMouseDown={keepFocus}
         onClick={() => onParaClick(para)}
         style={{ paddingTop: lineH / 2 - 10 }}
-        className={`mono w-12 shrink-0 cursor-pointer self-start text-right text-[11px] text-fg/35 tabular-nums hover:text-accent ${para.lead === false ? "opacity-0 group-hover:opacity-100 focus-visible:opacity-100" : ""}`}
+        className={`mono w-12 shrink-0 cursor-pointer self-start text-right text-[11px] text-fg/55 tabular-nums hover:text-accent ${para.lead === false ? "opacity-0 group-hover:opacity-100 focus-visible:opacity-100" : ""}`}
         title={line ? t("選這一句") : t("選這一段")}
       >
         {formatMs(atMs, { millis: false })}
@@ -417,7 +417,7 @@ const ParaRow = memo(function ParaRow({
         label={t("從這裡播放")}
         iconSize={11}
         box="h-5 w-5"
-        className="self-start !text-fg/30 hover:!text-accent"
+        className="self-start !text-fg/40 hover:!text-accent"
         style={{ marginTop: lineH / 2 - 10 }}
         onMouseDown={keepFocus}
         onClick={() => onPlayAt(from === undefined ? para.startMs : words[from].startMs)}

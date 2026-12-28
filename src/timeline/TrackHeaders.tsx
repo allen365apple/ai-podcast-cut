@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 19:16（台北時間）
+// 最後更新：2026-12-29 06:37（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：主錄音的每條分軌各有名字、獨聽、靜音、音量；主軌原本調過的音量可以歸零
+// 修改摘要：「空的」兩個字放大一級、調亮
 import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { ArrowDown, ArrowUp, AudioLines, Captions, Ellipsis, Eraser, FoldHorizontal, Headphones, Lock, LockOpen, Palette, Pencil, Plus, SquareDashed, Trash2, TrendingDown, TriangleAlert, Volume2, VolumeX, type LucideIcon } from "lucide-react";
 import { addStems } from "../commands/appActions";
@@ -386,7 +386,7 @@ function LaneHeads({
               </span>
             )}
             {empty ? (
-              <span className="shrink-0 pr-1 text-[10px] text-fg/35">{t("空的")}</span>
+              <span className="shrink-0 pr-1 text-[11px] text-fg/50">{t("空的")}</span>
             ) : (
               <>
                 <Button

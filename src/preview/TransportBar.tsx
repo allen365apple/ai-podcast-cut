@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 00:10（台北時間）
+// 最後更新：2026-12-29 06:37（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：拆成「播放」和「響度、跟隨」兩組，夠寬時跟剪輯工具排在同一行
+// 修改摘要：總長度的字調亮到看得清楚；速率鈕補上按下去的樣子
 import { useState } from "react";
 import { Crosshair, FastForward, Pause, Play, Rewind, Target, Unlink } from "lucide-react";
 import { useFxBusy } from "../engine/fx";
@@ -64,7 +64,7 @@ export function PlayControls() {
           setMenu({ x: e.clientX, y: e.clientY });
         }}
         title={`${t("播放速率")}：${t("換成 {rate}×", { rate: rate === 1 ? fast : 1 })}\n${t("右鍵選別的速率")}`}
-        className={`h-7 min-w-9 px-2 rounded-sm text-xs mono hover:bg-fg/5 ${rate === 1 ? "text-fg/70" : "text-accent"}`}
+        className={`h-7 min-w-9 px-2 rounded-sm text-xs mono transition-colors hover:bg-fg/10 active:bg-fg/[0.14] ${rate === 1 ? "text-fg/70" : "text-accent"}`}
       >
         {rate}×
       </button>
@@ -86,7 +86,7 @@ export function PlayControls() {
         className="mono text-xs text-fg/70 ml-2 tabular-nums whitespace-nowrap"
         title={`${t("現在位置 / 剪完的長度")}\n${t("原始錄音 {len}", { len: formatMs(d.srcMs, { millis: false }) })}`}
       >
-        <span className="text-lg font-semibold text-fg">{formatMs(outMs)}</span> <span className="text-fg/30">/ {formatMs(d.outMs, { millis: false })}</span>
+        <span className="text-lg font-semibold text-fg">{formatMs(outMs)}</span> <span className="text-fg/55">/ {formatMs(d.outMs, { millis: false })}</span>
       </span>
     </>
   );

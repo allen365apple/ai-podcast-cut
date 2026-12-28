@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 18:22（台北時間）
+// 最後更新：2026-12-29 06:37（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：J K L 說明改成每次加 0.5 倍
+// 修改摘要：分類的小字放大一級、調亮
 import { Keyboard } from "lucide-react";
 import { GROUP_LABEL, commandLabel } from "../commands/menuModel";
 import { commandsWithShortcuts, useCommandTick } from "../commands/registry";
@@ -48,7 +48,7 @@ export default function ShortcutsHelp({ onClose }: { onClose: () => void }) {
             if (!cmds?.length) return null;
             return [
               <tr key={`g-${g}`}>
-                <td colSpan={2} className="pt-3 pb-1 text-[10px] text-fg/35">
+                <td colSpan={2} className="pt-3 pb-1 text-[11px] text-fg/50">
                   {t(GROUP_LABEL[g])}
                 </td>
               </tr>,
@@ -61,7 +61,7 @@ export default function ShortcutsHelp({ onClose }: { onClose: () => void }) {
             ];
           })}
           <tr>
-            <td colSpan={2} className="pt-3 pb-1 text-[10px] text-fg/35">
+            <td colSpan={2} className="pt-3 pb-1 text-[11px] text-fg/50">
               {t("滑鼠與手勢")}
             </td>
           </tr>
