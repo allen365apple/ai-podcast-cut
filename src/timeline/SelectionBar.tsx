@@ -1,12 +1,10 @@
-// 最後更新：2026-12-28 15:21（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：選取的按鈕接在左邊同一排，拿掉重複的剪掉、章節顏色和只保留
+// 最後更新：2026-12-29 00:18（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：拿掉跟播放鍵重複的「播放選取」（右鍵和 ⌥/ 還在）；「只輸出這一段」換成存成檔案的圖示
 import { useMemo } from "react";
-import { ArchiveRestore, Play, Share2, Square, TrendingDown, TrendingUp, VolumeX, X, ZoomIn } from "lucide-react";
-import { pause, playRange } from "../engine/player";
+import { ArchiveRestore, FileDown, TrendingDown, TrendingUp, VolumeX, X, ZoomIn } from "lucide-react";
 import { useT } from "../i18n";
 import { openDialog } from "../store/dialogs";
-import { usePlayback } from "../store/playback";
 import { useProject } from "../store/project";
 import { activeRange, selectedClips, useTimeline } from "../store/timeline";
 import { formatMs } from "../time";
@@ -18,7 +16,8 @@ import { fadeSelected, muteSelected, restoreSelected, selectionHasCut } from "./
 export const Line = () => <span className="mx-1.5 h-4 w-px shrink-0 bg-fg/10" aria-hidden />;
 
 /**
- * 接在工具列左邊那排後面，選了東西才出現。剪掉、上色左邊本來就有，這裡不重複。
+ * 接在工具列左邊那排後面，選了東西才出現。剪掉、上色、播放旁邊本來就有，這裡不重複
+ * （只播選的這段：右鍵選單或 ⌥/）。
  * 長度放最後面：它的寬度會變，放前面會把按鈕推來推去。
  */
 export default function SelectionBar() {
@@ -30,8 +29,6 @@ export default function SelectionBar() {
   const words = useTimeline((s) => s.words);
   const zoomToSelection = useTimeline((s) => s.zoomToSelection);
   const clearSelection = useTimeline((s) => s.clearSelection);
-  const preview = usePlayback((s) => s.preview);
-  const playing = usePlayback((s) => s.playing);
   // d 也是「剪輯變了」的訊號
   const sel = useMemo(() => {
     const picked = selectedClips(clips);
@@ -40,18 +37,16 @@ export default function SelectionBar() {
   }, [clips, range, words, d]); // eslint-disable-line react-hooks/exhaustive-deps
   const { r, picked, cut, len } = sel;
   if (!mediaId || !(picked.length || range || words)) return null;
-  const here = playing && !!preview && !!r && preview.startMs === r.startMs && preview.endMs === r.endMs;
 
   return (
     <div className="flex min-w-0 items-center gap-0.5 overflow-hidden text-xs whitespace-nowrap" data-testid="selection-bar">
       <Line />
       {r && (
         <>
-          <IconButton icon={here ? Square : Play} label={here ? t("停止") : t("播放選取（Alt+/）")} active={here} onClick={() => (here ? pause() : playRange(r.startMs, r.endMs))} />
           <IconButton icon={VolumeX} label={sel.muted ? t("取消靜音") : t("靜音這段")} active={sel.muted} onClick={() => void muteSelected()} />
           <IconButton icon={TrendingUp} label={t("淡入")} active={picked.length > 0 && !!picked[0].fadeInMs} onClick={() => void fadeSelected("in")} />
           <IconButton icon={TrendingDown} label={t("淡出")} active={picked.length > 0 && !!picked[picked.length - 1].fadeOutMs} onClick={() => void fadeSelected("out")} />
-          <IconButton icon={Share2} label={t("只輸出這一段")} onClick={() => openDialog("render", { range: r })} />
+          <IconButton icon={FileDown} label={`${t("只輸出這一段")}\n${t("把選的這段單獨存成一個檔（原檔不動）")}`} onClick={() => openDialog("render", { range: r })} />
           <IconButton icon={ZoomIn} label={t("縮放到選取（Z）")} onClick={zoomToSelection} />
         </>
       )}
