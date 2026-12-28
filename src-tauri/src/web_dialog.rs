@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 19:57（台北時間）
+// 最後更新：2026-12-29 07:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：選檔視窗改成不卡住程式：放在滑鼠所在螢幕的正中間、浮在瀏覽器上，再按一次會重新跳出來
+// 修改摘要：選完檔回到瀏覽器那一頁；視窗開著時不會被帶走
 
 //! 瀏覽器版的選檔與存檔：開系統原生的面板，拿到的是本機路徑。
 //!
@@ -49,6 +49,13 @@ pub fn show(app: &AppHandle, save: bool, options: Value) -> oneshot::Receiver<Re
     rx
 }
 
+/// 選檔視窗開著。這時候這個程式被切到前面是為了那個視窗，不能把人帶回瀏覽器（web_focus.rs）。
+static PANEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn panel_open() -> bool {
+    PANEL.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 #[cfg(target_os = "macos")]
 thread_local! {
     /// 現在開著的那個選檔視窗。只在主執行緒碰。
@@ -76,6 +83,7 @@ fn run(save: bool, opts: &Options, tx: oneshot::Sender<Response>) {
         }
     };
     let Some(mtm) = MainThreadMarker::new() else { return answer(Value::Null) };
+    PANEL.store(true, std::sync::atomic::Ordering::Relaxed);
     // 借用要先放掉：收掉舊的那個會當場叫到它的回話，那裡面也要碰 OPEN
     let old = OPEN.with(|o| o.borrow_mut().take());
     if let Some(old) = old {
@@ -128,13 +136,20 @@ fn run(save: bool, opts: &Options, tx: oneshot::Sender<Response>) {
 
     let me = Retained::as_ptr(&panel) as usize;
     let done = RcBlock::new(move |resp: NSModalResponse| {
-        OPEN.with(|o| {
+        let mine = OPEN.with(|o| {
             let mut o = o.borrow_mut();
-            if o.as_ref().is_some_and(|x| Retained::as_ptr(x) as usize == me) {
+            let mine = o.as_ref().is_some_and(|x| Retained::as_ptr(x) as usize == me);
+            if mine {
                 o.take();
             }
+            mine
         });
         answer(if resp == NSModalResponseOK { picked() } else { Value::Null });
+        // 被新的選檔視窗換掉的那一個不算關：新的還開著
+        if mine {
+            PANEL.store(false, std::sync::atomic::Ordering::Relaxed);
+            crate::web::focus(crate::web_focus::Trigger::PanelClosed);
+        }
     });
     panel.beginWithCompletionHandler(&done);
     #[allow(deprecated)]

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 19:09（台北時間）
+// 最後更新：2026-12-29 07:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：瀏覽器版收得到拆軌的進度
+// 修改摘要：切到這個程式、點圖示、再開一次時回到原本那一頁，不多開分頁
 
 //! 瀏覽器版：同一個後端，介面改在使用者自己的瀏覽器裡開（`http://localhost:5480`）。
 //!
@@ -13,7 +13,8 @@
 use std::collections::{HashMap, VecDeque};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::sync::OnceLock;
+use std::time::{Duration, Instant, SystemTime};
 
 use axum::body::{Body, Bytes};
 use axum::extract::{DefaultBodyLimit, Path as UrlPath, Query, State};
@@ -31,6 +32,8 @@ use tauri::{AppHandle, Listener, Manager};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio::sync::{mpsc, oneshot};
 
+use crate::web_focus::{plan, Browser, Facts, Plan, Trigger};
+
 pub const DEFAULT_PORT: u16 = 5480;
 /// 預設 port 被別的程式占走時往後找幾個。
 const PORT_TRIES: u16 = 10;
@@ -43,6 +46,15 @@ const INLINE_WAIT: Duration = Duration::from_secs(2);
 const MAX_CHUNK: u64 = 4 * 1024 * 1024;
 const MAX_BODY: usize = 128 * 1024 * 1024;
 const MAX_BACKLOG: usize = 4000;
+/// 切到前面之後等一下再決定：點 Dock 圖示會緊接著來一個「再開一次」，那一頁說它失去焦點也要一點時間。
+const SETTLE: Duration = Duration::from_millis(180);
+/// 剛帶過去又來一次（Dock 點一下就是兩個通知）就不重做。
+const BROUGHT_NEAR: Duration = Duration::from_millis(700);
+/// 程式剛開時等還開著的那一頁接回來：它每秒重連一次。
+const RECONNECT_WAIT: Duration = Duration::from_millis(1600);
+/// 設定資料夾裡的小檔：上次用哪個瀏覽器、要不要「切過來就帶回那一頁」。
+const BROWSER_FILE: &str = "web-browser";
+const NO_FOLLOW_FILE: &str = "web-no-follow";
 
 /// 要轉給瀏覽器的事件。`mcp-tool-call` 只能有一個分頁接到，否則同一個工具會做兩次。
 const EVENTS: [&str; 8] = [
@@ -73,7 +85,10 @@ pub fn handoff() -> bool {
     let base = base_port();
     for port in base..base.saturating_add(PORT_TRIES) {
         if ping(port) {
-            open_page(port);
+            // 交給開著的那一份：它知道那一頁在哪個瀏覽器，也才有控制瀏覽器的權限
+            if !poke(port) {
+                open_page(port);
+            }
             return true;
         }
     }
@@ -93,11 +108,40 @@ fn ping(port: u16) -> bool {
     String::from_utf8_lossy(&buf).ends_with(PING_BODY)
 }
 
+/// 請開著的那一份把那一頁叫到前面。舊版沒有這條路，回 false。
+fn poke(port: u16) -> bool {
+    use std::io::{Read, Write};
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    let Ok(mut s) = std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(200)) else { return false };
+    let _ = s.set_read_timeout(Some(Duration::from_millis(800)));
+    if write!(s, "POST /api/focus HTTP/1.1\r\nHost: localhost:{port}\r\n{FOCUS_HEADER}: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").is_err() {
+        return false;
+    }
+    let mut buf = Vec::new();
+    let _ = s.take(4096).read_to_end(&mut buf);
+    let text = String::from_utf8_lossy(&buf);
+    text.starts_with("HTTP/1.1 200") && text.ends_with(PING_BODY)
+}
+
+/// 試用環境：不碰使用者的瀏覽器，只在記錄裡寫本來會做什麼。
+fn no_open() -> bool {
+    std::env::var_os("AICUT_WEB_NO_OPEN").is_some()
+}
+
 pub fn open_page(port: u16) {
-    if std::env::var_os("AICUT_WEB_NO_OPEN").is_some() {
+    if no_open() {
         return;
     }
     crate::proc::open_url(&page_url(port));
+}
+
+static WEB: OnceLock<Shared> = OnceLock::new();
+
+/// 把人帶回那一頁（要不要、怎麼帶，看 `web_focus::plan`）。瀏覽器版還沒開始服務時什麼都不做。
+pub fn focus(trigger: Trigger) {
+    let Some(web) = WEB.get().cloned() else { return };
+    let panel_open = crate::web_dialog::panel_open();
+    tauri::async_runtime::spawn(async move { web.attend(trigger, panel_open).await });
 }
 
 /// 獨立視窗的網址記號：介面靠它知道自己在哪一種視窗（src/web/window.ts）。
@@ -159,6 +203,10 @@ struct Hub {
     tx: Option<mpsc::UnboundedSender<String>>,
     backlog: VecDeque<String>,
     results: HashMap<String, Slot>,
+    /// 那一頁的網址（不含 #）。同一個網站可能開著好幾頁，要回的是這一頁。
+    page: Option<String>,
+    /// 那一頁什麼時候失去焦點；還有焦點就是 None。
+    left: Option<Instant>,
 }
 
 impl Hub {
@@ -185,6 +233,7 @@ impl Hub {
             self.client = Some(client.to_string());
             self.backlog.clear();
             self.results.clear();
+            self.left = None;
         }
         let (tx, rx) = mpsc::unbounded_channel();
         for m in self.backlog.drain(..) {
@@ -197,6 +246,11 @@ impl Hub {
     fn is_stale(&self, client: &str) -> bool {
         self.client.as_deref().is_some_and(|c| c != client)
     }
+
+    /// 那一頁現在連著。分頁關掉、電腦睡著時連線會斷。
+    fn alive(&self) -> bool {
+        self.tx.as_ref().is_some_and(|t| !t.is_closed())
+    }
 }
 
 struct Web {
@@ -208,6 +262,145 @@ struct Web {
     /// 這次啟動的編號：前端靠它知道後端重開過。
     boot: String,
     hub: Mutex<Hub>,
+    /// 設定資料夾。
+    config: PathBuf,
+    started: Instant,
+    /// 那一頁開在哪個瀏覽器。記在檔案裡：程式重開時那一頁還沒接回來，也要找得到它。
+    browser: Mutex<Option<Browser>>,
+    /// 上次點 Dock 圖示的時間。
+    reopened: Mutex<Option<Instant>>,
+    /// 一次只帶一趟；裡面是上一趟（什麼時候、那一趟能不能開新分頁）。
+    brought: tokio::sync::Mutex<Option<(Instant, bool)>>,
+}
+
+impl Web {
+    fn seen_in(&self, b: Option<Browser>) {
+        let Some(b) = b else { return };
+        if self.browser.lock().replace(b) != Some(b) {
+            let _ = std::fs::write(self.config.join(BROWSER_FILE), b.name());
+        }
+    }
+
+    async fn attend(&self, trigger: Trigger, panel_open: bool) {
+        if trigger == Trigger::Reopen {
+            *self.reopened.lock() = Some(Instant::now());
+        }
+        if trigger == Trigger::Activate {
+            tokio::time::sleep(SETTLE).await;
+        }
+        let browser = *self.browser.lock();
+        let (from_browser, earlier) = browser.map_or((false, None), crate::web_focus::earlier);
+        let facts = Facts {
+            trigger,
+            follow: !self.config.join(NO_FOLLOW_FILE).exists(),
+            panel_open,
+            since_start: self.started.elapsed(),
+            reopened: self.reopened.lock().map(|t| t.elapsed()),
+            left_page: self.hub.lock().left.map(|t| t.elapsed()),
+            from_browser,
+            earlier_app: earlier.is_some(),
+        };
+        let plan = plan(&facts);
+        eprintln!("[web] focus {trigger:?} → {plan:?}（瀏覽器 {}）", browser.map_or("?", Browser::name));
+        match plan {
+            Plan::Nothing => {}
+            Plan::Bring { may_open } => self.bring(may_open, trigger == Trigger::Startup).await,
+            Plan::PassOn => {
+                if !self.pass_on(earlier).await {
+                    self.bring(false, false).await;
+                }
+            }
+        }
+    }
+
+    /// 放人去瀏覽器之前的那個程式。叫不動（它關了）回 false。
+    async fn pass_on(&self, pid: Option<i32>) -> bool {
+        let Some(pid) = pid else { return false };
+        if no_open() {
+            return true;
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let (tx, rx) = oneshot::channel();
+            let _ = self.app.run_on_main_thread(move || {
+                let _ = tx.send(crate::web_focus::activate(pid));
+            });
+            rx.await.unwrap_or(false)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = pid;
+            false
+        }
+    }
+
+    /// 回到那一頁。瀏覽器裡找不到、而且 may_open，才開新的。
+    async fn bring(&self, may_open: bool, startup: bool) {
+        let mut last = self.brought.lock().await;
+        if last.is_some_and(|(at, opened)| at.elapsed() < BROUGHT_NEAR && (opened || !may_open)) {
+            return;
+        }
+        let (alive, live) = {
+            let hub = self.hub.lock();
+            (hub.alive(), hub.page.clone().unwrap_or_default())
+        };
+        let browser = *self.browser.lock();
+        if no_open() {
+            eprintln!("[web] bring：may_open={may_open} alive={alive} 那一頁={live:?}（試用環境，不動瀏覽器）");
+            return;
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(b) = browser {
+            use crate::web_focus::{find_tab, raise, Found};
+            let mut blind = None;
+            let mut found = false;
+            for c in b.candidates() {
+                match find_tab(*c, &live, &page_url(self.port)).await {
+                    Found::Found => {
+                        found = true;
+                        break;
+                    }
+                    Found::Denied => blind = blind.or(Some(*c)),
+                    Found::Missing | Found::Closed => {}
+                }
+            }
+            if !found {
+                match blind {
+                    // 看得到瀏覽器裡面，確定沒有那一頁
+                    None if may_open => open_page(self.port),
+                    None => {}
+                    // 看不到裡面：那一頁還連著就只把瀏覽器叫到前面；程式剛開的話先等它接回來
+                    Some(c) => {
+                        if alive || (startup && self.reconnected().await) || !may_open {
+                            raise(c).await;
+                        } else {
+                            open_page(self.port);
+                        }
+                    }
+                }
+            }
+            *last = Some((Instant::now(), may_open));
+            return;
+        }
+        let _ = (alive, live, browser, startup);
+        if may_open {
+            open_page(self.port);
+            *last = Some((Instant::now(), true));
+        }
+    }
+
+    /// 等還開著的那一頁接回來；時間內沒有回 false。
+    #[cfg(target_os = "macos")]
+    async fn reconnected(&self) -> bool {
+        let end = Instant::now() + RECONNECT_WAIT;
+        while Instant::now() < end {
+            if self.hub.lock().alive() {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        false
+    }
 }
 
 type Shared = Arc<Web>;
@@ -217,6 +410,8 @@ pub fn start(app: &AppHandle) -> std::io::Result<u16> {
     #[cfg(target_os = "macos")]
     keep_awake();
     let secret = load_secret(app)?;
+    let config = crate::store::app_config_dir(app).map_err(|e| std::io::Error::other(e.to_string()))?;
+    let browser = std::fs::read_to_string(config.join(BROWSER_FILE)).ok().and_then(|s| Browser::from_name(&s));
     tauri::async_runtime::block_on(async {
         let base = base_port();
         let mut bound = None;
@@ -234,7 +429,13 @@ pub fn start(app: &AppHandle) -> std::io::Result<u16> {
             dist: std::env::var_os("AICUT_WEB_DIST").map(PathBuf::from).filter(|d| d.join("index.html").is_file()),
             boot: uuid::Uuid::new_v4().to_string(),
             hub: Mutex::new(Hub::default()),
+            config,
+            started: Instant::now(),
+            browser: Mutex::new(browser),
+            reopened: Mutex::new(None),
+            brought: tokio::sync::Mutex::new(None),
         });
+        let _ = WEB.set(web.clone());
         for name in EVENTS {
             let w = web.clone();
             app.listen_any(name, move |ev| w.hub.lock().push(name, ev.payload()));
@@ -264,6 +465,7 @@ fn router(web: Shared) -> Router {
     Router::new()
         .route("/api/ping", get(|| async { PING_BODY }))
         .route("/api/events", get(events))
+        .route("/api/focus", post(focus_route))
         .route("/api/invoke/{cmd}", post(invoke))
         .route("/api/result/{id}", get(result))
         .route("/file", get(file))
@@ -423,6 +625,12 @@ async fn invoke(State(web): State<Shared>, UrlPath(cmd): UrlPath<String>, header
             });
             rx
         }
+        // 那一頁有沒有焦點：從那一頁按 ⌘Tab 切過來的，要放人去再前一個程式
+        "web_seen" => {
+            let InvokeBody::Json(v) = args else { return StatusCode::BAD_REQUEST.into_response() };
+            web.hub.lock().left = (v.get("focused").and_then(Value::as_bool) == Some(false)).then(Instant::now);
+            return json_response(StatusCode::OK, "null".into());
+        }
         "web_window" => {
             let InvokeBody::Json(v) = args else { return StatusCode::BAD_REQUEST.into_response() };
             return if switch_window(&v, web.port).await { json_response(StatusCode::OK, "null".into()) } else { error_response("打不開瀏覽器視窗") };
@@ -495,7 +703,15 @@ async fn events(State(web): State<Shared>, Query(q): Query<ClientQuery>, headers
     if let Err(s) = guard(&headers, web.port, &web.secret) {
         return s.into_response();
     }
-    let rx = web.hub.lock().connect(&q.client);
+    let text = |k: header::HeaderName| headers.get(k).and_then(|v| v.to_str().ok());
+    web.seen_in(text(header::USER_AGENT).and_then(Browser::from_ua));
+    let page = text(header::REFERER).and_then(|r| page_of(r, web.port));
+    let rx = {
+        let mut hub = web.hub.lock();
+        let rx = hub.connect(&q.client);
+        hub.page = page;
+        rx
+    };
     let hello = json!({ "event": "web-hello", "payload": { "boot": web.boot } }).to_string();
     let stream = futures_util::stream::unfold((Some(hello), rx), |(first, mut rx)| async move {
         let msg = match first {
@@ -505,6 +721,25 @@ async fn events(State(web): State<Shared>, Query(q): Query<ClientQuery>, headers
         Some((Ok::<_, std::convert::Infallible>(Event::default().data(msg)), (None, rx)))
     });
     Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(15))).into_response()
+}
+
+/// 分頁自己的網址（去掉 #）。不是我們的網站就不記。
+fn page_of(referer: &str, port: u16) -> Option<String> {
+    let url = referer.split('#').next().unwrap_or("");
+    url.starts_with(&page_url(port)).then(|| url.to_string())
+}
+
+/// 再開一次程式的那一份會打這裡（見 `poke`）。瀏覽器發的請求一定帶 sec-fetch-site 或 origin，
+/// 自訂標頭跨網站又要先過預檢，所以網頁叫不動。
+const FOCUS_HEADER: &str = "x-aicut-focus";
+
+async fn focus_route(State(web): State<Shared>, headers: HeaderMap) -> Response {
+    let from_page = headers.contains_key("sec-fetch-site") || headers.contains_key(header::ORIGIN);
+    if !host_ok(&headers, web.port) || !headers.contains_key(FOCUS_HEADER) || from_page {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    focus(Trigger::Reopen);
+    PING_BODY.into_response()
 }
 
 // ---------------- 本機媒體 ----------------
@@ -697,6 +932,27 @@ mod tests {
         for id in ["", "safari", "com.apple.Terminal", "-a"] {
             assert_eq!(app_browser(id), None, "{id}");
         }
+    }
+
+    #[test]
+    fn the_page_url_is_remembered_without_its_fragment() {
+        assert_eq!(page_of("http://localhost:5480/", 5480).as_deref(), Some("http://localhost:5480/"));
+        assert_eq!(page_of("http://localhost:5480/?publish#top", 5480).as_deref(), Some("http://localhost:5480/?publish"));
+        assert_eq!(page_of("http://localhost:5481/", 5480), None);
+        assert_eq!(page_of("https://example.com/", 5480), None);
+    }
+
+    #[test]
+    fn a_closed_tab_is_not_alive_and_a_new_tab_starts_focused() {
+        let mut hub = Hub::default();
+        assert!(!hub.alive());
+        let a = hub.connect("a");
+        assert!(hub.alive());
+        hub.left = Some(Instant::now());
+        drop(a);
+        assert!(!hub.alive(), "連線斷了");
+        let _b = hub.connect("b");
+        assert!(hub.alive() && hub.left.is_none());
     }
 
     #[test]

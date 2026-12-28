@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 04:14（台北時間）
+// 最後更新：2026-12-29 07:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：團隊共用的詞表與規則包從 GitHub 抓最新的：註冊兩個指令
+// 修改摘要：瀏覽器版：開程式、點 Dock 圖示、被切到前面時回到原本那一頁
 mod agent;
 mod agy;
 mod ai_setup;
@@ -33,6 +33,7 @@ mod team;
 mod timeline;
 mod web;
 mod web_dialog;
+mod web_focus;
 
 use tauri::Manager;
 
@@ -67,9 +68,6 @@ pub fn run() {
     if web_mode {
         web::prepare(&mut ctx);
     }
-    // 瀏覽器版實際用到的 port（點 Dock 圖示時要再打開同一頁）
-    let web_port = std::sync::Arc::new(std::sync::OnceLock::new());
-    let port_slot = web_port.clone();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::new())
@@ -99,8 +97,10 @@ pub fn run() {
             if web_mode {
                 let port = web::start(&handle)?;
                 eprintln!("[web] http://localhost:{port}/");
-                let _ = port_slot.set(port);
-                web::open_page(port);
+                // 那一頁還開著就回到它，瀏覽器裡沒有才開新的
+                #[cfg(target_os = "macos")]
+                web_focus::watch();
+                web::focus(web_focus::Trigger::Startup);
                 return Ok(());
             }
             // 保險絲：視窗以 visible:false 啟動，正常由前端骨架屏呼叫 show_main_window；
@@ -193,9 +193,10 @@ pub fn run() {
         .build(ctx)
         .expect("error while running tauri application")
         .run(move |_app, _event| {
+            // 點 Dock 圖示：回到瀏覽器裡那一頁（桌面版沒有開始服務，這裡什麼都不做）
             #[cfg(target_os = "macos")]
-            if let (tauri::RunEvent::Reopen { .. }, Some(port)) = (&_event, web_port.get()) {
-                web::open_page(*port);
+            if let tauri::RunEvent::Reopen { .. } = &_event {
+                web::focus(web_focus::Trigger::Reopen);
             }
         });
 }

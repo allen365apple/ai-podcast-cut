@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 22:58（台北時間）
+// 最後更新：2026-12-29 07:40（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：記下後端重開過幾次（API 金鑰的對話要重新交代）
+// 修改摘要：停用的分頁在標題做記號；回報這一頁有沒有焦點（後端用來決定切過去時帶回哪裡）
 
 // 瀏覽器版的 Tauri 替身：`@tauri-apps/api` 的 invoke / listen / convertFileSrc 與 dialog 外掛
 // 全部都走 `window.__TAURI_INTERNALS__`，所以在這裡補上這個物件，其他程式碼一行都不用改。
@@ -17,6 +17,8 @@ interface InvokeOptions {
 }
 
 const RETRY_MS = 1000;
+/** 被別頁接手的分頁，標題前面加的記號：後端找「原本那一頁」時最後才考慮它（src-tauri/src/web_focus.rs 的 PAUSED_MARK）。 */
+const PAUSED_MARK = "⏸";
 
 /** 跟 Rust 的錯誤同一個形狀，`errMessage` 才認得。 */
 const linkError = (message: string) => ({ kind: "io", code: "ERR_WEB", message });
@@ -97,6 +99,8 @@ export function installWebBridge(): void {
   function replaced() {
     source?.close();
     source = null;
+    // 重新整理（接回來）時標題會回到原樣
+    if (!document.title.startsWith(PAUSED_MARK)) document.title = `${PAUSED_MARK} ${document.title}`;
     useWebLink.setState({ state: "replaced" });
   }
 
@@ -191,6 +195,13 @@ export function installWebBridge(): void {
   };
   window.__AICUT_WEB__ = true;
   connect();
+  // 這一頁有沒有焦點。後端靠它分辨「從這一頁按 ⌘Tab 切到剪輯程式」（放人去上一個程式）
+  // 和「從別處切過去」（帶回這一頁）。舊的後端不認得這個指令，錯誤不用理。
+  const seen = (focused: boolean) => {
+    if (useWebLink.getState().state === "ok") void call("web_seen", { focused }).catch(() => {});
+  };
+  window.addEventListener("blur", () => seen(false));
+  window.addEventListener("focus", () => seen(true));
 }
 
 if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) installWebBridge();

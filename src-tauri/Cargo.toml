@@ -1,6 +1,6 @@
-# 最後更新：2026-12-28 20:47（台北時間）
+# 最後更新：2026-12-29 07:38（台北時間）
 # 誰幫忙的：Claude Code（Claude Fable 5.2）
-# 修改摘要：加 flate2：解開 DaVinci 的 .drt 時間軸檔
+# 修改摘要：macOS 多開幾個系統介面：知道程式被切到前面、之前在用哪個程式
 [package]
 name = "ai-podcast-cut"
 version = "0.136.1"
@@ -62,8 +62,9 @@ keyring = { version = "3", features = ["apple-native"] }
 # 瀏覽器版沒有視窗可以掛選檔面板，自己開 NSOpenPanel / NSSavePanel。
 objc2 = "0.6"
 block2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "NSApplication", "NSEvent", "NSOpenPanel", "NSPanel", "NSResponder", "NSSavePanel", "NSScreen", "NSWindow"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSGeometry", "NSObject", "NSProcessInfo", "NSString", "NSURL"] }
+# NSRunningApplication / NSWorkspace / NSNotification：瀏覽器版要知道自己被切到前面、之前在用哪個程式（web_focus.rs）。
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "libc", "NSApplication", "NSEvent", "NSOpenPanel", "NSPanel", "NSResponder", "NSRunningApplication", "NSSavePanel", "NSScreen", "NSWindow", "NSWorkspace"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSArray", "NSGeometry", "NSNotification", "NSObject", "NSOperation", "NSProcessInfo", "NSString", "NSURL"] }
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 keyring = { version = "3", features = ["sync-secret-service"] }
