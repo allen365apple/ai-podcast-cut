@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 21:48（台北時間）
+// 最後更新：2026-12-29 01:32（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：媒體、逐字稿、章節、聲音／效果、時間軸五塊都可以拖曳換位置或浮動
+// 修改摘要：工作名稱多了 AI 校對
 import { useMemo } from "react";
 import { AudioLines, Check, ListX, Music, Plus, ScanText, Trash, TriangleAlert, X } from "lucide-react";
 import Icon from "../ui/Icon";
@@ -38,6 +38,7 @@ const KIND_LABEL: Record<JobKind, string> = {
   outline: "分析章節",
   join: "接順",
   stems: "分軌",
+  proof: "AI 校對",
 };
 
 export default function Sidebar() {

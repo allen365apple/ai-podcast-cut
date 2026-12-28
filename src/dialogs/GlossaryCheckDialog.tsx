@@ -1,18 +1,20 @@
-// 最後更新：2026-12-29 01:18（台北時間）
+// 最後更新：2026-12-29 01:32（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：照詞表檢查這一集；要看上下文的照錯字分組，可以一組一次改
+// 修改摘要：照詞表檢查多了「請 AI 校對」：AI 列出詞表沒有的錯字，一組一組決定、可以順手加進詞表
 import { useMemo } from "react";
-import { ArrowRight, BookMarked, ListChecks, Undo2 } from "lucide-react";
-import { findFixes, fromSettings, tally, type Fix, type Tally } from "../analysis/glossary";
+import { ArrowRight, BookMarked, BookPlus, ListChecks, Sparkles, Undo2, X } from "lucide-react";
+import { findFixes, fromSettings, mergeGlossary, tally, toSettings, type Fix, type Tally } from "../analysis/glossary";
+import { proofFixes } from "../analysis/proof";
 import { seekSrc } from "../engine/player";
 import { useT } from "../i18n";
 import { fixNow, revertRun, useGlossaryRun } from "../pipeline/glossary";
+import { useProof } from "../pipeline/proof";
 import { openDialog } from "../store/dialogs";
 import { useSettings } from "../store/settings";
 import { useTranscript } from "../store/transcript";
 import { formatMs } from "../time";
 import { toast } from "../ui";
-import { Button, EmptyState, Hint, Modal } from "../ui/index";
+import { Button, EmptyState, Hint, IconButton, Modal } from "../ui/index";
 
 /**
  * 照詞表把這一集的逐字稿找一遍。
@@ -33,6 +35,13 @@ export default function GlossaryCheckDialog({ mediaId, onClose }: { mediaId: str
   const asks = fixes.filter((f) => f.ask && f.next);
   const stuck = fixes.filter((f) => !f.next);
   const noWrongs = !entries.some((e) => e.wrongs.length);
+  // AI 校對提的：詞表沒管到的才列在這裡
+  const save = useSettings((s) => s.save);
+  const list = useProof((s) => s.lists[mediaId]);
+  const reading = useProof((s) => !!s.running[mediaId]);
+  const drop = useProof((s) => s.drop);
+  const why = useMemo(() => new Map((list ?? []).map((x) => [x.wrong, x.why])), [list]);
+  const ai = useMemo(() => (transcript && list?.length ? proofFixes(transcript, list, entries, fixes).filter((f) => f.next) : []), [transcript, list, entries, fixes]);
 
   const apply = (list: readonly Fix[]) => {
     const n = fixNow(mediaId, list);
@@ -51,6 +60,16 @@ export default function GlossaryCheckDialog({ mediaId, onClose }: { mediaId: str
           <Button variant="ghost" icon={BookMarked} onClick={() => openDialog("glossary")}>
             {t("詞表")}
           </Button>
+          <Button
+            icon={Sparkles}
+            loading={reading}
+            disabled={reading || !transcript}
+            title={t("詞表上沒有的錯字（新來賓的名字、同音字）請 AI 讀一遍找出來。會先問你用哪個 AI；找到的只列出來，不會直接改。")}
+            onClick={() => openDialog("aiPick", { task: "proof" })}
+            data-testid="ai-proof"
+          >
+            {reading ? t("AI 正在校對…") : t("請 AI 校對")}
+          </Button>
           <Button variant="primary" onClick={onClose}>
             {t("關閉")}
           </Button>
@@ -63,13 +82,13 @@ export default function GlossaryCheckDialog({ mediaId, onClose }: { mediaId: str
         {run && (
           <section className="space-y-1.5" data-testid="glossary-run">
             <div className="flex items-center gap-2">
-              <span className="text-[12px] text-fg/70">{t("剛才照詞表改了 {n} 處", { n: run.count })}</span>
+              <span className="text-[12px] text-fg/70">{t("剛才改了 {n} 處", { n: run.count })}</span>
               <Button
                 size="sm"
                 variant="ghost"
                 icon={Undo2}
                 className="ml-auto"
-                title={t("把這一次照詞表改的字全部改回原本辨識的樣子")}
+                title={t("把剛才改的字全部改回原本的樣子")}
                 onClick={() => {
                   if (revertRun(mediaId)) toast.info(t("改回去了"));
                 }}
@@ -127,11 +146,49 @@ export default function GlossaryCheckDialog({ mediaId, onClose }: { mediaId: str
           </section>
         )}
 
-        {!fixes.length && !run && (
+        {ai.length > 0 && (
+          <section className="space-y-1" data-testid="glossary-ai">
+            <div className="flex items-center gap-1 text-[12px] text-fg/70">
+              {t("AI 覺得可能聽錯：{n} 處", { n: ai.length })}
+              <Hint text={t("這些是 AI 讀上下文猜的，不一定對。看過再改；之後還會出現的，按書本圖示加進詞表，下一集就自動改。")} />
+            </div>
+            {groups(ai).map((g) => (
+              <div key={`${g[0].wrong}>${g[0].right}`} className="space-y-0.5" data-group={g[0].wrong}>
+                <div className="flex h-7 items-center gap-1 border-t border-fg/8 pt-1" title={why.get(g[0].wrong) || undefined}>
+                  <Pairs list={[{ wrong: g[0].wrong, right: g[0].right, ask: true, count: g.length }]} />
+                  <span className="min-w-0 flex-1 truncate pl-2 text-[11px] text-fg/40">{why.get(g[0].wrong)}</span>
+                  {g.length > 1 && (
+                    <Button size="sm" variant="ghost" title={t("下面這幾處看過都沒問題，一次改掉")} onClick={() => apply(g)}>
+                      {t("這 {n} 處都改", { n: g.length })}
+                    </Button>
+                  )}
+                  <IconButton
+                    icon={BookPlus}
+                    label={t("加進詞表：以後辨識完自動把「{w}」改成「{r}」", { w: g[0].wrong, r: g[0].right })}
+                    onClick={() => void save(toSettings(mergeGlossary(entries, [{ right: g[0].right, wrongs: [{ text: g[0].wrong, ask: false }] }])))}
+                  />
+                  <IconButton icon={X} label={t("AI 猜錯了，不用改")} onClick={() => drop(mediaId, g[0].wrong)} />
+                </div>
+                {g.slice(0, SHOWN).map((f) => (
+                  <Line key={f.key} fix={f} action={<Button size="sm" onClick={() => apply([f])}>{t("改")}</Button>} />
+                ))}
+                {g.length > SHOWN && <div className="pl-1 text-[11px] text-fg/40">{t("還有 {n} 處", { n: g.length - SHOWN })}</div>}
+              </div>
+            ))}
+          </section>
+        )}
+
+        {!fixes.length && !run && !ai.length && (
           <EmptyState
             icon={ListChecks}
             title={noWrongs ? t("詞表還沒填「常聽錯成」") : t("這一集沒有詞表上的錯字")}
-            hint={noWrongs ? t("在詞表裡每個詞的右邊，填它常被聽錯成什麼，這裡才找得到。") : t("詞表上有的錯字都改好了，或這一集沒有出現。")}
+            hint={
+              list && !reading
+                ? t("AI 也沒有找到別的。")
+                : noWrongs
+                  ? t("在詞表裡每個詞的右邊，填它常被聽錯成什麼，這裡才找得到。也可以按下面的「請 AI 校對」。")
+                  : t("詞表上有的錯字都改好了，或這一集沒有出現。詞表上沒有的，可以按下面的「請 AI 校對」。")
+            }
           />
         )}
       </div>

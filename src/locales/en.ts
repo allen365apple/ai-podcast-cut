@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 01:15（台北時間）
+// 最後更新：2026-12-29 01:33（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增詞表、匯入詞表、照詞表檢查的字
+// 修改摘要：新增詞表、匯入詞表、照詞表檢查、請 AI 校對的字
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2414,8 +2414,8 @@ const en: Catalog = {
   "照詞表檢查": "Glossary check",
   "詞表": "Glossary",
   "照詞表找這一集逐字稿裡的錯字。確定的可以一次改掉；錯字本身也是常用詞的，一處一處看過再改。": "Finds glossary misspellings in this transcript. Sure ones can be fixed at once; ones that are also ordinary words are reviewed one by one.",
-  "剛才照詞表改了 {n} 處": "Just fixed {n} from the glossary",
-  "把這一次照詞表改的字全部改回原本辨識的樣子": "Put every glossary fix from this run back to what was recognized",
+  "剛才改了 {n} 處": "Just fixed {n}",
+  "把剛才改的字全部改回原本的樣子": "Put everything just fixed back the way it was",
   "改回去了": "Reverted",
   "改回去": "Revert",
   "可以直接改：{n} 處": "Safe to fix: {n}",
@@ -2460,6 +2460,24 @@ const en: Catalog = {
   "下面這幾處看過都沒問題，一次改掉": "Reviewed and all fine? Fix these at once",
   "這 {n} 處都改": "Fix these {n}",
   "還有 {n} 處": "{n} more",
+  "AI 校對": "AI proofreading",
+  "AI 讀完整集，列出它覺得辨識器聽錯的人名、專有名詞和同音字。不會直接改，列出來讓你一個一個決定。": "The AI reads the whole episode and lists names, terms and homophones it thinks were misheard. Nothing is changed directly; you decide one by one.",
+  "用哪個 AI 校對逐字稿？": "Which AI should proofread the transcript?",
+  "開始校對": "Start proofreading",
+  "例如：這集來賓的名字是……；提到的書叫……": "e.g. This episode’s guest is …; the book mentioned is …",
+  "詞表上沒有的錯字（新來賓的名字、同音字）請 AI 讀一遍找出來。會先問你用哪個 AI；找到的只列出來，不會直接改。": "Have the AI read through and find errors the glossary doesn’t cover (new guest names, homophones). You pick the AI first; results are only listed, never applied directly.",
+  "AI 正在校對…": "AI is proofreading…",
+  "請 AI 校對": "Ask AI to proofread",
+  "AI 覺得可能聽錯：{n} 處": "AI thinks these may be misheard: {n}",
+  "這些是 AI 讀上下文猜的，不一定對。看過再改；之後還會出現的，按書本圖示加進詞表，下一集就自動改。": "These are the AI’s guesses from context and may be wrong. Review before fixing; for ones that will come up again, press the book icon to add them to the glossary so the next episode is fixed automatically.",
+  "加進詞表：以後辨識完自動把「{w}」改成「{r}」": "Add to glossary: from now on “{w}” is fixed to “{r}” after recognition",
+  "AI 猜錯了，不用改": "The AI guessed wrong; leave it",
+  "AI 也沒有找到別的。": "The AI found nothing else either.",
+  "在詞表裡每個詞的右邊，填它常被聽錯成什麼，這裡才找得到。也可以按下面的「請 AI 校對」。": "Fill in what each term is often misheard as (right side of the glossary) so they can be found here. Or press “Ask AI to proofread” below.",
+  "詞表上有的錯字都改好了，或這一集沒有出現。詞表上沒有的，可以按下面的「請 AI 校對」。": "All glossary misspellings are fixed, or none appear in this episode. For anything not in the glossary, press “Ask AI to proofread” below.",
+  "AI 正在校對逐字稿": "AI is proofreading the transcript",
+  "AI 沒有找到明顯聽錯的字": "The AI found nothing clearly misheard",
+  "AI 列了 {n} 個可能聽錯的寫法": "The AI listed {n} spellings that may be misheard",
 };
 
 

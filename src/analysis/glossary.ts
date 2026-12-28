@@ -31,7 +31,7 @@ const LIST_SEP = /[,，、;；]+/;
 const EQ = /[=＝]/;
 const ASK_TAIL = /[?？]+$/;
 const idOf = (s: string) => s.trim().toLowerCase();
-const cps = (s: string) => Array.from(s);
+export const cps = (s: string) => Array.from(s);
 
 /** 同一個詞併成一筆；同一個錯字只能對到一個正確寫法（先出現的算數）。 */
 export function tidy(entries: readonly Entry[]): Entry[] {

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 01:09（台北時間）
+// 最後更新：2026-12-29 01:32（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：多兩個對話框：詞表、詞表檢查
+// 修改摘要：確認 AI 的對話框也給 AI 校對用
 import { create } from "zustand";
 import type { CutRange } from "../analysis/cuts";
 
@@ -40,8 +40,8 @@ export interface DialogPropMap {
   /** ranges：做在主要錄音的哪幾段。 */
   effect: { specId: string; initial?: Record<string, number | string | boolean>; ranges?: CutRange[] };
   palette: { query?: string };
-  /** 分析章節之前確認 AI。free：不看顏色，AI 自己從頭分。 */
-  aiPick: { free?: boolean };
+  /** 分析章節之前確認 AI。free：不看顏色，AI 自己從頭分。task = "proof"：改成確認用哪個 AI 校對逐字稿。 */
+  aiPick: { free?: boolean; task?: "proof" };
 }
 
 export type DialogProps<K extends DialogId> = K extends keyof DialogPropMap ? DialogPropMap[K] : Record<string, never>;

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 23:09（台北時間）
+// 最後更新：2026-12-29 01:35（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：ChatGPT 自己下的指令固定只能讀（--sandbox read-only）
+// 修改摘要：ChatGPT 失敗時顯示真正的原因（例如額度用完），不再顯示無關的警告
 //! Codex CLI 後端：結構化產出（判讀 / 審核 / 節目筆記）的第二個選擇。
 //!
 //! 為什麼只做結構化這一段：`codex exec --output-schema` 正好對得上 App 既有的
@@ -163,6 +163,20 @@ pub async fn models() -> AiModels {
     AiModels { models: parse_models(&cache), model: config_value(&config, "model"), effort: config_value(&config, "model_reasoning_effort") }
 }
 
+/// `--json` 事件流裡最後一則錯誤（`error` 或 `turn.failed`）的訊息。
+pub fn event_error(stdout: &str) -> Option<String> {
+    stdout.lines().rev().find_map(|line| {
+        let v: serde_json::Value = serde_json::from_str(line.trim()).ok()?;
+        let msg = match v.get("type")?.as_str()? {
+            "error" => v.get("message")?.as_str()?,
+            "turn.failed" => v.get("error")?.get("message")?.as_str()?,
+            _ => return None,
+        };
+        let msg = msg.trim();
+        (!msg.is_empty()).then(|| msg.to_string())
+    })
+}
+
 /// 把 `-o` 寫出來的那份最後訊息解析成 JSON（容忍 ```json 圍欄）。
 pub fn parse_last_message(text: &str) -> Option<serde_json::Value> {
     let t = text.trim();
@@ -261,7 +275,12 @@ pub async fn structured(
         return Ok(v);
     }
     if !out.status.success() {
-        let msg = if stderr.trim().is_empty() { stdout.trim().to_string() } else { stderr.trim().to_string() };
+        // 真正的原因（額度用完、沒登入…）在事件流裡；stderr 開頭常常只是跟這次失敗無關的警告
+        let msg = match event_error(&stdout) {
+            Some(m) => m,
+            None if stderr.trim().is_empty() => stdout.trim().to_string(),
+            None => stderr.trim().to_string(),
+        };
         return Err(AppError::Agent(if msg.is_empty() {
             format!("codex 以結束碼 {:?} 退出", out.status.code())
         } else {
@@ -274,6 +293,15 @@ pub async fn structured(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn event_error_reads_the_reason_from_the_event_stream() {
+        let out = "{\"type\":\"thread.started\",\"thread_id\":\"x\"}\n{\"type\":\"turn.started\"}\n{\"type\":\"error\",\"message\":\"out of credits\"}\n{\"type\":\"turn.failed\",\"error\":{\"message\":\"out of credits (turn)\"}}\n";
+        assert_eq!(event_error(out).as_deref(), Some("out of credits (turn)"));
+        assert_eq!(event_error("{\"type\":\"error\",\"message\":\"nope\"}").as_deref(), Some("nope"));
+        assert_eq!(event_error("not json\n{\"type\":\"turn.started\"}"), None);
+        assert_eq!(event_error(""), None);
+    }
 
     #[test]
     fn exec_args_uses_output_file_not_stdout() {
