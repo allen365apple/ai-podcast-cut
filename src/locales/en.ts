@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 21:17（台北時間）
+// 最後更新：2026-12-28 21:27（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：面板拖曳停靠的說明
+// 修改摘要：確認 AI 視窗的說明、換掉章節前的確認
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2333,6 +2333,12 @@ const en: Catalog = {
   "讀完整集大約一分鐘，推理越強越久\n會用到你自己的 AI 額度": "Reading a whole episode takes about a minute; stronger reasoning takes longer\nThis uses your own AI quota",
   "先在上面登入或設定好這個 AI": "Sign in or set up this AI above first",
   "拖曳可以移動\n靠到左右邊、或拖到逐字稿右邊，出現框框就能停進去\n點兩下浮起來或停回去": "Drag to move\nDrag to the left or right edge, or beside the transcript, and drop when the outline appears\nDouble-click to float or dock back",
+  "照這份切開、上色\n會換掉現在的章節顏色": "Split and color by this outline\nReplaces the current chapter colors",
+  "照 AI 分的這一份重新切開、上色？\n現在的章節顏色，還有照顏色分析出來的名字和小重點，都會換成這一份。": "Re-split and re-color by the AI's own outline?\nThe current chapter colors, and the names and key points from the color-based analysis, will be replaced by this one.",
+  "換掉": "Replace",
+  "AI 讀完整集，自己分成幾大段和小重點。分好會照章節把時間軸切開、每段上不同的顏色。": "The AI reads the whole episode and divides it into chapters and key points. The timeline is then split at each chapter and colored differently.",
+  "不看顏色，AI 自己從頭分一份。時間軸先不動，要用這一份再按旁邊的刷子。": "The AI ignores your colors and makes its own outline from scratch. The timeline stays as is; press the brush next to it to use this outline.",
+  "你分好的段落和顏色不動，AI 只補上名字和裡面的小重點。想讓 AI 重新分段，先切到「AI 自己分」。": "Your chapters and colors stay; the AI only fills in names and key points. To let the AI re-divide, switch to “AI decides” first.",
 };
 
 

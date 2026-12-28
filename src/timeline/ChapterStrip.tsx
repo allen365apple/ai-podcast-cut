@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 13:20（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：一次塗好幾段時，名字和顏色一起改
+// 最後更新：2026-12-28 21:27（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：章節名條改成中性底加一個色點，拿掉淡色框和左邊的亮條
 // 章節的名條：在字幕下面、片段上面。滑鼠指著看名字與剪完的長度，點一下改名換色，拉兩端改邊界。
 import { useEffect, useMemo, useRef } from "react";
 import { SquareDashed } from "lucide-react";
@@ -85,9 +85,10 @@ export default function ChapterStrip({ mediaId, d, sections, parts, top }: { med
               data-section={r.id}
               title={`${name}\n${len}`}
               onClick={() => setNaming(r.id)}
-              className="pointer-events-auto flex h-full w-full cursor-pointer items-center gap-1.5 overflow-hidden rounded-[3px] px-1.5 text-left text-[11px] leading-none text-fg/90 hover:brightness-125"
-              style={{ background: colorOf(r.color, 0.38), boxShadow: `inset 2px 0 0 ${colorOf(r.color)}` }}
+              className="pointer-events-auto flex h-full w-full cursor-pointer items-center gap-1.5 overflow-hidden rounded-[3px] bg-fg/[0.07] px-1.5 text-left text-[11px] leading-none text-fg/85 hover:bg-fg/[0.13]"
             >
+              {/* 名條本身是中性的，顏色只用一個小點；下面的片段已經整塊是那個顏色了 */}
+              <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: colorOf(r.color) }} />
               {w > TEXT_PX && <span className={`min-w-0 truncate ${s.title ? "" : "text-fg/55"}`}>{name}</span>}
               {w > LENGTH_PX && <span className="mono ml-auto shrink-0 text-[10px] text-fg/60">{len}</span>}
             </button>

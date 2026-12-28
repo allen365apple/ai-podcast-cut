@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 21:20（台北時間）
+// 最後更新：2026-12-28 21:27（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：章節可拖曳停靠；播放線停在交界不會兩段一起亮
+// 修改摘要：拿掉左邊的亮條；用刷子換掉既有章節前先問
 import { Fragment, useEffect, useMemo, useRef } from "react";
 import { ArchiveRestore, Bot, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ListOrdered, MessagesSquare, Paintbrush, Play, RefreshCw, Trash2, WandSparkles } from "lucide-react";
 import { coverage, type Cut, type CutRange } from "../analysis/cuts";
@@ -31,7 +31,7 @@ import { heardIn } from "../tracks/sections";
 import { Button, EmptyState, IconButton, Segmented, Spinner } from "../ui/index";
 import Icon from "../ui/Icon";
 import { DockFrame, DockHeader } from "./DockPanel";
-import { toast } from "../ui";
+import { toast, uiConfirm } from "../ui";
 
 /** 剪掉九成以上就當作整塊不要了（頭尾可能留了一點呼吸）。 */
 const GONE = 0.9;
@@ -90,10 +90,12 @@ export default function ChaptersPanel({ at }: { at: Dock }) {
         {view === "free" && outline && !busy && (
           <IconButton
             icon={Paintbrush}
-            label={sections.length ? t("照這份切開、上色\n會換掉現在的章節顏色，可以復原") : t("照這份切開、上色")}
+            label={sections.length ? t("照這份切開、上色\n會換掉現在的章節顏色") : t("照這份切開、上色")}
             iconSize={14}
             data-testid="chapters-apply"
-            onClick={() => {
+            onClick={async () => {
+              // 「照顏色」分析的那一份會一起被換掉，復原只拿得回顏色和切口，所以先問
+              if (sections.length && !(await uiConfirm(t("照 AI 分的這一份重新切開、上色？\n現在的章節顏色，還有照顏色分析出來的名字和小重點，都會換成這一份。"), { confirmText: t("換掉") }))) return;
               const n = chapterize(mediaId, outline);
               if (n) toast.success(t("照章節切成 {n} 段、上好顏色了", { n }));
             }}
@@ -290,7 +292,7 @@ function Row({
       ref={ref}
       data-block={`${head ? "part" : "point"}-${block.from}`}
       data-gone={gone || undefined}
-      className={`group flex items-start gap-1 pr-1.5 ${head ? "sticky top-0 z-10 mt-1 border-t border-fg/8 bg-panel pl-1 pt-1" : "pl-8"} ${now ? (head ? "shadow-[inset_2px_0_0_rgb(var(--c-accent))]" : "bg-accent/10") : "hover:bg-fg/5"}`}
+      className={`group flex items-start gap-1 pr-1.5 ${head ? "sticky top-0 z-10 mt-1 border-t border-fg/8 bg-panel pl-1 pt-1" : "pl-8"} ${now ? (head ? "before:pointer-events-none before:absolute before:inset-0 before:bg-accent/10" : "bg-accent/10") : "hover:bg-fg/5"}`}
       data-now={now || undefined}
     >
       {children}
@@ -335,7 +337,7 @@ function JoinRow({ cut, mediaId, transcript }: { cut: Cut; mediaId: string; tran
     playRange(Math.max(0, ms - 3000), Math.min(d.outMs, ms + 4000));
   };
   return (
-    <div data-join={cut.id} className="my-0.5 ml-[52px] mr-1.5 flex items-center gap-0.5 border-l-2 border-accent/50 pl-2">
+    <div data-join={cut.id} className="my-0.5 ml-[52px] mr-1.5 flex items-center gap-0.5 border-l border-fg/15 pl-2">
       <div className="min-w-0 flex-1 py-0.5 text-[12px] leading-snug text-fg/60">
         <div className="truncate" title={left}>
           {left.length > SNIP ? `…${left.slice(-SNIP)}` : left}
