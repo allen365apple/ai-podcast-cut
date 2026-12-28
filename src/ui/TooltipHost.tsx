@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 06:17（台北時間）
+// 最後更新：2026-12-29 06:23（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：滑鼠在裡面移動時才出現、換掉或消失的 title 也接得到（總覽條上的章節名）
+// 修改摘要：滑鼠在裡面移動時才出現、換掉或消失的 title 也接得到（總覽條上的章節名）；被點擊收掉的提示換字不會再跳出來
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { splitTip, type Tip } from "./tip";
 
@@ -56,15 +56,17 @@ export default function TooltipHost() {
     };
     // 滑鼠停著的時候 React 換了 title（播放 → 暫停）：接過來，提示跟著換。
     // 換成空的（總覽條上滑出章節）就收起來，之後又有字（滑進下一個章節）再顯示。
+    // 本來就有字、只是被點擊或按鍵收掉的，換字也不再跳出來（按播放、拖標記時 title 一直在變）。
     // 拿不到屬性（null）是我們自己剛拿掉的那一次，不管它。
     const watch = new MutationObserver(() => {
       const next = el?.getAttribute("title");
       if (!el || next == null) return;
+      const was = text;
       text = next;
       if (!next) return hide();
       el.removeAttribute("title");
       if (shown) show();
-      else later();
+      else if (!was) later();
     });
     const leave = () => {
       watch.disconnect();

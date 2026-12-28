@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 05:01（台北時間）
+// 最後更新：2026-12-29 06:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：接點的右鍵可以加上、拿掉交叉淡化
+// 修改摘要：右鍵下標記也閃一下
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, AudioLines, Blend, Eraser, Flag, FoldHorizontal, ListPlus, Palette, Play, Slice, SquareDashed, Trash, Undo2, WandSparkles, ZoomIn } from "lucide-react";
 import { dropEmptyLanes } from "../stems/actions";
@@ -141,7 +141,7 @@ export default function Workspace() {
     const empties = emptyStems(stems).length;
     // 空的聲道不會每次都有，有的時候才出現
     const tidy = empties ? [{ label: t("拿掉空的聲道（{n}）", { n: empties }), icon: Eraser, onClick: () => dropEmptyLanes(mediaId) } as MenuItem] : [];
-    const extra = [{ label: t("在這裡下標記"), icon: Flag, onClick: () => useEdits.getState().addMarker(mediaId, toSrc(d, info.ms)) } as MenuItem, ...addItems(info.ms, null)];
+    const extra = [{ label: t("在這裡下標記"), icon: Flag, onClick: () => (useTimeline.getState().flashAt(info.ms, true), void useEdits.getState().addMarker(mediaId, toSrc(d, info.ms))) } as MenuItem, ...addItems(info.ms, null)];
     if (!info.clip) {
       return [
         ...(info.gap ? [{ label: t("收掉空白"), icon: FoldHorizontal, shortcut: "Delete", onClick: () => void T.closeGap(info.gap!.track, info.gap!) } as MenuItem, { separator: true } as MenuItem] : []),

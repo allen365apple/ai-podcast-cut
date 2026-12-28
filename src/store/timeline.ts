@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 06:02（台北時間）
+// 最後更新：2026-12-29 06:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：多記：總覽條開關、剛切一刀的位置
+// 修改摘要：多記：總覽條開關、剛切一刀或下標記的位置
 import { create } from "zustand";
 import type { CutRange } from "../analysis/cuts";
 import { derivedOf, timelineOf } from "../tracks/current";
@@ -57,9 +57,10 @@ interface TimelineStore extends Selection {
   showLoudness: boolean;
   /** 時間軸下面那條總覽條開著嗎。 */
   showOverview: boolean;
-  /** 剛切了一刀的地方（剪完之後的毫秒）：畫面在那裡閃一下。n 每次加一，同一個位置連切兩次也會再閃。 */
-  flash: { ms: number; n: number } | null;
-  flashAt: (ms: number) => void;
+  /** 剛切了一刀、剛下標記的地方（剪完之後的毫秒）：畫面在那裡閃一下。n 每次加一，同一個位置連切兩次也會再閃。 */
+  flash: { ms: number; n: number; whole: boolean } | null;
+  /** whole：連時間尺一起閃（下標記），不然只閃軌道那一塊（切一刀）。 */
+  flashAt: (ms: number, whole?: boolean) => void;
   /** 軌道太多放不下時往下捲了多少（px）。 */
   viewTop: number;
   /** 拉過高度的軌道。 */
@@ -172,7 +173,7 @@ export const useTimeline = create<TimelineStore>((set, get) => ({
   showLoudness: readBool("aicut:showLoudness", false),
   showOverview: readBool("aicut:showOverview", true),
   flash: null,
-  flashAt: (ms) => set((s) => ({ flash: { ms, n: (s.flash?.n ?? 0) + 1 } })),
+  flashAt: (ms, whole = false) => set((s) => ({ flash: { ms, n: (s.flash?.n ?? 0) + 1, whole } })),
   viewTop: 0,
   rowH: readHeights(),
   zoomed: null,

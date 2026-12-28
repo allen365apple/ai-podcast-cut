@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 06:02（台北時間）
+// 最後更新：2026-12-29 06:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：切一刀之後閃一下；選著接點時交叉淡化加在那個接點
+// 修改摘要：切一刀、下標記之後閃一下；選著接點時交叉淡化加在那個接點
 // 在時間軸上做的每一件事：剪、切、修、搬、貼、音量、接點、標記。
 // 直接操作 store，滑鼠、快捷鍵、選單、逐字稿、章節共用。鎖住的軌道動不了時講一聲。
 import { baseOf, coverage, cutWordIds, wordCut, wordRestore, type Cut, type CutRange } from "../analysis/cuts";
@@ -716,7 +716,11 @@ export function selectSection(mediaId: string, id: string): void {
 
 export function addMarkerAtPlayhead(): string | null {
   const id = active();
-  return id ? useEdits.getState().addMarker(id, toSrc(derivedOf(id), heardMs())) : null;
+  if (!id) return null;
+  const at = heardMs();
+  // 標記就下在播放線底下，被蓋住看不出來：閃一下
+  sel().flashAt(at, true);
+  return useEdits.getState().addMarker(id, toSrc(derivedOf(id), at));
 }
 
 export function stepMarker(dir: 1 | -1): void {

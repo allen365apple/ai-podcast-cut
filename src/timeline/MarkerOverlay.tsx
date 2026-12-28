@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 06:11（台北時間）
+// 最後更新：2026-12-29 06:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：標記改成往右飄的旗子，比播放線的把手大，疊在一起也看得到
+// 修改摘要：標記維持原本的大小，描一圈亮邊，疊在播放線上分得出來
 // 標記圖釘：釘在時間尺上。點一下打開小視窗（備註、顏色、刪除），拖曳移動。
 //
 // 這一層要吃滑鼠事件，所以用 DOM 而不是 canvas；只畫看得到的。
@@ -14,15 +14,11 @@ import { pxPerSecOf, useTimeline } from "../store/timeline";
 import { formatMs } from "../time";
 import { colorOf } from "../tracks/colors";
 import { toOut, toSrc, type Derived } from "../tracks/derive";
-import { CAPTION_H, RULER_H, snapBy, snapPoints } from "./geometry";
+import { RULER_H, snapBy, snapPoints } from "./geometry";
 import TagPanel, { TAG_PANEL_W } from "./TagPanel";
 
 const SNAP_PX = 7;
 const DRAG_PX = 3;
-/** 旗子連桿子多寬、桿子離左邊多遠。播放線的把手左右各 6px，旗面要比它凸出去。 */
-const FLAG_W = 24;
-const FLAG_H = 15;
-const STEM_X = 2;
 
 export default function MarkerOverlay({ mediaId, markers, d }: { mediaId: string; markers: Marker[]; d: Derived }) {
   const t = useT();
@@ -76,7 +72,7 @@ export default function MarkerOverlay({ mediaId, markers, d }: { mediaId: string
       {markers.map((m) => {
         const ms = drag?.id === m.id ? drag.ms : m.ms;
         const x = xOf(ms);
-        if (x < -FLAG_W || x > width + 4 || gone(ms)) return null;
+        if (x < -12 || x > width + 12 || gone(ms)) return null;
         return (
           <button
             key={m.id}
@@ -89,15 +85,12 @@ export default function MarkerOverlay({ mediaId, markers, d }: { mediaId: string
               e.stopPropagation();
               setOpen(m.id);
             }}
-            className="pointer-events-auto absolute top-0 block cursor-pointer"
-            style={{ left: Math.round(x) - STEM_X, width: FLAG_W, height: FLAG_H + 1 }}
+            className="pointer-events-auto absolute top-0 flex -translate-x-1/2 cursor-pointer flex-col items-center px-1"
+            style={{ left: x }}
           >
-            {/* 旗子往右邊飄：播放線停在同一個位置時，旗面整塊露在播放線外面。桿子只是畫的，點不到，不擋時間尺。
-                旗面描一圈亮邊：預設的紅色跟播放線同色，沒有邊會黏成一塊 */}
-            <svg width={FLAG_W} height={RULER_H + CAPTION_H} className="pointer-events-none block overflow-visible" aria-hidden>
-              <rect x={STEM_X - 1.5} y={0} width={3} height={RULER_H + CAPTION_H} fill={colorOf(m.color)} stroke="rgb(0 0 0 / 0.55)" strokeWidth={1} />
-              <path d={`M${STEM_X} 1 H${FLAG_W - 1} L${FLAG_W - 6} ${FLAG_H / 2} L${FLAG_W - 1} ${FLAG_H - 1} H${STEM_X} Z`} fill={colorOf(m.color)} stroke="rgb(var(--c-fg))" strokeWidth={1.5} strokeLinejoin="round" style={{ filter: "drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.7))" }} />
-            </svg>
+            {/* 描一圈亮邊：預設的紅色跟播放線同色，沒有邊疊在一起會黏成一塊。剛下的那一刻另外有一道光（CutFlash） */}
+            <span className="block h-2.5 w-2.5 rotate-45 rounded-[2px] ring-1 ring-fg/90" style={{ background: colorOf(m.color) }} />
+            <span className="block h-2 w-px opacity-70" style={{ background: colorOf(m.color) }} />
           </button>
         );
       })}
