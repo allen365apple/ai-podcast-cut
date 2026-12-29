@@ -91,6 +91,21 @@ describe("AI 用整個剪輯台", () => {
     expect(timelineOf(M).autoJoin).toBe(false);
   });
 
+  it.each([true, false])("複製、搬移：後面的配樂音效跟著推，原本的空白留著（自動接合 %s）", (autoJoin) => {
+    const c = (id: string, mediaId: string, inMs: number, outMs: number, startMs: number) => ({ id, mediaId, inMs, outMs, startMs });
+    const gap = autoJoin ? 0 : 1000;
+    const tl = timelineOf(M);
+    useEdits.getState().load(M, { timeline: { ...tl, autoJoin, tracks: [{ ...tl.tracks[0], clips: [c("a", M, 0, 4000, 0), c("b", M, 4000, 10_000, 4000 + gap)] }, { id: "t1", kind: "audio", clips: [c("早", "ding", 0, 500, 1000), c("晚", "ding", 0, 500, 6000 + gap)] }] } });
+    const start = (id: string) => timelineOf(M).tracks.flatMap((x) => x.clips).find((x) => x.id === id)!.startMs;
+    once("copy_part", { from: 7, to: 7, at: "0:02" });
+    expect(heard()).toEqual([[0, 2000], [6900, 7900], [2000, 4000], [4000, 10_000]]);
+    expect([start("早"), start("晚"), start("b")]).toEqual([1000, 7000 + gap, 5000 + gap]);
+    undo();
+    once("copy_part", { from: 8, to: 8, at: "start", move: true });
+    expect(heard()).toEqual([[7900, 8900], [0, 4000], [4000, 7900], [8900, 10_000]]);
+    expect([start("早"), start("晚")]).toEqual([2000, 7000 + gap]);
+  });
+
   it("插到中間、放到最後、放到某句前面", () => {
     run("copy_part", { from: 0, to: 0, at: "end" });
     expect(heard()[1]).toEqual([0, 900]);

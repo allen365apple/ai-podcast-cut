@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 18:21（台北時間）
+// 最後更新：2026-12-29 18:41（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：新增：AI 可以用時間軸上的剪輯功能（複製到開頭、搬動、切、修、交叉淡化、軌道、放音檔、標記）
 // 時間軸上做得到的事，做成 AI 能用的工具。都走使用者自己按的時候同一批函式，每個工具一筆復原。
@@ -140,25 +140,27 @@ function copyPart(mediaId: string, args: Args): ToolOut {
     (x) => {
       const cut = move ? carveOut(x, [run], ops.splitAt) : { tl: x, ids: [[]] };
       const items = cut.tl.tracks[0].clips.flatMap((c) => {
+        if (move) return cut.ids[0].includes(c.id) ? [c] : [];
         const [a, b] = [Math.max(run.startMs, c.startMs), Math.min(run.endMs, endOf(c))];
-        if (move ? !cut.ids[0].includes(c.id) : b - a < 20) return [];
-        if (move) return [{ clip: c, row: 0 }];
-        const { fadeInMs, fadeOutMs, ...rest } = c;
-        return [{ clip: { ...rest, inMs: c.inMs + a - c.startMs, outMs: c.inMs + b - c.startMs, startMs: a, ...(fadeInMs && a === c.startMs ? { fadeInMs } : {}), ...(fadeOutMs && b === endOf(c) ? { fadeOutMs } : {}) }, row: 0 }];
+        if (b - a < 20) return [];
+        const { fadeInMs, fadeOutMs, xfade: _x, join: _j, ...rest } = c;
+        return [{ ...rest, inMs: c.inMs + a - c.startMs, outMs: c.inMs + b - c.startMs, ...(fadeInMs && a === c.startMs ? { fadeInMs } : {}), ...(fadeOutMs && b === endOf(c) ? { fadeOutMs } : {}) }];
       });
-      copied = items.reduce((s, i) => s + i.clip.outMs - i.clip.inMs, 0);
-      if (!items.length) return x;
-      // 自動接合關著的時候，貼上是蓋過去；這裡要的是插進去、後面往後推
-      const put = ops.paste({ ...cut.tl, autoJoin: true }, items, to.at, cut.tl.tracks[0].id);
-      const done = move ? ops.removeClips(put.tl, cut.ids[0]) : put.tl;
-      return put.ids.length ? { ...done, autoJoin: x.autoJoin } : x;
+      copied = items.reduce((s, c) => s + c.outMs - c.inMs, 0);
+      // 落在片段中間就先切開；離邊緣太近切不開的，放到那個邊
+      const under = cut.tl.tracks[0].clips.find((c) => c.startMs < to.at && endOf(c) > to.at);
+      const open = under ? ops.splitAt(cut.tl, to.at, [under.id]) : cut.tl;
+      const at = under && open === cut.tl ? (to.at - under.startMs < endOf(under) - to.at ? under.startMs : endOf(under)) : to.at;
+      // 每一條軌一起往後推，配樂和音效才對得上
+      const put = ops.insertOnMain(open, items, at);
+      return move && put !== open ? ops.removeClips(put, cut.ids[0]) : put;
     },
     "沒有變化：那一段沒有東西可以複製。",
     false,
   );
   const len = formatDuration(copied);
   return move
-    ? { edit: true, label: tr("把{part}搬到{to}", { part: p.say, to: to.say }), text: `把${p.say}（${len}）搬到${to.say}了，原本的地方接起來了。${lengthLine(now)}` }
+    ? { edit: true, label: tr("把{part}搬到{to}", { part: p.say, to: to.say }), text: `把${p.say}（${len}）搬到${to.say}了，${tl.autoJoin ? "原本的地方接起來了" : "原本的地方留著空白（主軌自動接合關著）"}。${lengthLine(now)}` }
     : { edit: true, label: tr("把{part}複製到{to}（多了 {len}）", { part: p.say, to: to.say, len }), text: `把${p.say}（${len}）複製到${to.say}了，後面的往後推，原本那一段還在原位。${lengthLine(now)}注意：這幾句現在有兩份，用句子編號剪掉的話兩份會一起剪；只要動其中一份就用成品時間。` };
 }
 
