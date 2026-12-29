@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:00（台北時間）
+// 最後更新：2026-12-29 18:10（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：多一個只算不剪的：這幾段剪掉之後成品多長
+// 修改摘要：逐字稿上選的字可以複製成文字
 // 在時間軸上做的每一件事：剪、切、修、搬、貼、音量、接點、標記。
 // 直接操作 store，滑鼠、快捷鍵、選單、逐字稿、章節共用。鎖住的軌道動不了時講一聲。
 import { baseOf, coverage, cutWordIds, wordCut, wordRestore, type Cut, type CutRange } from "../analysis/cuts";
@@ -8,19 +8,20 @@ import type { JoinPlan } from "../analysis/join";
 import { joinsNear, ownXfade, sameThrough, xfadeFit } from "../engine/mix";
 import { heardMs, seek, seekSrc } from "../engine/player";
 import { t } from "../i18n";
-import { cutRuns } from "../transcript/paragraphs";
+import { cutRuns, textOfSelection } from "../transcript/paragraphs";
 import { seamOf } from "../transcript/seam";
 import { useEdits } from "../store/edits";
 import { useProject } from "../store/project";
 import { usePlayback } from "../store/playback";
 import { activeRange, selectedClips, useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
+import { useUi } from "../store/ui";
 import { derivedOf, editTimeline, sourceMs, timelineOf } from "../tracks/current";
 import { derive, srcRanges, toSrc } from "../tracks/derive";
 import { clipAtMs, clipId, durationOf, endOf, findClip, lenOf, MIN_CLIP_MS, type Clip, type Timeline, type Track } from "../tracks/model";
 import * as ops from "../tracks/ops";
 import { erase, heardIn, moveEdge, nextColor, paint, sectionRuns, SLIVER_MS, upTo, type Heard, type Section } from "../tracks/sections";
-import { toast } from "../ui";
+import { copyToClipboard, toast } from "../ui";
 import { withOrigin } from "../journal/store";
 import { clearSelectedLane, laneSource, muteSelectedLane } from "../stems/actions";
 
@@ -264,6 +265,17 @@ export function copySelected(): boolean {
   const list = id ? pick(timelineOf(id)) : [];
   if (list.length) clipboard = list;
   return list.length > 0;
+}
+
+/** 複製。在逐字稿上選的字，文字也放進系統剪貼簿，可以貼到別的程式；時間軸上照樣能貼成片段。 */
+export function copyWithText(): void {
+  copySelected();
+  const id = active();
+  const words = sel().words;
+  const tr = id ? transcriptOf(id) : null;
+  if (!id || !words || !tr) return;
+  const text = textOfSelection(tr, words, new Set(derivedOf(id).cuts.flatMap((c) => c.wordIds)), useUi.getState().textView === "para");
+  if (text) void copyToClipboard(text);
 }
 
 export const canPaste = (): boolean => clipboard.length > 0;

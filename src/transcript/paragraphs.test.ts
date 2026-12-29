@@ -1,10 +1,10 @@
-// 最後更新：2026-12-28 17:28（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：預設只亮現在這句、加行距、每一列前面有播放鈕、縮放以播放線為中心
+// 最後更新：2026-12-29 18:11（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：補：選到的字複製成文字
 import { describe, expect, it } from "vitest";
 import type { Sentence, Word } from "../analysis/types";
 import { cutWordIds } from "../analysis/cuts";
-import { around, caretAt, cutRuns, keepOpen, lineHeight, lines, paragraphs, picked, spaced, stillOpen } from "./paragraphs";
+import { around, caretAt, cutRuns, keepOpen, lineHeight, lines, paragraphs, picked, spaced, stillOpen, textOfSelection } from "./paragraphs";
 
 /** 每句 n 個字、每字 100 ms，後面停 gap 毫秒。 */
 function make(list: [n: number, gap: number][]): Sentence[] {
@@ -111,6 +111,29 @@ describe("剪掉的字", () => {
     expect(w.filter((x) => picked(x, sel)).map((x) => x.id)).toEqual([1]);
     expect(cutWordIds(w, sel)).toEqual([1]);
     expect(picked(w[1], null)).toBe(false);
+  });
+});
+
+describe("選到的字複製成文字", () => {
+  const sentences = make([[30, 100], [30, 900], [3, 0]]);
+  const words: Word[] = sentences.flatMap((s) => s.wordIds.map((id, i) => ({ id, segId: 0, startMs: s.startMs + i * 100, endMs: s.startMs + i * 100 + 100, text: i ? "字" : `頭${s.id}`, norm: "", prob: 1 })));
+  const t = { words, sentences };
+  const all = { startMs: 0, endMs: 1e6 };
+  it("分行跟畫面一樣：段落裡句子空一格、換段換行；一句一行就每句換行", () => {
+    const z = "字".repeat(29);
+    expect(textOfSelection(t, all, new Set(), true)).toBe(`頭0${z} 頭1${z}\n頭2字字`);
+    expect(textOfSelection(t, all, new Set(), false)).toBe(`頭0${z}\n頭1${z}\n頭2字字`);
+  });
+  it("句子結尾有標點就不再空一格", () => {
+    const w = words.map((x) => (x.id === 29 ? { ...x, text: "字，" } : x));
+    expect(textOfSelection({ words: w, sentences }, all, new Set(), true)).toContain("字，頭1");
+  });
+  it("只拿選到的；剪掉的字不帶，全部都剪掉了才給", () => {
+    const s = sentences[2];
+    const sel = { startMs: s.startMs, endMs: s.endMs };
+    expect(textOfSelection(t, sel, new Set(), true)).toBe("頭2字字");
+    expect(textOfSelection(t, sel, new Set([s.wordIds[1]]), true)).toBe("頭2字");
+    expect(textOfSelection(t, sel, new Set(s.wordIds), true)).toBe("頭2字字");
   });
 });
 
