@@ -32,8 +32,8 @@ env:
   # 節目共用的詞表與上架規則包（src-tauri/src/team.rs）
   AICUT_TEAM_GLOSSARY: https://raw.githubusercontent.com/allen365apple/new-era-boysss/main/docs/KB2_人名與專有名詞對照表.md
   AICUT_TEAM_PACK: https://raw.githubusercontent.com/allen365apple/new-era-boysss/main/docs/剪輯台上架規則包.json
-  # 剪輯經驗的收件口（src-tauri/src/notes.rs、scripts/notes-inbox）
-  AICUT_TEAM_NOTES: https://cut-notes-inbox.allen365apple.workers.dev
+  # 剪輯經驗的收件口（src-tauri/src/notes.rs、scripts/notes-inbox）。網址放 Secret，不寫在公開的檔案裡
+  AICUT_TEAM_NOTES: ${{ secrets.AICUT_TEAM_NOTES }}
 
 jobs:
   mac:
@@ -77,6 +77,10 @@ jobs:
       - name: ffmpeg（LGPL，從原始碼編）
         if: steps.ffmpeg.outputs.cache-hit != 'true'
         run: bash scripts/build-ffmpeg-mac.sh ${{ matrix.arch }} ffmpeg-out "$RUNNER_TEMP/ffmpeg-work"
+
+      # 少了這個照樣編得過，只是夥伴傳不了剪輯經驗，而且沒有任何提示
+      - name: 收件口有沒有設好
+        run: test -n "$AICUT_TEAM_NOTES"
 
       - name: 主程式
         working-directory: src-tauri
