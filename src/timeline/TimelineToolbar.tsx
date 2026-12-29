@@ -1,7 +1,7 @@
-// 最後更新：2026-12-29 16:50（台北時間）
+// 最後更新：2026-12-29 19:41（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拿掉新增音軌（移到軌道那一欄）和分軌拆開來修（在右鍵選單）
-import { Maximize2, Minus, Plus, Trash2 } from "lucide-react";
+// 修改摘要：「剪掉」的圖示從垃圾桶改成剪刀
+import { Maximize2, Minus, Plus, Scissors } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { commandLabel } from "../commands/menuModel";
@@ -126,7 +126,7 @@ export function EditTools() {
       {button("edit.redo")}
       <Line />
       {button("edit.blade")}
-      {button("edit.cut", Trash2)}
+      {button("edit.cut", Scissors)}
       <XfadeButton />
       {button("edit.chapter")}
     </>

@@ -1,8 +1,8 @@
-// 最後更新：2026-12-29 19:19（台北時間）
+// 最後更新：2026-12-29 19:41（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：另外取過名字的一段（開頭精華）列在章節最上面
+// 修改摘要：「剪掉」的圖示從垃圾桶改成剪刀
 import { Fragment, useEffect, useMemo, useRef } from "react";
-import { ArchiveRestore, Bot, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ListOrdered, MessagesSquare, Paintbrush, Play, RefreshCw, Trash2, WandSparkles } from "lucide-react";
+import { ArchiveRestore, Bot, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ListOrdered, MessagesSquare, Paintbrush, Play, RefreshCw, Scissors, WandSparkles } from "lucide-react";
 import { coverage, type Cut, type CutRange } from "../analysis/cuts";
 import { joinedSentences, joinSpot } from "../analysis/join";
 import { basisOf, cutRangeOf, sentenceText, spanOf, type OutlinePoint, type ShownPart } from "../analysis/outline";
@@ -333,7 +333,7 @@ function Row({
       {gone ? (
         <IconButton icon={ArchiveRestore} label={t("放回來")} iconSize={14} box="mt-0.5 h-6 w-6" onClick={() => void withOrigin("chapter", () => restoreRange(mediaId, cutRangeOf(transcript, block.from, block.to), { asBefore: true }))} />
       ) : (
-        <IconButton icon={Trash2} label={head ? t("剪掉整段") : t("剪掉")} iconSize={14} box="mt-0.5 h-6 w-6" className="opacity-45 group-hover:opacity-100" onClick={cut} />
+        <IconButton icon={Scissors} label={head ? t("剪掉整段") : t("剪掉")} iconSize={14} box="mt-0.5 h-6 w-6" className="opacity-45 group-hover:opacity-100" onClick={cut} />
       )}
     </div>
   );
