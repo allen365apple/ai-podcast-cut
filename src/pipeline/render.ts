@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 05:45（台北時間）
+// 最後更新：2026-12-29 16:05（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：大小聲差距改從聲音設定讀
+// 修改摘要：輸出的預設檔名：有取專案名稱就用它
 // 輸出：時間軸 → 混音清單 → Rust（混音、聲音處理、響度、編碼）；進度與完成由事件回報。
 import { listen } from "@tauri-apps/api/event";
 import type { CutRange } from "../analysis/cuts";
@@ -11,6 +11,7 @@ import { TRUE_PEAK_DBTP } from "../analysis/loudness/compliance";
 import { levelCurve, planLevels, type UnitGain } from "../analysis/loudness/plan";
 import { api, type RenderDone, type RenderPlan, type RenderProgress } from "../api";
 import { mixInputOf } from "../engine/input";
+import { fileSafe } from "../project/format";
 import { FRAMES_PER_MS, mixOf, sliceMix } from "../engine/mix";
 import { t } from "../i18n";
 import { useEdits } from "../store/edits";
@@ -58,10 +59,17 @@ function dirname(p: string): string {
   return i >= 0 ? p.slice(0, i) : "";
 }
 
-/** 成品預設放在音檔旁邊（或設定的資料夾），檔名加 _cut。 */
-export function defaultOutPath(media: MediaItem, format: RenderFormat, outputDir: string | null): string {
+/**
+ * 成品預設放在音檔旁邊（或設定的資料夾）。
+ * 有取專案名稱：檔名就是那個名字。沒取：音檔的名字加 _cut。
+ * 取的名字剛好跟原始音檔同名同格式時也加 _cut —— 成品絕對不能蓋掉原始錄音。
+ */
+export function defaultOutPath(media: MediaItem, format: RenderFormat, outputDir: string | null, projectName?: string | null): string {
   const dir = outputDir?.trim() || dirname(media.path);
-  return `${dir}${sep(dir || media.path)}${media.name.replace(/\.[^.]+$/, "")}_cut.${format}`;
+  const at = (base: string) => `${dir}${sep(dir || media.path)}${base}.${format}`;
+  const named = fileSafe(projectName);
+  if (named && at(named).toLowerCase() !== media.path.toLowerCase()) return at(named);
+  return at(`${named ?? media.name.replace(/\.[^.]+$/, "")}_cut`);
 }
 
 /** `a.mp3` + "_clip" → `a_clip.mp3`。 */

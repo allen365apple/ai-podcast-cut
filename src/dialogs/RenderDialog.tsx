@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 06:37（台北時間）
+// 最後更新：2026-12-29 16:05（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：兩處太小的中文字放大一級
+// 修改摘要：輸出的預設檔名改用專案名稱（有取的話）
 import { useEffect, useMemo, useState } from "react";
 import { useTranscript } from "../store/transcript";
 import { ArrowDownToLine, ArrowRight, FolderOpen, Play, Scissors, Send } from "lucide-react";
@@ -72,6 +72,7 @@ export default function RenderDialog({
   const media = useProject((s) => s.media.find((m) => m.id === mediaId) ?? null);
   const ceiling = useEdits((s) => s.sounds[mediaId]?.ceilingDb) ?? TRUE_PEAK_DBTP;
   const projTarget = useProject((s) => s.targetLufs);
+  const projectName = useProject((s) => s.name);
   const settings = useSettings((s) => s.s);
   const [format, setFormat] = useState<RenderFormat>("mp3");
   const [outPath, setOutPath] = useState("");
@@ -111,9 +112,9 @@ export default function RenderDialog({
 
   useEffect(() => {
     if (!media) return;
-    const base = defaultOutPath(media, format, settings.output_dir);
+    const base = defaultOutPath(media, format, settings.output_dir, projectName);
     setOutPath(withSuffix(base, `${suffix}${range ? "_clip" : ""}`));
-  }, [media, format, settings.output_dir, range, suffix]);
+  }, [media, format, settings.output_dir, range, suffix, projectName]);
 
   const built = useMemo(
     () => (media ? buildRenderPlan(mediaId, { format, outPath, leveling, targetLufs: target, rangeMs: range }) : null),

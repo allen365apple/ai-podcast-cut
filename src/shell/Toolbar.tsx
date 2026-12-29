@@ -1,14 +1,17 @@
-// 最後更新：2026-12-29 15:54（台北時間）
+// 最後更新：2026-12-29 16:05（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：頂列左邊改成：選單在最左、接著 logo 和「直男戰士剪輯台」，這一集的名字與存檔狀態接在後面
+// 修改摘要：頂列的專案名稱點一下可以改；存檔改成按旁邊的存檔狀態
 import { commandLabel } from "../commands/menuModel";
 import { command, runCommand, useCommandTick } from "../commands/registry";
 import { formatShortcut } from "../commands/shortcut";
 import type { Command } from "../commands/types";
 import { STUDIO_LOGO, STUDIO_NAME } from "../brand";
+import { useEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
+import { NAME_MAX } from "../project/format";
 import { useProject } from "../store/project";
 import Icon from "../ui/Icon";
+import { Input } from "../ui/Input";
 import { isDraftPath } from "../web/session";
 import MenuBar from "./MenuBar";
 import ModelMenu from "./ModelMenu";
@@ -32,6 +35,28 @@ export default function Toolbar() {
   const path = useProject((s) => s.path);
   // 這一集的名字：現在開著的那個音檔
   const episode = useProject((s) => s.media.find((m) => m.id === s.activeMediaId)?.name);
+  // 專案名稱：自己取過就用取的，沒有就是音檔的名字
+  const named = useProject((s) => s.name);
+  const shown = named ?? (episode ? bare(episode) : "");
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const field = useRef<HTMLInputElement>(null);
+  const cancelled = useRef(false);
+  useEffect(() => {
+    if (editing) field.current?.select();
+  }, [editing]);
+  const rename = () => {
+    cancelled.current = false;
+    setDraft(shown);
+    setEditing(true);
+  };
+  /** 改好了：跟音檔的名字一樣、或清空，都當成沒取名。 */
+  const commit = () => {
+    setEditing(false);
+    if (cancelled.current) return;
+    const v = draft.replace(/\s+/g, " ").trim();
+    useProject.getState().setName(!v || (episode && v === bare(episode)) ? null : v);
+  };
 
   const tipOf = (c: Command): string => {
     const en = c.enabled();
@@ -83,7 +108,7 @@ export default function Toolbar() {
 
   return (
     <div className="flex h-11 shrink-0 items-center gap-1 border-b border-fg/10 bg-bar px-1.5">
-      {/* 左邊照順序：選單、logo、剪輯台的名字；開了音檔才在後面接這一集的名字與存檔狀態（按它＝存檔）。開檔在媒體那一塊的「＋」和選單裡，這裡不重複 */}
+      {/* 左邊照順序：選單、logo、剪輯台的名字；開了音檔才在後面接專案名稱（點一下改名）與存檔狀態（按它＝存檔）。開檔在媒體那一塊的「＋」和選單裡，這裡不重複 */}
       <MenuBar />
       <span className="flex shrink-0 items-center gap-2 pl-0.5 pr-1" data-testid="brand">
         <img src={STUDIO_LOGO} alt="" draggable={false} className="h-7 w-7 shrink-0 rounded-md" />
@@ -92,15 +117,39 @@ export default function Toolbar() {
       {episode && save && (
         <>
           {LINE}
-          <button type="button" title={tipOf(save)} aria-label={`${bare(episode)} · ${commandLabel(save)}`} data-cmd="file.save" data-testid="episode" onClick={() => void runCommand("file.save", "toolbar")} className="flex min-w-0 items-baseline gap-2 rounded-md px-1.5 py-1 text-left transition-colors duration-150 hover:bg-fg/10 active:bg-fg/[0.14] focus-visible:outline-2 focus-visible:outline-accent/60">
-            <span className="min-w-0 max-w-[22rem] truncate text-[13px] text-fg/85">{bare(episode)}</span>
-            {state && (
-              <span className={`flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] ${dirty ? "text-warning" : "text-fg/55"}`}>
-                {dirty && <span className="h-1.5 w-1.5 rounded-full bg-warning" aria-hidden />}
-                {state}
-              </span>
-            )}
-          </button>
+          {editing ? (
+            <Input
+              ref={field}
+              value={draft}
+              maxLength={NAME_MAX}
+              spellCheck={false}
+              aria-label={t("專案名稱")}
+              data-testid="episode-input"
+              className="!w-[22rem] min-w-0 shrink"
+              onChange={(e) => setDraft(e.target.value)}
+              onBlur={commit}
+              onKeyDown={(e) => {
+                // 中文輸入法選字時按的 Enter 不算
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                if (e.key === "Enter") e.currentTarget.blur();
+                else if (e.key === "Escape") {
+                  e.stopPropagation();
+                  cancelled.current = true;
+                  e.currentTarget.blur();
+                }
+              }}
+            />
+          ) : (
+            <button type="button" title={t("點一下改專案名稱\n輸出的檔名也會用這個名字")} aria-label={`${t("專案名稱")} · ${shown}`} data-testid="episode" onClick={rename} className="min-w-0 max-w-[22rem] cursor-text truncate rounded-md px-1.5 py-1 text-left text-[13px] text-fg/85 transition-colors duration-150 hover:bg-fg/10 hover:text-fg focus-visible:outline-2 focus-visible:outline-accent/60">
+              {shown}
+            </button>
+          )}
+          {state && (
+            <button type="button" title={tipOf(save)} aria-label={`${state} · ${commandLabel(save)}`} data-cmd="file.save" data-testid="save-state" onClick={() => void runCommand("file.save", "toolbar")} className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-1 text-[11px] transition-colors duration-150 hover:bg-fg/10 active:bg-fg/[0.14] focus-visible:outline-2 focus-visible:outline-accent/60 ${dirty ? "text-warning" : "text-fg/55"}`}>
+              {dirty && <span className="h-1.5 w-1.5 rounded-full bg-warning" aria-hidden />}
+              {state}
+            </button>
+          )}
         </>
       )}
       <span className="ml-auto flex shrink-0 items-center gap-1">
