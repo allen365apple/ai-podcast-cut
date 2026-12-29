@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 23:48（台北時間）
+// 最後更新：2026-12-29 17:22（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：ChatGPT 的模型清單還沒載入時不猜是哪個模型
+// 修改摘要：AI 對話也參考剪輯守則
 // AI 對話窗格的對話：一個錄音一串，窗格自己記（存在這台電腦的瀏覽器裡），不靠哪一家 AI 記。
 //
 // 兩種送法，畫面看起來一樣：
@@ -9,6 +9,7 @@
 //   回答是一整段出現，不會逐字。
 //
 // 換 AI 的時候把對話紀錄交給接手的那一個（見 assistant/record.ts），所以中途換模型接得上前文。
+import { habits } from "../journal/guide";
 import { listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
 import { api, errMessage, type ClaudeStreamEvent, type McpToolCall } from "../api";
@@ -188,7 +189,7 @@ export const useChat = create<ChatStore>((set, get) => {
     // 最後兩則是這一次的問與答，不算在要補給它的紀錄裡
     const prompt = turnPrompt(th.messages.slice(0, -2), known, extra(r.mediaId), r.ask);
     try {
-      await api.claudeSend(r.reqId, prompt, sessionId, primaryModel(), "agent", systemPrompt(uiLanguageLine(), openTools(r.backend)));
+      await api.claudeSend(r.reqId, prompt, sessionId, primaryModel(), "agent", systemPrompt(uiLanguageLine() + habits(), openTools(r.backend)));
     } catch (e) {
       finish(r, { error: errMessage(e) });
     }
@@ -203,7 +204,7 @@ export const useChat = create<ChatStore>((set, get) => {
     try {
       for (let i = 0; i <= MAX_ROUNDS; i++) {
         const prompt = roundPrompt({ tools: TOOLS, record, screen, notes: fitNotes(notes.get(r.mediaId) ?? []), done, left: MAX_ROUNDS - i });
-        const raw = await api.claudeStructured(prompt, ROUND_SCHEMA, primaryModel(), systemPrompt(uiLanguageLine()), ROUND_TIMEOUT_MS, r.backend);
+        const raw = await api.claudeStructured(prompt, ROUND_SCHEMA, primaryModel(), systemPrompt(uiLanguageLine() + habits()), ROUND_TIMEOUT_MS, r.backend);
         if (!live()) return;
         const round = parseRound(raw);
         if (!round) throw new Error(t("AI 沒有照格式回答，再問一次看看"));

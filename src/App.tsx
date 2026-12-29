@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:09（台北時間）
+// 最後更新：2026-12-29 17:22（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：離開頁面時記住剪到哪裡
+// 修改摘要：打開時讀團隊的剪輯守則
 import { useEffect } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { errMessage } from "./api";
@@ -28,6 +28,7 @@ import { installWebSession, lastSession } from "./web/session";
 import { installTabs } from "./web/tabs";
 import { loadTeamDefaults } from "./web/team";
 import { installPlace, restorePlayhead, settled } from "./web/window";
+import { loadGuide } from "./journal/guide";
 import WebStatus from "./web/WebStatus";
 
 let webSessionResumed = false;
@@ -54,6 +55,7 @@ function Editor() {
     applyAppTheme(useTheme.getState().themeId);
     void useSettings.getState().load().then(async () => {
       void loadTeamDefaults();
+      void loadGuide();
       if (!isWeb() || webSessionResumed) return;
       webSessionResumed = true;
       // 分頁重新整理之後回到剛才剪的地方

@@ -1,9 +1,10 @@
-// 最後更新：2026-12-29 17:15（台北時間）
+// 最後更新：2026-12-29 17:22（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：把剪輯經驗傳到團隊私人 repo 的狀態與動作（真正連線在 src-tauri/src/notes.rs）
+// 修改摘要：傳成之後重讀剪輯守則
 // 傳去哪裡、有沒有金鑰、這次傳得怎麼樣。舊的主程式沒有這些指令：repo 是 null，畫面就只有存檔。
 import { create } from "zustand";
 import { api, type NotesOutcome } from "../api";
+import { readGuide } from "./guide";
 
 interface ShareStore {
   repo: string | null;
@@ -29,7 +30,10 @@ export const useShare = create<ShareStore>((set, get) => ({
   },
   setToken: async (token) => {
     const r = await api.notesSetToken(token).catch((): NotesOutcome => "failed");
-    if (r === "ok") set({ hasToken: true });
+    if (r === "ok") {
+      set({ hasToken: true });
+      void readGuide();
+    }
     return r;
   },
   send: async (name, text) => {
@@ -37,6 +41,8 @@ export const useShare = create<ShareStore>((set, get) => ({
     set({ sending: true, sent: null });
     const sent = await api.notesSend(name, text).catch((): NotesOutcome => "failed");
     // 鑰匙圈裡其實沒有（被刪掉、或讀取時按了拒絕）：讓人再貼一次
+    // 傳成的時候主程式順便抓了最新的剪輯守則
+    if (sent === "ok") void readGuide();
     set({ sending: false, sent, ...(sent === "no_token" ? { hasToken: false } : {}) });
   },
   reset: () => set({ sent: null }),
