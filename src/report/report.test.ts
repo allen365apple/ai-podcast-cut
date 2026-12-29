@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 20:26（台北時間）
+// 最後更新：2026-12-29 20:31（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：遮蔽、欄位、附對話的測試
 import { describe, expect, it } from "vitest";
@@ -61,6 +61,7 @@ describe("回報的內容", () => {
     const say = (id: string, role: Msg["role"], text: string): Msg => ({ id, role, ts: 0, parts: [{ kind: "step", label: "查了逐字稿", ok: true }, { kind: "text", text }] });
     const list = [say("u1", "user", "前一輪"), say("a1", "assistant", "好"), say("u2", "user", "秘密集 按分割沒反應"), say("a2", "assistant", "放了卡片"), say("u3", "user", "後來的")];
     expect(talkOf(list, "a2", 1, ["秘密集"])).toBe("使用者：〈名稱〉 按分割沒反應\n\nAI：放了卡片");
+    expect(talkOf([say("u1", "user", "> 〔1:00–1:10，第 3–4 句〕\n> 節目裡的話\n\n這段剪不掉"), say("a1", "assistant", "他說：\n> 節目裡的話\n收到")], "a1", 1, [])).toBe("使用者：〈引用的逐字稿〉\n\n這段剪不掉\n\nAI：他說：\n〈引用的逐字稿〉\n收到");
     expect(talkOf(list, "a2", 9, [])).toContain("前一輪");
     expect(talkOf(list, "沒有這則", 1, [])).toBe("");
     const long = talkOf([say("u1", "user", "字".repeat(TALK_MAX)), say("a1", "assistant", "好")], "a1", 1, []);

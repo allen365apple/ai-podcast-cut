@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 20:27（台北時間）
+// 最後更新：2026-12-29 20:31（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：補「回報問題」的字串
 import type { Catalog } from "../i18n";
@@ -2435,7 +2435,7 @@ const en: Catalog = {
   "回報送出了": "Report sent",
   "回報沒有送出": "Report not sent",
   "要送出這份回報嗎？": "Send this report?",
-  "會公開在 GitHub。送出去的就是下面這些，按送出才會送。": "It will be public on GitHub. This is everything that gets sent, and only when you press Send.",
+  "會公開在 GitHub，不要有來賓名字和還沒上架的內容。送出去的就是下面這些，按送出才會送。": "It will be public on GitHub, so no guest names or anything not yet released. This is everything that gets sent, and only when you press Send.",
   "附上對話": "Include the conversation",
   "最近 {n} 輪你和 AI 講的話，也會公開": "What you and the AI said in the last {n} turns. Public too",
   "附上錯誤訊息": "Include error messages",

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 20:26（台北時間）
+// 最後更新：2026-12-29 20:31（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：回報分成幾欄（關於、本來應該、實際上…），可以附上最近的對話
+// 修改摘要：回報分成幾欄（關於、本來應該、實際上…），可以附上最近的對話（不含引用的逐字稿）
 import { textOf, type Msg } from "../assistant/record";
 import type { Trouble } from "./log";
 import { scrub } from "./scrub";
@@ -11,6 +11,7 @@ export const TEXT_MAX = 6000;
 /** AI 填的每一欄最多幾個字；附上的對話最多幾個字（從最近的往回留）。 */
 export const FIELD_MAX = 300;
 export const TALK_MAX = 4000;
+export const TURNS_MAX = 5;
 
 export const KIND_LABEL = { bug: "壞了", confusing: "看不懂", missing: "少了功能", other: "其他" } as const;
 export type Kind = keyof typeof KIND_LABEL;
@@ -77,7 +78,8 @@ export function talkOf(messages: readonly Msg[], msgId: string, turns: number, n
   for (let i = end, n = 0; i >= 0 && n < turns; i--) {
     const m = messages[i];
     if (m.role === "user") n++;
-    const said = scrub(textOf(m), names, true);
+    // 引用的（>）是逐字稿，節目內容不附
+    const said = scrub(textOf(m).replace(/(?:^>.*(?:\n|$))+/gm, "〈引用的逐字稿〉\n").trim(), names, true);
     if (!said) continue;
     const line = `${m.role === "user" ? "使用者" : "AI"}：${said}`;
     if (line.length > left) {

@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 20:27（台北時間）
+// 最後更新：2026-12-29 20:31（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：新增：對話裡的回報卡片，看過才送、送過收成一行
 // AI 寫好的回報。照 T3 Code 的做法：卡片上看到的就是會送出去的全部，按送出才會送；決定之後收成一行，點開還看得到內容。
@@ -76,7 +76,7 @@ function Pending({ part, mediaId, msgId }: { part: Report; mediaId: string; msgI
           <Icon icon={Bug} size={14} className="shrink-0 text-fg/60" />
           {t("要送出這份回報嗎？")}
         </h3>
-        <p className="mt-1 text-xs leading-relaxed text-fg/60">{t("會公開在 GitHub。送出去的就是下面這些，按送出才會送。")}</p>
+        <p className="mt-1 text-xs leading-relaxed text-fg/60">{t("會公開在 GitHub，不要有來賓名字和還沒上架的內容。送出去的就是下面這些，按送出才會送。")}</p>
       </div>
       <Fields draft={part.draft} />
       {talk && <Toggle label={t("附上對話")} hint={t("最近 {n} 輪你和 AI 講的話，也會公開", { n: part.draft.turns })} on={withTalk} onChange={setWithTalk} disabled={busy} />}

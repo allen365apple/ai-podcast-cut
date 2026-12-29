@@ -1,8 +1,8 @@
-// 最後更新：2026-12-29 20:26（台北時間）
+// 最後更新：2026-12-29 20:31（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：回報做成對話裡的一張卡片，按送出才會送；工具壞了 AI 也可以主動放一張
 import { t as tr } from "../i18n";
-import { FIELD_MAX, KIND_LABEL, type Kind } from "../report/compose";
+import { FIELD_MAX, KIND_LABEL, TURNS_MAX, type Kind } from "../report/compose";
 import { privateNames } from "../report/send";
 import { scrub } from "../report/scrub";
 import { int, text, ToolError, type ToolSpec } from "./kit";
@@ -35,7 +35,7 @@ export const REPORT_TOOL: ToolSpec = {
       expected: get("expected"),
       actual: get("actual"),
       workaround: get("workaround"),
-      turns: Math.min(20, Math.max(1, int(args.turns) ?? 1)),
+      turns: Math.min(TURNS_MAX, Math.max(1, int(args.turns) ?? 1)),
     };
     if (!draft.about || !draft.actual) throw new ToolError("about 和 actual 都要寫。");
     return {

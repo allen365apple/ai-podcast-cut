@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 20:15（台北時間）
+// 最後更新：2026-12-29 20:31（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上回報問題的測試
+// 修改摘要：回報問題只放卡片、不會自己送
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const played = vi.fn();
@@ -490,7 +490,7 @@ describe("AI 用整個剪輯台", () => {
     expect(r.report).toMatchObject({ kind: "report", status: "pending", draft: { ...good, actual: "拖 〈檔案.wav〉 進來後按分割沒有反應" } });
     expect(r.text).toContain("還沒有送出");
     expect(send).not.toHaveBeenCalled();
-    expect(run("report_bug", { ...good, kind: "怪", turns: 999 }).report?.draft).toMatchObject({ kind: "other", turns: 20 });
+    expect(run("report_bug", { ...good, kind: "怪", turns: 999 }).report?.draft).toMatchObject({ kind: "other", turns: 5 });
     expect(() => run("report_bug", { ...good, actual: " " })).toThrow();
   });
 
