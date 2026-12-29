@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:06（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：接上剪輯經驗上傳的指令
+// 最後更新：2026-12-29 18:17（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：剪輯經驗的指令改成 notes_on、notes_send
 mod agent;
 mod agy;
 mod ai_setup;
@@ -123,8 +123,7 @@ pub fn run() {
             commands::paths_exist,
             commands::team_read,
             commands::team_sync,
-            commands::notes_status,
-            commands::notes_set_token,
+            commands::notes_on,
             commands::notes_send,
             commands::notes_guide,
             commands::settings_get,
