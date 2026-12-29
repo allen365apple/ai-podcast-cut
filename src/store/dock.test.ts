@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 07:44（台北時間）
+// 最後更新：2026-12-29 08:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
 // 修改摘要：面板疊成分頁的測試
 import { beforeEach, describe, expect, it } from "vitest";
@@ -270,6 +270,33 @@ describe("疊在同一欄，用分頁切換", () => {
     expect(l.groups).toEqual([]);
     expect(arrange(l, W, H, FX).tabs).toEqual({});
     expect(arrange(l, W, H, FX).rects.effects).not.toEqual(arrange(l, W, H, FX).rects.tools);
+  });
+
+  it("浮起來再停回去：還是原本那一欄的分頁，不會多一欄", () => {
+    const f = floated(START, "effects");
+    expect(f.groups).toEqual([]);
+    expect(f.home.effects).toEqual({ area: "right", index: 1, tab: "tools" });
+    const back = homed(f, "effects");
+    expect(back.areas.right).toEqual(["tools", "effects", "ai"]);
+    expect(back.groups).toEqual([["tools", "effects"]]);
+    // 第一頁浮起來再回去，還是第一頁
+    expect(homed(floated(START, "tools"), "tools").areas.right).toEqual(["tools", "effects", "ai"]);
+    // 原本那一塊也被拖走了：照原本的位置自己停回去
+    const gone = homed(floated(f, "tools"), "effects");
+    expect(gone.groups).toEqual([]);
+    expect(gone.areas.right).toEqual(["ai", "effects"]);
+    // 沒疊過的照舊
+    expect(floated(START, "ai").home.ai).toEqual({ area: "right", index: 2 });
+  });
+
+  it("疊在一起共用一個寬度，夾在每一塊都能接受的範圍裡", () => {
+    const wide = { ...START, w: { ...START.w, ai: 700 } };
+    const l = docked(wide, "tools", "right", 0, FX, "ai");
+    expect(l.groups).toEqual([["ai", "tools"]]);
+    // AI 對話本來 700，聲音最寬只能 460
+    expect(l.w).toMatchObject({ ai: 460, tools: 460 });
+    expect(widened(l, "ai", 9999).w).toMatchObject({ ai: 460, tools: 460 });
+    expect(widened(l, "tools", 10).w).toMatchObject({ ai: 300, tools: 300 });
   });
 
   it("拉寬度：疊在一起的一起變；各自一塊的只變自己", () => {

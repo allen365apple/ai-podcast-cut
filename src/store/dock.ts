@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 07:44（台北時間）
+// 最後更新：2026-12-29 08:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：聲音和效果分成兩塊；章節、聲音、效果、AI 對話可以疊在同一欄用分頁切換
+// 修改摘要：聲音和效果分成兩塊；章節、聲音、效果、AI 對話可以疊在同一欄用分頁切換（浮起來再停回去還是分頁、疊在一起共用寬度）
 // 版面：媒體、逐字稿、章節、聲音、效果、時間軸、AI 對話七塊各放在哪裡、多寬。個人習慣，存在 localStorage，不進專案檔。
 //
 // 畫面分成四區加上浮動：最左、最右兩區從上到下佔滿；中間分上排、下排。每一區裡的面板由左到右排。
@@ -31,8 +31,8 @@ export interface Layout {
   areas: Record<Area, PanelId[]>;
   /** 浮著的；越後面越上層。 */
   floating: PanelId[];
-  /** 浮起來之前在哪，點兩下標題就回去。index 是在那一區的第幾個。 */
-  home: Partial<Record<PanelId, { area: Area; index: number }>>;
+  /** 浮起來之前在哪，點兩下標題就回去。index 是在那一區的第幾個；tab 是原本跟誰疊在一起（回去還是同一欄的分頁）。 */
+  home: Partial<Record<PanelId, { area: Area; index: number; tab?: PanelId }>>;
   /** 不是自動撐滿的時候各多寬。 */
   w: Record<PanelId, number>;
   /** 上下兩排都有東西時，下排多高（上排拿剩下的）。 */
@@ -136,7 +136,7 @@ export function readLayout(raw: string | null, old: OldKeys = {}): Layout {
       const b = v.box?.[id];
       box[id] = { x: num(b?.x, START.box[id].x), y: num(b?.y, START.box[id].y), w: Math.max(240, num(b?.w, START.box[id].w)), h: Math.max(160, num(b?.h, START.box[id].h)) };
       const h = v.home?.[id];
-      if (h && (AREAS as readonly string[]).includes(h.area) && ALLOWED[id].includes(h.area)) home[id] = { area: h.area, index: Math.max(0, Math.round(num(h.index, 0))) };
+      if (h && (AREAS as readonly string[]).includes(h.area) && ALLOWED[id].includes(h.area)) home[id] = { area: h.area, index: Math.max(0, Math.round(num(h.index, 0))), ...(isPanel(h.tab) && TABBED.has(h.tab) && TABBED.has(id) && h.tab !== id ? { tab: h.tab } : {}) };
     }
     bottomH = Math.max(120, num(v.bottomH, START.bottomH));
     // 效果是後來才從聲音分出來的：舊存檔沒記它的寬度，就跟聲音一樣寬
@@ -423,18 +423,7 @@ export function docked(l: Layout, id: PanelId, area: Area, index: number, shown:
   if (!ALLOWED[id].includes(area)) return l;
   const next = without(l, id);
   const list = next.areas[area];
-  if (tab && tab !== id && TABBED.has(id) && TABBED.has(tab) && list.includes(tab)) {
-    const g = groupOf(next, tab);
-    const at = Math.max(...g.map((p) => list.indexOf(p))) + 1;
-    const lead = g.find((p) => shown.has(p)) ?? tab;
-    return {
-      ...next,
-      areas: { ...next.areas, [area]: [...list.slice(0, at), id, ...list.slice(at)] },
-      groups: [...next.groups.filter((x) => !x.includes(tab)), [...g, id]],
-      w: { ...next.w, [id]: fitW(id, next.w[lead]) },
-      front: [...next.front.filter((p) => p !== id), id],
-    };
-  }
+  if (tab && tab !== id && TABBED.has(id) && TABBED.has(tab) && list.includes(tab)) return stacked(next, id, area, tab, groupOf(next, tab).find((p) => shown.has(p)) ?? tab);
   const seen = list.filter((p) => shown.has(p));
   const [before, prev] = [seen[index], seen[index - 1]];
   const where = (p: PanelId) => groupOf(next, p).map((x) => list.indexOf(x)).filter((i) => i >= 0);
@@ -446,9 +435,36 @@ export function docked(l: Layout, id: PanelId, area: Area, index: number, shown:
 /** 浮起來，放到最上層；記住原本在哪。已經浮著的只是移到最上層（和換位置）。 */
 export function floated(l: Layout, id: PanelId, at?: { x: number; y: number }): Layout {
   const from = AREAS.find((a) => l.areas[a].includes(id));
-  const home = from ? { ...l.home, [id]: { area: from, index: l.areas[from].indexOf(id) } } : l.home;
+  // 原本跟誰疊在一起也記著：停回去的時候還是同一欄的分頁，不會變成多一欄
+  const mate = groupOf(l, id).find((p) => p !== id);
+  const home = from ? { ...l.home, [id]: { area: from, index: l.areas[from].indexOf(id), ...(mate ? { tab: mate } : {}) } } : l.home;
   const next = without(l, id);
   return { ...next, home, floating: [...next.floating, id], box: at ? { ...l.box, [id]: { ...l.box[id], x: Math.round(at.x), y: Math.round(at.y) } } : l.box };
+}
+
+/** `id`（已經從原本的地方拿掉）疊進 `tab` 那一組：整組一樣寬、翻到最前面。`lead` 是那一欄現在的寬度照誰的。 */
+function stacked(next: Layout, id: PanelId, area: Area, tab: PanelId, lead: PanelId, index?: number): Layout {
+  const list = next.areas[area];
+  const g = groupOf(next, tab);
+  const where = g.map((p) => list.indexOf(p));
+  // 預設排在那一組最後面；停回去的時候給原本的位置，分頁的順序才不會變（但不會跑出那一組）
+  const at = fit(index ?? Infinity, Math.min(...where), Math.max(...where) + 1);
+  const all = [...g, id];
+  const w = sharedW(all, next.w[lead]);
+  return {
+    ...next,
+    areas: { ...next.areas, [area]: [...list.slice(0, at), id, ...list.slice(at)] },
+    groups: [...next.groups.filter((x) => !x.includes(tab)), all],
+    w: { ...next.w, ...Object.fromEntries(all.map((p) => [p, w])) },
+    front: [...next.front.filter((p) => p !== id), id],
+  };
+}
+
+/** 疊在一起的幾塊共用一個寬度：夾在每一塊都能接受的範圍裡（聲音最寬 460、AI 對話最寬 760，疊在一起就是 460），換分頁、關掉其中一塊都不會忽寬忽窄。 */
+function sharedW(ids: readonly PanelId[], w: number): number {
+  const lo = Math.max(...ids.map((p) => W_LIMIT[p][0]));
+  const hi = Math.min(...ids.map((p) => W_LIMIT[p][1]));
+  return Math.round(fit(w, lo, Math.max(lo, hi)));
 }
 
 /** 把這一塊的分頁翻到最前面。 */
@@ -458,9 +474,9 @@ export function raised(l: Layout, id: PanelId): Layout {
 
 /** 拉寬度：疊在一起的每一塊都記同一個寬度，換分頁、拆開的時候不會忽寬忽窄。 */
 export function widened(l: Layout, id: PanelId, w: number): Layout {
-  const next = { ...l.w };
-  for (const p of groupOf(l, id)) next[p] = fitW(p, w);
-  return { ...l, w: next };
+  const g = groupOf(l, id);
+  const v = sharedW(g, w);
+  return { ...l, w: { ...l.w, ...Object.fromEntries(g.map((p) => [p, v])) } };
 }
 
 /** 浮著的停回原本的地方（沒記到就回預設那一區）。 */
@@ -469,6 +485,7 @@ export function homed(l: Layout, id: PanelId): Layout {
   const h = l.home[id] ?? { area: def, index: START.areas[def].indexOf(id) };
   const next = without(l, id);
   const list = next.areas[h.area];
+  if (h.tab && TABBED.has(id) && list.includes(h.tab)) return stacked(next, id, h.area, h.tab, h.tab, h.index);
   const at = Math.min(h.index, list.length);
   return { ...next, areas: { ...next.areas, [h.area]: [...list.slice(0, at), id, ...list.slice(at)] } };
 }

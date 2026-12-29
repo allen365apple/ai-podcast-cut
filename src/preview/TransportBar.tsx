@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 07:48（台北時間）
+// 最後更新：2026-12-29 08:03（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：播放列固定排成一行：這裡只留播放、監聽兩組；快轉倍數跟速率共用一格，時間不會被推走
+// 修改摘要：播放列固定排成一行：這裡只留播放、監聽兩組；快轉倍數跟速率共用一格、時間留固定寬度，按鈕不會被推走
 import { useState } from "react";
 import { Crosshair, FastForward, Pause, Play, Rewind, Target, Unlink } from "lucide-react";
 import { useFxBusy } from "../engine/fx";
@@ -90,7 +90,9 @@ export function PlayControls({ total = true }: { total?: boolean }) {
         className="mono text-xs text-fg/70 ml-1 tabular-nums whitespace-nowrap"
         title={`${t("現在位置 / 剪完的長度")}\n${t("原始錄音 {len}", { len: formatMs(d.srcMs, { millis: false }) })}`}
       >
-        <span className="text-lg font-semibold text-fg">{formatMs(outMs)}</span>{total && <span className="text-fg/55"> / {formatMs(d.outMs, { millis: false })}</span>}
+        {/* 固定留最長那種寫法（1:00:00.000）的寬度：播到 10 分、1 小時多一位數的時候，旁邊的按鈕不會被推走 */}
+        <span className="inline-block min-w-[11ch] text-right text-lg font-semibold text-fg">{formatMs(outMs)}</span>
+        {total && <span className="inline-block min-w-[10ch] text-fg/55">&nbsp;/ {formatMs(d.outMs, { millis: false })}</span>}
       </span>
     </>
   );

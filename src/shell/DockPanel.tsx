@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 07:54（台北時間）
+// 最後更新：2026-12-29 08:03（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
 // 修改摘要：章節、聲音、效果、AI 對話可以疊在同一欄，標題變成分頁；面板出現和換分頁時淡入
 // 版面：媒體、逐字稿、章節、聲音、效果、時間軸、AI 對話都可以拖著換位置。
@@ -118,15 +118,13 @@ function Tabs({ id, tabs }: { id: PanelId; tabs: readonly PanelId[] }) {
           aria-selected={p === id}
           data-dock-tab={p}
           title={`${t(TAB_TITLE[p] ?? "")}\n${t("抓著拖出去就自己一欄")}`}
+          // 分頁上不接「點兩下浮起來」：連按兩下換分頁的時候不會把它彈出去（要浮起來點兩下旁邊的空白）
+          onDoubleClick={(e) => e.stopPropagation()}
           onPointerDown={(e) => {
             e.stopPropagation();
             drag(p, e);
           }}
           onClick={() => useDock.getState().raise(p)}
-          onDoubleClick={(e) => {
-            e.stopPropagation();
-            useDock.getState().flip(p);
-          }}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") useDock.getState().raise(p);
           }}
