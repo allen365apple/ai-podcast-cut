@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 21:11（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：章節顏色從八個加到十六個，自動選色十六段以內都不重複
+// 最後更新：2026-12-29 19:30（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：也能只取名字、不選顏色
 // 標記與章節共用的小視窗：一行字、十六個顏色（兩排）、刪除。關掉的時候才存字，打字中途不會塞滿復原。
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Trash2 } from "lucide-react";
@@ -14,12 +14,13 @@ export interface TagPanelProps {
   label: string;
   title: string;
   placeholder: string;
-  color: number;
+  /** 不給就不能選顏色。 */
+  color?: number;
   left: number;
   top: number;
   removeLabel: string;
   onTitle: (title: string) => void;
-  onColor: (color: number) => void;
+  onColor?: (color: number) => void;
   onRemove: () => void;
   onClose: () => void;
   /** 垃圾桶左邊多放的按鈕。 */
@@ -76,7 +77,7 @@ export default function TagPanel({
         onChange={(e) => setText(e.target.value)}
       />
       <div className="mt-2 flex items-center gap-1.5">
-        <div className="grid grid-cols-8 gap-1.5">
+        {onColor && <div className="grid grid-cols-8 gap-1.5">
           {COLORS.map((c, i) => (
             <button
               key={c.name}
@@ -89,7 +90,7 @@ export default function TagPanel({
               style={{ background: colorOf(i) }}
             />
           ))}
-        </div>
+        </div>}
         <span className="flex-1" />
         {children}
         <IconButton

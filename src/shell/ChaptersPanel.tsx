@@ -1,13 +1,13 @@
-// 最後更新：2026-12-29 16:47（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：章節整塊剪掉、放回來標上是從章節下手的（給剪輯紀錄用）
+// 最後更新：2026-12-29 19:30（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：另外取過名字的一段（開頭精華）列在章節最上面
 import { Fragment, useEffect, useMemo, useRef } from "react";
 import { ArchiveRestore, Bot, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ListOrdered, MessagesSquare, Paintbrush, Play, RefreshCw, Trash2, WandSparkles } from "lucide-react";
 import { coverage, type Cut, type CutRange } from "../analysis/cuts";
 import { joinedSentences, joinSpot } from "../analysis/join";
 import { basisOf, cutRangeOf, sentenceText, spanOf, type OutlinePoint, type ShownPart } from "../analysis/outline";
 import type { Transcript } from "../analysis/types";
-import { playRange, seekSrc } from "../engine/player";
+import { playRange, seek, seekSrc } from "../engine/player";
 import { useT } from "../i18n";
 import { chapterize } from "../pipeline/chapterize";
 import { runJoin } from "../pipeline/join";
@@ -26,6 +26,7 @@ import { cutRanges, restoreRange, revertJoin } from "../timeline/actions";
 import { colorOf } from "../tracks/colors";
 import { derivedOf, useDerived } from "../tracks/current";
 import { toOut, type Derived } from "../tracks/derive";
+import { namedParts } from "../tracks/parts";
 import { heardIn } from "../tracks/sections";
 import { Button, EmptyState, IconButton, Segmented, Spinner } from "../ui/index";
 import Icon from "../ui/Icon";
@@ -125,6 +126,23 @@ export default function ChaptersPanel() {
               </Button>
             </div>
           )}
+          {/* 開頭精華這類另外取過名字的段落，跟正片的章節是同一段錄音，所以自己一行 */}
+          {namedParts(d.tl).map((p) => (
+            <button
+              key={p.ids[0]}
+              type="button"
+              data-named={p.ids[0]}
+              className="flex w-full items-baseline gap-2 py-1.5 pl-[29px] pr-[34px] text-left hover:bg-fg/5 focus-visible:outline-2 focus-visible:outline-accent/60"
+              onClick={() => {
+                seek(p.startMs);
+                useTimeline.getState().setRange({ startMs: p.startMs, endMs: p.endMs });
+              }}
+            >
+              <span className="mono w-[46px] shrink-0 text-right text-[11px] text-fg/40">{formatDuration(p.startMs)}</span>
+              <span className="min-w-0 flex-1 text-[13px] font-medium leading-snug">{p.name}</span>
+              <span className="mono shrink-0 text-[11px] text-fg/35">{formatDuration(p.endMs - p.startMs)}</span>
+            </button>
+          ))}
           {parts.map((p) => (
             <Part key={p.id} part={p} mediaId={mediaId} transcript={transcript} d={d} joins={joins} open={opened.has(p.id)} onToggle={() => useChapterFold.getState().toggle(mediaId, p.id)} />
           ))}

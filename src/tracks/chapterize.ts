@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 22:12（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：交代 AI 之後：合併的那一刀接回去、復原後名字跟著回來、沒改分段時只換名字
+// 最後更新：2026-12-29 19:30（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：接回去的時候，另外取過名字的那一段不併進隔壁
 // AI 分好的大段 → 時間軸上的章節：每一段一個顏色，主軌在段落交界切開。
 // 這裡只算，不碰任何 store。
 import type { OutlinePart } from "../analysis/outline";
@@ -97,7 +97,7 @@ export function rejoinMainAt(tl: Timeline, mediaId: string, srcMs: readonly numb
   let next = tl;
   for (const ms of srcMs) {
     const clips = next.tracks[0].clips;
-    const i = clips.findIndex((c, k) => c.mediaId === mediaId && c.outMs === ms && !!clips[k + 1] && continuous(c, clips[k + 1]));
+    const i = clips.findIndex((c, k) => c.mediaId === mediaId && c.outMs === ms && !!clips[k + 1] && c.name === clips[k + 1].name && continuous(c, clips[k + 1]));
     if (i >= 0) next = mergeWithNext(next, clips[i].id);
   }
   return next;

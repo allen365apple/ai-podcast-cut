@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 05:05（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：接點上可以自己加交叉淡化、定長度
+// 最後更新：2026-12-29 19:30（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：片段可以取名字
 // 時間軸的資料：好幾條軌道，每條上面放片段。設計見 docs/timeline-v2.md。
 // 時間一律是整數毫秒：48 kHz 下 1 毫秒剛好 48 個 frame，畫面、播放、輸出三邊才不會有進位差。
 import type { CutRange, Join } from "../analysis/cuts";
@@ -13,6 +13,8 @@ export interface Clip {
   outMs: number;
   /** 放在剪完的時間軸的哪裡。 */
   startMs: number;
+  /** 自己取的名字（「開頭精華」）；沒有就照章節顯示。 */
+  name?: string;
   gainDb?: number;
   fadeInMs?: number;
   fadeOutMs?: number;

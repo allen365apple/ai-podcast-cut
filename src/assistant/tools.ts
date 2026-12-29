@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:29（台北時間）
+// 最後更新：2026-12-29 19:16（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：剪輯、軌道、聲音的功能都開給 AI 用，也能聽片段；併入精華清單
+// 修改摘要：補齊：替一段取名、單獨改一個章節、選單上的指令
 // AI 對話窗格裡，AI 能用的剪輯工具：看現在的狀態、讀逐字稿、找字、剪掉／放回幾句、改章節、下標記、跳過去聽。
 // 句子一律用編號（從 0 開始，跟「分析章節」給 AI 看的編號同一套）；時間一律是成品時間（時間軸上看到的）。
 // 每個會改東西的工具都是一筆復原。兩條路共用：Claude 走內建的工具橋接，ChatGPT／Gemini 由對話那邊直接呼叫。
@@ -27,6 +27,7 @@ import { EDIT_TOOLS } from "./editTools";
 import { HEAR_TOOL } from "./hear";
 import { editsSince, lengthLine, locked, mergeSince, need, NUM, obj, open, pastNow, sentence, sentenceAt, spanText, text, ToolError, type ToolOut, type ToolSpec, type Wait } from "./kit";
 import type { CutItem } from "./record";
+import { MORE_TOOLS, partLines } from "./moreTools";
 import { SOUND_TOOLS } from "./soundTools";
 
 export { editsSince, pastNow, sentenceAt, ToolError, type ToolOut };
@@ -134,8 +135,11 @@ const TEXT_TOOLS: ToolSpec[] = [
           `逐字稿 ${t.sentences.length} 句（編號 0–${t.sentences.length - 1}）。`,
           screenLine(mediaId),
           chapterLines(mediaId, t, d),
+          partLines(d.tl),
           markers.length ? `標記：${markers.join("、")}` : "標記：沒有。",
-        ].join("\n"),
+        ]
+          .filter(Boolean)
+          .join("\n"),
       };
     },
   },
@@ -280,17 +284,17 @@ const TEXT_TOOLS: ToolSpec[] = [
   },
   {
     name: "copy_to_front",
-    description: "把幾段句子複製到成品最前面當精華（一筆復原）；正片裡的原位不動，後面整個往後推，前面已經有精華就接在它後面。ranges 同 cut_sentences，照給的順序排。使用者明確要你放才用；只是要你推薦就用 suggest_highlights。",
+    description: "把幾段句子複製到成品最前面當精華（一筆復原）；正片裡的原位不動，後面整個往後推，前面已經有精華就接在它後面。ranges 同 cut_sentences，照給的順序排；複製出來的那一段會叫「開頭精華」，要別的名字就給 name。使用者明確要你放才用；只是要你推薦就用 suggest_highlights。",
     inputSchema: {
       type: "object",
-      properties: { ranges: { type: "array", minItems: 1, items: { type: "object", properties: { from: NUM, to: NUM }, required: ["from", "to"], additionalProperties: false } } },
+      properties: { ranges: { type: "array", minItems: 1, items: { type: "object", properties: { from: NUM, to: NUM }, required: ["from", "to"], additionalProperties: false } }, name: { type: "string" } },
       required: ["ranges"],
       additionalProperties: false,
     },
     run: (mediaId, args) => {
       const { t, d } = need(mediaId);
       const list = ranges(t, args);
-      if (!copyToFront(mediaId, list.map((r) => clipRangeOf(t, r.from, r.to)))) throw new ToolError(locked(mediaId) ?? "沒有變化：這幾句已經不在成品裡，要先放回來。");
+      if (!copyToFront(mediaId, list.map((r) => clipRangeOf(t, r.from, r.to)), text(args.name, 60))) throw new ToolError(locked(mediaId) ?? "沒有變化：這幾句已經不在成品裡，要先放回來。");
       const now = derivedOf(mediaId);
       const len = formatDuration(now.outMs - d.outMs);
       return { edit: true, label: tr("把第 {s} 句複製到最前面（{len}）", { s: spanText(list), len }), text: `把第 ${spanText(list)} 句複製到最前面了，共 ${len}，正片裡的原位沒動。${lengthLine(now)}` };
@@ -462,7 +466,7 @@ function setChapters(mediaId: string, args: Record<string, unknown>): ToolOut {
 }
 
 /** AI 能用的每一個工具。 */
-export const TOOLS: ToolSpec[] = [...TEXT_TOOLS.slice(0, -1), ...EDIT_TOOLS, ...SOUND_TOOLS, HEAR_TOOL, ...TEXT_TOOLS.slice(-1), REDO];
+export const TOOLS: ToolSpec[] = [...TEXT_TOOLS.slice(0, -1), ...EDIT_TOOLS, ...SOUND_TOOLS, ...MORE_TOOLS, HEAR_TOOL, ...TEXT_TOOLS.slice(-1), REDO];
 /** Claude 那條路一開始就登記好、之後不換；它收不了聲音，所以不放「聽」。 */
 export const BRIDGE_TOOLS = TOOLS.filter((x) => x !== HEAR_TOOL);
 /** 這個錄音、這一家 AI 現在用得到的。 */
