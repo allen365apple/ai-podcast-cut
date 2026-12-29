@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 18:01（台北時間）
+// 最後更新：2026-12-29 18:05（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：補：勾選清單
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -191,6 +191,14 @@ describe("AI 對話", () => {
     chat().send(M, "然後呢");
     expect(sent()[1]).toMatch(/勾了：第 1–2 句「開場」、第 7–7 句「重複」；沒勾：第 5–5 句「離題」。勾的已經剪掉了/);
     expect(sent()[1]).not.toContain("還沒剪的");
+    answer("好");
+    // 剪完又自己 ⌘Z：不能跟它說已經剪掉了
+    useEdits.getState().undo();
+    chat().cutPicked(M, id);
+    useEdits.getState().undo();
+    chat().send(M, "再來");
+    expect(sent()[1]).not.toContain("已經剪掉了");
+    expect(sent()[1]).toContain("還沒剪的");
   });
 
   it("使用者自己又改了東西之後，不能整則復原（會動到他做的）", () => {

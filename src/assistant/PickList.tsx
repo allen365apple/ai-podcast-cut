@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 18:02（台北時間）
+// 最後更新：2026-12-29 18:05（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：新增：對話裡的勾選清單，勾要剪的段落、一次剪掉
 // AI 建議可以剪的段落。勾好按「剪掉」就直接剪（一筆復原），不用再等 AI 回一輪；它下一句會知道勾了哪些。
@@ -40,7 +40,10 @@ export default function PickList({ part, mediaId, msgId }: { part: Extract<Part,
               {r.state === "cut" ? (
                 <Icon icon={Scissors} size={13} className="mt-[3px] shrink-0" />
               ) : (
-                <input type="checkbox" className="mt-[3px] shrink-0" checked={r.state === "open" && part.picked.includes(i)} disabled={r.state !== "open"} onChange={(e) => set(e.target.checked ? [...part.picked, i] : part.picked.filter((x) => x !== i))} />
+                <input type="checkbox" className="mt-[3px] shrink-0" checked={r.state === "open" && part.picked.includes(i)} disabled={r.state !== "open"} onChange={(e) => {
+                    set(e.target.checked ? [...part.picked, i] : part.picked.filter((x) => x !== i));
+                    e.target.blur(); // 焦點留在勾選框上的話，空白鍵會變成取消勾選，不是播放
+                  }} />
               )}
               <span className="min-w-0 break-words leading-snug">
                 <span className={r.state === "cut" ? "line-through decoration-fg/40" : "text-fg/90"}>{r.title}</span>
@@ -68,7 +71,10 @@ export default function PickList({ part, mediaId, msgId }: { part: Extract<Part,
             ref={(el) => {
               if (el) el.indeterminate = picked.length > 0 && picked.length < open.length;
             }}
-            onChange={() => set(picked.length === open.length ? [] : open)}
+            onChange={(e) => {
+              set(picked.length === open.length ? [] : open);
+              e.target.blur();
+            }}
             data-testid="ai-pick-all"
           />
           <span className="min-w-0 flex-1 text-xs leading-snug tabular-nums text-fg/70" data-testid="ai-pick-sum" data-after={Math.round(after)}>

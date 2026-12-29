@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 18:01（台北時間）
+// 最後更新：2026-12-29 18:05（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：勾選清單：記住勾了哪些、按下去就剪、告訴 AI
 // AI 對話窗格的對話：一個錄音一串，窗格自己記（存在這台電腦的瀏覽器裡），不靠哪一家 AI 記。
@@ -121,6 +121,8 @@ interface ChatStore {
 const made = new Map<string, object[]>();
 /** 下一次送出時順便告訴 AI 的事（例如使用者把它的修改復原了）。 */
 const tell = new Map<string, string[]>();
+/** 使用者剛從哪幾則的清單剪了東西，下一次送出時告訴 AI。 */
+const cutFrom = new Map<string, Set<string>>();
 /** ChatGPT／Gemini 之前查到的資料，下一輪還看得到。 */
 const notes = new Map<string, Done[]>();
 
@@ -242,8 +244,24 @@ export const useChat = create<ChatStore>((set, get) => {
     return list.length ? `〔清單上他目前勾著、還沒剪的：${list.map((x) => `第 ${x.from}–${x.to} 句`).join("、")}〕` : "";
   };
 
+  /** 剛從清單剪了哪些。送出時才看：剪完又自己按 ⌘Z 的就不講。 */
+  const cutLines = (mediaId: string): string[] => {
+    const ids = cutFrom.get(mediaId);
+    cutFrom.delete(mediaId);
+    return thread(mediaId).messages.flatMap((m) =>
+      !ids?.has(m.id)
+        ? []
+        : m.parts.flatMap((p) => {
+            if (p.kind !== "pick") return [];
+            const rows = pickRows(p.items, useTranscript.getState().byMedia[mediaId], derivedOf(mediaId));
+            const gone = p.picked.filter((i) => rows[i]?.state === "cut");
+            return gone.length ? [`〔使用者在你列的清單上${pickLine(p.items, gone)}。勾的已經剪掉了〕`] : [];
+          }),
+    );
+  };
+
   const extra = (mediaId: string): string => {
-    const told = tell.get(mediaId) ?? [];
+    const told = [...(tell.get(mediaId) ?? []), ...cutLines(mediaId)];
     tell.delete(mediaId);
     return [...told, tickedLine(mediaId), screenLine(mediaId)].filter(Boolean).join("\n");
   };
@@ -348,6 +366,7 @@ export const useChat = create<ChatStore>((set, get) => {
       if (get().running?.mediaId === mediaId) get().stop();
       for (const m of thread(mediaId).messages) made.delete(m.id);
       tell.delete(mediaId);
+      cutFrom.delete(mediaId);
       notes.delete(mediaId);
       set((s) => {
         const { [mediaId]: _th, ...threads } = s.threads;
@@ -368,7 +387,7 @@ export const useChat = create<ChatStore>((set, get) => {
       const rows = pickRows(part.items, useTranscript.getState().byMedia[mediaId], derivedOf(mediaId));
       const list = rows.filter((r, i) => part.picked.includes(i) && r.state === "open");
       if (!list.length) return;
-      if (call({ mediaId, msgId }, "cut_sentences", { ranges: list.map(({ from, to }) => ({ from, to })) }).ok) tell.set(mediaId, [...(tell.get(mediaId) ?? []), `〔使用者在你列的清單上${pickLine(part.items, part.picked)}。勾的已經剪掉了〕`]);
+      if (call({ mediaId, msgId }, "cut_sentences", { ranges: list.map(({ from, to }) => ({ from, to })) }).ok) cutFrom.set(mediaId, (cutFrom.get(mediaId) ?? new Set()).add(msgId));
       save(get().threads);
     },
     undo: (mediaId, msgId) => {
