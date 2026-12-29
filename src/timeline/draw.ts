@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:15（台北時間）
+// 最後更新：2026-12-29 21:17（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：交叉淡化的記號一律是兩條曲線，有分軌也只畫一組，從最上面到最下面
+// 修改摘要：從媒體清單拖進來的片段畫成半透明；放不上去的地方畫成紅色
 // 時間軸的畫面：時間尺、字幕、每條軌的片段與波形、接點、選取。只負責畫，不碰 store。
 import type { CutRange } from "../analysis/cuts";
 import { effectLabel, type AudioEffect } from "../analysis/effects";
@@ -96,7 +96,10 @@ export interface Scene {
   /** 正在播的範圍。 */
   preview: CutRange | null;
   /** 跟著滑鼠走的片段。 */
-  ghosts: readonly { row: number; startMs: number; lenMs: number }[];
+  /** no：這裡放不上去。 */
+  ghosts: readonly { row: number; startMs: number; lenMs: number; no?: boolean }[];
+  /** 還沒放開、正要放進來的那一段：畫成半透明。 */
+  faint: string | null;
   /** 滑鼠停在哪條軌下面的分隔線，或正在拉它。 */
   divider: number | null;
   /** 磁吸貼到的位置。 */
@@ -147,9 +150,10 @@ export function drawTimeline(g: CanvasRenderingContext2D, s: Scene): void {
     const row = s.rows[m.row];
     if (!row) continue;
     box(g, x(m.startMs), s.top + row.top - s.viewTop + 2, m.lenMs * pxPerMs, row.h - 4);
-    g.fillStyle = ink("--c-accent", 0.2);
+    const tone = m.no ? "--c-danger" : "--c-accent";
+    g.fillStyle = ink(tone, 0.2);
     g.fill();
-    g.strokeStyle = ink("--c-accent", 0.9);
+    g.strokeStyle = ink(tone, 0.9);
     g.lineWidth = 1.5;
     g.stroke();
   }
@@ -264,6 +268,7 @@ function drawClip(g: CanvasRenderingContext2D, s: Scene, t: Track, c: Clip, top:
   const on = s.picked.has(c.id);
   g.save();
   if (t.muted || c.muted) g.globalAlpha = 0.35;
+  else if (s.faint === c.id) g.globalAlpha = 0.7;
   box(g, l, y, r - l, h);
   g.fillStyle = ink(bed ? "--c-clip-bed" : "--c-clip");
   g.fill();

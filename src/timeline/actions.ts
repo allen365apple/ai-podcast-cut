@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 20:51（台北時間）
+// 最後更新：2026-12-29 21:17（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：在精華的逐字稿剪字只動精華那一份；放回來只對正片
+// 修改摘要：放進音檔的算法搬到 mediaPlan，跟拖曳預覽共用；指到空的音軌就放那一軌
 // 在時間軸上做的每一件事：剪、切、修、搬、貼、音量、接點、標記。
 // 直接操作 store，滑鼠、快捷鍵、選單、逐字稿、章節共用。鎖住的軌道動不了時講一聲。
 import { baseOf, coverage, cutWordIds, wordCut, wordRestore, type Cut, type CutRange } from "../analysis/cuts";
@@ -27,6 +27,7 @@ import { erase, heardIn, moveEdge, nextColor, paint, sectionRuns, SLIVER_MS, upT
 import { copyToClipboard, toast } from "../ui";
 import { withOrigin } from "../journal/store";
 import { clearSelectedLane, laneSource, muteSelectedLane } from "../stems/actions";
+import { planAudio, planMedia, type AudioTrack, type Placed } from "./mediaPlan";
 
 const active = () => useProject.getState().activeMediaId;
 const transcriptOf = (id: string) => useTranscript.getState().byMedia[id] ?? null;
@@ -600,52 +601,29 @@ export function toggleAutoJoin(): void {
 }
 
 /** 放一段別的音檔：找得到空位的同類軌道就放那裡，不然多開一條。 */
-export function placeAudio(mediaId: string, clip: Omit<Clip, "id">, track: { name: string; duck?: boolean }): void {
+export function placeAudio(mediaId: string, clip: Omit<Clip, "id">, track: AudioTrack): void {
   const c: Clip = { ...clip, id: clipId() };
-  const free = (x: Track) => !x.locked && x.clips.every((o) => endOf(o) <= c.startMs || o.startMs >= endOf(c));
-  editTimeline(
-    mediaId,
-    "放進音檔",
-    (tl) => {
-      let next = tl;
-      let row = tl.tracks.find((x, i) => i > 0 && !x.locked && ((x.name === track.name && !!x.duck === !!track.duck && free(x)) || (!x.name && !x.clips.length)));
-      if (!row) {
-        const added = ops.addTrack(tl);
-        next = added.tl;
-        row = next.tracks.find((x) => x.id === added.id)!;
-      }
-      if (!row.name) next = ops.setTrack(next, row.id, { name: track.name, duck: !!track.duck });
-      return ops.tidy({ ...next, tracks: next.tracks.map((x) => (x.id === row.id ? { ...x, clips: [...x.clips, c].sort((a, b) => a.startMs - b.startMs) } : x)) });
-    },
-    false,
-  );
+  editTimeline(mediaId, "放進音檔", (tl) => planAudio(tl, c, track), false);
   if (active() === mediaId) sel().setClips([c.id]);
 }
 
-/** 配樂長、音效短：從媒體清單拖進來的照長度猜。 */
-const MUSIC_MS = 20_000;
-
-/**
- * 把媒體清單裡的檔案放進時間軸。主軌就插進去；指到的軌道那裡有空就放那裡，不然找一條空的。
- * 新的軌道如果是配樂，先調小聲並打開「有人說話時自動變小聲」。
- */
+/** 把媒體清單裡的檔案放進時間軸（右鍵選單）。放到哪裡、多大聲，見 planMedia。 */
 export function placeMedia(id: string, ms: number, track: string | null): void {
   const media = active();
-  const item = useProject.getState().media.find((m) => m.id === id);
-  const len = Math.round(item?.probe?.duration_ms ?? 0);
-  if (!media || !item || len < 20) return;
+  const len = useProject.getState().media.find((m) => m.id === id)?.probe?.duration_ms;
+  if (!media || !len) return;
   const tl = timelineOf(media);
-  const row = tl.tracks.findIndex((x) => x.id === track);
-  const clip = { mediaId: id, inMs: 0, outMs: len, startMs: Math.max(0, Math.round(ms)) };
-  if (row === 0) return void put([{ clip: { ...clip, id: clipId() }, row }], clip.startMs, "放進音檔");
-  const x = tl.tracks[row];
-  const end = clip.startMs + len;
-  if (x && x.clips.length && !x.locked && x.clips.every((o) => endOf(o) <= clip.startMs || o.startMs >= end)) {
-    return void put([{ clip: { ...clip, id: clipId() }, row }], clip.startMs, "放進音檔");
-  }
-  const music = len >= MUSIC_MS;
-  const fade = music ? Math.min(2000, Math.floor(len / 3)) : 0;
-  placeAudio(media, { ...clip, gainDb: music ? -18 : -6, ...(fade ? { fadeInMs: fade, fadeOutMs: fade } : {}) }, { name: t(music ? "配樂" : "音效"), duck: music });
+  const placed = planMedia(tl, { id, ms: len }, ms, track);
+  if (placed) commitMedia(tl, placed);
+  else if (tl.tracks[0].locked && tl.tracks[0].id === track) sayLocked();
+}
+
+/** 把算好的結果存起來（一筆復原）並選起來。base 是算的時候的時間軸，之後又改過就不算。 */
+export function commitMedia(base: Timeline, placed: Placed): boolean {
+  const media = active();
+  const done = !!media && editTimeline(media, "放進音檔", (tl) => (tl === base ? placed.tl : tl), false);
+  if (done) sel().setClips([placed.clip]);
+  return done;
 }
 
 /** 切開而已的兩段接回去。 */

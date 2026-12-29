@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 20:59（台北時間）
+// 最後更新：2026-12-29 21:17（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：精華（複製出來的一份）不算正片：正片剪掉的，精華還留著也算剪掉；放回來會回到正片
+// 修改摘要：加音軌時可以指定編號（拖媒體進來的預覽一路用同一條新軌）
 // 時間軸能做的事，一律是「舊的進、新的出」：不碰 store、不改原本的物件，沒有變化就回同一個物件。
 // 鎖住的軌道在這一層就動不了，介面只負責講原因。
 import type { CutRange } from "../analysis/cuts";
@@ -809,8 +809,7 @@ export function setAutoJoin(tl: Timeline, on: boolean): Timeline {
 }
 
 /** 加一條音軌；不說位置就加在最下面。回傳新軌的 id。 */
-export function addTrack(tl: Timeline, near?: { id: string; where: "above" | "below" }): { tl: Timeline; id: string } {
-  const id = trackId();
+export function addTrack(tl: Timeline, near?: { id: string; where: "above" | "below" }, id: string = trackId()): { tl: Timeline; id: string } {
   const i = near ? tl.tracks.findIndex((t) => t.id === near.id) + (near.where === "below" ? 1 : 0) : tl.tracks.length;
   const at = Math.max(1, i < 0 ? tl.tracks.length : i);
   return { tl: { ...tl, tracks: [...tl.tracks.slice(0, at), { id, kind: "audio", clips: [] }, ...tl.tracks.slice(at)] }, id };

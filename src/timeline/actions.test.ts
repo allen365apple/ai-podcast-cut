@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 20:52（台北時間）
+// 最後更新：2026-12-29 21:17（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：測試：在精華的逐字稿選字、剪字只動精華
+// 修改摘要：測試：音檔放到指著的那條空軌，不會跑去別條
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const info = vi.fn();
@@ -479,6 +479,19 @@ describe("放進音檔", () => {
   it("放在主軌：插進去，後面往後推", () => {
     T.placeMedia("ding", 10_000, "main");
     expect(rows()[0]).toBe("0-10000@0 ding:0-2000@10000 10000-60000@12000");
+  });
+  it("指到的是空的軌道：就放那一條，不會跑去前面那條空的，也不會因為名字不同多開一條", () => {
+    T.addTrack();
+    const [, a, b] = timelineOf(M).tracks;
+    T.placeMedia("ding", 5000, b.id);
+    expect(rows().slice(1)).toEqual(["", "ding:0-2000@5000"]);
+    expect(timelineOf(M).tracks[2]).toMatchObject({ name: "音效" });
+    T.setTrack(a.id, { name: "音效" }, "改名");
+    T.placeMedia("bgm", 1000, a.id);
+    expect(rows().slice(1)).toEqual(["bgm:0-30000@1000", "ding:0-2000@5000"]);
+    // 自己取的名字和設定不動
+    expect(timelineOf(M).tracks[1].name).toBe("音效");
+    expect(timelineOf(M).tracks[1].duck).toBeFalsy();
   });
   it("指到的地方已經有東西：不疊上去，另外找一條", () => {
     T.placeMedia("ding", 5000, "t1");
