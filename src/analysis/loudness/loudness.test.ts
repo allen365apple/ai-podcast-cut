@@ -1,7 +1,10 @@
+// 最後更新：2026-12-26 07:54（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：跟著逐段平衡的新做法改
 import { describe, expect, it } from "vitest";
-import type { KeepSegment } from "../edl/build";
+import type { Keep } from "../../tracks/derive";
 import { integratedFromBlocks, integratedLufs } from "./gating";
-import { planGains, type MeasuredUnit } from "./plan";
+import { levelCurve, planGains, type MeasuredUnit } from "./plan";
 import { splitUnits } from "./units";
 
 describe("gating", () => {
@@ -21,7 +24,7 @@ describe("gating", () => {
 });
 
 describe("units", () => {
-  const keep = (id: number, s: number, e: number): KeepSegment => ({ id, srcStartMs: s, srcEndMs: e, outStartMs: 0, outEndMs: 0, gainDb: 0 });
+  const keep = (id: number, s: number, e: number): Keep => ({ id, clipId: `c${id}`, srcStartMs: s, srcEndMs: e, outStartMs: 0, outEndMs: 0 });
   it("splits long keeps at silences without crossing keep boundaries", () => {
     const keeps = [keep(0, 0, 40_000), keep(1, 50_000, 52_000)];
     const vad = [{ startMs: 0, endMs: 14_000 }, { startMs: 14_400, endMs: 27_000 }, { startMs: 27_300, endMs: 40_000 }, { startMs: 50_000, endMs: 52_000 }];
@@ -54,50 +57,16 @@ describe("planGains", () => {
   });
 });
 
-describe("planGains：換人的地方不平滑也不限階差", () => {
-  const mk = (id: number, keepId: number, lufs: number | null, peakDb = -10): MeasuredUnit => ({ id, keepId, startMs: id * 1000, endMs: id * 1000 + 1000, lufs, peakDb });
-  // 同一個保留段內：前兩個單元是主持人 −16、後兩個是來賓 −24
-  const units = [mk(0, 0, -16), mk(1, 0, -16), mk(2, 0, -24), mk(3, 0, -24)];
-  const byId: Record<number, string> = { 0: "h", 1: "h", 2: "g", 3: "g" };
-  const spk = (id: number) => byId[id] ?? null;
+it("跨保留段斷開：前一段的音量不影響下一段", () => {
+  const mk = (id: number, keepId: number, lufs: number): MeasuredUnit => ({ id, keepId, startMs: id * 1000, endMs: id * 1000 + 1000, lufs, peakDb: -10 });
+  expect(planGains([mk(0, 0, -16), mk(1, 1, -24)])[1].gainDb).toBeCloseTo(8, 1);
+});
 
-  it("知道換人時，來賓第一個單元一次補到位（不受 3 dB 階差限制）", () => {
-    const g = planGains(units, undefined, spk);
-    // 目標 −16：來賓要 +8 dB，但峰值 −10 → 最多 +8（-2 - -10）
-    expect(g[2].gainDb).toBeCloseTo(8, 1);
-  });
-
-  it("不知道換人時要爬好幾格才到位（這就是要修的問題）", () => {
-    const g = planGains(units);
-    expect(g[2].gainDb).toBeLessThan(8);
-    expect(g[2].gainDb).toBeLessThanOrEqual(g[1].gainDb + 3);
-  });
-
-  it("平滑不會把前一個人的增益混進來", () => {
-    // 沒有講者時，來賓第一格會被主持人的 0 dB 拉低 25%
-    expect(planGains(units)[2].gainDb).toBeLessThan(planGains(units, undefined, spk)[2].gainDb);
-  });
-
-  it("同一個人之內仍然平滑、仍然限階差", () => {
-    const solo = [mk(0, 0, -16), mk(1, 0, -40), mk(2, 0, -16)];
-    const same = (id: number) => (id >= 0 ? "h" : null);
-    const g = planGains(solo, undefined, same);
-    expect(g[1].gainDb).toBeLessThanOrEqual(g[0].gainDb + 3);
-    expect(g[0].gainDb).toBeGreaterThan(0); // 鄰居的增益平滑進來了
-  });
-
-  it("判不出講者的單元當成延續，不製造音量跳點", () => {
-    const unknown = (id: number) => (id === 2 ? null : byId[id] ?? null);
-    expect(planGains(units, undefined, unknown)[2].gainDb).toBeLessThanOrEqual(planGains(units)[1].gainDb + 3);
-  });
-
-  it("沒給 speakerOf 時行為跟以前完全一樣", () => {
-    expect(planGains(units, undefined, undefined)).toEqual(planGains(units));
-  });
-
-  it("跨保留段仍然斷開（原本就有的行為）", () => {
-    const across = [mk(0, 0, -16), mk(1, 1, -24)];
-    const oneVoice = () => "h";
-    expect(planGains(across, undefined, oneVoice)[1].gainDb).toBeCloseTo(8, 1);
-  });
+it("補的量變成整集的音量曲線：照成品時間排，兩段之間 20 毫秒換過去，一樣大的不用換", () => {
+  const keep = (id: number, src: number, out: number, len: number): Keep => ({ id, clipId: `c${id}`, srcStartMs: src, srcEndMs: src + len, outStartMs: out, outEndMs: out + len });
+  const gain = (id: number, keepId: number, startMs: number, gainDb: number) => ({ id, keepId, startMs, endMs: startMs + 1000, gainDb });
+  // 第二段在錄音裡比較前面
+  const curve = levelCurve([gain(0, 0, 5000, 2), gain(1, 0, 8000, -1), gain(2, 1, 1000, -1), gain(3, 1, 2000, 4)], [keep(0, 5000, 0, 4000), keep(1, 1000, 4000, 2000)]);
+  expect(curve).toEqual([{ ms: 0, db: 2 }, { ms: 2990, db: 2 }, { ms: 3010, db: -1 }, { ms: 4990, db: -1 }, { ms: 5010, db: 4 }]);
+  expect(levelCurve([], [])).toEqual([]);
 });

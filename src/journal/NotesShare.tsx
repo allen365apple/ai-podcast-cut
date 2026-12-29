@@ -1,0 +1,72 @@
+// 最後更新：2026-12-29 18:17（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：拿掉貼金鑰的欄位：改由團隊的收件口存
+import { useEffect } from "react";
+import { Check, Loader2, RotateCw } from "lucide-react";
+import { api } from "../api";
+import { useT } from "../i18n";
+import { Button, Icon } from "../ui/index";
+import { summaryLines, type CutNotes } from "./report";
+import { OUTCOME_TEXT, useShare } from "./share";
+
+/** 要不要傳（或存）這一集的剪輯經驗。 */
+export function NotesOption({ on, setOn, disabled }: { on: boolean; setOn: (v: boolean) => void; disabled: boolean }) {
+  const t = useT();
+  const { on: canSend, load } = useShare();
+  useEffect(() => void load(), [load]);
+  return (
+    <label
+      className="flex items-center gap-2"
+      title={
+        canSend
+          ? t("輸出完，把這一集每一刀剪了什麼、怎麼剪的傳到團隊的私人 GitHub，成品旁邊也留一份\n會附上你電腦的使用者名稱和電腦名稱，讓人知道是誰剪的\n裡面有被剪掉的話，不要公開")
+          : t("把這一集每一刀剪了什麼、怎麼剪的整理成一個檔案，放在成品旁邊\n裡面有被剪掉的話，不要公開")
+      }
+    >
+      <input type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} disabled={disabled} data-testid="keep-notes" />
+      {canSend ? t("傳送本集剪輯經驗供 AI 學習") : t("存下這一集的剪輯經驗，供 AI 學習")}
+    </label>
+  );
+}
+
+/** 輸出完：這一集的幾行摘要、傳得怎麼樣。沒傳成不影響成品，可以在這裡再傳。 */
+export function NotesResult({ notes, path, text }: { notes: CutNotes; path: string; text: string }) {
+  const t = useT();
+  const { on, sending, sent, send } = useShare();
+  return (
+    <div className="space-y-0.5 rounded-md bg-inset px-3 py-2 text-xs leading-5 text-fg/75" data-testid="cut-notes">
+      {summaryLines(notes).map((l) => (
+        <div key={l.key}>{t(l.key, l.vars)}</div>
+      ))}
+      <button type="button" className="block max-w-full truncate text-left text-fg/50 underline-offset-2 hover:text-fg/80 hover:underline" title={path} onClick={() => void api.openPath(path)}>
+        {path.split(/[\\/]/).pop()}
+      </button>
+      {on && (sending || sent) && (
+        <div className="flex items-center gap-1.5 pt-1" role="status" data-testid="notes-sent">
+          {sending ? (
+            <>
+              <Icon icon={Loader2} size={13} className="animate-spin" />
+              {t("傳送中…")}
+            </>
+          ) : sent === "ok" ? (
+            <>
+              <Icon icon={Check} size={13} />
+              {t("已經傳到 GitHub")}
+            </>
+          ) : (
+            sent && (
+              <>
+                <span className="text-danger">{t("沒有傳成：{why}", { why: t(OUTCOME_TEXT[sent]) })}</span>
+                {sent !== "public" && sent !== "off" && (
+                  <Button variant="ghost" icon={RotateCw} onClick={() => void send(text)} data-testid="notes-again">
+                    {t("再傳一次")}
+                  </Button>
+                )}
+              </>
+            )
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

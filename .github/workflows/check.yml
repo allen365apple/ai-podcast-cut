@@ -1,0 +1,69 @@
+# 最後更新：2026-12-29 20:30（台北時間）
+# 誰幫忙的：Claude Code（Claude Opus 5.6）
+# 修改摘要：新增：每個 PR 自動測試，過了才能合併
+name: check
+
+# 每個 PR 都跑，過了才能合併（main 的規則要求 web、mac、windows 三個都過）。
+# 用 pull_request 不用 pull_request_target：外人送來的程式在這裡跑，不能讓它拿到這個專案的金鑰或寫入權限。
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --legacy-peer-deps
+      - run: npm run check
+      - run: npx vite build
+
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      # 測試不需要真的介面，放一個空的讓主程式編得過
+      - run: mkdir -p dist && echo '<!doctype html>' > dist/index.html
+      - run: brew install ffmpeg
+      - working-directory: src-tauri
+        run: cargo test --lib
+
+  # 夥伴也有人用 Windows：至少要編得過
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - shell: bash
+        run: mkdir -p dist && echo '<!doctype html>' > dist/index.html
+      - working-directory: src-tauri
+        run: cargo check --lib

@@ -1,3 +1,6 @@
+// 最後更新：2026-12-26 01:22（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：AI 的錯誤不再加「AI 助手錯誤」開頭
 use serde::Serialize;
 
 /// 統一錯誤型別。對前端序列化成 `{ kind, code, message, status? }`。
@@ -88,7 +91,7 @@ impl AppError {
             AppError::Ttls { status, detail } => format!("ttls 伺服器回 HTTP {status}：{detail}"),
             AppError::Auth => "ttls API 金鑰缺少或錯誤，請到設定重新輸入".to_string(),
             AppError::Storage(s) => format!("儲存錯誤：{s}"),
-            AppError::Agent(s) => format!("AI 助手錯誤：{s}"),
+            AppError::Agent(s) => s.clone(),
             AppError::Canceled => "已取消".to_string(),
             AppError::Timeout(ms) => format!("逾時（{ms} ms）"),
             AppError::Invalid(s) => s.clone(),

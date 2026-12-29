@@ -1,7 +1,11 @@
+// 最後更新：2026-12-25 22:59（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：標題旁可放說明圖示；打開時不會先選到它；拿掉模糊背景
 import type { ReactNode } from "react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { HintSlot } from "./Hint";
 import Icon from "./Icon";
 import { useT } from "../i18n";
 
@@ -56,6 +60,7 @@ export default function Modal({
   children,
 }: ModalProps) {
   const t = useT();
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
   const shellRef = useRef<HTMLDivElement>(null);
   const idRef = useRef<symbol | null>(null);
   if (idRef.current === null) idRef.current = Symbol("modal");
@@ -114,7 +119,7 @@ export default function Modal({
       const shell = shellRef.current;
       if (!shell || shell.contains(document.activeElement)) return;
       const focusable = shell.querySelector<HTMLElement>(
-        'input:not([disabled]),textarea:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])'
+        'input:not([disabled]),textarea:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"]):not([data-hint])'
       );
       (focusable ?? shell).focus();
     });
@@ -128,7 +133,7 @@ export default function Modal({
 
   return (
     <div
-      className={`fixed inset-0 ${zClass} grid place-items-center bg-black/40 backdrop-blur-sm modal-backdrop-in`}
+      className={`fixed inset-0 ${zClass} grid place-items-center bg-black/50 modal-backdrop-in`}
       onClick={dismissOnBackdrop ? onClose : undefined}
     >
       <div
@@ -147,6 +152,7 @@ export default function Modal({
           >
             {icon && <Icon icon={icon} size={16} className={danger ? "text-danger" : "text-fg/50"} />}
             <div className="text-sm font-medium truncate">{title}</div>
+            <span ref={setSlot} className="contents" />
             <button
               type="button"
               onClick={onClose}
@@ -157,7 +163,9 @@ export default function Modal({
             </button>
           </div>
         )}
-        <div className={`min-h-0 flex-1 ${bodyClassName}`}>{children}</div>
+        <HintSlot.Provider value={slot}>
+          <div className={`min-h-0 flex-1 ${bodyClassName}`}>{children}</div>
+        </HintSlot.Provider>
         {footer && (
           <div className="px-5 py-3 border-t border-fg/10 bg-app/40 flex items-center justify-end gap-2 shrink-0">
             {footer}

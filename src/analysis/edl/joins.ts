@@ -1,3 +1,6 @@
+// 最後更新：2026-12-26 02:27（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：剪掉一大塊時接點自動交叉淡化 0.2 秒，總長不變
 // 輸出時間軸的唯一定義。
 //
 // 為什麼需要這個檔：接點的 crossfade 是「重疊」，不是「插入」——前一段的尾巴被扣住，
@@ -48,6 +51,17 @@ export function effectiveXfFrames(specMs: number, prevLenFrames: number, nextLen
 /** 同上，回傳毫秒（UI / EDL 用）。 */
 export function effectiveXfMs(specMs: number, prevLenMs: number, nextLenMs: number): number {
   return framesToMs(effectiveXfFrames(specMs, msToFrames(prevLenMs), msToFrames(nextLenMs)));
+}
+
+/**
+ * 交叉淡化兩邊各能往剪掉的那一段借多少（frame）。
+ *
+ * · 不超過剪掉長度的一半：兩邊借的不能重疊，輸出端的單趟串流只吃遞增、不重疊的段。
+ * · 不超過相鄰兩段的三分之一：借完之後交叉長度是 2h、段長是 L + h，2h ≤ (L + h) / 2
+ *   才不會被 effectiveXfFrames 再夾短 —— 夾短的話成品會多出一截，後面全部往後漂。
+ */
+export function handleFrames(halfMs: number, removedMs: number, prevLenMs: number, nextLenMs: number): number {
+  return Math.max(0, Math.min(msToFrames(halfMs), Math.floor(msToFrames(removedMs) / 2), Math.floor(msToFrames(prevLenMs) / 3), Math.floor(msToFrames(nextLenMs) / 3)));
 }
 
 function segFrames(segs: SegSpan[]): number[] {

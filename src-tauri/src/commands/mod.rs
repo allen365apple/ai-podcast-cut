@@ -1,3 +1,6 @@
+// 最後更新：2026-12-29 20:28（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：併入發給夥伴的安裝與更新
 //! Tauri command 薄層：`AppState` + 設定 / ffmpeg / 媒體 / 專案 / 開啟路徑。
 use std::path::PathBuf;
 use std::collections::HashMap;
@@ -5,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use parking_lot::{Mutex, RwLock};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 
 use crate::error::{AppError, AppResult};
@@ -328,10 +331,33 @@ pub async fn media_combine(
 
 
 
+// ---------------- 時間軸的聲音 ----------------
+
+/// 播放前先準備好：不是 48 kHz WAV 的要先解碼，長的檔案會花幾秒。
+#[tauri::command]
+pub async fn pcm_prepare(app: AppHandle, state: State<'_, AppState>, path: String) -> AppResult<()> {
+    crate::pcm::ready(&app, state.ffmpeg_bins(), &path).await.map(|_| ())
+}
+
+/// 讀一段聲音：48 kHz、左右交錯的 f32（little endian）。檔案以外是 0。
+#[tauri::command]
+pub async fn pcm_read(app: AppHandle, state: State<'_, AppState>, path: String, start: i64, frames: u32) -> AppResult<tauri::ipc::Response> {
+    let file = crate::pcm::ready(&app, state.ffmpeg_bins(), &path).await?;
+    let n = frames.min(crate::pcm::SR * 20) as usize;
+    let bytes = tokio::task::spawn_blocking(move || -> AppResult<Vec<u8>> {
+        let mut out = vec![0f32; n * 2];
+        crate::pcm::Reader::open(&file)?.ok_or_else(|| AppError::Invalid("讀不到聲音".into()))?.read(start, &mut out)?;
+        Ok(out.iter().flat_map(|v| v.to_le_bytes()).collect())
+    })
+    .await
+    .map_err(|e| AppError::Io(e.to_string()))??;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 // ---------------- 輸出 ----------------
 
 #[tauri::command]
-pub async fn render_start(app: AppHandle, state: State<'_, AppState>, job_id: String, src: String, plan: crate::render::RenderPlan) -> AppResult<()> {
+pub async fn render_start(app: AppHandle, state: State<'_, AppState>, job_id: String, plan: crate::render::RenderPlan) -> AppResult<()> {
     let bins = state.ffmpeg_bins().await?;
     let work_dir = store::app_cache_dir(&app)?.join("render");
     tokio::fs::create_dir_all(&work_dir).await?;
@@ -339,11 +365,51 @@ pub async fn render_start(app: AppHandle, state: State<'_, AppState>, job_id: St
     let flags = state.cancel_flags.clone();
     let app2 = app.clone();
     tauri::async_runtime::spawn(async move {
-        let done = crate::render::run(app2.clone(), bins, src, plan, work_dir, job_id.clone(), flag).await;
+        let done = crate::render::run(app2.clone(), bins, plan, work_dir, job_id.clone(), flag).await;
         flags.lock().remove(&job_id);
         let _ = app2.emit("render-done", done);
     });
     Ok(())
+}
+
+/// 這份錄音安靜時的頻譜，播放時降噪要用；輸出用的是同一份。
+#[tauri::command]
+pub async fn sound_noise(app: AppHandle, state: State<'_, AppState>, path: String, channels: u32) -> AppResult<Vec<f32>> {
+    let file = crate::pcm::ready(&app, state.ffmpeg_bins(), &path).await?;
+    tokio::task::spawn_blocking(move || crate::sound::noise_of(&file, channels.clamp(1, 2) as usize)).await.map_err(|e| AppError::Io(e.to_string()))?
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SoundJob {
+    clips: Vec<crate::timeline::MixClip>,
+    channels: u32,
+    #[serde(default)]
+    sound: crate::sound::SoundPlan,
+}
+
+/// 準備好來源檔，在背景算。
+async fn with_show<T: Send + 'static>(app: &AppHandle, state: &State<'_, AppState>, job: SoundJob, f: impl FnOnce(&crate::sound::Show) -> AppResult<T> + Send + 'static) -> AppResult<T> {
+    let bins = state.ffmpeg_bins().await?;
+    let files = crate::render::prepare(app, &bins, &job.clips).await?;
+    tokio::task::spawn_blocking(move || {
+        let ch = job.channels.clamp(1, 2) as usize;
+        let noise = crate::render::noise_for(&job.clips, &files, ch)?;
+        f(&crate::sound::Show { clips: &job.clips, files: &files, ch, total: crate::timeline::total_frames(&job.clips), sound: &job.sound, noise, voice: None })
+    })
+    .await
+    .map_err(|e| AppError::Io(e.to_string()))?
+}
+
+/// 這組設定要開多大聲才到目標（給了 gain_db 就只回會是多大聲）。
+#[tauri::command]
+pub async fn sound_measure(app: AppHandle, state: State<'_, AppState>, job: SoundJob, target_lufs: f64, true_peak_dbtp: f64, gain_db: Option<f64>) -> AppResult<crate::sound::Fit> {
+    with_show(&app, &state, job, move |s| crate::sound::measure(s, target_lufs, true_peak_dbtp, gain_db)).await
+}
+
+/// 自動調整前先聽一遍：底噪、說話多大聲、忽大忽小的程度。
+#[tauri::command]
+pub async fn sound_listen(app: AppHandle, state: State<'_, AppState>, job: SoundJob) -> AppResult<Option<crate::sound::Heard>> {
+    with_show(&app, &state, job, crate::sound::listen).await
 }
 
 /// 範圍濾波的 A/B 試聽：對來源檔直接切一段，dry / wet 各一份 mp3 放在媒體快取的 fx/ 下。
@@ -409,6 +475,43 @@ pub async fn merge_files(state: State<'_, AppState>, spec: crate::merge::MergeSp
     crate::merge::merge_files(&bins, &spec).await
 }
 
+#[derive(Serialize, Clone)]
+struct StemsProgress {
+    job_id: String,
+    pct: f64,
+}
+
+/// 進度一秒最多講十次：一塊 16384 格，整份錄音有上萬塊。
+fn stems_progress(app: AppHandle, job_id: String) -> impl FnMut(f64) {
+    let mut last = std::time::Instant::now() - std::time::Duration::from_secs(1);
+    move |pct| {
+        if pct >= 100.0 || last.elapsed().as_millis() >= 100 {
+            last = std::time::Instant::now();
+            let _ = app.emit("stems-progress", StemsProgress { job_id: job_id.clone(), pct });
+        }
+    }
+}
+
+/// 分軌錄音：每個聲道最大聲到哪（都沒聲音的就是空聲道）。被取消回 null。
+#[tauri::command]
+pub async fn stems_scan(app: AppHandle, state: State<'_, AppState>, job_id: String, paths: Vec<String>) -> AppResult<Option<crate::stems::Scan>> {
+    let flag = state.cancel_flag(&job_id);
+    let id = job_id.clone();
+    let r = tokio::task::spawn_blocking(move || crate::stems::scan(&paths, &flag, stems_progress(app, id))).await.map_err(|e| AppError::Io(e.to_string()));
+    state.clear_flag(&job_id);
+    r?
+}
+
+/// 分軌錄音：把要的聲道拆成各自的 WAV。被取消回 null。
+#[tauri::command]
+pub async fn stems_extract(app: AppHandle, state: State<'_, AppState>, job_id: String, paths: Vec<String>, picks: Vec<crate::stems::Pick>) -> AppResult<Option<Vec<String>>> {
+    let flag = state.cancel_flag(&job_id);
+    let id = job_id.clone();
+    let r = tokio::task::spawn_blocking(move || crate::stems::extract(&paths, &picks, &flag, stems_progress(app, id))).await.map_err(|e| AppError::Io(e.to_string()));
+    state.clear_flag(&job_id);
+    r?
+}
+
 /// 時間對齊：把 dub 依分段速率扭到 guide 的時間軸，輸出 wav。
 #[tauri::command]
 pub async fn align_render(state: State<'_, AppState>, spec: crate::align::AlignSpec) -> AppResult<crate::align::AlignDone> {
@@ -471,8 +574,32 @@ pub fn render_cancel(state: State<'_, AppState>, job_id: String) {
 // ---------------- 專案 ----------------
 
 #[tauri::command]
-pub async fn project_save(path: String, doc: serde_json::Value) -> AppResult<()> {
+pub async fn project_save(app: AppHandle, path: String, doc: serde_json::Value) -> AppResult<()> {
+    // 蓋掉之前先留舊的（十分鐘一份）。留不成只記下來，不能擋住存檔
+    if let (Some(key), Ok(root)) = (crate::versions::key_of(&doc), store::app_config_dir(&app)) {
+        let p = std::path::PathBuf::from(&path);
+        match tokio::task::spawn_blocking(move || crate::versions::keep(&root, &key, &p, Some(chrono::Utc::now().timestamp_millis() as u64))).await {
+            Ok(Ok(_)) => {}
+            Ok(Err(e)) => eprintln!("[versions] {e}"),
+            Err(e) => eprintln!("[versions] {e}"),
+        }
+    }
     project::save(&path, &doc).await
+}
+
+/// 這一集留著的舊版本，新的在前。key = 第一個媒體的 id。
+#[tauri::command]
+pub async fn project_versions(app: AppHandle, key: String) -> AppResult<Vec<crate::versions::Version>> {
+    crate::versions::list(&store::app_config_dir(&app)?, &key)
+}
+
+/// 把 path 這份專案換成舊版本；換之前現在的樣子也會留一份。
+#[tauri::command]
+pub async fn project_version_restore(app: AppHandle, path: String, key: String, name: String) -> AppResult<()> {
+    let root = store::app_config_dir(&app)?;
+    tokio::task::spawn_blocking(move || crate::versions::restore(&root, &key, &name, std::path::Path::new(&path)))
+        .await
+        .map_err(|e| AppError::Storage(e.to_string()))?
 }
 
 /// 寫一份純文字檔（節目筆記的 .md）。
@@ -489,39 +616,29 @@ pub async fn write_text_file(path: String, content: String) -> AppResult<()> {
     Ok(())
 }
 
-/// 本機辨識的可用狀態（設定畫面用）。
+/// 別的剪輯軟體匯出的時間軸檔（.xml / .drt）讀成文字，由前端解析。
 #[tauri::command]
-pub async fn local_asr_detect() -> crate::local_asr::LocalAsrStatus {
-    crate::local_asr::detect().await
+pub async fn timeline_file_read(path: String) -> AppResult<Vec<crate::interchange::Doc>> {
+    tokio::task::spawn_blocking(move || crate::interchange::read(&path)).await.map_err(|e| AppError::Io(e.to_string()))?
 }
 
-/// 一鍵安裝 faster-whisper（`python -m pip install`）；輸出逐行走 `local-asr-install` 事件。
+/// 語音辨識的程式裝好了沒（沒有的話第一次辨識會自己裝）。
 #[tauri::command]
-pub async fn local_asr_install(
-    app: tauri::AppHandle,
-    job_id: String,
-    package: bool,
-    model: Option<String>,
-) -> Result<bool, crate::error::AppError> {
-    crate::local_asr::install(app, job_id, package, model).await
+pub async fn local_asr_ready(app: AppHandle) -> bool {
+    crate::local_asr::ready(&app).await
 }
 
-/// 安裝時實際會執行的參數 —— 畫面上要先給人看過再按。
+/// 電腦裡有哪些語音模型、會用哪一個、可以下載哪些。
 #[tauri::command]
-pub fn local_asr_install_command() -> Vec<String> {
-    crate::local_asr::install_args()
+pub async fn local_asr_models(state: State<'_, AppState>, app: AppHandle) -> AppResult<crate::asr_models::ModelList> {
+    let s = state.settings.read().clone();
+    crate::local_asr::list_models(&app, &s).await
 }
 
-/// 可以選的模型與大小估計（給設定畫面畫下拉用）。
+/// 使用者選的資料夾能不能用；回真正放模型的那一層。
 #[tauri::command]
-pub fn local_asr_models() -> Vec<crate::local_asr::ModelSpec> {
-    crate::local_asr::MODELS.to_vec()
-}
-
-/// 這台機器的顯示卡與顯存，讓安裝面板可以說「這個模型你跑不跑得動」。
-#[tauri::command]
-pub fn local_asr_hardware() -> crate::local_asr::AsrHardware {
-    crate::local_asr::detect_hardware()
+pub async fn local_asr_check_folder(path: String) -> AppResult<String> {
+    crate::asr_models::find_in(std::path::Path::new(&path)).map(|p| p.to_string_lossy().into_owned())
 }
 
 /// 本機分離（demucs）：python 與套件就緒了嗎。
@@ -553,16 +670,24 @@ pub async fn local_separate_run(
     crate::local_separate::separate(app, job_id, path, stems, out_dir).await
 }
 
-/// 用本機 faster-whisper 轉寫。
+/// 用本機 faster-whisper 轉寫。缺程式或模型會先裝好；進度走 `local-asr`，`media_cancel` 會真的停。
 #[tauri::command]
-pub async fn local_asr_transcribe(
-    app: tauri::AppHandle,
-    job_id: String,
-    audio_path: String,
-    model: String,
-    language: String,
-) -> AppResult<serde_json::Value> {
-    crate::local_asr::transcribe(app, job_id, audio_path, model, language).await
+pub async fn local_asr_transcribe(state: State<'_, AppState>, app: AppHandle, job_id: String, audio_path: String) -> AppResult<serde_json::Value> {
+    let cancel = state.cancel_flag(&job_id);
+    let job = crate::local_asr::Job { app, id: job_id.clone(), settings: state.settings.read().clone(), cancel: &cancel };
+    let r = crate::local_asr::transcribe(job, audio_path).await;
+    state.clear_flag(&job_id);
+    r
+}
+
+/// 匯入現成的 SRT / VTT：文字照用，只把每個字對到音檔上。
+#[tauri::command]
+pub async fn local_asr_align(state: State<'_, AppState>, app: AppHandle, job_id: String, audio_path: String, subtitle_path: String) -> AppResult<serde_json::Value> {
+    let cancel = state.cancel_flag(&job_id);
+    let job = crate::local_asr::Job { app, id: job_id.clone(), settings: state.settings.read().clone(), cancel: &cancel };
+    let r = crate::local_asr::align(job, audio_path, subtitle_path).await;
+    state.clear_flag(&job_id);
+    r
 }
 
 #[tauri::command]
@@ -590,6 +715,49 @@ pub fn open_external(url: String) -> AppResult<()> {
     }
     crate::proc::open_url(u);
     Ok(())
+}
+
+/// 團隊共用的詞表與上架規則包：手上現有的那一份（不連網路）。
+#[tauri::command]
+pub async fn team_read(app: AppHandle) -> AppResult<crate::team::Files> {
+    Ok(crate::team::read(&crate::team::dir(&app)?).await)
+}
+
+/// 去抓最新的共用詞表與規則包；有變才寫檔。沒設定來源的電腦什麼都不抓。
+#[tauri::command]
+pub async fn team_sync(app: AppHandle) -> AppResult<crate::team::Synced> {
+    Ok(crate::team::sync(&crate::team::dir(&app)?).await)
+}
+
+/// 這台電腦能不能傳剪輯經驗（有沒有設定收件口）。
+#[tauri::command]
+pub async fn notes_on(app: AppHandle) -> AppResult<bool> {
+    Ok(crate::notes::on(&crate::team::dir(&app)?).await)
+}
+
+/// 把一集的剪輯經驗交給團隊的收件口。
+#[tauri::command]
+pub async fn notes_send(app: AppHandle, text: String) -> AppResult<crate::notes::Outcome> {
+    crate::notes::send(&crate::team::dir(&app)?, &text).await
+}
+
+/// 剪輯守則。sync = 先去抓最新的。
+#[tauri::command]
+pub async fn notes_guide(app: AppHandle, sync: bool) -> AppResult<Option<String>> {
+    let dir = crate::team::dir(&app)?;
+    Ok(if sync { crate::notes::sync_guide(&dir).await } else { crate::notes::guide(&dir).await })
+}
+
+/// 有沒有比手上更新的一版。自己編的版本沒有版本編號，一律回「不檢查」。
+#[tauri::command]
+pub async fn update_check() -> AppResult<crate::update::Status> {
+    Ok(crate::update::check().await)
+}
+
+/// 換上最新的一版：跑安裝程式，它會關掉這個程式再打開新的。
+#[tauri::command]
+pub fn update_apply(app: AppHandle) -> AppResult<()> {
+    crate::update::apply(&crate::store::app_config_dir(&app)?)
 }
 
 /// 一批路徑存不存在（轉檔輸出 / 錄音 take / 對齊檔撞名用）。前端在決定檔名前先問一次，

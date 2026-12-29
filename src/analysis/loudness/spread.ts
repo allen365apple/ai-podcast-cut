@@ -1,0 +1,198 @@
+// 最後更新：2026-12-29 15:46（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：新增：自動調整挑大小聲差距的規則（夠平就不指定，不夠指定 6，要壓很兇的放寬到 8）
+// 大小聲差距：每一秒看一次「最近 3 秒多大聲」，只看有人說話的地方，取最大聲減最小聲。
+// 逐段平衡是一段一段（最長 15 秒）補的，拿它自己的那幾段來量會以為都拉齊了；
+// 這把尺比較細，一段裡面的忽大忽小也看得到 —— 那一部分要靠壓縮器。
+import type { LocalAnalysis } from "../peaks";
+import type { Unit } from "./units";
+
+const pick = (sorted: readonly number[], p: number) => sorted[Math.round((sorted.length - 1) * p)];
+
+/**
+ * 最小聲和最大聲差多少（dB）。頭尾各 5% 不算：一聲咳嗽、一句氣音不該代表整集。
+ * 少於兩個回 0。
+ */
+export function spreadDb(lufs: readonly number[]): number {
+  if (lufs.length < 2) return 0;
+  const s = [...lufs].sort((a, b) => a - b);
+  return pick(s, 0.95) - pick(s, 0.05);
+}
+
+/** 尺上的一點：第 sec 秒往前 3 秒多大聲（LUFS），算在第幾個小段。 */
+export interface Point {
+  sec: number;
+  unit: number;
+  lufs: number;
+}
+
+/** 比這小聲算沒人說話。 */
+const QUIET_LUFS = -45;
+/** 比中間值小這麼多的也不算：換氣、遠遠的笑聲。 */
+const FAR_BELOW_DB = 20;
+
+/** 有人說話的每一點。units 是留下來的小段（素材時間）。 */
+export function voiced(units: readonly Unit[], a: LocalAnalysis): Point[] {
+  const all: Point[] = [];
+  units.forEach((u, unit) => {
+    // 一點看的是它前面 3 秒，算在中間那一刻所在的小段
+    for (let sec = Math.ceil((u.startMs + 1500) / 1000); sec * 1000 - 1500 < u.endMs; sec++) {
+      const lufs = a.win[Math.min(a.nWin - 1, Math.floor((sec * 1000) / a.hopMs)) * 3 + 1];
+      if (Number.isFinite(lufs) && lufs > QUIET_LUFS) all.push({ sec, unit, lufs });
+    }
+  });
+  if (!all.length) return all;
+  const mid = pick(all.map((p) => p.lufs).sort((x, y) => x - y), 0.5);
+  return all.filter((p) => p.lufs > mid - FAR_BELOW_DB);
+}
+
+/** 壓縮器的四個旋鈕。 */
+export interface Squeeze {
+  threshold: number;
+  ratio: number;
+  attackMs: number;
+  releaseMs: number;
+}
+
+const KNEE_DB = 6;
+
+/** 這個音量進壓縮器該壓幾 dB（0 或負值）。跟 src-tauri/sound-dsp/src/comp.rs 的 curve 是同一條式子。 */
+export function squeezeDb(level: number, threshold: number, ratio: number): number {
+  const slope = 1 / ratio - 1;
+  const over = level - threshold;
+  if (over <= -KNEE_DB / 2) return 0;
+  if (over < KNEE_DB / 2) return (slope * (over + KNEE_DB / 2) ** 2) / (2 * KNEE_DB);
+  return slope * over;
+}
+
+/** 波形的一格（−128..127 取絕對值）→ dBFS。 */
+const PEAK_DB = Float64Array.from({ length: 129 }, (_, v) => (v ? 20 * Math.log10(v / 127) : -120));
+/** 一格的音量（0..255 ↔ −60..0 dBFS）→ 能量。 */
+const POWER = Float64Array.from({ length: 256 }, (_, v) => 10 ** ((-60 + (v / 255) * 60) / 10));
+const PER_DB = Math.LN10 / 10;
+/**
+ * 壓縮器實際反應到的音量，比 5 毫秒一格的峰值低這麼多（dB）。
+ * 壓縮器是一個樣本一個樣本看的，說話的波形只有一瞬間在峰值上，來不及壓到峰值該壓的量。
+ * 這個數是拿真的錄音對出來的：兩段各 10 分鐘的對談、16 組固定的臨界值與壓縮比，一個樣本一個樣本壓過再量，
+ * 跟這裡估的平均差 0.0 dB、最多差 0.5 dB（不扣的話平均少估 1.4 dB）。
+ * 換成 aimSqueeze 自己挑的設定（臨界值比較低），用 app 的分析檔再對一次：差 0.1 到 0.9 dB，多半是估得比實際小一點。
+ */
+const SEEN_BELOW_PEAK_DB = 5;
+
+/** 一格一格跑過留下來的小段：每一秒壓縮器看到最大多少、原本的能量、壓過之後的能量。 */
+function scan(units: readonly Unit[], gains: readonly number[], a: LocalAnalysis, c: Squeeze | null) {
+  const secs = Math.ceil(a.nBuckets / a.pps) + 4;
+  const [top, was, now] = [new Float64Array(secs).fill(-120), new Float64Array(secs), new Float64Array(secs)];
+  const step = 1000 / a.pps;
+  const [attack, release] = c ? [Math.exp(-step / c.attackMs), Math.exp(-step / c.releaseMs)] : [0, 0];
+  let gr = 0;
+  units.forEach((u, k) => {
+    const lo = Math.max(0, Math.floor((u.startMs / 1000) * a.pps));
+    const hi = Math.min(a.nBuckets, Math.ceil((u.endMs / 1000) * a.pps));
+    for (let i = lo; i < hi; i++) {
+      const level = PEAK_DB[Math.max(Math.abs(a.mins[i]), Math.abs(a.maxs[i]))] - SEEN_BELOW_PEAK_DB + gains[k];
+      const s = Math.floor(i / a.pps);
+      if (level > top[s]) top[s] = level;
+      if (!c) continue;
+      // 跟運算核心一樣：該壓多少 → 要壓更多用啟動的速度、要放開用釋放的速度
+      const want = squeezeDb(level, c.threshold, c.ratio);
+      gr = want + (gr - want) * (want < gr ? attack : release);
+      const p = POWER[a.rmsU8[i]];
+      was[s] += p;
+      now[s] += p * Math.exp(gr * PER_DB);
+    }
+  });
+  return { top, was, now };
+}
+
+/**
+ * 壓縮器會讓尺上每一點小聲多少（dB，0 或負值）。gains 是每一小段逐段平衡補的量。
+ *
+ * 照運算核心的做法在 5 毫秒一格的峰值上跑一遍，再照每一格的能量平均回 3 秒。
+ * 是估的：降噪、齒音、EQ 沒算進去，一格裡面波形的起伏用 SEEN_BELOW_PEAK_DB 概括。
+ */
+export function squeezed(units: readonly Unit[], gains: readonly number[], a: LocalAnalysis, c: Squeeze, points: readonly Point[]): number[] {
+  const { was, now } = scan(units, gains, a, c);
+  return points.map(({ sec }) => {
+    let [b, q] = [0, 0];
+    for (let s = Math.max(0, sec - 3); s < sec; s++) [b, q] = [b + was[s], q + now[s]];
+    return b > 0 && q > 0 ? 10 * Math.log10(q / b) : 0;
+  });
+}
+
+/** 逐段平衡離想要的差距在這以內，就不必動用壓縮器。 */
+const CLOSE_DB = 0.5;
+/** 壓縮比到這裡還算自然；要更大才夠的話，先試試把臨界值往下放。 */
+const GENTLE_RATIO = 3;
+/** 臨界值一次往下放多少、最多放幾次。 */
+const LOWER_DB = 3;
+const LOWER_TIMES = 3;
+
+type Range = readonly [min: number, max: number, step: number];
+
+/** 說話的大小聲差在這以內就算平穩：不用一直調音量，又不到死板。 */
+export const COMFY_DB = 6;
+/** 壓縮比超過這個就聽得出在壓：寧可差距放寬一點。 */
+const HEAVY_RATIO = 4;
+/** 最多放寬到這裡。 */
+const LOOSEST_DB = 8;
+
+/**
+ * 自動調整挑的大小聲差距。nowDb：不指定時調完差多少；ratioFor：指定某個差距時壓縮器要用多大的比（null = 用不到壓縮器）。
+ * 已經夠平回 0（不指定）；不夠就指定 6，要壓很兇才到得了的放寬到 7、8。
+ */
+export function comfyRange(nowDb: number, ratioFor: (wantDb: number) => number | null): number {
+  if (nowDb <= COMFY_DB + CLOSE_DB) return 0;
+  for (let want = COMFY_DB; want < LOOSEST_DB; want++) {
+    const ratio = ratioFor(want);
+    if (ratio === null || ratio <= HEAVY_RATIO) return want;
+  }
+  return LOOSEST_DB;
+}
+
+/**
+ * 壓縮器要多用力，說話的大小聲才會只差 wantDb。逐段平衡自己就到了回 null。
+ *
+ * 臨界值先放在小聲那一頭（那裡幾乎不壓），找剛好夠的壓縮比；比要到很大才夠，就把臨界值往下放再找，
+ * 寧可壓得廣一點、輕一點。轉到底還不夠就用最接近的那一組。
+ */
+export function aimSqueeze(
+  units: readonly Unit[],
+  gains: readonly number[],
+  a: LocalAnalysis,
+  wantDb: number,
+  c: Pick<Squeeze, "attackMs" | "releaseMs">,
+  limits: { threshold: Range; ratio: Range },
+): Pick<Squeeze, "threshold" | "ratio"> | null {
+  const points = voiced(units, a);
+  const level = points.map((p) => p.lufs + gains[p.unit]);
+  if (points.length < 2 || spreadDb(level) <= wantDb + CLOSE_DB) return null;
+  // 壓縮器看的不是響度：整集「它看到的比響度高多少」的中間值，加到小聲那一頭的響度上
+  const { top } = scan(units, gains, a, null);
+  const above = points.map((p, i) => (top[Math.max(0, p.sec - 3)] + top[Math.max(0, p.sec - 2)] + top[Math.max(0, p.sec - 1)]) / 3 - level[i]).sort((x, y) => x - y);
+  const quiet = pick([...level].sort((x, y) => x - y), 0.05) + pick(above, 0.5);
+  const [tLo, tHi, tStep] = limits.threshold;
+  const [rLo, rHi, rStep] = limits.ratio;
+  const last = Math.round((rHi - rLo) / rStep);
+  let best: { threshold: number; ratio: number; left: number } | null = null;
+  for (let n = 0; n <= LOWER_TIMES; n++) {
+    const threshold = Math.max(tLo, Math.min(tHi, Math.round((quiet - n * LOWER_DB) / tStep) * tStep));
+    const after = (ratio: number) => {
+      const cut = squeezed(units, gains, a, { ...c, threshold, ratio }, points);
+      return spreadDb(level.map((v, i) => v + cut[i]));
+    };
+    // 壓縮比越大差距越小：對半找最小的那一格
+    let [lo, hi] = [1, last];
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (after(rLo + mid * rStep) <= wantDb + CLOSE_DB / 2) hi = mid;
+      else lo = mid + 1;
+    }
+    const ratio = rLo + lo * rStep;
+    const left = after(ratio);
+    // 比小的優先；都轉到底了就挑剩下差距最小的
+    if (!best || ratio < best.ratio || (ratio === best.ratio && left < best.left)) best = { threshold, ratio, left };
+    if (ratio <= GENTLE_RATIO) break;
+  }
+  return best && { threshold: best.threshold, ratio: best.ratio };
+}

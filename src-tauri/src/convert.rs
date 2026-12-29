@@ -1,3 +1,6 @@
+// 最後更新：2026-12-26 07:54（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：響度量測的解析搬到這裡
 //! 轉檔（含批次、從影片抽聲軌）：一個檔 → 一個檔，格式 / 取樣率 / 聲道 / 位元深度可選，
 //! 可選「正規化到目標響度」（與 render 同一套 loudnorm 兩趟線性）。
 //!
@@ -12,7 +15,6 @@ use crate::error::{AppError, AppResult};
 use crate::ffmpeg::{AudioStream, FfmpegBins};
 use crate::formats;
 use crate::proc;
-use crate::render::{parse_loudnorm_json, LoudnormStats};
 
 fn default_tp() -> f64 {
     -1.5
@@ -128,6 +130,28 @@ fn tail(stderr: &[u8]) -> String {
     let s = String::from_utf8_lossy(stderr);
     let t: Vec<&str> = s.lines().map(str::trim).filter(|l| !l.is_empty()).rev().take(3).collect();
     t.into_iter().rev().collect::<Vec<_>>().join(" / ")
+}
+
+/// loudnorm 印在 stderr 的數字。
+#[derive(Debug)]
+struct LoudnormStats {
+    input_i: f64,
+    input_tp: f64,
+    input_lra: f64,
+    input_thresh: f64,
+    target_offset: f64,
+    output_i: Option<f64>,
+}
+
+/// 從 ffmpeg stderr 撈 loudnorm 的 JSON 區塊。
+fn parse_loudnorm_json(stderr: &str) -> Option<LoudnormStats> {
+    // 以 "input_i" 為錨點往前找 '{'、往後找 '}'：Windows 的 ffmpeg stderr 是 \r\n，不能假設 "{\n"。
+    let anchor = stderr.rfind("\"input_i\"")?;
+    let start = stderr[..anchor].rfind('{')?;
+    let end = stderr[anchor..].find('}')? + anchor + 1;
+    let v: serde_json::Value = serde_json::from_str(&stderr[start..end]).ok()?;
+    let f = |k: &str| v.get(k).and_then(|x| x.as_str()).and_then(|s| s.parse::<f64>().ok());
+    Some(LoudnormStats { input_i: f("input_i")?, input_tp: f("input_tp")?, input_lra: f("input_lra")?, input_thresh: f("input_thresh")?, target_offset: f("target_offset").unwrap_or(0.0), output_i: f("output_i") })
 }
 
 async fn measure(bins: &FfmpegBins, src: &str, target: f64, tp: f64) -> AppResult<LoudnormStats> {
@@ -290,5 +314,16 @@ mod tests {
         assert!(plan(&spec("wma"), None, false).is_err());
         assert_eq!(safe_out_path(Path::new("x/a.mp3"), Path::new("x/a.mp3")), PathBuf::from("x/a_converted.mp3"));
         assert_eq!(safe_out_path(Path::new("x/a.mp3"), Path::new("x/a.flac")), PathBuf::from("x/a.flac"));
+    }
+
+    #[test]
+    fn parses_loudnorm_json() {
+        let s = "junk\n[Parsed_loudnorm_0 @ 0x1]\n{\n\t\"input_i\" : \"-23.50\",\n\t\"input_tp\" : \"-5.10\",\n\t\"input_lra\" : \"7.20\",\n\t\"input_thresh\" : \"-33.90\",\n\t\"output_i\" : \"-16.02\",\n\t\"target_offset\" : \"0.12\"\n}\n";
+        let m = parse_loudnorm_json(s).unwrap();
+        assert_eq!((m.input_i, m.output_i, m.target_offset), (-23.5, Some(-16.02), 0.12));
+        // Windows 行尾 + 後面還有其他輸出
+        let s2 = s.replace('\n', "\r\n") + "size=N/A time=00:00:10.00\r\n";
+        assert_eq!(parse_loudnorm_json(&s2).unwrap().input_lra, 7.2);
+        assert!(parse_loudnorm_json("nothing here").is_none());
     }
 }

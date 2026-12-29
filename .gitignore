@@ -1,10 +1,18 @@
+# 最後更新：2026-12-29 20:30（台北時間）
+# 誰幫忙的：Claude Code（Claude Opus 5.6）
+# 修改摘要：試用版的資料夾不進版控
 # dependencies
 node_modules/
 # build output
 dist/
 dist-ssr/
+# 瀏覽器版的介面（npm run web:build）
+dist-web/
+# 試用版的設定與草稿（npm run try）
+.try/
 # tauri / rust
 src-tauri/target/
+src-tauri/sound-dsp/target/
 src-tauri/gen/schemas/
 release/
 # env & secrets（ttls API key 只在 OS keychain；dev 用 .env.local，永不進版控）
@@ -31,3 +39,5 @@ dist-cli/
 # 內建 ffmpeg（CI 用 scripts/fetch-ffmpeg.mjs 依 manifest 抓，138 MB 不進版控）
 src-tauri/resources/ffmpeg/*
 !src-tauri/resources/ffmpeg/README.txt
+# Python 快取
+__pycache__/

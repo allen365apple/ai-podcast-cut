@@ -1,76 +1,89 @@
-import { Crop, Play, Repeat, Scissors, Share2, Square, Star, TrendingDown, TrendingUp, VolumeX, X, ZoomIn } from "lucide-react";
+// 最後更新：2026-12-29 16:50（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：拿掉「只輸出這一段」：改用入點、出點
+import { useMemo, useRef } from "react";
+import { ArchiveRestore, VolumeX, X } from "lucide-react";
 import { useT } from "../i18n";
-import { playRange, stopRange } from "../preview/playerRef";
-import { useHighlights } from "../store/highlights";
-import { openDialog } from "../store/dialogs";
-import { usePlayback } from "../store/playback";
 import { useProject } from "../store/project";
-import { useTimeline } from "../store/timeline";
-import type { UiMode } from "../store/ui";
+import { activeRange, selectedClips, useTimeline } from "../store/timeline";
 import { formatMs } from "../time";
-import { IconButton } from "../ui/index";
-import { toast } from "../ui";
-import { addEffectOnSelection, clearSelection, cutSelection, keepOnlySelection } from "./selectionActions";
+import { useDerived } from "../tracks/current";
+import { lenOf } from "../tracks/model";
+import { useEdits } from "../store/edits";
+import { clearSelectedLane, laneState, patchSelectedLane } from "../stems/actions";
+import { GAIN, lanesOf } from "../stems/model";
+import { IconButton, Slider } from "../ui/index";
+import { muteSelected, restoreSelected, selectionHasCut } from "./actions";
+import { laneLabel } from "./TrackHeaders";
+
+export const Line = () => <span className="mx-1.5 h-4 w-px shrink-0 bg-fg/10" aria-hidden />;
 
 /**
- * 浮在時間軸右下的選取動作列：範圍 / 長度、播放（可循環）、剪掉、只保留、靜音、淡入 / 淡出、縮放到選取、清除。
- * 沒有選取時不渲染。所有動作也在右鍵選單與快捷鍵（Space / Delete / Z / Esc）。
- * 簡易模式只留：範圍 · 播放 · 循環 | 剪掉 · 只留 | 清除。
+ * 接在工具列左邊那排後面，選了東西才出現。剪掉、上色、播放旁邊本來就有，這裡不重複
+ * （只播選的這段：右鍵選單或 ⌥/）。淡入淡出拉片段角落的圓點、縮放到選取按 Z，也不放在這裡。
+ * 長度放最後面：它的寬度會變，放前面會把按鈕推來推去。
+ * `compact`：位置不夠寬的時候先把字收掉（名字、起訖時間），按鈕和長度留著。
  */
-export default function SelectionBar({ variant = "pro" }: { variant?: UiMode }) {
+export default function SelectionBar({ compact = false }: { compact?: boolean }) {
   const t = useT();
-  const simple = variant === "simple";
-  const onExportRange = (startMs: number, endMs: number) => openDialog("render", { range: { startMs, endMs }, reel: null, reelBed: null });
-  const selection = useTimeline((s) => s.selection);
-  const loop = useTimeline((s) => s.loopSelection);
-  const toggleLoop = useTimeline((s) => s.toggleLoop);
-  const zoomToSelection = useTimeline((s) => s.zoomToSelection);
-  const preview = usePlayback((s) => s.preview);
-  const playing = usePlayback((s) => s.playing);
-  if (!selection) return null;
-  const isPlayingSel = playing && !!preview && preview.startMs === selection.startMs && preview.endMs === selection.endMs;
-  const len = selection.endMs - selection.startMs;
+  const mediaId = useProject((s) => s.activeMediaId);
+  const d = useDerived(mediaId);
+  const clips = useTimeline((s) => s.clips);
+  const range = useTimeline((s) => s.range);
+  const words = useTimeline((s) => s.words);
+  const clearSelection = useTimeline((s) => s.clearSelection);
+  // d 也是「剪輯變了」的訊號
+  const sel = useMemo(() => {
+    const picked = selectedClips(clips);
+    const r = activeRange({ clips, range, words, gap: null, seam: null, lane: null });
+    return { r, picked, cut: selectionHasCut(), muted: picked.length > 0 && picked.every((c) => c.muted), len: picked.length ? picked.reduce((sum, c) => sum + lenOf(c), 0) : r ? r.endMs - r.startMs : 0 };
+  }, [clips, range, words, d]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { r, picked, cut, len } = sel;
+  const lane = useTimeline((s) => s.lane);
+  const stems = useEdits((s) => (mediaId ? s.stems[mediaId] : undefined));
+  const pull = useRef(0);
+  if (mediaId && lane) {
+    // 分軌拆開來修：選的是其中一條上的一段。靜音、音量都只改那一條，片段本身不動
+    const lanes = lanesOf(mediaId, stems);
+    const which = lanes.find((l) => l.id === lane.lane);
+    const st = laneState(mediaId, lane);
+    const span = lane.endMs - lane.startMs;
+    const db = st.muted ? 0 : st.gainDb;
+    return (
+      <div className="flex min-w-0 items-center gap-0.5 overflow-hidden text-xs whitespace-nowrap" data-testid="selection-bar" data-lane={lane.lane}>
+        <Line />
+        {!compact && (
+          <span className="mr-1 max-w-28 truncate text-fg/80" title={t("只改這一條，其他條和片段本身不動")}>
+            {which ? laneLabel(t, lanes, which) : ""}
+          </span>
+        )}
+        <IconButton icon={VolumeX} label={st.muted ? t("這一段取消靜音") : `${t("只有這一條的這一段靜音")}（Delete）`} active={st.muted} onClick={() => void patchSelectedLane(st.muted ? "clear" : null, st.muted ? "還原這一條的這一段" : "靜音這一條的這一段")} data-testid="lane-mute" />
+        <span className="flex shrink-0 items-center" onPointerDown={() => pull.current++} onDoubleClick={() => void patchSelectedLane(0, "這一條這一段的音量")}>
+          <Slider label={`${t("只有這一條的這一段音量")} ${db > 0 ? "+" : ""}${db} dB\n${t("按兩下歸零")}`} min={GAIN.min} max={GAIN.max} step={GAIN.step} value={db} onChange={(v) => void patchSelectedLane(v, "這一條這一段的音量", `lanefix:${pull.current}`)} className="w-20" />
+        </span>
+        <span className="mono w-12 shrink-0 text-right text-fg/70 tabular-nums">{st.muted ? "−∞" : `${db > 0 ? "+" : ""}${db}`} dB</span>
+        {st.any && <IconButton icon={ArchiveRestore} label={`${t("這一段回到沒改過")}（R）`} onClick={() => void clearSelectedLane()} data-testid="lane-clear" />}
+        <span className="mono ml-2 text-fg/70 tabular-nums" title={t("選取範圍 · 長度")}>
+          {!compact && `${formatMs(lane.startMs, { millis: false })}–${formatMs(lane.endMs, { millis: false })}`}
+          <span className="ml-1.5 text-accent">{span < 60_000 ? `${(span / 1000).toFixed(2)}s` : formatMs(span, { millis: false })}</span>
+        </span>
+        <IconButton icon={X} label={t("清除選取（Esc）")} onClick={clearSelection} />
+      </div>
+    );
+  }
+  if (!mediaId || !(picked.length || range || words)) return null;
 
   return (
-    <div className="absolute bottom-2 right-3 z-20 flex items-center gap-0.5 pl-2 pr-1 h-8 rounded-md bg-elevated/95 border border-fg/10 shadow-e2 text-xs whitespace-nowrap" data-testid="selection-bar">
-      <span className="mono text-fg/70 tabular-nums mr-1" title={t("選取範圍 · 長度")}>
-        {formatMs(selection.startMs, { millis: false })}–{formatMs(selection.endMs, { millis: false })}
-        <span className="text-accent ml-1.5">{(len / 1000).toFixed(2)}s</span>
+    <div className="flex min-w-0 items-center gap-0.5 overflow-hidden text-xs whitespace-nowrap" data-testid="selection-bar">
+      <Line />
+      {r && (
+        <IconButton icon={VolumeX} label={sel.muted ? t("取消靜音") : t("靜音這段")} active={sel.muted} onClick={() => void muteSelected()} />
+      )}
+      {cut && <IconButton icon={ArchiveRestore} label={t("放回來（R）")} onClick={() => void restoreSelected()} data-cmd="edit.restore" />}
+      <span className="mono ml-2 text-fg/70 tabular-nums" title={t("選取範圍 · 長度")}>
+        {picked.length ? t("{n} 段", { n: picked.length }) : r ? (compact ? "" : `${formatMs(r.startMs, { millis: false })}–${formatMs(r.endMs, { millis: false })}`) : t("已剪掉")}
+        {len > 0 && <span className="ml-1.5 text-accent">{len < 60_000 ? `${(len / 1000).toFixed(2)}s` : formatMs(len, { millis: false })}</span>}
       </span>
-      <IconButton
-        icon={isPlayingSel ? Square : Play}
-        label={isPlayingSel ? t("停止") : t("播放選取（Space）")}
-        active={isPlayingSel}
-        onClick={() => (isPlayingSel ? stopRange() : playRange(selection.startMs, selection.endMs, { skip: false, loop: useTimeline.getState().loopSelection }))}
-      />
-      <IconButton icon={Repeat} label={t("循環播放選取")} active={loop} onClick={toggleLoop} />
-      <span className="w-px h-4 bg-fg/10 mx-0.5" aria-hidden />
-      <IconButton icon={Scissors} label={t("剪掉這段（Delete）")} className="text-danger" onClick={() => void cutSelection()} data-cmd="edit.cut" />
-      {!simple && (
-        <IconButton
-          icon={Star}
-          label={t("加進精華片段（之後可以串成一支預告）")}
-          onClick={() => {
-            const id = useProject.getState().activeMediaId;
-            if (!id) return;
-            useHighlights.getState().add(id, selection.startMs, selection.endMs);
-            toast.success(t("已加進精華片段（共 {n} 段）").replace("{n}", String(useHighlights.getState().list(id).length)));
-          }}
-        />
-      )}
-      {!simple && <IconButton icon={Share2} label={t("只輸出這一段（社群短片；剪輯與配樂照舊，專案不動）")} onClick={() => onExportRange(selection.startMs, selection.endMs)} />}
-      <IconButton icon={Crop} label={t("只保留這段（頭尾剪掉）")} onClick={() => void keepOnlySelection()} data-cmd="edit.keepOnly" />
-      {!simple && (
-        <>
-          <span className="w-px h-4 bg-fg/10 mx-0.5" aria-hidden />
-          <IconButton icon={VolumeX} label={t("靜音這段")} onClick={() => addEffectOnSelection("mute")} />
-          <IconButton icon={TrendingUp} label={t("淡入")} onClick={() => addEffectOnSelection("fade_in")} />
-          <IconButton icon={TrendingDown} label={t("淡出")} onClick={() => addEffectOnSelection("fade_out")} />
-          <span className="w-px h-4 bg-fg/10 mx-0.5" aria-hidden />
-          <IconButton icon={ZoomIn} label={t("縮放到選取（Z）")} onClick={zoomToSelection} />
-        </>
-      )}
-      {simple && <span className="w-px h-4 bg-fg/10 mx-0.5" aria-hidden />}
       <IconButton icon={X} label={t("清除選取（Esc）")} onClick={clearSelection} />
     </div>
   );

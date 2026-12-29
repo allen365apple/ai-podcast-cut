@@ -1,33 +1,36 @@
-import { MoveVertical, Radio, Sparkles, Waves, Zap } from "lucide-react";
+// 最後更新：2026-12-28 20:26（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：復原清單上的名稱跟面板一致
+import { MoveVertical, Radio, AudioLines, Waves, Zap } from "lucide-react";
 import { effectId, type AudioEffect, type RangeEffectKind } from "../../analysis/effects";
 import { suggestDenoise } from "../../analysis/levels";
 import { findHum, suggestedHarmonics } from "../../analysis/spectrum";
 import { api } from "../../api";
 import { useProject } from "../../store/project";
 import { previewRangeEffects } from "../../pipeline/fxPreview";
-import { useCleanup } from "../../store/cleanup";
-import type { TimeSelection } from "../../store/timeline";
+import { useNoisePrint } from "../../store/noisePrint";
+import type { CutRange } from "../../analysis/cuts";
 import type { EffectApplication, EffectSpec, ParamValues } from "../spec";
 
 /**
  * 修復類（GoldWave 的 Restoration）：降噪 / 去爆音 / 去削波 / 去嗡聲 / DC。
  * 全部是**範圍濾波**：存成 params 袋的 AudioEffect，輸出時由 Rust fx.rs 在成品時間軸上 punch-in；
- * 即時播放聽不到，所以每個對話框的 A/B 走 fxPreview（對來源檔直接切一段，< 1 秒）。
+ * 播放時由 engine/fx.ts 換成算好的聲音；對話框的 A/B 走 fxPreview（對來源檔直接切一段，< 1 秒）。
  */
 
-function rangeEffect(kind: RangeEffectKind, range: TimeSelection, params: Record<string, number>, label: string): EffectApplication {
+function rangeEffect(kind: RangeEffectKind, range: CutRange, params: Record<string, number>, label: string): EffectApplication {
   const e: AudioEffect = { id: effectId(kind, range.startMs, range.endMs, undefined, params), kind, startMs: range.startMs, endMs: range.endMs, params };
   return { kind: "effects", effects: [e], label };
 }
 
-function previewOf(build: (v: ParamValues, range: TimeSelection) => EffectApplication): EffectSpec["preview"] {
+function previewOf(build: (v: ParamValues, range: CutRange) => EffectApplication): EffectSpec["preview"] {
   return (v, range, ctx) => {
     const app = build(v, range);
     return previewRangeEffects(ctx.mediaId, app.kind === "effects" ? app.effects : [], range);
   };
 }
 
-const denoiseBuild = (v: ParamValues, range: TimeSelection): EffectApplication => {
+const denoiseBuild = (v: ParamValues, range: CutRange): EffectApplication => {
   const nrDb = Number(v.nrDb);
   const label = `降噪 ${nrDb} dB`;
   // 0 dB = 量起來不用降：不產生效果。registry 看到空的會說「量起來不需要處理」，而不是套一個空的進 undo
@@ -41,7 +44,7 @@ export const denoiseSpec: EffectSpec = {
   title: "降噪（這一段）",
   simpleLabel: "去雜音",
   simpleHint: "壓掉選的這段裡的背景嘶聲；可復原",
-  icon: Sparkles,
+  icon: AudioLines,
   group: "repair",
   section: "噪音",
   blurb: "只處理選的這一段：把背景嘶聲壓掉。減太多會出現「水聲」，建議值通常剛好；有噪音樣本就以它為準。",
@@ -68,7 +71,7 @@ export const denoiseSpec: EffectSpec = {
   scope: "selection",
   keywords: ["denoise", "noise", "hiss", "clean"],
   suggest: (ctx, range) => {
-    const print = useCleanup.getState().noisePrint[ctx.mediaId] ?? null;
+    const print = useNoisePrint.getState().byMedia[ctx.mediaId] ?? null;
     const s = suggestDenoise(ctx.local, range, print);
     // 量到 0（夠安靜）就照實給 0：summary 會說不建議降噪；以前硬改成 6 dB 是把「不用降」翻成「降一點」
     return { values: { nrDb: s.nrDb, nfDb: s.nfDb }, summary: s.summary, confidence: s.confidence };
@@ -77,7 +80,7 @@ export const denoiseSpec: EffectSpec = {
   preview: previewOf(denoiseBuild),
 };
 
-const declickBuild = (v: ParamValues, range: TimeSelection) => rangeEffect("declick", range, { threshold: Number(v.threshold) }, "去爆音");
+const declickBuild = (v: ParamValues, range: CutRange) => rangeEffect("declick", range, { threshold: Number(v.threshold) }, "去啪聲");
 
 export const declickSpec: EffectSpec = {
   id: "repair.declick",
@@ -87,7 +90,8 @@ export const declickSpec: EffectSpec = {
   icon: Zap,
   group: "repair",
   section: "修復",
-  blurb: "去掉「啪」一聲的爆音（麥克風被碰到、線材接觸不良、黑膠式的 click / pop）。只處理選的這一段；越敏感越容易把子音當爆音。",
+  when: "麥克風被碰到、出現「啪」一聲時用",
+  blurb: "太敏感會把ㄆ、ㄊ當成爆音",
   params: [
     {
       id: "threshold",
@@ -113,15 +117,17 @@ export const declickSpec: EffectSpec = {
   preview: previewOf(declickBuild),
 };
 
-const declipBuild = (v: ParamValues, range: TimeSelection) => rangeEffect("declip", range, { threshold: Number(v.threshold) }, "去削波");
+const declipBuild = (v: ParamValues, range: CutRange) => rangeEffect("declip", range, { threshold: Number(v.threshold) }, "修破音");
 
 export const declipSpec: EffectSpec = {
   id: "repair.declip",
   title: "去削波",
+  simpleLabel: "修破音",
   icon: Waves,
   group: "repair",
   section: "修復",
-  blurb: "前級開太大、波形頂到天花板（削波）時，用前後的波形把被切平的波峰補回來。只救得了輕微的削波；整段都爆掉的救不回來。",
+  when: "錄太大聲、聽起來破掉時用",
+  blurb: "補回被切平的波峰；只救得了輕微的",
   params: [
     {
       id: "threshold",
@@ -146,7 +152,7 @@ export const declipSpec: EffectSpec = {
   preview: previewOf(declipBuild),
 };
 
-const humBuild = (v: ParamValues, range: TimeSelection) => rangeEffect("hum", range, { baseHz: Number(v.baseHz), harmonics: Number(v.harmonics) }, `去嗡聲 ${v.baseHz} Hz`);
+const humBuild = (v: ParamValues, range: CutRange) => rangeEffect("hum", range, { baseHz: Number(v.baseHz), harmonics: Number(v.harmonics) }, `去嗡聲 ${v.baseHz} Hz`);
 
 export const humSpec: EffectSpec = {
   id: "repair.hum",
@@ -154,7 +160,8 @@ export const humSpec: EffectSpec = {
   icon: Radio,
   group: "repair",
   section: "修復",
-  blurb: "去掉電源嗡聲（50 / 60 Hz 與它的諧波）。台灣、美國、日本東部是 60 Hz；歐洲、中國、日本西部是 50 Hz。每個諧波只挖幾 Hz 寬，人聲不受影響。",
+  when: "一直有低沉的「嗡——」時用",
+  blurb: "挖掉電源的嗡聲，人聲不受影響；台灣是 60 Hz",
   params: [
     {
       id: "baseHz",
@@ -191,16 +198,18 @@ export const humSpec: EffectSpec = {
   preview: previewOf(humBuild),
 };
 
-const dcBuild = (_v: ParamValues, range: TimeSelection) => rangeEffect("dc", range, { shift: 0 }, "DC 修正");
+const dcBuild = (_v: ParamValues, range: CutRange) => rangeEffect("dc", range, { shift: 0 }, "波形置中");
 
 /** 沒有參數：registry 直接產一條指令（不開對話框）。 */
 export const dcSpec: EffectSpec = {
   id: "repair.dc",
   title: "DC 偏移修正",
+  simpleLabel: "波形置中",
   icon: MoveVertical,
   group: "repair",
   section: "修復",
-  blurb: "波形整個往上或往下偏（錄音介面的直流偏移）時，用 10 Hz 高通把它拉回中線。",
+  when: "波形整條偏上或偏下時用",
+  blurb: "拉回中線，聲音聽起來不變",
   params: [],
   presets: [],
   scope: "selection",

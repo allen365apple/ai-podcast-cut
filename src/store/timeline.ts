@@ -1,138 +1,174 @@
+// 最後更新：2026-12-29 16:50（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：入點、出點跟選取分開記：點片段不會洗掉，剪輯改了跟著內容走；輸出照它、可以一次清掉
 import { create } from "zustand";
-import { applyOverride, NO_OVERRIDE, tapTempo, type BeatGrid, type GridOverride } from "../analysis/beats";
-import { collectTargets, snapValue, toleranceMs, type SnapEnabled, type SnapKind, type SnapSources, type SnapTarget } from "../analysis/snap";
+import type { CutRange } from "../analysis/cuts";
+import { derivedOf, timelineOf } from "../tracks/current";
+import { toOut } from "../tracks/derive";
+import { endOf, type Clip } from "../tracks/model";
 import { usePlayback } from "./playback";
+import { useProject } from "./project";
 
-/** 時間軸縮放與工具狀態。pxPerSec = null 代表「整段適配」（fit-to-width），由 Timeline 依容器寬度算出 fitPxPerSec。 */
-export const MAX_PX_PER_SEC = 500;
+// 縮放、捲動、選取都用剪完之後的時間。只有逐字稿選的字例外：字是釘在錄音上的。
+/** 最多放大到一秒這麼寬（一毫秒 2 px）。波形是 5 毫秒一格，再大只是把同樣的格子拉寬。 */
+export const MAX_PX_PER_SEC = 2000;
+/** 按一次放大、縮小差幾倍。 */
+export const ZOOM_STEP = 1.5;
+/** 選取的範圍最短這麼長，比這短當作沒選。 */
+const MIN_RANGE_MS = 20;
 
-/** 選取的最短長度：比這短就當作沒選（setSelection 會丟掉）。 */
-export const MIN_RANGE_MS = 20;
-
-export type TimelineTool = "seek" | "select" | "trim";
-/** 波形 / 頻譜 / 疊合（頻譜是 on-demand 的 PNG，見 timeline/SpectrogramLayer）。 */
-export type TimelineViewMode = "wave" | "spectrum" | "both";
-
-export interface TimeSelection {
-  startMs: number;
-  endMs: number;
+export interface GapSelection extends CutRange {
+  track: string;
 }
 
-interface TimelineStore {
+/** 分軌拆開時選的：某一條（混音或某支麥克風）上的一段，剪完之後的時間。 */
+export interface LaneSelection extends CutRange {
+  lane: string;
+  track: string;
+}
+
+/** 選取的東西，六種只會有一種。 */
+interface Selection {
+  /** 片段的 id。 */
+  clips: string[];
+  /** 兩段之間的空白。 */
+  gap: GapSelection | null;
+  /** 一段時間：剛標好入點和出點、或選了一章。 */
+  range: CutRange | null;
+  /** 逐字稿選的字（主錄音的時間）。 */
+  words: CutRange | null;
+  /** 接點上的交叉淡化：接點後面那一段的 id。 */
+  seam: string | null;
+  /** 分軌其中一條上的一段。不算在 activeRange 裡：剪掉、搬動那些是對整個片段做的，這個只改那一條。 */
+  lane: LaneSelection | null;
+}
+
+type Marks = Pick<TimelineStore, "markInMs" | "markOutMs">;
+
+/** 有沒有標著入點或出點。 */
+export const hasMarks = (s: Marks = useTimeline.getState()): boolean => s.markInMs !== null || s.markOutMs !== null;
+
+/** 選著的正好是入點到出點那一段。 */
+const onMarks = (s: Marks & Pick<Selection, "range">) => !!s.range && s.range.startMs === s.markInMs && s.range.endMs === s.markOutMs;
+
+const NOTHING: Selection = { clips: [], gap: null, range: null, words: null, seam: null, lane: null };
+
+interface TimelineStore extends Selection {
+  /** null = 看全長。 */
   pxPerSec: number | null;
+  /** 看全長時的比例，也是縮小的下限。剪短之後不會自己放大，要按「符合畫面」才重算。 */
   fitPxPerSec: number;
-  /** 波形容器寬度（px），縮放到選取用。 */
+  /** 時間軸看得到的寬度（px）。 */
   viewWidth: number;
-  showLoudness: boolean;
-  viewMode: TimelineViewMode;
-  setViewMode: (m: TimelineViewMode) => void;
-  /** wave → spectrum → both → wave */
-  cycleViewMode: () => void;
-  /** seek：點擊 / 拖曳定位；select：拖曳選取一段（手動剪輯）；trim：抓接縫做漣漪 / 捲動修剪。 */
-  tool: TimelineTool;
-  /** 目前的時間選取（select 工具拖出來、或逐字稿 Shift+點）。 */
-  selection: TimeSelection | null;
-  /** 播放選取時是否循環。 */
-  loopSelection: boolean;
-  /** 一次性捲動請求（Timeline 消費）。 */
-  scrollReq: { ms: number; nonce: number } | null;
-  /**
-   * 目前可視範圍的起點（來源時間）。由 wavesurfer 的 scroll 事件回填 ——
-   * 捲動是 wavesurfer 自己管的，總覽條要畫「你在看哪裡」就得知道這個值。
-   */
+  /** 畫面左緣是剪完之後的第幾毫秒。 */
   viewStartMs: number;
-  /** 目前媒體的拍網格（剪音樂用；語音檔信心低時為 null）。 */
-  beatGrid: BeatGrid | null;
-  /** 時間軸上顯示拍線 / 小節線。 */
-  showBeats: boolean;
-  /**
-   * 吸附：拖曳、切刀、修剪、逐字稿選取全部吸到同一組目標。
-   * enabled 是總開關（快捷鍵 N），四個子項各自可關。
-   */
-  snap: SnapEnabled & { enabled: boolean };
-  /** 吸附目標的來源（接縫 / 句界 / 字界 / 播放線 / 長度），由 UI 在 EDL 或逐字稿變動時餵進來。 */
-  snapSources: SnapSources;
-  /** 由 snapSources × snap 預先攤平；拖曳過程中每一幀都要用，不能每次重算。 */
-  snapTargets: SnapTarget[];
-  /** 最近一次吸到哪裡（波形上畫指示線）。 */
-  lastSnapHit: { ms: number; kind: SnapKind } | null;
-  /**
-   * 精準修剪器正在看哪一個接縫（記位置而不是 afterKeepId）。
-   *
-   * keep 是從候選推導出來的，剪除區一移動、切點一生效，keep.id 就整個重新編號 ——
-   * 用 id 當持久參照，面板會在你修剪完之後指到另一個接縫上。位置則不會騙人。
-   */
-  focusSeamMs: number | null;
-  /** AI 偵測到的原始網格（未套人工修正）。 */
-  rawGrid: BeatGrid | null;
-  gridOverride: GridOverride;
-  /** 敲拍的時間戳（毫秒，效能計時）。 */
-  taps: number[];
-  setBeatGrid: (g: BeatGrid | null) => void;
-  /** 倍速 / 半速（AI 抓成半拍時一鍵修正）。 */
-  scaleGrid: (factor: number) => void;
-  /** 把某個時間點設成小節首拍。 */
-  setDownbeatAt: (ms: number) => void;
-  /** 敲一下（≥3 下就套用測到的 BPM）；回目前測到的 BPM。 */
-  tap: (nowMs: number) => number | null;
-  resetGrid: () => void;
-  toggleBeats: () => void;
-  /** 吸附總開關（N）。 */
-  toggleSnap: () => void;
-  /** 滑過波形就聽得到（Final Cut 的 audio skimming，Shift+S）。 */
+  /** 剪完的長度。 */
+  durMs: number;
+  /** 入點、出點：要輸出的那一段。跟選取分開記，點片段、清除選取都不會動到，要清只能清它自己。不存進專案。 */
+  markInMs: number | null;
+  markOutMs: number | null;
+  /** 磁吸（N）。 */
+  snap: boolean;
+  /** 滑過波形就聽得到（Shift+S）。 */
   skim: boolean;
+  showLoudness: boolean;
+  /** 時間軸下面那條總覽條開著嗎。 */
+  showOverview: boolean;
+  /** 剛切了一刀、剛下標記的地方（剪完之後的毫秒）：畫面在那裡閃一下。n 每次加一，同一個位置連切兩次也會再閃。 */
+  flash: { ms: number; n: number; whole: boolean } | null;
+  /** whole：連時間尺一起閃（下標記），不然只閃軌道那一塊（切一刀）。 */
+  flashAt: (ms: number, whole?: boolean) => void;
+  /** 軌道太多放不下時往下捲了多少（px）。 */
+  viewTop: number;
+  /** 拉過高度的軌道。 */
+  rowH: Record<string, number>;
+  /** 正在改名字的章節。 */
+  naming: string | null;
+  /** 跟它同一次塗的其他幾段，名字和顏色一起改。 */
+  mates: readonly string[];
+  setNaming: (section: string | null, mates?: readonly string[]) => void;
+  setViewTop: (px: number) => void;
+  /** px 給 null 就回到預設高度。 */
+  setRowH: (track: string, px: number | null) => void;
+  /** 主錄音的分軌各自多高：哪個錄音 → 哪一條 → 多高（當比例用）。只是畫面的排法，不進復原、不進專案檔。 */
+  laneH: Record<string, Record<string, number>>;
+  /** null = 這個錄音的分軌回到平分。 */
+  setLaneH: (mediaId: string, sizes: Record<string, number> | null) => void;
+  /** 哪幾個錄音的麥克風收起來了，只留混音一條。一樣只是畫面。 */
+  laneFold: readonly string[];
+  toggleLaneFold: (mediaId: string) => void;
+  toggleSnap: () => void;
   toggleSkim: () => void;
-  setSnapKind: (kind: keyof SnapEnabled, on: boolean) => void;
-  setSnapSources: (src: SnapSources) => void;
-  /** 吸附一個時間值（拖曳接縫 / 切刀 / 微調都走這支），順便記下吸到哪。 */
-  snapMs: (ms: number) => number;
-  clearSnapHit: () => void;
-  setFocusSeam: (ms: number | null) => void;
-  /**
-   * I / O：用播放線標入點 / 出點。
-   *
-   * 只標了一端的時候**不能**先做出一個 1 ms 的選取當佔位 —— setSelection 有 20 ms 下限，
-   * 那種佔位會當場被丟掉，使用者按了 I 再按 O 什麼都不會發生。所以先記在 pendingIn /
-   * pendingOut，等另一端到齊才組成選取。回傳這一下有沒有湊成完整的一段。
-   */
+  toggleLoudness: () => void;
+  toggleOverview: () => void;
+  /** I / O：回傳這一下有沒有湊成完整的一段。 */
   markIn: (ms: number) => boolean;
   markOut: (ms: number) => boolean;
-  /** 只標了一端、還在等另一端的入 / 出點。 */
-  pendingIn: number | null;
-  pendingOut: number | null;
-  setFit: (px: number, viewWidth?: number) => void;
+  clearMark: (side: "in" | "out") => void;
+  /** 入點、出點都拿掉。 */
+  clearMarks: () => void;
+  /** 剪輯改了：入點、出點跟著內容走。move 回傳原本那個位置現在在哪。中間剪光了就當沒標。 */
+  moveMarks: (move: (ms: number) => number) => void;
+  setClips: (ids: string[]) => void;
+  setGap: (g: GapSelection) => void;
+  setSeam: (rightClip: string) => void;
+  setLaneRange: (l: LaneSelection) => void;
+  /** 分軌拆開來修：開著的時候在其中一條上拖，選的是那一條，不是整個片段。不存進專案，每次開都是連著的。 */
+  unlinked: boolean;
+  toggleUnlinked: () => void;
+  setRange: (r: CutRange | null) => void;
+  setWords: (r: CutRange) => void;
+  clearSelection: () => void;
+  setViewWidth: (px: number) => void;
+  /** refit：剛開檔、換檔，看全長時重新貼齊。 */
+  setDuration: (ms: number, refit: boolean) => void;
+  /** 縮放。anchorX = 固定住的位置（px）；不給就固定播放線，播放線不在畫面上時把它帶到中間。 */
+  zoomBy: (factor: number, anchorX?: number) => void;
   setPxPerSec: (px: number | null) => void;
-  zoomBy: (factor: number) => void;
-  fit: () => void;
+  /** 看全長；已經是全長就回到剛才放大的大小（⇧Z）。 */
+  toggleFit: () => void;
+  /** 按「符合畫面」之前放多大。 */
+  zoomed: number | null;
   zoomToSelection: () => void;
-  scrollTo: (ms: number) => void;
   setViewStart: (ms: number) => void;
-  toggleLoudness: () => void;
-  setTool: (tool: TimelineTool) => void;
-  setSelection: (sel: TimeSelection | null) => void;
-  toggleLoop: () => void;
 }
 
-/** 夾在 [fit, MAX]；fit 以下沒有意義（波形比容器窄）。 */
-export function clampZoom(px: number, fit: number): number {
-  const lo = Math.max(0.01, fit);
-  return Math.max(lo, Math.min(MAX_PX_PER_SEC, px));
-}
+/** 夾在 [fit, MAX]。 */
+export const clampZoom = (px: number, fit: number): number => Math.max(0.01, fit, Math.min(MAX_PX_PER_SEC, px));
 
-/** 從目前值乘上倍率；落回 fit（含誤差）就回 null 代表整段適配。 */
+/** 從目前的比例乘上倍率；回到全長（含誤差）就回 null。 */
 export function nextZoom(cur: number | null, fit: number, factor: number): number | null {
   const next = clampZoom((cur ?? fit) * factor, fit);
   return next <= fit * 1.001 ? null : next;
 }
 
-function readTool(): TimelineTool {
-  try {
-    const v = localStorage.getItem("aicut:tool");
-    return v === "seek" || v === "trim" ? v : "select";
-  } catch {
-    return "select";
-  }
+/** 看全長時右邊留一點空，最後一段的邊緣才抓得到。 */
+const FIT_MARGIN_PX = 24;
+
+type View = Pick<TimelineStore, "pxPerSec" | "fitPxPerSec" | "viewWidth" | "viewStartMs" | "durMs">;
+
+export const pxPerSecOf = (s: Pick<TimelineStore, "pxPerSec" | "fitPxPerSec">) => s.pxPerSec ?? s.fitPxPerSec;
+
+const fitOf = (durMs: number, width: number) => Math.max(0.01, (Math.max(40, width - FIT_MARGIN_PX) * 1000) / Math.max(1, durMs));
+
+/** 最後一段後面留多少空：整條長度的一半，放暫時用的片段、先複製一份擺旁邊。 */
+export const TAIL_RATIO = 0.5;
+
+/**
+ * 最多能捲到哪裡（畫面左邊的時間）。結尾後面一定捲得到半條長度的空白，
+ * 看全長時也一樣；放大到很大時，至少還能把結尾拉到畫面裡面一點。
+ */
+export function maxStartMs(s: View): number {
+  const visible = (s.viewWidth / pxPerSecOf(s)) * 1000;
+  const tail = s.durMs + s.durMs * TAIL_RATIO - visible;
+  return Math.max(0, tail, s.pxPerSec === null ? 0 : s.durMs - visible * 0.9);
 }
+
+function clampStart(s: View, ms: number): number {
+  return Math.max(0, Math.min(ms, maxStartMs(s)));
+}
+
+const withStart = (s: View, patch: Partial<View>, ms: number): Partial<View> => ({ ...patch, viewStartMs: clampStart({ ...s, ...patch }, ms) });
 
 function readBool(key: string, fallback: boolean): boolean {
   try {
@@ -143,206 +179,224 @@ function readBool(key: string, fallback: boolean): boolean {
   }
 }
 
-function readViewMode(): TimelineViewMode {
+function save(key: string, v: string): void {
   try {
-    const v = localStorage.getItem("aicut:viewMode");
-    return v === "spectrum" || v === "both" ? v : "wave";
+    localStorage.setItem(key, v);
   } catch {
-    return "wave";
+    // 無痕視窗不能存，這次有效就好
   }
 }
 
-function writeBool(key: string, v: boolean) {
+function keep(key: string, v: boolean): boolean {
+  save(key, v ? "1" : "0");
+  return v;
+}
+
+function readHeights(): Record<string, number> {
   try {
-    localStorage.setItem(key, v ? "1" : "0");
+    const v: unknown = JSON.parse(localStorage.getItem("aicut:rowH") ?? "{}");
+    return v && typeof v === "object" ? (Object.fromEntries(Object.entries(v).filter(([, h]) => typeof h === "number")) as Record<string, number>) : {};
   } catch {
-    /* ignore */
+    return {};
   }
 }
 
-/**
- * 目前縮放下的吸附設定。容差用像素換算：畫面上永遠是同樣的幾個像素寬。
- *
- * 播放線刻意不放進 snapTargets：它每秒變動 60 次，塞進去等於每一幀都要重算整份目標
- * （長檔可以有兩萬個字界）。改成算 context 時才附上去，成本是一個陣列 concat。
- */
-function snapContextOf(s: Pick<TimelineStore, "snap" | "snapTargets" | "beatGrid" | "pxPerSec" | "fitPxPerSec">) {
-  const playhead = usePlayback.getState().currentMs;
-  return {
-    enabled: s.snap.enabled,
-    targets: Number.isFinite(playhead) && playhead > 0 ? [...s.snapTargets, { ms: playhead, kind: "playhead" as const }] : s.snapTargets,
-    grid: s.snap.beats ? s.beatGrid : null,
-    tolMs: toleranceMs(s.pxPerSec ?? s.fitPxPerSec),
-  };
+function readFold(): string[] {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem("aicut:laneFold") ?? "[]");
+    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function readLaneH(): Record<string, Record<string, number>> {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem("aicut:laneH") ?? "{}");
+    if (!v || typeof v !== "object") return {};
+    return Object.fromEntries(
+      Object.entries(v)
+        .filter(([, m]) => m && typeof m === "object")
+        .map(([id, m]) => [id, Object.fromEntries(Object.entries(m as object).filter(([, h]) => typeof h === "number" && h >= 0))]),
+    );
+  } catch {
+    return {};
+  }
 }
 
 export const useTimeline = create<TimelineStore>((set, get) => ({
+  ...NOTHING,
   pxPerSec: null,
   fitPxPerSec: 1,
   viewWidth: 800,
-  showLoudness: readBool("aicut:showLoudness", false),
-  viewMode: readViewMode(),
-  tool: readTool(),
-  selection: null,
-  loopSelection: readBool("aicut:loopSelection", false),
-  scrollReq: null,
   viewStartMs: 0,
-  beatGrid: null,
-  rawGrid: null,
-  gridOverride: NO_OVERRIDE,
-  taps: [],
-  showBeats: readBool("aicut:showBeats", true),
-  // 預設關著：滑鼠經過波形就出聲，沒預期到的人會被嚇到，要自己打開才算同意
+  durMs: 0,
+  markInMs: null,
+  markOutMs: null,
+  snap: readBool("aicut:snapEnabled", true),
+  // 預設關著：滑鼠經過就出聲會嚇到人
   skim: readBool("aicut:skim", false),
-  snap: {
-    enabled: readBool("aicut:snapEnabled", true),
-    beats: readBool("aicut:snapBeats", true),
-    seams: readBool("aicut:snapSeams", true),
-    sentences: readBool("aicut:snapSentences", true),
-    words: readBool("aicut:snapWords", false),
-  },
-  snapSources: {},
-  snapTargets: [{ ms: 0, kind: "bound" }],
-  lastSnapHit: null,
-  focusSeamMs: null,
-  pendingIn: null,
-  pendingOut: null,
-  setBeatGrid: (g) => set({ rawGrid: g, gridOverride: NO_OVERRIDE, taps: [], beatGrid: g }),
-  scaleGrid: (factor) =>
+  showLoudness: readBool("aicut:showLoudness", false),
+  showOverview: readBool("aicut:showOverview", true),
+  flash: null,
+  flashAt: (ms, whole = false) => set((s) => ({ flash: { ms, n: (s.flash?.n ?? 0) + 1, whole } })),
+  viewTop: 0,
+  rowH: readHeights(),
+  zoomed: null,
+  naming: null,
+  mates: [],
+  setNaming: (naming, mates = []) => set({ naming, mates }),
+  setViewTop: (px) => set((s) => (s.viewTop === px ? s : { viewTop: px })),
+  setRowH: (track, px) =>
     set((s) => {
-      const ov = { ...s.gridOverride, bpmScale: Math.max(0.25, Math.min(4, s.gridOverride.bpmScale * factor)) };
-      return { gridOverride: ov, beatGrid: applyOverride(s.rawGrid, ov) };
+      // 軌道的編號每個專案都不一樣，只留最近拉過的
+      const { [track]: _old, ...rest } = s.rowH;
+      const rowH = px === null ? rest : Object.fromEntries([...Object.entries(rest).slice(-40), [track, Math.round(px)]]);
+      save("aicut:rowH", JSON.stringify(rowH));
+      return { rowH };
     }),
-  setDownbeatAt: (ms) =>
+  laneFold: readFold(),
+  toggleLaneFold: (mediaId) =>
     set((s) => {
-      const g = s.beatGrid;
-      if (!g?.periodMs) return {};
-      const barMs = g.periodMs * g.beatsPerBar;
-      // 讓 ms 落在小節線上：位移量取 [−半小節, +半小節)
-      let delta = (ms - g.offsetMs) % barMs;
-      if (delta > barMs / 2) delta -= barMs;
-      const ov = { ...s.gridOverride, offsetDeltaMs: s.gridOverride.offsetDeltaMs + delta };
-      return { gridOverride: ov, beatGrid: applyOverride(s.rawGrid, ov) };
+      const rest = s.laneFold.filter((id) => id !== mediaId);
+      const laneFold = rest.length === s.laneFold.length ? [...rest.slice(-20), mediaId] : rest;
+      save("aicut:laneFold", JSON.stringify(laneFold));
+      // 選著的那一段可能在收起來的麥克風上，看不到就不留著
+      return { laneFold, lane: null };
     }),
-  tap: (nowMs) => {
-    const taps = [...get().taps.filter((t) => nowMs - t < 4000), nowMs];
-    const bpm = tapTempo(taps);
-    if (bpm && get().rawGrid) {
-      const raw = get().rawGrid!;
-      const ov = { ...get().gridOverride, bpmScale: raw.periodMs / (60000 / bpm) };
-      set({ taps, gridOverride: ov, beatGrid: applyOverride(raw, ov) });
-    } else set({ taps });
-    return bpm;
-  },
-  resetGrid: () => set((s) => ({ gridOverride: NO_OVERRIDE, taps: [], beatGrid: s.rawGrid })),
-  toggleBeats: () =>
+  laneH: readLaneH(),
+  setLaneH: (mediaId, sizes) =>
     set((s) => {
-      writeBool("aicut:showBeats", !s.showBeats);
-      return { showBeats: !s.showBeats };
+      // 只留最近動過的幾個錄音
+      const { [mediaId]: _old, ...rest } = s.laneH;
+      const laneH = sizes === null ? rest : Object.fromEntries([...Object.entries(rest).slice(-20), [mediaId, Object.fromEntries(Object.entries(sizes).map(([k, v]) => [k, Math.round(v * 10) / 10]))]]);
+      save("aicut:laneH", JSON.stringify(laneH));
+      return { laneH };
     }),
-  toggleSnap: () =>
-    set((s) => {
-      writeBool("aicut:snapEnabled", !s.snap.enabled);
-      return { snap: { ...s.snap, enabled: !s.snap.enabled }, lastSnapHit: null };
-    }),
-  toggleSkim: () =>
-    set((s) => {
-      writeBool("aicut:skim", !s.skim);
-      return { skim: !s.skim };
-    }),
-  setSnapKind: (kind, on) =>
-    set((s) => {
-      writeBool(`aicut:snap${kind[0].toUpperCase()}${kind.slice(1)}`, on);
-      const snap = { ...s.snap, [kind]: on };
-      return { snap, snapTargets: collectTargets(s.snapSources, snap), lastSnapHit: null };
-    }),
-  setSnapSources: (src) => set((s) => ({ snapSources: src, snapTargets: collectTargets(src, s.snap) })),
-  snapMs: (ms) => {
-    const s = get();
-    const r = snapValue(ms, snapContextOf(s));
-    set({ lastSnapHit: r.kind ? { ms: r.ms, kind: r.kind } : null });
-    return r.ms;
-  },
-  clearSnapHit: () => set({ lastSnapHit: null }),
-  setFocusSeam: (ms) => set({ focusSeamMs: ms }),
+  toggleSnap: () => set((s) => ({ snap: keep("aicut:snapEnabled", !s.snap) })),
+  toggleSkim: () => set((s) => ({ skim: keep("aicut:skim", !s.skim) })),
+  toggleLoudness: () => set((s) => ({ showLoudness: keep("aicut:showLoudness", !s.showLoudness) })),
+  toggleOverview: () => set((s) => ({ showOverview: keep("aicut:showOverview", !s.showOverview) })),
+
   markIn: (ms) => {
     const s = get();
-    // 出點的來源：現有選取的右端 > 先前單獨標的出點
-    const end = s.selection && s.selection.endMs > ms + MIN_RANGE_MS ? s.selection.endMs : s.pendingOut;
-    if (end != null && end > ms + MIN_RANGE_MS) {
-      set({ pendingIn: null, pendingOut: null });
-      s.setSelection({ startMs: ms, endMs: end });
-      return true;
-    }
-    set({ pendingIn: ms, pendingOut: null, selection: null });
-    return false;
+    const end = s.markOutMs ?? s.range?.endMs ?? null;
+    const whole = end !== null && end > ms + MIN_RANGE_MS;
+    set({ ...NOTHING, markInMs: ms, markOutMs: whole ? end : null, range: whole ? { startMs: ms, endMs: end } : null });
+    return whole;
   },
   markOut: (ms) => {
     const s = get();
-    const start = s.selection && s.selection.startMs < ms - MIN_RANGE_MS ? s.selection.startMs : s.pendingIn;
-    if (start != null && start < ms - MIN_RANGE_MS) {
-      set({ pendingIn: null, pendingOut: null });
-      s.setSelection({ startMs: start, endMs: ms });
-      return true;
-    }
-    set({ pendingOut: ms, pendingIn: null, selection: null });
-    return false;
+    const start = s.markInMs ?? s.range?.startMs ?? null;
+    const whole = start !== null && start < ms - MIN_RANGE_MS;
+    set({ ...NOTHING, markOutMs: ms, markInMs: whole ? start : null, range: whole ? { startMs: start, endMs: ms } : null });
+    return whole;
   },
-  setFit: (px, viewWidth) => set((s) => ({ fitPxPerSec: Math.max(0.01, px), viewWidth: viewWidth ?? s.viewWidth })),
-  setPxPerSec: (px) => set({ pxPerSec: px == null ? null : clampZoom(px, get().fitPxPerSec) }),
-  zoomBy: (factor) => set((s) => ({ pxPerSec: nextZoom(s.pxPerSec, s.fitPxPerSec, factor) })),
-  fit: () => set({ pxPerSec: null }),
-  zoomToSelection: () => {
-    const { selection, viewWidth, fitPxPerSec } = get();
-    if (!selection) return;
-    const len = Math.max(0.05, (selection.endMs - selection.startMs) / 1000);
-    const px = nextZoom(null, fitPxPerSec, (viewWidth * 0.8) / len / fitPxPerSec);
-    set({ pxPerSec: px });
-    if (px !== null) get().scrollTo(Math.max(0, selection.startMs - len * 1000 * 0.1));
-  },
-  scrollTo: (ms) => set((s) => ({ scrollReq: { ms: Math.max(0, ms), nonce: (s.scrollReq?.nonce ?? 0) + 1 } })),
-  setViewStart: (ms) => set((s) => (Math.abs(s.viewStartMs - ms) < 1 ? s : { viewStartMs: Math.max(0, ms) })),
-  toggleLoudness: () =>
+  // 選著的正好是入點到出點，標記拿掉就一起放掉；選的是別的（章節）不動它
+  clearMark: (side) => set((s) => ({ range: onMarks(s) ? null : s.range, ...(side === "in" ? { markInMs: null } : { markOutMs: null }) })),
+  clearMarks: () => set((s) => ({ range: onMarks(s) ? null : s.range, markInMs: null, markOutMs: null })),
+  moveMarks: (move) =>
     set((s) => {
-      writeBool("aicut:showLoudness", !s.showLoudness);
-      return { showLoudness: !s.showLoudness };
+      if (!hasMarks(s)) return s;
+      let [a, b] = [s.markInMs === null ? null : Math.round(move(s.markInMs)), s.markOutMs === null ? null : Math.round(move(s.markOutMs))];
+      if (a !== null && b !== null && b - a < MIN_RANGE_MS) a = b = null;
+      if (a === s.markInMs && b === s.markOutMs) return s;
+      return { markInMs: a, markOutMs: b, range: !onMarks(s) ? s.range : a !== null && b !== null ? { startMs: a, endMs: b } : null };
     }),
-  setViewMode: (m) => {
-    try {
-      localStorage.setItem("aicut:viewMode", m);
-    } catch {
-      /* ignore */
-    }
-    set({ viewMode: m });
+  setClips: (clips) => set({ ...NOTHING, clips }),
+  setGap: (gap) => set({ ...NOTHING, gap }),
+  setSeam: (seam) => set({ ...NOTHING, seam }),
+  setLaneRange: (l) => {
+    const [a, b] = [Math.max(0, Math.round(Math.min(l.startMs, l.endMs))), Math.round(Math.max(l.startMs, l.endMs))];
+    set({ ...NOTHING, lane: b - a < MIN_RANGE_MS ? null : { lane: l.lane, track: l.track, startMs: a, endMs: b } });
   },
-  cycleViewMode: () => {
-    const cur = get().viewMode;
-    get().setViewMode(cur === "wave" ? "spectrum" : cur === "spectrum" ? "both" : "wave");
+  unlinked: false,
+  toggleUnlinked: () => set((s) => ({ unlinked: !s.unlinked, lane: null })),
+  setRange: (r) => {
+    const a = r ? Math.max(0, Math.round(Math.min(r.startMs, r.endMs))) : 0;
+    const b = r ? Math.round(Math.max(r.startMs, r.endMs)) : 0;
+    set({ ...NOTHING, range: b - a < MIN_RANGE_MS ? null : { startMs: a, endMs: b } });
   },
-  setTool: (tool) => {
-    try {
-      localStorage.setItem("aicut:tool", tool);
-    } catch {
-      /* ignore */
-    }
-    set({ tool });
-  },
-  setSelection: (sel) => {
-    if (!sel) {
-      set({ selection: null, pendingIn: null, pendingOut: null });
-      return;
-    }
-    const st = get();
-    // 吸附的唯一入口：波形拖曳、逐字稿 Shift+點、右鍵、AI 工具都會經過這裡，
-    // 所以同一個位置在哪個介面上操作都會停在同一個地方。
-    const ctx = snapContextOf(st);
-    const startMs = Math.max(0, snapValue(Math.min(sel.startMs, sel.endMs), ctx).ms);
-    const endMs = snapValue(Math.max(sel.startMs, sel.endMs), ctx).ms;
-    set({ selection: endMs - startMs < MIN_RANGE_MS ? null : { startMs: Math.round(startMs), endMs: Math.round(endMs) } });
-  },
-  toggleLoop: () =>
+  setWords: (words) => set({ ...NOTHING, words }),
+  clearSelection: () => set({ ...NOTHING }),
+
+  setViewWidth: (w) => set((s) => withStart(s, { viewWidth: w, fitPxPerSec: fitOf(s.durMs, w) }, s.viewStartMs)),
+  setDuration: (durMs, refit) =>
     set((s) => {
-      writeBool("aicut:loopSelection", !s.loopSelection);
-      return { loopSelection: !s.loopSelection };
+      const fit = fitOf(durMs, s.viewWidth);
+      // 剪短了就維持原本的比例，右邊空出來；變長到放不下才縮小
+      return withStart(s, { durMs, fitPxPerSec: refit ? fit : Math.min(s.fitPxPerSec, fit) }, s.viewStartMs);
+    }),
+  setPxPerSec: (px) => {
+    const s = get();
+    s.zoomBy((px ?? s.fitPxPerSec) / pxPerSecOf(s));
+  },
+  zoomBy: (factor, anchorX) =>
+    set((s) => {
+      const from = pxPerSecOf(s) / 1000;
+      const pxPerSec = nextZoom(s.pxPerSec, s.fitPxPerSec, factor);
+      const to = (pxPerSec ?? s.fitPxPerSec) / 1000;
+      let x = anchorX;
+      let at = s.viewStartMs + (x ?? 0) / from;
+      if (x === undefined) {
+        at = usePlayback.getState().outMs;
+        x = (at - s.viewStartMs) * from;
+        // 播放線不在畫面上就放中間；太靠邊就往裡面收，放大之後才看得到它前後的東西
+        x = x < 0 || x > s.viewWidth ? s.viewWidth / 2 : Math.min(s.viewWidth * 0.75, Math.max(s.viewWidth * 0.25, x));
+      }
+      return withStart(s, { pxPerSec }, at - x / to);
+    }),
+  toggleFit: () => {
+    const s = get();
+    // 已經是全長了：回到剛才的大小，還沒放大過就看播放線附近半分鐘
+    if (s.pxPerSec === null) s.setPxPerSec(s.zoomed ?? s.viewWidth / 30);
+    else set({ zoomed: s.pxPerSec, pxPerSec: null, fitPxPerSec: fitOf(s.durMs, s.viewWidth), viewStartMs: 0 });
+  },
+  zoomToSelection: () =>
+    set((s) => {
+      const r = s.lane ?? activeRange(s);
+      if (!r) return {};
+      const len = Math.max(50, r.endMs - r.startMs);
+      const pxPerSec = clampZoom((s.viewWidth * 800) / len, s.fitPxPerSec);
+      return withStart(s, { pxPerSec }, r.startMs - len * 0.12);
+    }),
+  setViewStart: (ms) =>
+    set((s) => {
+      const viewStartMs = clampStart(s, ms);
+      return Math.abs(s.viewStartMs - viewStartMs) < 0.01 ? s : { viewStartMs };
     }),
 }));
+
+/** 選取的片段裡還在的，依時間排。 */
+export function selectedClips(ids: readonly string[] = useTimeline.getState().clips): Clip[] {
+  const id = useProject.getState().activeMediaId;
+  if (!id || !ids.length) return [];
+  const want = new Set(ids);
+  return timelineOf(id)
+    .tracks.flatMap((t) => t.clips.filter((c) => want.has(c.id)))
+    .sort((a, b) => a.startMs - b.startMs);
+}
+
+/**
+ * 入點、出點標出來要輸出的那一段。只標了一邊：入點就是到結尾，出點就是從頭開始。沒標回 null。
+ * 選片段、選章節不算，按輸出才不會不小心只出一小段。
+ */
+export function markedRange(endMs: number, s: Marks = useTimeline.getState()): CutRange | null {
+  if (!hasMarks(s)) return null;
+  const r = { startMs: s.markInMs ?? 0, endMs: Math.min(s.markOutMs ?? endMs, endMs) };
+  return r.endMs - r.startMs >= MIN_RANGE_MS ? r : null;
+}
+
+/** 選到的範圍，剪完之後的時間。選的字全部都剪掉了就沒有範圍。 */
+export function activeRange(s: Selection = useTimeline.getState()): CutRange | null {
+  if (s.range) return s.range;
+  if (s.gap) return { startMs: s.gap.startMs, endMs: s.gap.endMs };
+  const id = useProject.getState().activeMediaId;
+  if (s.words && id) {
+    const d = derivedOf(id);
+    const r = { startMs: toOut(d, s.words.startMs), endMs: toOut(d, s.words.endMs, "prev") };
+    return r.endMs > r.startMs ? r : null;
+  }
+  const clips = selectedClips(s.clips);
+  return clips.length ? { startMs: clips[0].startMs, endMs: Math.max(...clips.map(endOf)) } : null;
+}

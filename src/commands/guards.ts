@@ -1,8 +1,15 @@
-import { useDecisions } from "../store/decisions";
+// 最後更新：2026-12-29 16:50（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：標入點、出點之後，清除的指令跟著更新
+import { useDock } from "../store/dock";
+import { useEdits } from "../store/edits";
+import { useJobs } from "../store/jobs";
 import { useProject } from "../store/project";
 import { useSettings } from "../store/settings";
-import { useTimeline } from "../store/timeline";
+import { activeRange, useTimeline } from "../store/timeline";
+import { useSoundPanel } from "../store/soundPanel";
 import { useUi } from "../store/ui";
+import { selectedSource } from "../timeline/actions";
 import { OK, bumpCommandTick } from "./registry";
 import type { Enabled } from "./types";
 
@@ -24,7 +31,7 @@ export function needsAnalysis(): Enabled {
   if (!m.ok) return m;
   const st = useProject.getState();
   const media = st.media.find((x) => x.id === st.activeMediaId);
-  return media?.analysis === "ready" ? OK : { ok: false, why: "先完成分析" };
+  return media?.analysis === "ready" ? OK : { ok: false, why: "還沒有逐字稿" };
 }
 
 export function needsNotAnalyzing(): Enabled {
@@ -32,13 +39,40 @@ export function needsNotAnalyzing(): Enabled {
   if (!m.ok) return m;
   const st = useProject.getState();
   const media = st.media.find((x) => x.id === st.activeMediaId);
-  return media?.analysis === "analyzing" ? { ok: false, why: "分析進行中" } : OK;
+  return media?.analysis === "analyzing" ? { ok: false, why: "正在辨識" } : OK;
 }
 
 export function needsSelection(): Enabled {
   const m = needsMedia();
   if (!m.ok) return m;
-  return useTimeline.getState().selection ? OK : { ok: false, why: "先在波形上選一段" };
+  return activeRange() ? OK : { ok: false, why: "先選一段" };
+}
+
+/** 選到的地方要有主要錄音的聲音（降噪這類效果是做在錄音上的）。 */
+export function needsVoice(): Enabled {
+  const s = needsSelection();
+  if (!s.ok) return s;
+  return selectedSource().length ? OK : { ok: false, why: "只能用在主要的錄音上" };
+}
+
+export const needsClips = (): Enabled => (useTimeline.getState().clips.length ? OK : { ok: false, why: "先選一個片段" });
+
+/** 選了片段、空白、一段範圍、接點上的交叉淡化，或逐字稿的字（剪掉的字也算）。 */
+export function needsClipsOrRange(): Enabled {
+  const s = useTimeline.getState();
+  return needsMedia().ok && (s.words || s.seam) ? OK : needsSelection();
+}
+
+/** 上面那些，或分軌其中一條的一段。只給認得「單條」的指令用（剪掉＝那一條靜音、清除選取）：複製、只保留這些是對整個片段做的。 */
+export function needsAnyPick(): Enabled {
+  return needsMedia().ok && useTimeline.getState().lane ? OK : needsClipsOrRange();
+}
+
+/** 主錄音有分軌（混音之外還有各支麥克風）。 */
+export function needsStems(): Enabled {
+  const m = needsMedia();
+  if (!m.ok) return m;
+  return useEdits.getState().stems[useProject.getState().activeMediaId ?? ""]?.list.length ? OK : { ok: false, why: "這個錄音沒有分軌" };
 }
 
 export function needsTwoMedia(): Enabled {
@@ -49,14 +83,8 @@ export function needsAnyMedia(): Enabled {
   return useProject.getState().media.length > 0 ? OK : { ok: false, why: "媒體清單裡要有檔案" };
 }
 
-export function needsSelectedCandidate(): Enabled {
-  const m = needsMedia();
-  if (!m.ok) return m;
-  return useDecisions.getState().selectedIds.length ? OK : { ok: false, why: "先在決策清單裡選一筆" };
-}
-
 export function needsHistory(dir: "undo" | "redo"): Enabled {
-  const d = useDecisions.getState();
+  const d = useEdits.getState();
   const n = dir === "undo" ? d.past.length : d.future.length;
   return n ? OK : { ok: false, why: dir === "undo" ? "還沒有可以復原的動作" : "沒有可以重做的動作" };
 }
@@ -66,28 +94,42 @@ export function needsClaude(): Enabled {
   return c && !c.installed ? { ok: false, why: "需要安裝並登入 Claude Code CLI" } : OK;
 }
 
+const busy = (jobs: { status: string }[]) => jobs.some((j) => j.status === "running" || j.status === "queued");
+
+/** 分析與輸出是這一頁在跑的，換頁會中斷。 */
+export const needsIdle = (): Enabled => (busy(useJobs.getState().jobs) ? { ok: false, why: "等目前的工作做完再切換" } : OK);
+
 /** enabled() 讀的東西一變就 bump；只挑會影響「能不能做」的欄位，播放線不算。 */
 let installed = false;
 export function installCommandReactivity(): () => void {
   if (installed) return () => {};
   installed = true;
   const uns = [
+    // 進度每秒都在變，只有「開始」和「都做完」才需要更新
+    useJobs.subscribe((s, p) => {
+      if (s.jobs !== p.jobs && busy(s.jobs) !== busy(p.jobs)) bumpCommandTick();
+    }),
     useProject.subscribe((s, p) => {
       if (s.activeMediaId !== p.activeMediaId || s.media !== p.media || s.dirty !== p.dirty || s.path !== p.path) bumpCommandTick();
     }),
-    useDecisions.subscribe((s, p) => {
-      if (s.candidates !== p.candidates || s.decisions !== p.decisions || s.effects !== p.effects || s.selectedIds !== p.selectedIds || s.past !== p.past || s.future !== p.future || s.reviewing !== p.reviewing)
-        bumpCommandTick();
+    useEdits.subscribe((s, p) => {
+      if (s.timelines !== p.timelines || s.stems !== p.stems || s.effects !== p.effects || s.past !== p.past || s.future !== p.future) bumpCommandTick();
     }),
     useTimeline.subscribe((s, p) => {
-      if (s.selection !== p.selection || s.tool !== p.tool || s.snap !== p.snap || s.skim !== p.skim || s.showBeats !== p.showBeats || s.beatGrid !== p.beatGrid || s.loopSelection !== p.loopSelection || s.showLoudness !== p.showLoudness)
-        bumpCommandTick();
+      if (s.clips !== p.clips || s.gap !== p.gap || s.range !== p.range || s.markInMs !== p.markInMs || s.markOutMs !== p.markOutMs || s.words !== p.words || s.snap !== p.snap || s.skim !== p.skim || s.showLoudness !== p.showLoudness || s.seam !== p.seam || s.lane !== p.lane || s.unlinked !== p.unlinked || s.showOverview !== p.showOverview || (s.pxPerSec === null) !== (p.pxPerSec === null)) bumpCommandTick();
     }),
     useSettings.subscribe((s, p) => {
       if (s.ffmpeg !== p.ffmpeg || s.claude !== p.claude || s.s !== p.s) bumpCommandTick();
     }),
     useUi.subscribe((s, p) => {
       if (s.tab !== p.tab || s.railOpen !== p.railOpen || s.density !== p.density) bumpCommandTick();
+    }),
+    useSoundPanel.subscribe((s, p) => {
+      if (s.open !== p.open || s.tab !== p.tab || s.sound !== p.sound || s.effect !== p.effect) bumpCommandTick();
+    }),
+    // 換分頁之後，右上角哪一顆亮著要跟著變
+    useDock.subscribe((s, p) => {
+      if (s.back !== p.back) bumpCommandTick();
     }),
   ];
   return () => {

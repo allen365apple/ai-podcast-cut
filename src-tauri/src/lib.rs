@@ -1,39 +1,80 @@
+// 最後更新：2026-12-29 20:28（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：併入發給夥伴的安裝與更新
 mod agent;
+mod agy;
+mod ai_setup;
 mod align;
-mod cleanup;
 mod codex;
 mod convert;
+mod asr_models;
 mod local_asr;
 mod local_separate;
 mod commands;
 mod error;
 mod ffmpeg;
 mod formats;
+mod interchange;
 mod fx;
+mod hear;
 mod llm;
 mod mcp;
 mod merge;
-mod mix;
 mod media;
+mod pcm;
 mod proc;
 mod project;
 mod record;
 mod render;
+mod sound;
 mod spectrum;
+mod stems;
 mod store;
+mod notes;
+mod team;
+mod update;
+mod timeline;
+mod versions;
+mod web;
+mod web_dialog;
+mod web_focus;
 
 use tauri::Manager;
 
 use commands::AppState;
 
+/// 從 Dock / Finder 開的 App 只有系統預設的 PATH，找不到 Homebrew 的 ffmpeg、python 與 claude。
+/// Windows 上各家 AI 的官方安裝程式也把東西放在使用者資料夾的 `.local\bin`，不一定有加進 PATH。
+fn extend_path() {
+    let cur = std::env::var_os("PATH").unwrap_or_default();
+    let mut dirs: Vec<std::path::PathBuf> = std::env::split_paths(&cur).collect();
+    let mut extra: Vec<std::path::PathBuf> = if cfg!(target_os = "macos") { vec!["/opt/homebrew/bin".into(), "/usr/local/bin".into()] } else { Vec::new() };
+    if let Some(h) = proc::home_dir() {
+        extra.push(h.join(".local/bin"));
+    }
+    // 放在最前面：系統的 /usr/bin/python3 是 3.9，不該贏過使用者自己裝的
+    let missing: Vec<_> = extra.into_iter().filter(|d| !dirs.contains(d)).collect();
+    dirs.splice(0..0, missing);
+    if let Ok(p) = std::env::join_paths(dirs) {
+        std::env::set_var("PATH", p);
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    extend_path();
+    let web_mode = web::enabled();
+    if web_mode && web::handoff() {
+        return;
+    }
+    let mut ctx = tauri::generate_context!();
+    if web_mode {
+        web::prepare(&mut ctx);
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init())
         .manage(AppState::new())
-        .setup(|app| {
+        .setup(move |app| {
             let handle = app.handle().clone();
             let loaded: store::AppSettings =
                 tauri::async_runtime::block_on(store::read_json(&handle, store::SETTINGS_FILE))
@@ -56,6 +97,17 @@ pub fn run() {
                     Err(e) => eprintln!("[mcp] failed to start: {e}"),
                 }
             }
+            if web_mode {
+                let port = web::start(&handle)?;
+                eprintln!("[web] http://localhost:{port}/");
+                #[cfg(target_os = "macos")]
+                web_focus::watch();
+                // 那一頁還開著就回到它，瀏覽器裡沒有才開新的。更新完重開的那一次不用：原本那一頁會自己接回來
+                if std::env::var_os("AICUT_UPDATE").is_none() {
+                    web::focus(web_focus::Trigger::Startup);
+                }
+                return Ok(());
+            }
             // 保險絲：視窗以 visible:false 啟動，正常由前端骨架屏呼叫 show_main_window；
             // 若前端 4 秒內沒呼叫（bundle 載入失敗 / JS 錯誤），強制顯示以免看起來像沒啟動。
             if let Some(w) = app.get_webview_window("main") {
@@ -73,6 +125,13 @@ pub fn run() {
             commands::client_log,
             commands::dev_env,
             commands::paths_exist,
+            commands::team_read,
+            commands::team_sync,
+            commands::notes_on,
+            commands::notes_send,
+            commands::notes_guide,
+            commands::update_check,
+            commands::update_apply,
             commands::settings_get,
             commands::settings_set,
             commands::app_paths,
@@ -88,13 +147,20 @@ pub fn run() {
             commands::media_cache_clear,
             commands::media_clip,
             commands::media_combine,
+            commands::pcm_prepare,
+            commands::pcm_read,
             commands::render_start,
+            commands::sound_noise,
+            commands::sound_measure,
+            commands::sound_listen,
             commands::render_cancel,
             commands::fx_preview,
             commands::media_spectrogram,
             commands::media_spectrum,
             commands::convert_file,
             commands::merge_files,
+            commands::stems_scan,
+            commands::stems_extract,
             commands::align_render,
             commands::align_preview,
             commands::record_start,
@@ -102,25 +168,33 @@ pub fn run() {
             commands::record_stop,
             commands::record_cancel,
             commands::project_save,
+            commands::project_versions,
+            commands::project_version_restore,
             commands::write_text_file,
+            commands::timeline_file_read,
             commands::project_load,
             commands::open_path,
             commands::open_external,
             agent::claude_detect,
             agent::codex_detect,
-            commands::local_asr_detect,
-            commands::local_asr_install,
-            commands::local_asr_install_command,
+            agent::agy_detect,
+            agent::ai_models,
+            ai_setup::ai_install,
+            ai_setup::ai_login,
+            ai_setup::ai_setup_cancel,
+            commands::local_asr_ready,
             commands::local_asr_models,
+            commands::local_asr_check_folder,
             commands::local_separate_detect,
             commands::local_separate_install_command,
             commands::local_separate_install,
             commands::local_separate_run,
-            commands::local_asr_hardware,
             commands::local_asr_transcribe,
+            commands::local_asr_align,
             agent::claude_send,
             agent::claude_cancel,
             agent::claude_structured,
+            hear::ai_hear,
             agent::llm_key_set,
             agent::llm_key_status,
             agent::llm_list_models,
@@ -129,6 +203,13 @@ pub fn run() {
             mcp::mcp_tool_result,
             mcp::mcp_info,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(ctx)
+        .expect("error while running tauri application")
+        .run(move |_app, _event| {
+            // 點 Dock 圖示：回到瀏覽器裡那一頁（桌面版沒有開始服務，這裡什麼都不做）
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = &_event {
+                web::focus(web_focus::Trigger::Reopen);
+            }
+        });
 }

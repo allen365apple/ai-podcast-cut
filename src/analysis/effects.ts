@@ -1,10 +1,13 @@
+// 最後更新：2026-12-28 20:26（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：時間軸標籤的名稱跟效果面板一致（去啪聲、修破音、波形置中、加空間感、倒著播、變聲）
 // 區段效果（Wave Editor 式）。時間為來源時間軸（ms）。
 //
 // 兩類：
 // - **增益包絡**（mute / gain / fade_in / fade_out / invert）：Rust 的 Cutter 逐 frame 相乘，
 //   預聽端用 <audio>.volume 走同一套定義（純函式 effectGain）。
 // - **範圍濾波**（denoise / declick / …）：輸出時在成品時間軸上另跑一趟 ffmpeg（R4 的 fx.rs），
-//   即時播放聽不到 —— effectGain 對它們一律回 1。
+//   effectGain 對它們一律回 1；播放時由 engine/fx.ts 把那幾段換成算好的聲音。
 export type GainEffectKind = "mute" | "gain" | "fade_in" | "fade_out" | "invert";
 export type RangeEffectKind = "denoise" | "declick" | "declip" | "hum" | "dc" | "eq" | "compressor" | "echo" | "reverb" | "reverse" | "pitch";
 export type EffectKind = GainEffectKind | RangeEffectKind;
@@ -43,16 +46,16 @@ export const EFFECT_LABEL: Record<EffectKind, string> = {
   fade_out: "淡出",
   invert: "反相",
   denoise: "降噪",
-  declick: "去爆音",
-  declip: "去削波",
+  declick: "去啪聲",
+  declip: "修破音",
   hum: "去嗡聲",
-  dc: "DC 偏移",
+  dc: "波形置中",
   eq: "等化",
   compressor: "壓縮",
   echo: "回音",
-  reverb: "殘響",
-  reverse: "反轉",
-  pitch: "變調",
+  reverb: "加空間感",
+  reverse: "倒著播",
+  pitch: "變聲",
 };
 
 export const SHAPE_LABEL: Record<FadeShape, string> = {
@@ -85,7 +88,7 @@ export function effectLabel(e: AudioEffect): string {
     case "hum":
       return p.baseHz != null ? `去嗡聲 ${p.baseHz} Hz` : EFFECT_LABEL.hum;
     case "pitch":
-      return p.semitones != null ? `變調 ${sign(p.semitones)}${p.semitones}` : EFFECT_LABEL.pitch;
+      return p.semitones != null ? `變聲 ${sign(p.semitones)}${p.semitones}` : EFFECT_LABEL.pitch;
     default:
       return EFFECT_LABEL[e.kind];
   }

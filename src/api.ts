@@ -1,13 +1,58 @@
+// 最後更新：2026-12-29 20:42（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：輸出清單帶上成品長度
 import { invoke } from "@tauri-apps/api/core";
+import type { Heard as HeardTone } from "./sound/spec";
 import type { RenderFxRegion, RenderRangeFx } from "./analysis/fx/regions";
 import type { RenderFormat } from "./analysis/formats";
+import type { MixClip } from "./engine/mix";
+
+/** 專案的一份舊版本。at = 那時候存檔的時間（毫秒）；out_ms = 成品多長，看不出來是 0。 */
+export interface ProjectVersion {
+  name: string;
+  at: number;
+  out_ms: number;
+}
 
 // 單一 Rust 邊界：所有 invoke 集中在此，型別對齊 src-tauri（snake_case 欄位照 Rust struct）。
+
+/** 一個可以選的模型；`efforts` 是它有的推理強度，由少到多。 */
+export interface AiModel {
+  id: string;
+  name: string;
+  efforts: string[];
+  default_effort: string | null;
+  /** 聽得到聲音。舊的主程式沒有這一欄。 */
+  hears?: boolean;
+}
+
+/** 讓 AI 聽了一小段：它的回答，和本機在剪過的地方量到的東西。 */
+export interface Heard {
+  reply: unknown;
+  joins: { sec: number; before_db: number | null; after_db: number | null; gap_ms: number }[];
+  /** 每一句說話的音量，順序同傳進去的 spans。 */
+  levels: (number | null)[];
+}
+
+/** 帳號能用的模型，以及官方程式自己現在的設定。 */
+export interface AiModels {
+  models: AiModel[];
+  model: string | null;
+  effort: string | null;
+}
 
 export interface AppSettings {
   ffmpeg_path: string | null;
   claude_model: string;
-  /** AI 後端："claude" / "codex"（本機 CLI）或 "anthropic-api" / "openai-api"（HTTP 相容端點）。 */
+  /** Claude 想多久（low / medium / high / xhigh / max）。 */
+  claude_effort: string;
+  /** ChatGPT 訂閱用哪個模型；空＝照 codex 自己的設定。 */
+  codex_model: string;
+  /** ChatGPT 想多久；空＝照 codex 自己的設定。 */
+  codex_effort: string;
+  /** Gemini 訂閱用哪個模型，名稱最後一段是想多久；空＝預設（最快的）。 */
+  gemini_model: string;
+  /** AI 後端："claude" / "codex" / "antigravity"（本機 CLI）或 "anthropic-api" / "openai-api"（HTTP 相容端點）。 */
   agent_backend: string;
   /** Anthropic 相容端點（金鑰在 OS keychain，不在這裡）。 */
   llm_anthropic_base_url: string;
@@ -28,8 +73,12 @@ export interface AppSettings {
   lang: string;
   judge_enabled: boolean;
   asr_language: string;
+  /** "auto"、清單裡的名字，或 "folder"（用 asr_model_dir）。 */
   asr_model: string;
+  asr_model_dir: string | null;
   hotwords: string;
+  /** 詞表裡「常聽錯成什麼」的那一半（一行一個詞，見 analysis/glossary）。 */
+  corrections: string;
   recent_projects: string[];
   /** 使用者改過的提示詞（id -> 內容）；只存被改過的那幾條。 */
   prompt_overrides: Record<string, string>;
@@ -43,6 +92,8 @@ export interface AppSettings {
   filler_observations: string[];
   /** 按過「不要」的詞表建議（norm）。不存的話下次打開又會跳出同一條。 */
   filler_dismissed: string[];
+  /** AI 對話裡的 Claude 能不能用這台電腦上其他的工具（指令、檔案、自己接的連接器）。預設不行。 */
+  ai_open_tools: boolean;
 }
 
 /** HTTP AI 後端的狀態（Base URL 正規化與地端判定都由 Rust 端算，前端不重複實作）。 */
@@ -124,6 +175,26 @@ export interface TranscribeJobInfo {
   running_sec: number | null;
 }
 
+/** 分軌錄音掃出來的樣子：幾個聲道、每個檔多長、每個聲道最大聲到哪（dB，完全沒聲音是 −200）。 */
+export interface StemScan {
+  channels: number;
+  sample_rate: number;
+  files: { path: string; frames: number }[];
+  peak_db: number[];
+}
+
+/** 要拆出來的一個檔：哪幾個聲道（從 0 算，一或兩個）、寫到哪。 */
+export interface StemPick {
+  channels: number[];
+  out: string;
+}
+
+/** `stems-progress` 事件 payload。 */
+export interface StemsProgress {
+  job_id: string;
+  pct: number;
+}
+
 /** `media-progress` 事件 payload。 */
 export interface MediaProgress {
   job_id: string;
@@ -146,6 +217,8 @@ export interface ClaudeStreamEvent {
   session_id?: string;
   model?: string;
   tool?: string;
+  /** 這一次工具呼叫的編號。有它＝剪輯台以外的工具，`text` 是它要做什麼。 */
+  call_id?: string;
   is_error?: boolean;
   duration_ms?: number;
   code?: number;
@@ -170,134 +243,84 @@ export interface McpInfo {
   tools: number;
 }
 
-export interface RenderSeg {
-  src_start_ms: number;
-  src_end_ms: number;
-  gain_db: number;
-}
-export interface RenderJoin {
-  kind: "crossfade" | "gap" | "seam";
-  ms: number;
-  /** gap 接點的前段淡出 / 後段淡入（毫秒）；省略時 Rust 用預設值。 */
-  fade_out_ms?: number;
-  fade_in_ms?: number;
-}
-/** 區段效果（來源時間；Rust 逐 frame 乘上包絡）。 */
-export interface RenderEffect {
-  kind: "mute" | "gain" | "fade_in" | "fade_out" | "invert";
-  start_ms: number;
-  end_ms: number;
-  db: number;
-  /** fade 的曲線；省略 = linear。 */
-  shape?: "linear" | "equal_power" | "exponential";
-}
 export interface RenderPlan {
-  segs: RenderSeg[];
-  effects: RenderEffect[];
-  joins: RenderJoin[];
-  crossfade_ms: number;
+  /** 混音清單（engine/mix.ts），播放用的也是這一份。 */
+  clips: MixClip[];
   target_lufs: number;
   true_peak_dbtp: number;
+  /** 成品多長。結尾那一段靜音時，光看 clips 會少算。 */
+  out_ms: number;
   format: RenderFormat;
   /** 無損格式的位元深度（0 / 省略 = 16）。 */
   bit_depth?: number;
   out_path: string;
   channels: number;
-  /**
-   * 範圍濾波（降噪 / 去爆音…）：**成品時間**的區域，剪好之後 Rust 另跑一趟 punch-in（fx.rs）。
-   * 由 analysis/fx/regions.ts 從來源時間的效果換算；型別化 enum，數字在 Rust clamp。
-   */
+  /** 範圍濾波（降噪、去爆音…）：剪完之後的時間，由 analysis/fx/regions.ts 換算。 */
   fx_regions?: RenderFxRegion[];
-  /** 預覽模式：跳過 loudnorm 兩趟，只做 limiter + mp3 q5。 */
+  /** 試聽：不對齊目標響度，編碼用小檔。 */
   preview?: boolean;
-  /** 章節（ffmetadata 全文；mp3 → ID3 CHAP、m4a → QuickTime 章節）。wav / 預覽會忽略。 */
-  chapters_meta?: string;
-  /** 墊樂 / 音效軌（位置是成品時間）。 */
-  overlays?: RenderOverlay[];
-  /** 分軌輸出：主聲軌靜音，只留 overlays（配樂 stem）。 */
-  mute_main?: boolean;
-  /** 已量好的響度；有值就跳過量測那一趟。分軌一定要沿用主混音的那一組。 */
-  loudnorm_measured?: LoudnormStats | null;
-  /**
-   * 修聲（去隆隆 / 降噪 / 齒音）。濾鏡字串在 Rust 端組（`cleanup.rs`），這裡只送數字。
-   * 這條鏈會同時進響度量測與編碼兩趟 —— 只進編碼那趟的話成品響度會偏。
-   */
-  cleanup?: CleanupPlan | null;
-  /**
-   * 保留動態：寧可小聲也不要被動態壓縮。
-   * 開了就把目標降到「純增益拉得到」的位置，loudnorm 才會留在 linear。
-   */
+  /** 降噪、壓縮器、EQ、逐段音量。 */
+  sound: SoundPlan;
+  /** 總音量；不給就算到剛好是目標響度。 */
+  gain_db?: number;
+  /** 寧可小聲，也不要碰到限幅器。 */
   preserve_dynamics?: boolean;
 }
 
-/** 與 `analysis/cleanup.ts` 的 CleanupSpec 同一組數字，欄名用 Rust 的 snake_case。 */
-export interface CleanupPlan {
-  rumble_hz: number;
-  denoise_db: number;
-  noise_floor_db: number;
-  deess_amount: number;
+/** 聲音面板的處理，播放與輸出用同一組數字。 */
+export interface SoundPlan {
+  /** sound/spec.ts 的 packSound；空的 = 全部關掉。 */
+  params: number[];
+  level: { ms: number; db: number }[];
 }
 
-/** 本機辨識的可用狀態。 */
-/** `local-asr-install` 事件：安裝過程逐行回報。 */
-export interface LocalAsrInstallEvent {
+/** 要量的這一集。 */
+export interface SoundJob {
+  clips: MixClip[];
+  channels: number;
+  sound: SoundPlan;
+}
+
+/** 總音量要開多少，以及開了之後多大聲。 */
+export interface SoundFit {
+  gain_db: number;
+  /** 整集（含外加的音樂音效）多大聲。 */
+  lufs: number;
+  /** 只看錄音多大聲：總音量對準目標看這個。 */
+  voice_lufs?: number;
+  true_peak: number;
+  limited_db: number;
+}
+
+/** 一個語音模型（Rust 的 asr_models::ModelRow）。 */
+export interface SpeechModel {
+  name: string;
+  /** 已經在電腦裡：資料夾；null = 要下載。 */
+  path: string | null;
+  /** 已經有的是佔多少，還沒有的是要下載多少。 */
+  size_mb: number;
+  /** 下載到一半的，已經有多少。 */
+  partial_mb: number;
+  /** 可以下載的那幾個之一；false = 使用者自己的。 */
+  known: boolean;
+}
+
+export interface SpeechModels {
+  rows: SpeechModel[];
+  /** 按下語音辨識會用哪一個（rows 裡的位置）。 */
+  active: number;
+  /** 別的程式的模型，格式不同用不到（完整路徑）。 */
+  foreign: string[];
+}
+
+/** `local-asr` 事件：裝程式 → 下載模型 → 辨識。 */
+export interface SpeechEvent {
   job_id: string;
-  /** "step"（換一個階段）| "line"（一行輸出）| "done" */
-  kind: "step" | "line" | "done";
-  /** kind==="step" 時："package" | "model" */
-  step?: string;
-  line?: string;
-  ok?: boolean;
-  code?: number;
-}
-
-/** 一個本機辨識模型的規格（Rust 的 local_asr::ModelSpec）。 */
-export interface AsrModelSpec {
-  name: string;
-  /** 下載大小（估計），例如 "~3 GB"。 */
-  download: string;
-  /** 參數量（百萬）。 */
-  params_m: number;
-  /** int8 跑在 GPU 上大約要多少顯存（MB，估計）。App 就是用 int8 跑的。 */
-  vram_int8_mb: number;
-  /** 退回 CPU 時大約要多少記憶體（MB，估計）。 */
-  ram_int8_mb: number;
-  /** 相對速度，以 large-v3 為 1（粗估）。 */
-  speed_x: number;
-}
-
-export interface AsrGpuInfo {
-  name: string;
-  vram_mb: number;
-}
-
-/** 這台機器的顯示卡。只問 nvidia-smi —— faster-whisper 走 CUDA。 */
-export interface AsrHardware {
-  nvidia: boolean;
-  gpus: AsrGpuInfo[];
-}
-
-export interface LocalAsrStatus {
-  python: boolean;
-  python_version: string | null;
-  faster_whisper: boolean;
-  install_hint: string;
-}
-
-/** loudnorm 第一趟量到的數字。 */
-export interface LoudnormStats {
-  input_i: number;
-  input_tp: number;
-  input_lra: number;
-  input_thresh: number;
-  target_offset: number;
-  output_i: number | null;
-  output_tp: number | null;
-  /**
-   * `linear` 或 `dynamic`。我們送 linear=true 只是請求 —— 需要的增益會讓峰值超過上限時
-   * ffmpeg 會自己退回 dynamic（動態壓縮），成品的動態會被壓掉。
-   */
-  normalization_type?: string | null;
+  event: "engine" | "download" | "status" | "progress" | "done" | "error";
+  message?: string;
+  pct?: number;
+  done_mb?: number;
+  total_mb?: number;
 }
 
 /** 串音衰減（ffmpeg agate 的參數；門檻由該軌自己的能量分布量出來）。 */
@@ -308,18 +331,6 @@ export interface RenderGate {
   release_ms: number;
 }
 
-/** 疊在主聲軌上的一段音訊（Rust 端逐 frame 混音，包絡與淡入淡出同一套）。 */
-export interface RenderOverlay {
-  path: string;
-  src_start_ms: number;
-  src_end_ms: number;
-  out_start_ms: number;
-  gain_db: number;
-  fade_in_ms: number;
-  fade_out_ms: number;
-  points: { ms: number; db: number }[];
-  lane: string;
-}
 export interface RenderProgress {
   job_id: string;
   stage: "cut" | "fx" | "measure" | "encode";
@@ -330,11 +341,12 @@ export interface RenderDone {
   ok: boolean;
   out_path: string | null;
   error: string | null;
-  /** 這一趟量到的響度（分軌輸出要沿用同一組）。 */
-  measured?: LoudnormStats | null;
-  input_lufs: number | null;
   output_lufs: number | null;
   output_tp: number | null;
+  /** 總音量開了多少（分軌輸出要沿用）。 */
+  gain_db: number | null;
+  /** 限幅器壓最多的一次（0 或負值）。 */
+  limited_db: number | null;
   elapsed_ms: number;
   /** 沒帶進成品的東西（flac 不能寫章節…）。 */
   dropped?: string[];
@@ -484,6 +496,17 @@ export function errKind(e: unknown): string | null {
   return isAppError(e) ? e.kind : null;
 }
 
+export type TeamSync = "none" | "same" | "updated" | "failed";
+/** 傳剪輯經驗的結果（src-tauri/src/notes.rs 的 Outcome）。 */
+export type NotesOutcome = "ok" | "off" | "busy" | "closed" | "public" | "offline" | "failed";
+
+/** current = 手上這一版（null = 這一版不檢查更新）；newer = GitHub 上有比它新的。 */
+export interface UpdateStatus {
+  current: string | null;
+  latest: string | null;
+  newer: boolean;
+}
+
 export const api = {
   showMainWindow: () => invoke<void>("show_main_window"),
   clientLog: (msg: string) => invoke<void>("client_log", { msg }),
@@ -500,6 +523,10 @@ export const api = {
   mediaAnalyzeLocal: (jobId: string, path: string, fingerprint: string, durationMs: number) =>
     invoke<ArrayBuffer>("media_analyze_local", { jobId, path, fingerprint, durationMs }),
   mediaCancel: (jobId: string) => invoke<void>("media_cancel", { jobId }),
+  /** 分軌錄音：每個聲道有沒有聲音（幾個檔照順序當成一份）。被取消回 null。 */
+  stemsScan: (jobId: string, paths: string[]) => invoke<StemScan | null>("stems_scan", { jobId, paths }),
+  /** 分軌錄音：把要的聲道拆成各自的 WAV，回寫好的檔案。被取消回 null。 */
+  stemsExtract: (jobId: string, paths: string[], picks: StemPick[]) => invoke<string[] | null>("stems_extract", { jobId, paths, picks }),
   /** 把 [startMs, endMs] 切成 wav（曲風轉換的參考片段）；回輸出路徑。 */
   /** 多支麥克風對齊後併成一軌（delaysMs 都必須 ≥ 0；adelay 只能往後推）。gates 為每軌的串音衰減（null = 不處理）。 */
   mediaCombine: (srcs: string[], delaysMs: number[], outPath: string, gates?: (RenderGate | null)[]) =>
@@ -516,7 +543,17 @@ export const api = {
   /** 去人聲 / 分軌（本機 demucs；用 mediaCancel(jobId) 放棄）。stems："2" 或 "4"。 */
   localSeparateRun: (jobId: string, path: string, stems: string, outDir: string | null) =>
     invoke<SeparateStem[]>("local_separate_run", { jobId, path, stems, outDir }),
-  renderStart: (jobId: string, src: string, plan: RenderPlan) => invoke<void>("render_start", { jobId, src, plan }),
+  /** 播放前先準備好聲音：48 kHz 的 WAV 不用等，其他格式要先解開一次。 */
+  pcmPrepare: (path: string) => invoke<void>("pcm_prepare", { path }),
+  /** 從第 start 格讀 frames 格：48 kHz、左右交錯的 f32。檔案以外是 0。 */
+  pcmRead: (path: string, start: number, frames: number) => invoke<ArrayBuffer>("pcm_read", { path, start, frames }),
+  renderStart: (jobId: string, plan: RenderPlan) => invoke<void>("render_start", { jobId, plan }),
+  /** 錄音安靜時的頻譜；整份都沒有安靜的地方回空的。 */
+  soundNoise: (path: string, channels: number) => invoke<number[]>("sound_noise", { path, channels }),
+  /** 要開多大聲才到目標（抽樣量，約一秒）。給了 gainDb 就只回會是多大聲。 */
+  soundMeasure: (job: SoundJob, targetLufs: number, truePeakDbtp: number, gainDb: number | null) => invoke<SoundFit>("sound_measure", { job, targetLufs, truePeakDbtp, gainDb }),
+  /** 自動調整前先聽一遍。沒有聲音回 null。 */
+  soundListen: (job: SoundJob) => invoke<HeardTone | null>("sound_listen", { job }),
   /** 範圍濾波的 A/B 試聽：對來源檔切一段，dry / wet 各一份 mp3（快取在媒體目錄的 fx/）。 */
   fxPreview: (path: string, fingerprint: string, startMs: number, endMs: number, chain: RenderRangeFx[], key: string) =>
     invoke<{ dry: string; wet: string }>("fx_preview", { path, fingerprint, startMs, endMs, chain, key }),
@@ -536,29 +573,53 @@ export const api = {
   alignPreview: (guide: string, other: string, fingerprint: string, startMs: number, durMs: number, split: boolean, key: string) =>
     invoke<string>("align_preview", { guide, other, fingerprint, startMs, durMs, split, key }),
   renderCancel: (jobId: string) => invoke<void>("render_cancel", { jobId }),
+  /** 這一集留著的舊版本（新的在前）。key = 第一個媒體的 id。舊的主程式沒有這兩個指令。 */
+  projectVersions: (key: string) => invoke<ProjectVersion[]>("project_versions", { key }),
+  projectVersionRestore: (path: string, key: string, name: string) => invoke<void>("project_version_restore", { path, key, name }),
   projectSave: (path: string, doc: unknown) => invoke<void>("project_save", { path, doc }),
   /** 寫純文字檔（節目筆記的 .md）。不加 BOM。 */
   writeTextFile: (path: string, content: string) => invoke<void>("write_text_file", { path, content }),
   projectLoad: (path: string) => invoke<unknown>("project_load", { path }),
+  /** 別的剪輯軟體的時間軸檔（.xml / .drt）讀成文字；.drt 是壓縮檔，回裡面的每一份 XML。 */
+  timelineFileRead: (path: string) => invoke<{ name: string; text: string }[]>("timeline_file_read", { path }),
   /** 一批路徑存不存在（轉檔輸出 / 錄音 take 撞名用）。後端指令 paths_exist；還沒有時呼叫端要自己退回。 */
   pathsExist: (paths: string[]) => invoke<boolean[]>("paths_exist", { paths }),
+  /** 團隊共用的詞表與上架規則包：手上現有的那一份（不連網路）。舊的主程式沒有這個指令，呼叫端要自己退回。 */
+  teamRead: () => invoke<{ glossary: string | null; pack: string | null }>("team_read"),
+  /** 去 GitHub 抓最新的共用詞表與規則包；updated = 換了新的一份。 */
+  teamSync: () => invoke<{ glossary: TeamSync; pack: TeamSync }>("team_sync"),
+  /** 這台電腦能不能傳剪輯經驗。舊的主程式沒有這個指令。 */
+  notesOn: () => invoke<boolean>("notes_on"),
+  notesSend: (text: string) => invoke<NotesOutcome>("notes_send", { text }),
+  /** 剪輯守則。sync = 先去抓最新的，抓不到就回手上那一份。 */
+  notesGuide: (sync: boolean) => invoke<string | null>("notes_guide", { sync }),
+  /** 有沒有比手上更新的一版（發給夥伴的版本才會真的去問）。 */
+  updateCheck: () => invoke<UpdateStatus>("update_check"),
+  /** 換上最新的一版：主程式會關掉再打開。 */
+  updateApply: () => invoke<void>("update_apply"),
   openPath: (path: string) => invoke<void>("open_path", { path }),
   openExternal: (url: string) => invoke<void>("open_external", { url }),
   claudeDetect: () => invoke<ClaudeStatus>("claude_detect"),
   codexDetect: () => invoke<ClaudeStatus>("codex_detect"),
-  localAsrDetect: () => invoke<LocalAsrStatus>("local_asr_detect"),
-  /** 可以選的模型與規格（下載大小、參數量、顯存 / 記憶體估計、相對速度）。 */
-  localAsrModels: () => invoke<AsrModelSpec[]>("local_asr_models"),
-  /** 這台機器的顯示卡與顯存（沒有 NVIDIA 卡時 nvidia = false）。 */
-  localAsrHardware: () => invoke<AsrHardware>("local_asr_hardware"),
-  /** 安裝套件那一步實際會執行的參數（畫面上先給人看過再按）。 */
-  localAsrInstallCommand: () => invoke<string[]>("local_asr_install_command"),
-  /** 依使用者勾的項目安裝；輸出走 `local-asr-install` 事件。 */
-  localAsrInstall: (jobId: string, pkg: boolean, model: string | null) =>
-    invoke<boolean>("local_asr_install", { jobId, package: pkg, model }),
-  /** 本機 faster-whisper 轉寫。 */
-  localAsrTranscribe: (jobId: string, audioPath: string, model: string, language: string) =>
-    invoke<unknown>("local_asr_transcribe", { jobId, audioPath, model, language }),
+  /** Antigravity CLI（Gemini 訂閱）。舊版的程式沒有這個指令，會丟錯。 */
+  agyDetect: () => invoke<ClaudeStatus>("agy_detect"),
+  /** 這個帳號能用的模型（ChatGPT、Gemini）。 */
+  aiModels: (backend: string) => invoke<AiModels>("ai_models", { backend }),
+  /** 裝好官方程式。 */
+  aiInstall: (backend: string) => invoke<void>("ai_install", { backend }),
+  /** 打開瀏覽器登入，登入完才回來。 */
+  aiLogin: (backend: string) => invoke<void>("ai_login", { backend }),
+  aiSetupCancel: () => invoke<void>("ai_setup_cancel"),
+  speechReady: () => invoke<boolean>("local_asr_ready"),
+  /** 電腦裡有哪些語音模型、會用哪一個、可以下載哪些。 */
+  speechModels: () => invoke<SpeechModels>("local_asr_models"),
+  /** 選的資料夾能不能用；回真正放模型的那一層。 */
+  speechCheckFolder: (path: string) => invoke<string>("local_asr_check_folder", { path }),
+  /** 用本機模型辨識；缺程式或模型會先裝好。用哪個模型、什麼語言照設定。 */
+  localAsrTranscribe: (jobId: string, audioPath: string) => invoke<unknown>("local_asr_transcribe", { jobId, audioPath }),
+  /** 匯入現成的 SRT / VTT：文字照用，只算每個字的時間。 */
+  localAsrAlign: (jobId: string, audioPath: string, subtitlePath: string) =>
+    invoke<unknown>("local_asr_align", { jobId, audioPath, subtitlePath }),
   claudeSend: (reqId: string, prompt: string, sessionId: string | null, model: string | null, mode: "agent" | "advise", systemPrompt: string | null) =>
     invoke<void>("claude_send", { reqId, prompt, sessionId, model, mode, systemPrompt }),
   claudeCancel: (reqId: string) => invoke<void>("claude_cancel", { reqId }),
@@ -569,6 +630,8 @@ export const api = {
    */
   claudeStructured: (prompt: string, schema: unknown, model: string | null, systemPrompt: string | null, timeoutMs?: number, backend?: string | null) =>
     invoke<unknown>("claude_structured", { prompt, schema, model, systemPrompt, timeoutMs: timeoutMs ?? null, backend: backend ?? null }),
+  /** 把快取裡做好的一小段聲音交給會聽的 AI。取消用 renderCancel(jobId)；聽完那個小檔會拿掉。 */
+  aiHear: (jobId: string, backend: string, model: string, path: string, prompt: string, schema: unknown, joins: readonly number[], spans: readonly (readonly [number, number])[]) => invoke<Heard>("ai_hear", { jobId, backend, model, path, prompt, schema, joins, spans }),
   // HTTP AI 後端（Anthropic / OpenAI 相容）：金鑰只進 OS keychain，前端只能寫入與查詢「有沒有」。
   llmKeySet: (kind: string, key: string) => invoke<void>("llm_key_set", { kind, key }),
   llmKeyStatus: (kind: string) => invoke<boolean>("llm_key_status", { kind }),

@@ -1,89 +1,48 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Pause, Play, Sparkles } from "lucide-react";
-import { renderAbPair, abWindow } from "../effects/preview";
-import { applyEffect, effectContext, effectSpec, rangeFor } from "../effects/registry";
-import { advancedParams, applyPresetKeepMeasured, mainParams, matchingPreset, resolveValues, type ParamSpec, type ParamValue, type ParamValues, type Suggestion } from "../effects/spec";
+// 最後更新：2026-12-28 17:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：左上角加節目標誌與名稱；效果與修復從選單搬到右上角的效果面板
+import { useState } from "react";
+import { Pause, Play, Gauge } from "lucide-react";
+import type { CutRange } from "../analysis/cuts";
+import { abWindow } from "../effects/preview";
+import { effectContext, effectSpec, rangesFor } from "../effects/registry";
+import type { EffectSpec, ParamSpec, ParamValues } from "../effects/spec";
+import { useEffectForm } from "../effects/useEffectForm";
 import { useT } from "../i18n";
-import { useAbPreview } from "../preview/useAbPreview";
-import { useUi } from "../store/ui";
 import { formatMs } from "../time";
-import { Button, Field, Modal, Select, Spinner } from "../ui/index";
-import { toast } from "../ui";
-
-/** 建議值裡真的有給值的 key（null / undefined 的 resolveValues 也不會吃）。 */
-function suggestedKeys(v: Partial<ParamValues> | null | undefined): string[] {
-  return v ? Object.keys(v).filter((k) => v[k] != null) : [];
-}
+import { Button, Field, Modal, Select, Spinner, Hint } from "../ui/index";
 
 /**
  * 通用效果對話框：blurb → 主參數（≤3）→ 預設 chips → A/B 試聽 → 進階（可收合）→ 取消 / 套用。
- * 簡易模式只畫 primary 那一根滑桿，進階整段藏起來。長什麼樣由 EffectSpec 決定，這裡只是畫。
+ * 長什麼樣由 EffectSpec 決定，這裡只是畫。
  */
-export default function EffectDialog({
+export default function EffectDialog(props: { mediaId: string; specId: string; initial?: Partial<ParamValues>; ranges?: CutRange[]; onClose: () => void }) {
+  const spec = effectSpec(props.specId);
+  return spec ? <Body {...props} spec={spec} /> : null;
+}
+
+function Body({
   mediaId: mediaIdProp,
-  specId,
+  spec,
   initial,
-  range: rangeProp,
+  ranges: rangesProp,
   onClose,
 }: {
   mediaId: string;
-  specId: string;
+  spec: EffectSpec;
   initial?: Partial<ParamValues>;
-  range?: { startMs: number; endMs: number } | null;
+  ranges?: CutRange[];
   onClose: () => void;
 }) {
   const t = useT();
-  const simple = useUi((s) => s.mode === "simple");
-  const spec = effectSpec(specId);
   // 開對話框當下的媒體與範圍就定下來 —— 使用者中途切檔 / 改選取不該讓「套用」跑到別的地方
   const [mediaId] = useState(mediaIdProp);
   const [ctx] = useState(() => effectContext(mediaId));
-  const [range] = useState(() => rangeProp ?? (spec ? rangeFor(spec, ctx) : null));
-  const syncSuggestion = useMemo(() => (spec && range ? (spec.suggest?.(ctx, range) ?? null) : null), [spec, ctx, range]);
-  // 要真的量過才知道的建議（嗡聲偵測…）：開了對話框才跑，回來後蓋過同步的那份
-  const [asyncSuggestion, setAsyncSuggestion] = useState<Suggestion | null>(null);
-  const [analyzing, setAnalyzing] = useState(false);
-  // 量測（analyze）掛了：值留預設，但要講出來，不然使用者以為底噪是量過的
-  const [analyzeFailed, setAnalyzeFailed] = useState(false);
-  const suggestion = asyncSuggestion ?? syncSuggestion;
-  const [values, setValues] = useState<ParamValues>(() => (spec ? resolveValues(spec, null, initial ?? syncSuggestion?.values ?? null) : {}));
+  const [ranges] = useState(() => rangesProp ?? rangesFor(spec, ctx));
   const [showAdvanced, setShowAdvanced] = useState(false);
-  // 使用者動過參數之後，量測結果就只顯示不覆蓋
-  const touched = useRef(false);
-  // 目前的值是 suggest / analyze 給的那些 key（底噪…）：點 preset 時沒明確列到就留著，不退回預設
-  const measuredKeys = useRef<Set<string>>(new Set(initial ? [] : suggestedKeys(syncSuggestion?.values)));
+  const f = useEffectForm({ spec, mediaId, ctx, ranges, initial });
+  const { range, values, suggestion, ab, set, applyPreset, takeSuggestion, active } = f;
 
-  const ab = useAbPreview(() => {
-    if (!spec || !range) throw new Error(t("沒有可以試聽的內容"));
-    // 範圍濾波（降噪…）有自己的試聽路徑：對來源檔直接切一段，不用等 Cutter 從 0 剪到這裡
-    if (spec.preview) return spec.preview(values, range, ctx);
-    return renderAbPair(mediaId, range, spec.build(values, range, ctx));
-  });
-
-  useEffect(() => {
-    if (!spec?.analyze || !range || initial) return;
-    let alive = true;
-    setAnalyzing(true);
-    spec
-      .analyze(ctx, range)
-      .then((s) => {
-        if (!alive || !s) return;
-        setAsyncSuggestion(s);
-        if (!touched.current) {
-          setValues(resolveValues(spec, null, s.values));
-          for (const k of suggestedKeys(s.values)) measuredKeys.current.add(k);
-          ab.invalidate();
-        }
-      })
-      .catch(() => alive && setAnalyzeFailed(true))
-      .finally(() => alive && setAnalyzing(false));
-    return () => {
-      alive = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [spec, range]);
-
-  if (!spec) return null;
   if (!range) {
     return (
       <Modal open onClose={onClose} title={t(spec.title)} icon={spec.icon} size="sm" footer={<Button onClick={onClose}>{t("關閉")}</Button>}>
@@ -92,35 +51,11 @@ export default function EffectDialog({
     );
   }
 
-  const set = (id: string, v: ParamValue) => {
-    touched.current = true;
-    setValues((cur) => resolveValues(spec, null, { ...cur, [id]: v }));
-    ab.invalidate();
-  };
-  const applyPreset = (p: (typeof spec.presets)[number]) => {
-    touched.current = true;
-    setValues((cur) => applyPresetKeepMeasured(spec, p, cur, measuredKeys.current));
-    ab.invalidate();
-  };
-  const takeSuggestion = () => {
-    if (!suggestion) return;
-    setValues(resolveValues(spec, null, suggestion.values));
-    for (const k of suggestedKeys(suggestion.values)) measuredKeys.current.add(k);
-    ab.invalidate();
-  };
-  const active = matchingPreset(spec, values);
-  const main = mainParams(spec, simple);
-  const adv = simple ? [] : advancedParams(spec);
+  const main = f.main;
+  const adv = f.advanced;
   const win = abWindow(range);
-
   const apply = async () => {
-    const err = spec.validate?.(values, ctx);
-    if (err) {
-      toast.info(t(err));
-      return;
-    }
-    await applyEffect(spec.build(values, range, ctx), mediaId);
-    onClose();
+    if (await f.apply()) onClose();
   };
 
   const renderParam = (p: ParamSpec) => {
@@ -180,7 +115,7 @@ export default function EffectDialog({
         <div className="mono text-[11px] text-fg/45 tabular-nums">
           {formatMs(range.startMs, { millis: false })} – {formatMs(range.endMs, { millis: false })} · {((range.endMs - range.startMs) / 1000).toFixed(1)}s
         </div>
-        {analyzing && !asyncSuggestion && (
+        {f.analyzing && (
           <div className="flex items-center gap-2 text-xs text-fg/55">
             <Spinner size={12} />
             {t("量測中…")}
@@ -191,8 +126,8 @@ export default function EffectDialog({
             {suggestion.summary}
           </div>
         )}
-        {analyzeFailed && (
-          <div className="text-[11px] text-amber-300" data-testid="effect-analyze-failed">
+        {f.analyzeFailed && (
+          <div className="text-[11px] text-warning" data-testid="effect-analyze-failed">
             {t("量測失敗，先用預設值")}
           </div>
         )}
@@ -208,7 +143,7 @@ export default function EffectDialog({
               </Button>
             ))}
             {suggestion && (
-              <Button size="sm" variant="ghost" icon={Sparkles} onClick={takeSuggestion}>
+              <Button size="sm" variant="ghost" icon={Gauge} onClick={takeSuggestion}>
                 {t("用建議值")}
               </Button>
             )}
@@ -236,7 +171,7 @@ export default function EffectDialog({
               </Button>
             </div>
           ) : (
-            <div className="text-[11px] text-fg/40">{t("按上面的按鈕算出同一段的兩個版本，來回聽比較準")}</div>
+            <Hint inTitle text={t("按上面的按鈕算出同一段的兩個版本，來回聽比較準")} />
           )}
         </div>
 

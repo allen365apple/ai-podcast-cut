@@ -1,30 +1,33 @@
+// 最後更新：2026-12-29 06:10（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：左上角多了「總覽」兩個字，點一下收起來或打開；滑到章節顏色上顯示章節名字
+import { ChevronDown, ChevronUp } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { cutSpansOf, overviewBars, scrollTargetMs, spansToRects, viewportOf, xFromMs } from "../analysis/overview";
+import { editedBars, editedLine, msFromX, scrollTargetMs, viewportOf, xFromMs } from "../analysis/overview";
 import { addLines, gainLine, loudnessFraction, loudnessLine, loudnormOffset, quietShare, shiftLine } from "../analysis/loudnessLine";
 import { integratedFromBlocks } from "../analysis/loudness/gating";
-import { DEFAULT_GAIN_OPTIONS, measureUnits, planGains } from "../analysis/loudness/plan";
-import { splitUnits } from "../analysis/loudness/units";
+import { planLevels } from "../analysis/loudness/plan";
 import { useT } from "../i18n";
-import { edlFor } from "../pipeline/rules";
-import { useDecisions } from "../store/decisions";
+import { useChapters } from "../store/chapters";
+import { useEdits } from "../store/edits";
 import { usePlayback } from "../store/playback";
 import { useProject } from "../store/project";
-import { useTimeline } from "../store/timeline";
+import { pxPerSecOf, useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
+import { colorOf } from "../tracks/colors";
+import { useDerived } from "../tracks/current";
+import { toOut } from "../tracks/derive";
+import { sectionRuns } from "../tracks/sections";
+import { Icon } from "../ui/index";
 
 /**
- * 總覽導航條（Audition / Audacity / Reaper 都有的那條）。
- *
- * 一集 57 分鐘的節目放大到聽得出接縫的程度時，畫面上只剩幾秒鐘 —— 捲個幾下就
- * 完全不知道自己在整集的哪裡。這條同時是兩件事：
- * - **地圖**：整份錄音的音量起伏、剪掉了哪些地方、標記在哪，一眼看完。
- * - **導航**：點一下就跳過去，拖著視窗框就能捲。
- *
- * **只在放大時出現**。整段適配時它跟上面的波形是同一張圖，留著只是佔高度。
+ * 時間軸放大時下面那條縮圖：剪完之後整集的樣子，框起來的是現在看到的範圍。
+ * 點一下或拖曳就捲過去。看全長時跟時間軸是同一張圖，由 Workspace 收起來。
+ * 左上角的「總覽」是收合鈕：收起來只剩一條細細的標題，再點一下打開（「檢視」選單裡也有同一個開關）。
+ * 滑到章節的顏色上，提示框顯示那個章節的名字。
  */
 
-// 這個檔案跟 Timeline / PlayheadOverlay / BeatGridOverlay 一樣各自帶一份 ——
-// 主題是 CSS 變數，取值必須在畫的當下讀，抽成共用模組並不會少掉什麼。
+// 主題是 CSS 變數，畫的當下才讀
 function cssTriple(varName: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(varName).trim() || "248 248 242";
 }
@@ -32,34 +35,37 @@ function cssRgb(varName: string, alpha = 1): string {
   return `rgb(${cssTriple(varName).split(/\s+/).join(" ")} / ${alpha})`;
 }
 
-const HEIGHT = 34;
+export const OVERVIEW_H = 34;
+const HEIGHT = OVERVIEW_H;
+/** 收起來之後那條標題多高。 */
+const FOLDED_H = 16;
 
-export default function OverviewStrip({ mediaId, durationMs }: { mediaId: string | null; durationMs: number }) {
+export default function OverviewStrip({ mediaId }: { mediaId: string | null }) {
   const t = useT();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const roRef = useRef<ResizeObserver | null>(null);
   const [w, setW] = useState(0);
   const [dragging, setDragging] = useState(false);
-  const pxPerSec = useTimeline((s) => s.pxPerSec);
-  const fitPxPerSec = useTimeline((s) => s.fitPxPerSec);
+  const playheadRef = useRef<HTMLSpanElement>(null);
+  const d = useDerived(mediaId);
+  const durationMs = d.outMs;
+  const pxPerSec = useTimeline(pxPerSecOf);
   const viewWidth = useTimeline((s) => s.viewWidth);
   const viewStartMs = useTimeline((s) => s.viewStartMs);
-  const scrollTo = useTimeline((s) => s.scrollTo);
-  const currentMs = usePlayback((s) => s.currentMs);
+  const setViewStart = useTimeline((s) => s.setViewStart);
   const showLoudness = useTimeline((s) => s.showLoudness);
+  const open = useTimeline((s) => s.showOverview);
+  /** 滑鼠正指著哪個章節。 */
+  const [over, setOver] = useState<string | null>(null);
+  const { byColor: parts } = useChapters(mediaId);
   const targetLufs = useProject((s) => s.targetLufs);
   const leveling = useProject((s) => s.leveling);
+  const levelRange = useEdits((s) => (mediaId ? s.sounds[mediaId]?.rangeDb : 0) ?? 0);
   const local = useTranscript((s) => (mediaId ? s.local[mediaId] : undefined));
-  const markers = useDecisions((s) => (mediaId ? s.markers[mediaId] : undefined));
-  // 訂閱決策：剪掉哪裡要跟著更新。EDL 每次重算不便宜，所以只在這兩者變動時重算。
-  const decisions = useDecisions((s) => (mediaId ? s.decisions[mediaId] : undefined));
-  const candidates = useDecisions((s) => (mediaId ? s.candidates[mediaId] : undefined));
-  // splits / pastes 也是 keeps 的輸入 —— 漏了它們，切一刀或貼一段之後這條不會重畫
-  const splits = useDecisions((s) => (mediaId ? s.splits[mediaId] : undefined));
-  const pastes = useDecisions((s) => (mediaId ? s.pastes[mediaId] : undefined));
-
-  // callback ref 而不是 useEffect([])：這條在整段適配時整個不渲染，
+  const markers = useEdits((s) => (mediaId ? s.markers[mediaId] : undefined));
+  const sections = useEdits((s) => (mediaId ? s.sections[mediaId] : undefined));
+  // callback ref 而不是 useEffect([])：還沒有長度時整個不渲染，
   // 用 effect 的話第一次跑時 ref 還是 null，之後元素出現也不會再跑一次 ——
   // 寬度就永遠是 0，畫布不會被調整、點擊換算還會除到 0。
   const attach = useCallback((el: HTMLDivElement | null) => {
@@ -75,22 +81,20 @@ export default function OverviewStrip({ mediaId, durationMs }: { mediaId: string
 
   useEffect(() => () => roRef.current?.disconnect(), []);
 
-  const bars = useMemo(() => (local && w > 0 ? overviewBars(local.rmsU8, w) : null), [local, w]);
+  const runs = useMemo(() => sectionRuns(d, sections ?? []), [d, sections]);
+  const bars = useMemo(() => (local && w > 0 ? editedBars(local.rmsU8, d, w) : null), [local, d, w]);
   // 整集的響度形狀。資料本來就在 analysis.bin（每 100 ms 一個視窗），這裡只是壓到帶寬。
-  const loud = useMemo(() => (showLoudness && local && w > 0 ? loudnessLine(local.win, local.nWin, w) : null), [showLoudness, local, w]);
+  const srcLoud = useMemo(() => (showLoudness && local && w > 0 ? loudnessLine(local.win, local.nWin, w) : null), [showLoudness, local, w]);
+  const loud = useMemo(() => srcLoud && editedLine(srcLoud, d, w), [srcLoud, d, w]);
   const quiet = useMemo(() => (loud ? quietShare(loud, targetLufs) : 0), [loud, targetLufs]);
   // 「93% 偏小聲」講完，下一個問題一定是「那我該怎麼辦」。逐段平衡就是答案，
   // 但它要輸出之後才聽得到 —— 所以把它的結果畫在同一張圖上。
-  // 用的是輸出時真的會套的那一組增益（planGains），不是另外估一次。
+  // 用的是輸出時真的會套的那一組增益，不是另外估一次。
   const after = useMemo(() => {
-    if (!loud || !leveling || !local || !mediaId || w <= 0) return null;
-    const edl = edlFor(mediaId);
-    if (!edl?.keeps.length) return null;
-    const tr = useTranscript.getState().byMedia[mediaId];
-    const units = splitUnits(edl.keeps, tr?.vad ?? []);
-    if (!units.length) return null;
-    const gains = planGains(measureUnits(units, local), { ...DEFAULT_GAIN_OPTIONS, targetLufs });
-    const leveled = addLines(loud, gainLine(units, gains.map((g) => g.gainDb), durationMs, w));
+    if (!srcLoud || !leveling || !local || !mediaId || w <= 0) return null;
+    const levels = planLevels(d.keeps, useTranscript.getState().byMedia[mediaId]?.vad ?? [], local, levelRange);
+    if (!levels.length) return null;
+    const leveled = addLines(srcLoud, gainLine(levels, levels.map((x) => x.gainDb), d.srcMs, w));
 
     // 還沒完：輸出還會經過 loudnorm 兩趟，把**整段**的 integrated 推到目標。
     // 不算進去的話圖只講半個真相 —— 實測平衡後中位 −17.1，成品卻是 −16.0，
@@ -99,33 +103,32 @@ export default function OverviewStrip({ mediaId, durationMs }: { mediaId: string
     // 這裡照 loudnorm 的定義算：只取**保留段**內、逐段增益套完的 momentary，
     // 走同一支閘門（`integratedFromBlocks`）。
     const blocks: number[] = [];
-    for (const u of units) {
-      const g = gains.find((x) => x.unitId === u.id)?.gainDb ?? 0;
+    for (const u of levels) {
       const from = Math.max(0, Math.floor(u.startMs / local.hopMs));
       const to = Math.min(local.nWin - 1, Math.floor((u.endMs - 1) / local.hopMs));
       for (let i = from; i <= to; i++) {
         const m = local.win[i * 3];
-        if (Number.isFinite(m)) blocks.push(m + g);
+        if (Number.isFinite(m)) blocks.push(m + u.gainDb);
       }
     }
-    return shiftLine(leveled, loudnormOffset(integratedFromBlocks(blocks), targetLufs));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loud, leveling, local, mediaId, w, durationMs, targetLufs, decisions, candidates, splits, pastes]);
-
-  const cuts = useMemo(() => {
-    if (!mediaId || w <= 0 || !durationMs) return [];
-    const edl = edlFor(mediaId);
-    if (!edl) return [];
-    // EDL 給的是「保留」的段落；剪掉的是它們的**聯集**的補集（見 cutSpansOf ——
-    // 照陣列順序推游標的話，搬到後面的那一段會被當成從來沒保留過）
-    return spansToRects(cutSpansOf(edl.keeps, durationMs), w, durationMs);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mediaId, w, durationMs, decisions, candidates, splits, pastes]);
+    return editedLine(shiftLine(leveled, loudnormOffset(integratedFromBlocks(blocks), targetLufs)), d, w);
+  }, [srcLoud, leveling, levelRange, local, mediaId, w, d, targetLufs]);
 
   const vp = useMemo(
-    () => viewportOf({ viewStartMs, viewWidthPx: viewWidth, pxPerSec: pxPerSec ?? fitPxPerSec, durationMs, stripWidth: w }),
-    [viewStartMs, viewWidth, pxPerSec, fitPxPerSec, durationMs, w],
+    () => viewportOf({ viewStartMs, viewWidthPx: viewWidth, pxPerSec, durationMs, stripWidth: w }),
+    [viewStartMs, viewWidth, pxPerSec, durationMs, w],
   );
+
+  // 播放線自己移，不必每一格重畫整條
+  useEffect(() => {
+    const move = () => {
+      if (playheadRef.current) playheadRef.current.style.transform = `translateX(${xFromMs(usePlayback.getState().outMs, w, durationMs)}px)`;
+    };
+    move();
+    return usePlayback.subscribe((s, p) => {
+      if (s.outMs !== p.outMs) move();
+    });
+  }, [durationMs, w, open]);
 
   useEffect(() => {
     const cv = canvasRef.current;
@@ -138,6 +141,16 @@ export default function OverviewStrip({ mediaId, durationMs }: { mediaId: string
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, w, HEIGHT);
 
+    // 章節
+    for (const r of runs) {
+      const x = xFromMs(r.startMs, w, durationMs);
+      const x1 = xFromMs(r.endMs, w, durationMs);
+      g.fillStyle = colorOf(r.color, 0.32);
+      g.fillRect(x, 0, x1 - x, HEIGHT);
+      g.fillStyle = colorOf(r.color);
+      g.fillRect(x, HEIGHT - 3, x1 - x, 3);
+    }
+
     // 波形
     if (bars) {
       g.fillStyle = cssRgb("--c-fg", 0.4);
@@ -148,9 +161,11 @@ export default function OverviewStrip({ mediaId, durationMs }: { mediaId: string
       }
     }
 
-    // 剪掉的地方
-    g.fillStyle = cssRgb("--c-danger", 0.35);
-    for (const r of cuts) g.fillRect(r.x, 0, r.w, HEIGHT);
+    // 片段之間的接點。密到連成一片就不畫了
+    if (d.keeps.length * 4 < w) {
+      g.fillStyle = cssRgb("--c-inset", 1);
+      for (const k of d.keeps.slice(1)) g.fillRect(Math.round(xFromMs(k.outStartMs, w, durationMs)), 0, 1, HEIGHT);
+    }
 
     // 響度形狀：目標線 + 逐像素的 short-term LUFS。
     // 即時響度表回答「這一刻多大聲」，這條回答「哪幾段要處理」—— 那是剪 podcast 真正在問的。
@@ -183,32 +198,46 @@ export default function OverviewStrip({ mediaId, durationMs }: { mediaId: string
       }
     }
 
-    // 標記（章節畫高一點，其他矮一格）
     for (const m of markers ?? []) {
-      g.fillStyle = m.kind === "chapter" ? cssRgb("--c-accent", 0.9) : cssRgb("--c-warning", 0.8);
-      g.fillRect(xFromMs(m.ms, w, durationMs), m.kind === "chapter" ? 0 : HEIGHT - 6, 1.5, m.kind === "chapter" ? HEIGHT : 6);
+      g.fillStyle = colorOf(m.color);
+      g.fillRect(xFromMs(toOut(d, m.ms), w, durationMs) - 1, 0, 2, 6);
     }
+  }, [bars, d, markers, runs, w, durationMs, loud, after, targetLufs, open]);
 
-    // 播放線
-    g.fillStyle = cssRgb("--c-accent", 1);
-    g.fillRect(xFromMs(currentMs, w, durationMs), 0, 1, HEIGHT);
+  if (!mediaId || !durationMs) return null;
 
-    // 目前可視範圍
-    g.strokeStyle = cssRgb("--c-fg", 0.75);
-    g.lineWidth = 1;
-    g.strokeRect(vp.x + 0.5, 0.5, Math.max(2, vp.w - 1), HEIGHT - 1);
-    g.fillStyle = cssRgb("--c-fg", 0.1);
-    g.fillRect(vp.x, 0, vp.w, HEIGHT);
-  }, [bars, cuts, markers, currentMs, vp, w, durationMs, loud, after, targetLufs]);
+  const toggle = () => useTimeline.getState().toggleOverview();
+  if (!open)
+    return (
+      <button
+        type="button"
+        data-testid="overview-open"
+        title={t("打開總覽條")}
+        onClick={toggle}
+        className="flex w-full shrink-0 items-center gap-1 border-t border-fg/8 bg-inset/40 px-2 text-[10px] leading-none text-fg/55 hover:bg-fg/5 hover:text-fg"
+        style={{ height: FOLDED_H }}
+      >
+        <Icon icon={ChevronUp} size={11} />
+        {t("總覽")}
+      </button>
+    );
 
-  // 整段適配時這條跟上面的波形是同一張圖，留著只是佔高度
-  if (!mediaId || !durationMs || vp.full) return null;
+  /** 滑鼠底下是哪個章節。 */
+  const sectionAt = (clientX: number): string | null => {
+    const el = wrapRef.current;
+    if (!el || !runs.length) return null;
+    const ms = msFromX(clientX - el.getBoundingClientRect().left, w, durationMs);
+    return runs.find((r) => r.startMs <= ms && ms < r.endMs)?.id ?? null;
+  };
+  const named = (sections ?? []).find((s) => s.id === over);
+  // 還沒取名的章節：跟時間軸上那條章節列顯示同一個名字
+  const overName = named ? named.title || parts.find((p) => p.section?.id === named.id)?.title || t("未命名") : "";
 
   const jump = (clientX: number) => {
     const el = wrapRef.current;
     if (!el) return;
     const x = clientX - el.getBoundingClientRect().left;
-    scrollTo(scrollTargetMs({ x, stripWidth: w, durationMs, viewWidthPx: viewWidth, pxPerSec: pxPerSec ?? fitPxPerSec }));
+    setViewStart(scrollTargetMs({ x, stripWidth: w, durationMs, viewWidthPx: viewWidth, pxPerSec }));
   };
 
   return (
@@ -216,32 +245,47 @@ export default function OverviewStrip({ mediaId, durationMs }: { mediaId: string
       ref={attach}
       className="relative w-full cursor-pointer select-none border-t border-fg/8 bg-inset/40"
       style={{ height: HEIGHT }}
-      title={t("總覽：點一下跳過去，拖曳可以捲動")}
+      data-testid="overview"
+      title={[
+        dragging ? "" : overName,
+        loud && quiet > 0.05
+          ? after
+            ? t("{p}% 偏小聲 → 平衡後 {q}%", { p: Math.round(quiet * 100), q: Math.round(quietShare(after, targetLufs) * 100) })
+            : t("{p}% 偏小聲", { p: Math.round(quiet * 100) })
+          : "",
+      ]
+        .filter(Boolean)
+        .join("\n")}
       onPointerDown={(e) => {
         e.currentTarget.setPointerCapture(e.pointerId);
         setDragging(true);
         jump(e.clientX);
       }}
       onPointerMove={(e) => {
-        if (dragging) jump(e.clientX);
+        if (dragging) return jump(e.clientX);
+        const id = sectionAt(e.clientX);
+        if (id !== over) setOver(id);
       }}
+      onPointerLeave={() => setOver(null)}
       onPointerUp={(e) => {
         e.currentTarget.releasePointerCapture(e.pointerId);
         setDragging(false);
       }}
     >
       <canvas ref={canvasRef} className="block h-full w-full" />
-      {/* 標籤壓在波形上會讀不出來，給一點底 */}
-      <span className="pointer-events-none absolute left-0.5 top-0.5 rounded-sm bg-app/70 px-1 text-[9px] leading-[11px] text-fg/40">
+      <span ref={playheadRef} className="pointer-events-none absolute inset-y-0 left-0 w-px bg-accent" aria-hidden />
+      <span className="pointer-events-none absolute inset-y-0 border border-fg/75 bg-fg/10" style={{ left: vp.x, width: vp.w }} aria-hidden />
+      <button
+        type="button"
+        data-testid="overview-close"
+        title={t("收起總覽條")}
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={toggle}
+        className="absolute left-0 top-0 flex items-center gap-0.5 rounded-br bg-panel/85 py-px pl-1 pr-1.5 text-[10px] leading-none text-fg/60 hover:bg-panel hover:text-fg"
+      >
+        <Icon icon={ChevronDown} size={11} />
         {t("總覽")}
-      </span>
-      <span className="pointer-events-none absolute right-0.5 top-0.5 rounded-sm bg-app/70 px-1 text-[9px] leading-[11px] tabular-nums text-fg/40">
-        {loud && quiet > 0.05
-          ? after
-            ? t("{p}% 偏小聲 → 平衡後 {q}%", { p: Math.round(quiet * 100), q: Math.round(quietShare(after, targetLufs) * 100) })
-            : t("{p}% 偏小聲", { p: Math.round(quiet * 100) })
-          : `${Math.round((vp.endMs - vp.startMs) / 1000)}s / ${Math.round(durationMs / 1000)}s`}
-      </span>
+      </button>
     </div>
   );
 }

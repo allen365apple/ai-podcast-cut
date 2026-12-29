@@ -1,3 +1,6 @@
+// 最後更新：2026-12-29 16:06（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：專案可以取名字：存進專案檔，也拿來當預設檔名
 // 專案檔（*.aicut.json）格式：schemaVersion 版本化；後端只搬運 JSON，結構在此定義。
 // 硬性規則：**不含任何祕密**（API key 只在 OS keychain）——format.test.ts 會斷言。
 import type { MediaProbe } from "../api";
@@ -27,6 +30,8 @@ export interface ProjectFileV1 {
   app: { name: string; version: string };
   createdAt: string;
   updatedAt: string;
+  /** 使用者自己取的專案名稱。缺 = 沒取過，畫面與檔名改用音檔的名字。 */
+  name?: string;
   media: ProjectMediaV1[];
   activeMediaId: string | null;
   settings: ProjectSettingsV1;
@@ -34,6 +39,7 @@ export interface ProjectFileV1 {
 }
 
 export interface ProjectSnapshot {
+  name?: string | null;
   media: ProjectMediaV1[];
   activeMediaId: string | null;
   settings: ProjectSettingsV1;
@@ -52,6 +58,7 @@ export function buildProjectFile(
     app,
     createdAt: prev?.createdAt ?? iso,
     updatedAt: iso,
+    ...(cleanName(snap.name) ? { name: cleanName(snap.name)! } : {}),
     media: snap.media.map((m) => ({ id: m.id, path: m.path, name: m.name, fingerprint: m.fingerprint, probe: m.probe })),
     activeMediaId: snap.activeMediaId,
     settings: { ...snap.settings },
@@ -91,6 +98,7 @@ export function parseProjectFile(doc: unknown): ProjectFileV1 {
     app: isRecord(doc.app) ? { name: String(doc.app.name ?? ""), version: String(doc.app.version ?? "") } : { name: "", version: "" },
     createdAt: typeof doc.createdAt === "string" ? doc.createdAt : new Date().toISOString(),
     updatedAt: typeof doc.updatedAt === "string" ? doc.updatedAt : new Date().toISOString(),
+    ...(cleanName(doc.name) ? { name: cleanName(doc.name)! } : {}),
     media,
     activeMediaId: typeof doc.activeMediaId === "string" ? doc.activeMediaId : media[0]?.id ?? null,
     settings: {
@@ -108,8 +116,27 @@ function clampNum(v: unknown, min: number, max: number, dflt: number): number {
   return Math.max(min, Math.min(max, n));
 }
 
-/** 專案檔預設檔名：<媒體名>.aicut.json。 */
-export function defaultProjectFileName(mediaName: string | null): string {
-  const base = (mediaName ?? "untitled").replace(/\.[^.]+$/, "");
+/** 專案名稱最長幾個字：太長的檔名有些系統存不了。 */
+export const NAME_MAX = 80;
+
+/** 專案名稱整理：去頭尾空白、換行變空白、截到上限；空的回 null（＝沒取名）。 */
+export function cleanName(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const s = v.replace(/\s+/g, " ").trim().slice(0, NAME_MAX).trim();
+  return s || null;
+}
+
+/** 專案名稱拿來當檔名：Windows、Mac 都不能用的符號換成空白，結尾不留點和空白。空的回 null。 */
+export function fileSafe(name: string | null | undefined): string | null {
+  const s = (name ?? "")
+    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/^[.\s]+|[.\s]+$/g, "");
+  return s || null;
+}
+
+/** 專案檔預設檔名：有取專案名稱就用它，沒有就用 <媒體名>.aicut.json。 */
+export function defaultProjectFileName(mediaName: string | null, projectName?: string | null): string {
+  const base = fileSafe(projectName) ?? (mediaName ?? "untitled").replace(/\.[^.]+$/, "");
   return `${base}.aicut.json`;
 }

@@ -1,3 +1,6 @@
+// 最後更新：2026-12-28 23:39（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：開關打開時不鎖 claude；剪輯台以外的工具呼叫回報給窗格
 //! AI 助手 / AI 判讀：驅動本機 `claude` CLI（使用者的 Claude 訂閱登入）、`codex` CLI，
 //! 或直接以 HTTP 打 Anthropic / OpenAI 相容端點（見 `llm/`）。承襲 db-kit agent.rs。
 //!
@@ -25,7 +28,7 @@ use crate::error::{AppError, AppResult};
 use crate::proc;
 
 /// 解析後的 claude 執行方式。npm 安裝的 `.cmd` shim 需透過 `cmd /C` 呼叫（但優先解析成底下的 .exe）。
-struct ClaudeBin {
+pub(crate) struct ClaudeBin {
     program: String,
     prefix: Vec<String>,
     display: String,
@@ -53,6 +56,9 @@ struct AgentEvent {
     model: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     tool: Option<String>,
+    /// 這一次工具呼叫的編號：`tool`（帶著它要做什麼）和之後的 `tool_result` 用它對起來。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    call_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     is_error: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -78,7 +84,7 @@ fn classify(path: String) -> ClaudeBin {
     }
 }
 
-async fn resolve_claude_bin() -> Option<ClaudeBin> {
+pub(crate) async fn resolve_claude_bin() -> Option<ClaudeBin> {
     if let Ok(p) = std::env::var("AICUT_CLAUDE_BIN") {
         if !p.trim().is_empty() {
             return Some(classify(p));
@@ -111,12 +117,25 @@ async fn resolve_claude_bin() -> Option<ClaudeBin> {
     None
 }
 
-fn make_cmd(bin: &ClaudeBin) -> Command {
+pub(crate) fn make_cmd(bin: &ClaudeBin) -> Command {
     let mut c = proc::cmd(&bin.program);
     for a in &bin.prefix {
         c.arg(a);
     }
     c
+}
+
+/// `claude auth status` 的輸出 → 登入了沒。舊版沒有這個指令，回 None。
+fn parse_auth_status(out: &str) -> Option<bool> {
+    serde_json::from_str::<serde_json::Value>(out.trim()).ok()?.get("loggedIn")?.as_bool()
+}
+
+/// Mac 的登入資料在鑰匙圈裡，不會有 `.credentials.json`，所以先問 claude 自己。
+async fn claude_logged_in(bin: &ClaudeBin) -> bool {
+    let mut c = make_cmd(bin);
+    c.args(["auth", "status"]);
+    let asked = proc::probe(c).await.and_then(|(_, out)| parse_auth_status(&out));
+    asked.unwrap_or(false) || logged_in()
 }
 
 fn logged_in() -> bool {
@@ -153,6 +172,23 @@ pub(crate) async fn workspace_dir(app: &AppHandle) -> AppResult<PathBuf> {
     Ok(dir)
 }
 
+/// 剪輯台以外的工具要做什麼，一行講完：指令、檔案、網址優先，其他的整包縮短。
+pub fn outside_summary(input: Option<&serde_json::Value>) -> String {
+    let Some(v) = input else { return String::new() };
+    let pick = ["command", "file_path", "path", "url", "query", "pattern", "prompt"].iter().find_map(|k| v.get(*k).and_then(|x| x.as_str()));
+    let text = match pick {
+        Some(s) => s.to_string(),
+        None if v.as_object().is_some_and(|o| o.is_empty()) => String::new(),
+        None => v.to_string(),
+    };
+    let one_line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if one_line.chars().count() > 160 {
+        format!("{}…", one_line.chars().take(160).collect::<String>())
+    } else {
+        one_line
+    }
+}
+
 fn emit(app: &AppHandle, ev: AgentEvent) {
     let _ = app.emit("claude-stream", ev);
 }
@@ -176,6 +212,31 @@ fn parse_and_emit(app: &AppHandle, req: &str, line: &str) {
                         ..Default::default()
                     },
                 );
+            }
+        }
+        Some("assistant") => {
+            // 剪輯台以外的工具（使用者打開了「用這台電腦上的工具」才會有）：把它要做什麼講給窗格，讓使用者看得到
+            if let Some(content) = v.pointer("/message/content").and_then(|c| c.as_array()) {
+                for c in content {
+                    if c.get("type").and_then(|t| t.as_str()) != Some("tool_use") {
+                        continue;
+                    }
+                    let name = c.get("name").and_then(|n| n.as_str()).unwrap_or("tool");
+                    if name.starts_with(&format!("mcp__{}__", crate::mcp::SERVER_NAME)) {
+                        continue;
+                    }
+                    emit(
+                        app,
+                        AgentEvent {
+                            req_id: req.to_string(),
+                            kind: "tool".into(),
+                            tool: Some(name.to_string()),
+                            text: Some(outside_summary(c.get("input"))),
+                            call_id: c.get("id").and_then(|i| i.as_str()).map(String::from),
+                            ..Default::default()
+                        },
+                    );
+                }
             }
         }
         Some("stream_event") => {
@@ -212,7 +273,17 @@ fn parse_and_emit(app: &AppHandle, req: &str, line: &str) {
                             _ => String::new(),
                         };
                         let short: String = text.chars().take(300).collect();
-                        emit(app, AgentEvent { req_id: req.to_string(), kind: "tool_result".into(), text: Some(short), is_error: c.get("is_error").and_then(|b| b.as_bool()), ..Default::default() });
+                        emit(
+                            app,
+                            AgentEvent {
+                                req_id: req.to_string(),
+                                kind: "tool_result".into(),
+                                text: Some(short),
+                                is_error: c.get("is_error").and_then(|b| b.as_bool()),
+                                call_id: c.get("tool_use_id").and_then(|i| i.as_str()).map(String::from),
+                                ..Default::default()
+                            },
+                        );
                     }
                 }
             }
@@ -238,22 +309,42 @@ fn parse_and_emit(app: &AppHandle, req: &str, line: &str) {
 /// codex CLI 的狀態（設定畫面用）。
 #[tauri::command]
 pub async fn codex_detect() -> ClaudeStatus {
-    let (installed, version, path) = crate::codex::detect().await;
-    // codex 沒有「登入與否」的輕量查法（要真的送一次請求），所以裝了就當可用，
-    // 沒登入的話第一次呼叫會回錯誤訊息，比在這裡假裝知道誠實。
-    ClaudeStatus { installed, version, logged_in: installed, path }
+    let (installed, version, logged_in, path) = crate::codex::detect().await;
+    ClaudeStatus { installed, version, logged_in, path }
+}
+
+/// Antigravity CLI（Gemini）的狀態。
+#[tauri::command]
+pub async fn agy_detect() -> ClaudeStatus {
+    let (installed, version, logged_in, path) = crate::agy::detect().await;
+    ClaudeStatus { installed, version, logged_in, path }
+}
+
+/// 這個 AI 有哪些模型可以選。Claude 沒有列清單的指令，清單在前端。
+#[tauri::command]
+pub async fn ai_models(backend: String) -> crate::codex::AiModels {
+    match backend.as_str() {
+        "codex" => crate::codex::models().await,
+        "antigravity" => crate::agy::models().await,
+        _ => Default::default(),
+    }
 }
 
 #[tauri::command]
 pub async fn claude_detect() -> ClaudeStatus {
     match resolve_claude_bin().await {
         Some(bin) => {
-            let version = claude_version(&bin).await;
-            ClaudeStatus { installed: version.is_some(), version, logged_in: logged_in(), path: Some(bin.display) }
+            let (version, logged_in) = tokio::join!(claude_version(&bin), claude_logged_in(&bin));
+            ClaudeStatus { installed: version.is_some(), version, logged_in, path: Some(bin.display) }
         }
         None => ClaudeStatus { installed: false, version: None, logged_in: logged_in(), path: None },
     }
 }
+
+/// 對話裡的 claude 只碰得到剪輯台給的工具：內建工具（執行指令、讀寫檔案、上網）不給，
+/// 使用者自己的 Claude Code 設定、規則檔、技能、其他 MCP 連接器、瀏覽器外掛都不載入。
+/// 少了這幾個，它會帶著使用者平常在終端機的全部權限進來（設定裡的 `ai_open_tools` 打開時就是那樣）。
+pub const CHAT_LOCKDOWN: [&str; 7] = ["--tools", "", "--disable-slash-commands", "--setting-sources", "", "--no-chrome", "--strict-mcp-config"];
 
 /// 助手送出一次問答（多輪以 session_id + --resume 串接）。mode: "agent"（MCP 工具）| "advise"（純聊天）。
 #[tauri::command]
@@ -274,6 +365,14 @@ pub async fn claude_send(
     if let Some(kind) = crate::llm::LlmKind::parse(&backend) {
         return llm_send(app, state, req_id, prompt, session_id, model, &mode, kind, system_prompt).await;
     }
+    // 這條路只給 claude：ChatGPT、Gemini 的對話由前端一輪一輪問，默默改用 claude 會花掉別的訂閱的額度
+    if !backend.is_empty() && backend != "claude" {
+        return Err(AppError::Agent(format!("這個 AI 不走這條路：{backend}")));
+    }
+    let (effort, open) = {
+        let s = state.settings.read();
+        (s.claude_effort.clone(), s.ai_open_tools)
+    };
 
     let bin = resolve_claude_bin().await.ok_or_else(|| AppError::Agent("找不到 claude CLI，請先安裝 Claude Code 並登入".into()))?;
     let workspace = workspace_dir(&app).await?;
@@ -286,6 +385,10 @@ pub async fn claude_send(
         .arg("--include-partial-messages")
         .arg("--permission-mode")
         .arg("dontAsk");
+    // 使用者自己打開「用這台電腦上的工具」才不鎖；權限仍照他 Claude Code 的允許清單，這裡不替他多放
+    if !open {
+        cmd.args(CHAT_LOCKDOWN);
+    }
     if mode == "agent" {
         // 內建 MCP server：每次寫最新 port/token 的設定檔（token 每次啟動隨機）
         let mcp = state.mcp.clone();
@@ -294,7 +397,7 @@ pub async fn claude_send(
             "mcpServers": { crate::mcp::SERVER_NAME: { "type": "http", "url": mcp.url(), "headers": { "Authorization": format!("Bearer {}", mcp.token) } } }
         });
         tokio::fs::write(&cfg_path, serde_json::to_vec(&cfg).unwrap_or_default()).await?;
-        cmd.arg("--mcp-config").arg(&cfg_path).arg("--strict-mcp-config").arg("--allowedTools").arg(format!("mcp__{}", crate::mcp::SERVER_NAME));
+        cmd.arg("--mcp-config").arg(&cfg_path).arg("--allowedTools").arg(format!("mcp__{}", crate::mcp::SERVER_NAME));
     }
     if let Some(sp) = system_prompt.as_ref().filter(|s| !s.trim().is_empty()) {
         cmd.arg("--append-system-prompt").arg(sp);
@@ -304,6 +407,9 @@ pub async fn claude_send(
     }
     if let Some(m) = model.as_ref().filter(|s| !s.is_empty()) {
         cmd.arg("--model").arg(m);
+    }
+    if crate::codex::EFFORTS.contains(&effort.as_str()) {
+        cmd.arg("--effort").arg(&effort);
     }
     cmd.current_dir(&workspace).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
 
@@ -578,9 +684,18 @@ pub async fn claude_structured(
     timeout_ms: Option<u64>,
     backend: Option<String>,
 ) -> AppResult<serde_json::Value> {
+    let (claude_effort, codex_effort) = {
+        let state = app.state::<AppState>();
+        let s = state.settings.read();
+        (s.claude_effort.clone(), s.codex_effort.clone())
+    };
     if backend.as_deref() == Some("codex") {
         let workspace = workspace_dir(&app).await?;
-        return crate::codex::structured(workspace, prompt, schema, model, system_prompt, timeout_ms).await;
+        return crate::codex::structured(workspace, prompt, schema, model, Some(codex_effort), system_prompt, timeout_ms).await;
+    }
+    if backend.as_deref() == Some("antigravity") {
+        let workspace = workspace_dir(&app).await?;
+        return crate::agy::structured(workspace, prompt, schema, model, system_prompt, timeout_ms).await;
     }
     // HTTP 供應商：走 llm::structured（Anthropic 強制 tool_choice、OpenAI response_format，各有降級鏈）。
     if let Some(kind) = backend.as_deref().and_then(crate::llm::LlmKind::parse) {
@@ -601,7 +716,11 @@ pub async fn claude_structured(
             Err(_) => Err(AppError::Timeout(timeout.as_millis() as u64)),
         };
     }
-    let bin = resolve_claude_bin().await.ok_or_else(|| AppError::Agent("找不到 claude CLI，請先安裝 Claude Code 並登入".into()))?;
+    // 不認得的後端一定要停下來：默默改用 claude 會花掉別的訂閱的額度
+    if let Some(other) = backend.as_deref().filter(|b| !b.is_empty() && *b != "claude") {
+        return Err(AppError::Agent(format!("不認得的 AI：{other}")));
+    }
+    let bin = resolve_claude_bin().await.ok_or_else(|| AppError::Agent("還沒安裝 Claude Code，到「設定」看安裝指令".into()))?;
     let workspace = workspace_dir(&app).await?;
     let mut cmd = make_cmd(&bin);
     cmd.arg("-p")
@@ -618,6 +737,9 @@ pub async fn claude_structured(
     }
     if let Some(m) = model.as_ref().filter(|s| !s.is_empty()) {
         cmd.arg("--model").arg(m);
+    }
+    if crate::codex::EFFORTS.contains(&claude_effort.as_str()) {
+        cmd.arg("--effort").arg(&claude_effort);
     }
     cmd.current_dir(&workspace).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
     let mut child = cmd.spawn().map_err(|e| AppError::Agent(format!("啟動 claude 失敗：{e}")))?;
@@ -665,4 +787,41 @@ pub async fn claude_structured(
 #[allow(dead_code)]
 pub fn app_state(app: &AppHandle) -> tauri::State<'_, AppState> {
     app.state::<AppState>()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn outside_tool_summary_is_one_short_line() {
+        let v = serde_json::json!({ "command": "echo a\n  && ls", "description": "x" });
+        assert_eq!(outside_summary(Some(&v)), "echo a && ls");
+        assert_eq!(outside_summary(Some(&serde_json::json!({ "file_path": "/a/b.txt" }))), "/a/b.txt");
+        assert_eq!(outside_summary(Some(&serde_json::json!({}))), "");
+        assert_eq!(outside_summary(None), "");
+        let long = serde_json::json!({ "command": "x".repeat(500) });
+        assert_eq!(outside_summary(Some(&long)).chars().count(), 161);
+        assert!(outside_summary(Some(&serde_json::json!({ "n": 1 }))).contains("\"n\":1"));
+    }
+
+    #[test]
+    fn chat_claude_gets_no_builtin_tools_or_user_settings() {
+        let a = CHAT_LOCKDOWN;
+        let after = |flag: &str| a.iter().position(|x| *x == flag).map(|i| a[i + 1]);
+        assert_eq!(after("--tools"), Some(""));
+        assert_eq!(after("--setting-sources"), Some(""));
+        for flag in ["--disable-slash-commands", "--no-chrome", "--strict-mcp-config"] {
+            assert!(a.contains(&flag), "{flag}");
+        }
+    }
+
+    #[test]
+    fn reads_the_claude_sign_in_state() {
+        assert_eq!(parse_auth_status("{\n  \"loggedIn\": true,\n  \"authMethod\": \"x\"\n}\n"), Some(true));
+        assert_eq!(parse_auth_status(r#"{"loggedIn":false}"#), Some(false));
+        // 舊版沒有這個指令，回來的不是 JSON
+        assert_eq!(parse_auth_status("error: unknown command"), None);
+        assert_eq!(parse_auth_status(""), None);
+    }
 }

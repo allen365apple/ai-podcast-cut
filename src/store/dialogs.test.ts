@@ -1,3 +1,6 @@
+// 最後更新：2026-12-26 07:54（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：舊的修聲收掉，由聲音面板取代
 import { beforeEach, describe, expect, it } from "vitest";
 import { useDialogs } from "./dialogs";
 
@@ -6,12 +9,12 @@ beforeEach(() => useDialogs.getState().closeAll());
 describe("dialogs store", () => {
   it("open 疊上去、close 拿掉、isOpen 反映", () => {
     const d = useDialogs.getState();
-    d.open("settings", { focus: "asr" });
-    d.open("prompts");
-    expect(useDialogs.getState().stack.map((e) => e.id)).toEqual(["settings", "prompts"]);
+    d.open("settings", { focus: "ffmpeg" });
+    d.open("shortcuts");
+    expect(useDialogs.getState().stack.map((e) => e.id)).toEqual(["settings", "shortcuts"]);
     expect(useDialogs.getState().isOpen("settings")).toBe(true);
     useDialogs.getState().close("settings");
-    expect(useDialogs.getState().stack.map((e) => e.id)).toEqual(["prompts"]);
+    expect(useDialogs.getState().stack.map((e) => e.id)).toEqual(["shortcuts"]);
     expect(useDialogs.getState().isOpen("settings")).toBe(false);
   });
   it("重開同一個：同 props → 移到最上層、key 不變（不重掛）；props 不同 → key 遞增（重掛）", () => {
@@ -30,16 +33,16 @@ describe("dialogs store", () => {
   });
   it("關掉再開：key 遞增 = 重新掛載", () => {
     const d = useDialogs.getState();
-    d.open("cleanup");
+    d.open("palette");
     const k1 = useDialogs.getState().stack[0].key;
-    d.close("cleanup");
-    d.open("cleanup");
+    d.close("palette");
+    d.open("palette");
     expect(useDialogs.getState().stack[0].key).toBeGreaterThan(k1);
   });
   it("closeTop 只關最上層", () => {
     const d = useDialogs.getState();
     d.open("settings");
-    d.open("prompts");
+    d.open("shortcuts");
     d.closeTop();
     expect(useDialogs.getState().stack.map((e) => e.id)).toEqual(["settings"]);
   });

@@ -1,0 +1,281 @@
+// 最後更新：2026-12-29 17:25（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：可以等量完響度、先把底噪量好（自動調整的進度視窗要用）
+// 聲音設定 → 播放器與後端要的數字。設定變了就重量一次響度，總音量才會一直對著目標。
+import { api, errMessage, type SoundFit, type SoundJob, type SoundPlan } from "../api";
+import { levelCurve, levelPlan, type LevelPlan } from "../analysis/loudness/plan";
+import { aimSqueeze, comfyRange, spreadDb, squeezed, type Squeeze } from "../analysis/loudness/spread";
+import { mixFor } from "../engine/input";
+import type { LocalAnalysis } from "../analysis/peaks";
+import { useEdits } from "../store/edits";
+import { useProject } from "../store/project";
+import { useSound } from "../store/sound";
+import { useTranscript } from "../store/transcript";
+import { derivedOf } from "../tracks/current";
+import type { Derived } from "../tracks/derive";
+import { coreReady, loadCore, type LevelPoint, type RackSettings } from "./rack";
+import { LIMITS, outlook, packSound, START, type SoundSpec } from "./spec";
+
+const active = () => useProject.getState().activeMediaId;
+/** 沒動過聲音的節目也照輸出的樣子播：逐段平衡、對準目標響度。 */
+const specOf = (id: string): SoundSpec => useEdits.getState().sounds[id] ?? START;
+/** 聽原音時不限幅。 */
+const OPEN = 60;
+export const defaultTarget = -16;
+export const targetOf = () => useProject.getState().targetLufs || defaultTarget;
+
+/** 成品幾聲道：跟著錄音。 */
+export function channelsOf(mediaId: string): number {
+  const ch = useProject.getState().media.find((m) => m.id === mediaId)?.probe?.audio?.channels ?? 1;
+  return Math.max(1, Math.min(2, ch));
+}
+
+interface Leveled {
+  d: Derived;
+  local: LocalAnalysis;
+  vad: unknown;
+  range: number;
+  curve: LevelPoint[];
+  plan: LevelPlan;
+  /** 每一小段補的量。 */
+  db: number[];
+}
+
+let last: Leveled | null = null;
+/** 逐段音量：曲線（成品時間）和前後的大小聲差距。算過的留著，拖滑桿時不用重算。 */
+function leveled(mediaId: string, range = specOf(mediaId).rangeDb): Leveled | null {
+  const { byMedia, local: all } = useTranscript.getState();
+  const local = all[mediaId];
+  if (!local) return null;
+  const d = derivedOf(mediaId);
+  const vad = byMedia[mediaId]?.vad;
+  if (last?.d !== d || last.local !== local || last.vad !== vad || last.range !== range) {
+    const plan = levelPlan(d.keeps, vad ?? [], local, range);
+    last = { d, local, vad, range, curve: levelCurve(plan.gains, d.keeps), plan, db: plan.gains.map((g) => g.gainDb) };
+  }
+  return last;
+}
+
+/** 逐段音量的曲線（成品時間）。range 不給就用存著的大小聲差距。 */
+export const levelOf = (mediaId: string, range?: number): LevelPoint[] => leveled(mediaId, range)?.curve ?? [];
+
+export interface Spread {
+  /** 說話最小聲和最大聲原本差多少（dB）。 */
+  before: number;
+  /** 逐段平衡加上壓縮器之後大概差多少。 */
+  after: number;
+}
+
+let squeeze: { of: Leveled; key: string; after: number } | null = null;
+/** 說話最小聲和最大聲原本差多少、調完大概差多少。還沒分析完、沒人說話回 null。 */
+export function spreadOf(mediaId: string): Spread | null {
+  const l = leveled(mediaId);
+  if (!l || l.plan.points.length < 2) return null;
+  const { before, after, units, points } = l.plan;
+  const c = specOf(mediaId).comp;
+  if (!c.on || c.ratio <= 1) return { before, after };
+  const key = `${c.threshold}|${c.ratio}|${c.attackMs}|${c.releaseMs}`;
+  if (squeeze?.of !== l || squeeze.key !== key) {
+    const cut = squeezed(units, l.db, l.local, c, points);
+    squeeze = { of: l, key, after: spreadDb(points.map((p, i) => p.lufs + l.db[p.unit] + cut[i])) };
+  }
+  return { before, after: squeeze.after };
+}
+
+let rest: { d: Derived; local: LocalAnalysis; vad: unknown; key: string; db: number } | null = null;
+/**
+ * 不指定差距時（只有逐段平衡，加上壓縮器原本的樣子）調完差多少：「小聲拉大」從這裡起算。還沒分析完、沒人說話回 null。
+ * 自己留一份，不跟 leveled 搶位置：拖拉桿時兩邊輪流問，會每一格都重算。
+ */
+export function restSpread(mediaId: string): number | null {
+  const { byMedia, local: all } = useTranscript.getState();
+  const local = all[mediaId];
+  if (!local) return null;
+  const d = derivedOf(mediaId);
+  const vad = byMedia[mediaId]?.vad;
+  const s = specOf(mediaId);
+  const c = s.compWas ? { ...s.comp, ...s.compWas } : s.comp;
+  const key = `${c.on}|${c.threshold}|${c.ratio}|${c.attackMs}|${c.releaseMs}`;
+  if (rest?.d !== d || rest.local !== local || rest.vad !== vad || rest.key !== key) {
+    const { units, gains, points, after } = levelPlan(d.keeps, vad ?? [], local, 0);
+    if (points.length < 2) return null;
+    const db = gains.map((g) => g.gainDb);
+    const cut = c.on && c.ratio > 1 ? squeezed(units, db, local, c, points) : null;
+    rest = { d, local, vad, key, db: cut ? spreadDb(points.map((p, i) => p.lufs + db[p.unit] + cut[i])) : after };
+  }
+  return rest.db;
+}
+
+/**
+ * 照設定的大小聲差距，壓縮器該多用力。null = 逐段平衡自己就到了，不用壓縮器；
+ * undefined = 沒有設差距、逐段平衡關著，或還沒分析完，壓縮器不要動。s 可以給還沒存進去的設定。
+ */
+export function aimFor(mediaId: string, s: SoundSpec = specOf(mediaId)): Pick<Squeeze, "threshold" | "ratio"> | null | undefined {
+  const l = useProject.getState().leveling && s.rangeDb > 0 ? leveled(mediaId, s.rangeDb) : null;
+  return l ? aimSqueeze(l.plan.units, l.db, l.local, s.rangeDb, s.comp, LIMITS) : undefined;
+}
+
+/**
+ * 自動調整該把大小聲差距設成多少。s：它建議的那組設定（還沒指定差距）。0 = 不用指定，這樣已經夠平。
+ * 還沒分析完、沒人說話也回 0。
+ */
+export function rangeFor(mediaId: string, s: SoundSpec): number {
+  const l = leveled(mediaId, 0);
+  if (!l || l.plan.points.length < 2) return 0;
+  const { units, points, after } = l.plan;
+  const c = s.comp;
+  const cut = c.on && c.ratio > 1 ? squeezed(units, l.db, l.local, c, points) : null;
+  const now = cut ? spreadDb(points.map((p, i) => p.lufs + l.db[p.unit] + cut[i])) : after;
+  return comfyRange(now, (want) => {
+    const w = leveled(mediaId, want);
+    return (w && aimSqueeze(w.plan.units, w.db, w.local, want, c, LIMITS)?.ratio) ?? null;
+  });
+}
+
+function planOf(mediaId: string): SoundPlan {
+  return { params: packSound(specOf(mediaId)), level: useProject.getState().leveling ? levelOf(mediaId) : [] };
+}
+
+export const jobOf = (mediaId: string, sound: SoundPlan = planOf(mediaId)): SoundJob => ({ clips: mixFor(mediaId), channels: channelsOf(mediaId), sound });
+
+// ---- 播放 ----
+
+const noises = new Map<string, number[]>();
+let changed: () => void = () => {};
+
+function noiseOf(mediaId: string): readonly number[] {
+  const path = useProject.getState().media.find((m) => m.id === mediaId)?.path;
+  if (!path) return [];
+  const ch = channelsOf(mediaId);
+  const key = `${ch}|${path}`;
+  const hit = noises.get(key);
+  if (hit) return hit;
+  noises.set(key, []);
+  api.soundNoise(path, ch).then(
+    (v) => {
+      noises.set(key, v);
+      changed();
+    },
+    // 量不到就邊播邊學，效果差一點而已；下次再試
+    () => noises.delete(key),
+  );
+  return [];
+}
+
+/** 播放器該怎麼處理聲音；處理程式還沒載好回 null，先照原音播。 */
+export function rackFor(mediaId: string): RackSettings | null {
+  if (!coreReady()) return null;
+  const spec = specOf(mediaId);
+  const channels = channelsOf(mediaId);
+  // 處理前：還是走同一條路，切換的時候才接得起來，響度計也看得到
+  if (useSound.getState().dry) return { params: [], noise: [], gainDb: 0, ceilingDb: OPEN, channels, level: [] };
+  const plan = planOf(mediaId);
+  return { ...plan, noise: spec.denoise.on && spec.denoise.db > 0 ? noiseOf(mediaId) : [], gainDb: outlook(spec.gainDb, useSound.getState().fits[mediaId], targetOf()).gain, ceilingDb: spec.ceilingDb, channels };
+}
+
+// ---- 量響度 ----
+
+let timer: ReturnType<typeof setTimeout> | undefined;
+let round = 0;
+/** 上次量的是哪一組，一樣就不用再量。 */
+let measured = "";
+/** 最近量過的幾組：按回「自動」、復原，數字馬上就是準的。 */
+const known = new Map<string, SoundFit | null>();
+const KEEP = 12;
+
+/** 等 wait 毫秒沒有再變才量。 */
+export function measureSoon(wait: number): void {
+  clearTimeout(timer);
+  timer = setTimeout(() => void measureNow(), wait);
+}
+
+/** 不等了，現在就量；量好才回來。 */
+export function measureAll(): Promise<void> {
+  clearTimeout(timer);
+  return measureNow();
+}
+
+/** 先把這個錄音讀好、量好底噪：聽整集之前最花時間的一步。之後同一份就不用再量。 */
+export async function readNoise(mediaId: string): Promise<void> {
+  const path = mixFor(mediaId).find((c) => !c.bed)?.path;
+  if (path) await api.soundNoise(path, channelsOf(mediaId));
+}
+
+async function measureNow(): Promise<void> {
+  const id = active();
+  if (!id || !useProject.getState().media.find((m) => m.id === id)?.probe) return;
+  const job = jobOf(id);
+  const ask = [job, targetOf(), specOf(id).gainDb, specOf(id).ceilingDb] as const;
+  const key = `${id}${JSON.stringify(ask)}`;
+  if (key === measured) {
+    // 改了又改回來：手上的數字就是對的，還在量的那一次不要了，不然晚到會蓋掉
+    round++;
+    useSound.setState({ measuring: false });
+    return;
+  }
+  const mine = ++round;
+  const seen = known.get(key);
+  if (seen === undefined) useSound.setState({ measuring: true });
+  try {
+    const fit = seen !== undefined ? seen : job.clips.length ? await api.soundMeasure(job, ask[1], ask[3], ask[2]) : null;
+    known.delete(key);
+    known.set(key, fit);
+    if (known.size > KEEP) known.delete(known.keys().next().value!);
+    if (mine !== round) return;
+    measured = key;
+    useSound.setState((s) => {
+      const fits = { ...s.fits };
+      if (fit) fits[id] = { ...fit, target: ask[1], auto: ask[2] === null };
+      else delete fits[id];
+      return { fits };
+    });
+    changed();
+  } catch (e) {
+    void api.clientLog(`[sound] measure: ${errMessage(e)}`).catch(() => {});
+  } finally {
+    if (mine === round) useSound.setState({ measuring: false });
+  }
+}
+
+/** 接上設定的變化。retune 是「換一種處理，從同一個地方接著播」。 */
+export function installSound(retune: () => void): () => void {
+  changed = retune;
+  loadCore().then(retune, (e) => useSound.setState({ broken: errMessage(e) }));
+  measureSoon(0);
+  const uns = [
+    useEdits.subscribe((s, p) => {
+      const id = active();
+      if (!id) return;
+      if (s.sounds[id] !== p.sounds[id]) {
+        // 動了設定就是想聽處理後
+        if (useSound.getState().dry) useSound.setState({ dry: false });
+        retune();
+        measureSoon(250);
+      }
+      // 剪了東西整集的響度會差一點點，不急
+      if (s.timelines[id] !== p.timelines[id]) measureSoon(1500);
+      // 開關某一條麥克風、調它的音量，整集多大聲就變了
+      if (s.stems[id] !== p.stems[id]) measureSoon(600);
+    }),
+    useProject.subscribe((s, p) => {
+      if (s.activeMediaId !== p.activeMediaId) useSound.setState({ dry: false });
+      if (s.activeMediaId !== p.activeMediaId || s.media !== p.media) measureSoon(300);
+      if (s.leveling !== p.leveling) retune();
+      if (s.leveling !== p.leveling || s.targetLufs !== p.targetLufs) measureSoon(100);
+    }),
+    useTranscript.subscribe((s, p) => {
+      const id = active();
+      if (id && s.local[id] !== p.local[id]) {
+        retune();
+        measureSoon(300);
+      }
+    }),
+    useSound.subscribe((s, p) => s.dry !== p.dry && retune()),
+  ];
+  return () => {
+    clearTimeout(timer);
+    round++;
+    changed = () => {};
+    uns.forEach((u) => u());
+  };
+}

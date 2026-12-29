@@ -1,17 +1,20 @@
+// 最後更新：2026-12-29 19:09（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：新對話框：回到舊版本
 import { create } from "zustand";
-import type { ReelRange } from "../analysis/reel";
+import type { CutRange } from "../analysis/cuts";
 
 /**
  * 對話框開合狀態。不持久化、不進 undo、不進專案檔 —— 關掉 App 就沒了。
  *
  * 以前是 App.tsx 裡 22 個 useState boolean 加上 Toolbar 的 41 個 props：
  * 每個對話框都要在三個地方登記（state、開啟 callback、JSX）。
- * 這裡改成「id + props 的堆疊」，開對話框的人（指令、按鈕、別的對話框）只要 `open("cleanup")`，
+ * 這裡改成「id + props 的堆疊」，開對話框的人（指令、按鈕、別的對話框）只要 `open("render")`，
  * 掛載交給 DialogHost。
  */
 
 /** 開設定時要把焦點 / 高亮放在哪一段。`"key"` 在 v0.110 拿掉金鑰之後就沒有對應的欄位了。 */
-export type SettingsFocus = "asr" | "ffmpeg" | null;
+export type SettingsFocus = "ffmpeg" | null;
 
 export type DialogId =
   | "settings"
@@ -19,40 +22,27 @@ export type DialogId =
   | "shortcuts"
   | "palette"
   | "render"
-  | "verify"
-  | "separate"
-  | "sync"
-  | "highlight"
-  | "prompts"
-  | "fillers"
-  | "takes"
-  | "templates"
-  | "speakers"
   | "captions"
-  | "splitExport"
-  | "bundle"
-  | "batch"
-  | "autoCut"
-  | "showNotes"
-  | "cleanup"
-  | "highlights"
   | "effect"
   | "introOutro"
   | "convert"
   | "merge"
-  | "align"
-  | "record";
+  | "versions"
+  | "aiPick"
+  | "glossary"
+  | "glossaryCheck";
 
 /** 有參數的對話框；沒列在這裡的就是沒有參數。 */
 export interface DialogPropMap {
   settings: { focus?: SettingsFocus };
   convert: { paths?: string[] };
-  record: { mode: "new" | "retake"; range?: { startMs: number; endMs: number } | null };
-  render: { range?: { startMs: number; endMs: number } | null; reel?: ReelRange[] | null; reelBed?: string | null };
-  verify: { outPath: string | null; outDurationMs: number | null };
-  style: { startMs: number; endMs: number };
-  effect: { specId: string; initial?: Record<string, number | string | boolean>; range?: { startMs: number; endMs: number } | null };
+  /** 只輸出剪完之後的這一段。 */
+  render: { range?: CutRange | null };
+  /** ranges：做在主要錄音的哪幾段。 */
+  effect: { specId: string; initial?: Record<string, number | string | boolean>; ranges?: CutRange[] };
   palette: { query?: string };
+  /** 分析章節之前確認 AI。free：不看顏色，AI 自己從頭分。task = "proof"：改成確認用哪個 AI 校對逐字稿；"shownotes"：寫上架文案。 */
+  aiPick: { free?: boolean; task?: "proof" | "shownotes" };
 }
 
 export type DialogProps<K extends DialogId> = K extends keyof DialogPropMap ? DialogPropMap[K] : Record<string, never>;

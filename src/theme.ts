@@ -1,10 +1,13 @@
+// 最後更新：2026-12-25 22:27（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：預設改成剪輯室灰；共用 cssRgb
 import { create } from "zustand";
 import { THEMES, getThemeDef, buildAppVars, type ThemeId } from "./themes";
 
 export type Theme = "dark" | "light";
 
 const THEME_ID_KEY = "aicut:themeId"; // index.html 的 anti-FOUC 腳本讀同一個 key
-const DEFAULT_DARK: ThemeId = "amethyst";
+const DEFAULT_DARK: ThemeId = "studio";
 const LIGHT_ID: ThemeId = "moonstone";
 
 function isThemeId(v: unknown): v is ThemeId {
@@ -23,6 +26,11 @@ export function readStoredThemeId(): ThemeId {
     /* ignore */
   }
   return DEFAULT_DARK;
+}
+
+/** 讀 CSS 變數成 canvas 能用的顏色。 */
+export function cssRgb(varName: string, alpha = 1): string {
+  return `rgb(${getComputedStyle(document.documentElement).getPropertyValue(varName).trim()} / ${alpha})`;
 }
 
 /** 把變體整套 --c-* 寫進 <html>，並依深/淺 toggle .light。 */

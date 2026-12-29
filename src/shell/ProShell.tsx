@@ -1,48 +1,46 @@
-import { useMemo } from "react";
-import type { AudioEffect } from "../analysis/effects";
-import { useDecisions } from "../store/decisions";
-import { selectActiveMedia, useProject } from "../store/project";
-import { currentEdl, seamsOfEdl } from "../timeline/trimActions";
+// 最後更新：2026-12-29 07:42（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：效果自己一塊面板
+import { useMemo, type ReactNode } from "react";
+import AiPanel from "../assistant/AiPanel";
+import SoundPanel, { EffectsPanel } from "../sound/panel/SoundPanel";
+import type { PanelId } from "../store/dock";
+import { useProject } from "../store/project";
+import { useSoundPanel } from "../store/soundPanel";
+import { useUi } from "../store/ui";
+import ChaptersPanel from "./ChaptersPanel";
+import { DockLayout } from "./DockPanel";
 import MainArea from "./MainArea";
-import RightRail from "./RightRail";
 import SetupBanner from "./SetupBanner";
 import Sidebar from "./Sidebar";
-import Splitter from "./Splitter";
-import StatusBar from "./StatusBar";
-import MenuBar from "./MenuBar";
 import Toolbar from "./Toolbar";
-import WorkflowStrip from "./WorkflowStrip";
-import { useResizable } from "./useResizable";
+import Workspace from "./Workspace";
 
-const EMPTY_FX: AudioEffect[] = [];
+// 每一塊固定是同一個元素：拉寬度、拖別塊的時候不會跟著重畫
+const PANELS: Record<PanelId, ReactNode> = { media: <Sidebar />, transcript: <MainArea />, chapters: <ChaptersPanel />, tools: <SoundPanel />, effects: <EffectsPanel />, timeline: <Workspace />, ai: <AiPanel /> };
 
-/** 專業模式的殼：工具列 · 流程列 · [媒體 | 波形 + 逐字稿 | 右側欄] · 狀態列。 */
+/**
+ * 整個介面：工具列，下面是媒體、逐字稿、章節、聲音、效果、時間軸、AI 對話七塊。
+ * 每一塊都可以抓著標題那一列拖到別的位置，或浮著（位置怎麼算在 store/dock.ts）。
+ * 預設：上排媒體｜逐字稿｜章節，下排時間軸，聲音、效果和 AI 對話在最右邊（聲音和效果疊在同一欄，用分頁切換）。
+ */
 export default function ProShell() {
-  const active = useProject(selectActiveMedia);
-  // 索引分頁要的接縫 / 效果。edlFor 直接讀 store，所以用這幾個當「該重算」的訊號。
-  const railCands = useDecisions((s) => (active ? s.candidates[active.id] : undefined));
-  const railDecs = useDecisions((s) => (active ? s.decisions[active.id] : undefined));
-  const railSplits = useDecisions((s) => (active ? s.splits[active.id] : undefined));
-  // pastes 也是 keeps 的輸入 —— 漏了它，索引分頁的接縫清單會停在貼上之前
-  const railPastes = useDecisions((s) => (active ? s.pastes[active.id] : undefined));
-  const railEffects = useDecisions((s) => (active ? s.effects[active.id] ?? EMPTY_FX : EMPTY_FX));
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const railSeams = useMemo(() => seamsOfEdl(currentEdl()), [active?.id, railCands, railDecs, railSplits, railPastes]);
-  const sidebar = useResizable({ storageKey: "aicut:sidebarW", initial: 272, min: 200, max: () => window.innerWidth * 0.4, axis: "x" });
+  const hasMedia = useProject((s) => !!s.activeMediaId);
+  const chapters = useUi((s) => s.railOpen) && hasMedia;
+  const tools = useSoundPanel((s) => s.sound) && hasMedia;
+  const effects = useSoundPanel((s) => s.effect) && hasMedia;
+  // AI 對話還沒開錄音也能開：第一次用的人要先在這裡接上自己的 AI
+  const ai = useUi((s) => s.aiOpen);
+  const shown = useMemo(
+    () => new Set<PanelId>(["media", "transcript", ...(hasMedia ? (["timeline"] as const) : []), ...(chapters ? (["chapters"] as const) : []), ...(tools ? (["tools"] as const) : []), ...(effects ? (["effects"] as const) : []), ...(ai ? (["ai"] as const) : [])]),
+    [hasMedia, chapters, tools, effects, ai],
+  );
 
   return (
     <>
-      <MenuBar />
       <Toolbar />
-      <WorkflowStrip />
       <SetupBanner />
-      <div className="flex-1 flex min-h-0">
-        <Sidebar width={sidebar.size} />
-        <Splitter axis="x" onPointerDown={sidebar.onPointerDown} />
-        <MainArea />
-        <RightRail mediaId={active?.id ?? null} analysisState={active?.analysis ?? null} seams={railSeams} effects={railEffects} />
-      </div>
-      <StatusBar />
+      <DockLayout shown={shown} panels={PANELS} />
     </>
   );
 }

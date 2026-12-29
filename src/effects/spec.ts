@@ -1,9 +1,11 @@
+// 最後更新：2026-12-28 19:57（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：效果多一句使用時機
 import type { LucideIcon } from "lucide-react";
-import type { CleanupSpec } from "../analysis/cleanup";
 import type { AudioEffect } from "../analysis/effects";
 import type { LocalAnalysis } from "../analysis/peaks";
 import type { Transcript } from "../analysis/types";
-import type { TimeSelection } from "../store/timeline";
+import type { CutRange } from "../analysis/cuts";
 
 /**
  * 效果規格（EffectSpec）：一個效果只寫一支 spec，對話框、右鍵、命令面板、簡易面板都從它長出來。
@@ -44,6 +46,8 @@ export interface EffectPreset {
   /** zh key（可帶 {db} 之類的參數）。 */
   label: string;
   labelParams?: Readonly<Record<string, string | number>>;
+  /** 面板上那顆小按鈕用的短名稱（zh key，跟 label 用同一組參數）；沒有就用 label。 */
+  short?: string;
   values: Partial<ParamValues>;
   hint?: string;
 }
@@ -52,7 +56,8 @@ export interface EffectContext {
   mediaId: string;
   local: LocalAnalysis | null;
   transcript: Transcript | null;
-  selection: TimeSelection | null;
+  /** 選到主要錄音的哪幾段。 */
+  ranges: CutRange[];
   durationMs: number;
 }
 
@@ -65,8 +70,8 @@ export interface Suggestion {
 
 export type EffectApplication =
   | { kind: "effects"; effects: AudioEffect[]; label: string }
-  | { kind: "cleanup"; spec: CleanupSpec; label: string }
-  | { kind: "custom"; label: string; apply: () => void | Promise<void> };
+  /** 調選到的片段的音量。 */
+  | { kind: "gain"; db: number; label: string };
 
 export interface EffectSpec {
   /** "effect.gain" | "repair.denoise"… 也是指令 id 的前綴。 */
@@ -79,23 +84,31 @@ export interface EffectSpec {
   icon: LucideIcon;
   group: "effect" | "repair";
   section?: string;
-  /** 對話框最上面那一句人話（zh key）。 */
+  /** 什麼時候用（zh key）：說明的第一句，新手先看這句決定要不要用。 */
+  when?: string;
+  /** 它做了什麼、要注意什麼（zh key），一句話。 */
   blurb: string;
   params: ParamSpec[];
   presets: EffectPreset[];
   /** selection：一定要有選取；file：整檔；either：有選取就選取、沒有就整檔。 */
   scope: "selection" | "file" | "either";
-  suggest?: (ctx: EffectContext, range: TimeSelection) => Suggestion | null;
+  /** 配樂、音效的片段也能用（不用量主要的錄音）。 */
+  anyClip?: boolean;
+  /** 調的是片段的音量，而且是「再加多少」：面板套用後把拉桿歸零。 */
+  live?: boolean;
+  /** 播放時聽不到，輸出時才處理（反轉：跟整段的長度有關，沒辦法切成小塊先算）。 */
+  exportOnly?: boolean;
+  suggest?: (ctx: EffectContext, range: CutRange) => Suggestion | null;
   /**
    * 要真的去量（解碼、算頻譜）才給得出的建議：對話框開啟後跑，結果蓋過 suggest。
    * 沒有 quick 指令會用它（quick 是同步的）；量不到就回 null。
    */
-  analyze?: (ctx: EffectContext, range: TimeSelection) => Promise<Suggestion | null>;
+  analyze?: (ctx: EffectContext, range: CutRange) => Promise<Suggestion | null>;
   /** 回傳錯誤訊息（zh key）；null = 可以套用。 */
   validate?: (v: ParamValues, ctx: EffectContext) => string | null;
-  build: (v: ParamValues, range: TimeSelection, ctx: EffectContext) => EffectApplication;
+  build: (v: ParamValues, range: CutRange, ctx: EffectContext) => EffectApplication;
   /** 覆蓋預設的 A/B 試聽（預設走 runRender preview）。 */
-  preview?: (v: ParamValues, range: TimeSelection, ctx: EffectContext) => Promise<{ dry: string; wet: string }>;
+  preview?: (v: ParamValues, range: CutRange, ctx: EffectContext) => Promise<{ dry: string; wet: string }>;
   keywords?: string[];
   /** 簡易面板格位（有才出現）。 */
   simpleOrder?: number;

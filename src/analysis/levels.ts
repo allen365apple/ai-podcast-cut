@@ -1,5 +1,7 @@
+// 最後更新：2026-12-26 07:54（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：修聲收掉，降噪強度的算法搬到這裡
 import { t } from "../i18n";
-import { denoiseDbFor } from "./cleanup";
 import { rangeLoudness } from "./meter";
 import type { LocalAnalysis } from "./peaks";
 
@@ -11,6 +13,14 @@ import type { LocalAnalysis } from "./peaks";
  * −30 dBFS（q≈4）±1.1 dB；−40 dBFS（q=1）±5 dB。所以 q < 8 的峰值只能算 heuristic，
  * 畫面上要說「這段太小聲，分析解析度不夠」，而不是印一個看起來很準的數字。
  */
+
+/** 安靜到這個程度就不用降噪了 —— 再減只會傷到語音尾音。 */
+const QUIET_ENOUGH_DB = -58;
+
+/** 底噪 → 降噪量：越吵減越多，上限 18 dB。再多，安靜的地方會冒出水聲，比原本的嘶聲難聽。 */
+export function denoiseDbFor(floorDb: number): number {
+  return floorDb > QUIET_ENOUGH_DB ? Math.round(Math.min(18, (floorDb - QUIET_ENOUGH_DB) * 0.9 + 6)) : 0;
+}
 
 export type Confidence = "measured" | "heuristic" | "default";
 

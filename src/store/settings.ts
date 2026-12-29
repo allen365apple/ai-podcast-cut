@@ -1,12 +1,18 @@
+// 最後更新：2026-12-29 01:09（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：設定多一欄：詞表的錯字寫法
 import { create } from "zustand";
 import { setFillerRules } from "../analysis/lexicon";
-import { setPromptOverrides } from "../analysis/prompts";
-import { api, type AppPaths, type AppSettings, type ClaudeStatus, type FfmpegStatus, type LlmStatus } from "../api";
-import { isApiBackendId } from "../llm/presets";
+import { api, errMessage, type AiModels, type AppPaths, type AppSettings, type ClaudeStatus, type FfmpegStatus, type LlmStatus } from "../api";
+import { isApiBackendId, LLM_BACKENDS } from "../llm/presets";
 
 export const DEFAULT_SETTINGS: AppSettings = {
   ffmpeg_path: null,
   claude_model: "sonnet",
+  claude_effort: "medium",
+  codex_model: "",
+  codex_effort: "",
+  gemini_model: "",
   agent_backend: "claude",
   llm_anthropic_base_url: "https://api.anthropic.com",
   llm_anthropic_model: "claude-sonnet-5",
@@ -21,6 +27,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   project_templates: [],
   filler_observations: [],
   filler_dismissed: [],
+  ai_open_tools: false,
   claude_review_model: "haiku",
   judge_roles: "editor+reviewer",
   default_aggressiveness: 50,
@@ -30,7 +37,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   judge_enabled: true,
   asr_language: "zh",
   asr_model: "auto",
+  asr_model_dir: null,
   hotwords: "",
+  corrections: "",
   recent_projects: [],
 };
 
@@ -39,16 +48,27 @@ interface SettingsStore {
   loaded: boolean;
   ffmpeg: FfmpegStatus | null;
   claude: ClaudeStatus | null;
-  /** 只有選了 codex 後端、或使用者打開模型選單時才探（每探一次就是開一個 process）。 */
+  /** codex 與 agy：選了它、或打開選單時才探（每探一次就是開一個 process）。 */
   codex: ClaudeStatus | null;
+  agy: ClaudeStatus | null;
   /** HTTP AI 後端的狀態（key = "anthropic-api" / "openai-api"）。不開 process，隨時可重探。 */
   llm: Record<string, LlmStatus>;
+  /** 各家能用的模型（ChatGPT、Gemini）。打開選單時才問。 */
+  models: Record<string, AiModels>;
+  /** 正在幫忙安裝或登入哪一家。選單關掉也會繼續。 */
+  setup: { backend: string; step: "install" | "login" } | null;
+  setupError: { backend: string; text: string } | null;
   paths: AppPaths | null;
   probing: boolean;
   load: () => Promise<void>;
   save: (patch: Partial<AppSettings>) => Promise<void>;
   probeAll: () => Promise<void>;
   probeCodex: () => Promise<void>;
+  probeAgy: () => Promise<void>;
+  /** 四種都重查一次（打開選單時）。 */
+  probeAi: () => Promise<void>;
+  /** 還沒裝就先裝，再打開瀏覽器登入。 */
+  connectAi: (backend: string) => Promise<void>;
   /** 重探一個 HTTP 後端（改完 Base URL / 金鑰 / 模型之後呼叫）。 */
   probeLlm: (kind: string) => Promise<void>;
 }
@@ -61,7 +81,11 @@ export const useSettings = create<SettingsStore>((set, get) => ({
   key: null,
   claude: null,
   codex: null,
+  agy: null,
   llm: {},
+  models: {},
+  setup: null,
+  setupError: null,
   paths: null,
   probing: false,
   load: async () => {
@@ -69,7 +93,6 @@ export const useSettings = create<SettingsStore>((set, get) => ({
       const s = await api.settingsGet();
       set({ s: { ...DEFAULT_SETTINGS, ...s }, loaded: true });
       // 提示詞與贅字詞表都是單向推進去的（那兩支是純函式，不反向讀設定）
-      setPromptOverrides(s.prompt_overrides);
       setFillerRules(s.filler_rules);
     } catch {
       set({ loaded: true });
@@ -87,7 +110,6 @@ export const useSettings = create<SettingsStore>((set, get) => ({
     try {
       const saved = await api.settingsSet(next);
       set({ s: { ...DEFAULT_SETTINGS, ...saved } });
-      setPromptOverrides(saved.prompt_overrides);
       setFillerRules(saved.filler_rules);
     } catch {
       /* 寫檔失敗保留記憶體中的值；呼叫端可再試 */
@@ -100,10 +122,42 @@ export const useSettings = create<SettingsStore>((set, get) => ({
     set({ ffmpeg, claude, probing: false });
     const backend = get().s.agent_backend || "claude";
     if (backend === "codex") void get().probeCodex();
+    if (backend === "antigravity") void get().probeAgy();
     if (isApiBackendId(backend)) void get().probeLlm(backend);
   },
   probeCodex: async () => {
     set({ codex: await api.codexDetect().catch(() => null) });
+  },
+  probeAgy: async () => {
+    set({ agy: await api.agyDetect().catch(() => null) });
+  },
+  probeAi: async () => {
+    const claude = api.claudeDetect().then((c) => set({ claude: c })).catch(() => {});
+    const models = ["codex", "antigravity"].map(async (b) => {
+      const m = await api.aiModels(b).catch(() => null);
+      if (m?.models.length) set({ models: { ...get().models, [b]: m } });
+    });
+    await Promise.all([claude, get().probeCodex(), get().probeAgy(), ...models, ...LLM_BACKENDS.map((b) => get().probeLlm(b))]);
+  },
+  connectAi: async (backend) => {
+    if (get().setup) return;
+    set({ setupError: null });
+    try {
+      if (aiState(backend, get()) === "missing") {
+        set({ setup: { backend, step: "install" } });
+        await api.aiInstall(backend);
+        await get().probeAi();
+      }
+      if (aiState(backend, get()) !== "ready") {
+        set({ setup: { backend, step: "login" } });
+        await api.aiLogin(backend);
+      }
+    } catch (e) {
+      // 自己按取消的不用再告訴他一次
+      if ((e as { kind?: string }).kind !== "canceled") set({ setupError: { backend, text: errMessage(e) } });
+    }
+    set({ setup: null });
+    await get().probeAi();
   },
   probeLlm: async (kind) => {
     const st = await api.llmStatus(kind).catch(() => null);
@@ -111,8 +165,24 @@ export const useSettings = create<SettingsStore>((set, get) => ({
   },
 }));
 
+export type AiState = "ready" | "login" | "missing" | "unset" | "checking";
+
+/** 這個 AI 現在能不能用。 */
+export function aiState(backend: string, st: Pick<SettingsStore, "claude" | "codex" | "agy" | "llm">): AiState {
+  if (isApiBackendId(backend)) return st.llm[backend]?.ready ? "ready" : "unset";
+  const cli = backend === "codex" ? st.codex : backend === "antigravity" ? st.agy : st.claude;
+  if (!cli) return "checking";
+  return !cli.installed ? "missing" : cli.logged_in ? "ready" : "login";
+}
+
+const AI_NAME: Record<string, string> = { claude: "Claude", codex: "ChatGPT", antigravity: "Gemini" };
+
+export function aiName(backend: string): string {
+  return AI_NAME[backend] ?? "API 金鑰";
+}
+
 /**
- * AI 後端：`"claude"` / `"codex"`（本機 CLI）或 `"anthropic-api"` / `"openai-api"`（HTTP 相容端點）。
+ * AI 後端：`"claude"` / `"codex"` / `"antigravity"`（本機 CLI）或 `"anthropic-api"` / `"openai-api"`（HTTP 相容端點）。
  *
  * codex 只吃結構化產出那條路 —— 它要連上 App 的 MCP server 得靠使用者自己的 config.toml，
  * App 寫不進去，所以選 codex 時助手仍走 claude。API 供應商沒有這個限制：
@@ -130,19 +200,21 @@ export function isApiBackend(backend = agentBackend()): boolean {
 /**
  * 判讀 / 助手 / 節目筆記用的模型。
  *
- * API 供應商回 `null`：模型名存在後端設定裡（`llm_*_model`），把 claude 的別名
- * （sonnet / haiku）餵給 OpenAI 端點只會換得一個 404。
+ * 回 `null` = 不指定，讓那個程式用它自己的設定。模型名各家不通用：把 claude 的 "sonnet"
+ * 塞給 codex 或 OpenAI 端點，它會說沒有這個模型，每一次呼叫都失敗。
  */
 export function primaryModel(): string | null {
   const s = useSettings.getState().s;
-  if (isApiBackend(s.agent_backend || "claude")) return null;
+  if (s.agent_backend === "antigravity") return s.gemini_model || null;
+  if (s.agent_backend === "codex") return s.codex_model || null;
+  if ((s.agent_backend || "claude") !== "claude") return null;
   return s.claude_model || "sonnet";
 }
 
 /** 審核 agent 的模型；同 primaryModel，API 供應商回 null。 */
 export function reviewModel(): string | null {
   const s = useSettings.getState().s;
-  if (isApiBackend(s.agent_backend || "claude")) return null;
+  if ((s.agent_backend || "claude") !== "claude") return null;
   return s.claude_review_model || "haiku";
 }
 
@@ -157,7 +229,7 @@ export function modelLabel(): string {
   const b = s.agent_backend || "claude";
   if (b === "anthropic-api") return s.llm_anthropic_model || "anthropic-api";
   if (b === "openai-api") return s.llm_openai_model || "openai-api";
-  if (b === "codex") return "codex";
+  if (b === "codex" || b === "antigravity") return b;
   return s.claude_model || "sonnet";
 }
 

@@ -1,13 +1,16 @@
 {
   "name": "ai-podcast-cut",
   "private": true,
-  "version": "0.137.0",
+  "version": "0.136.1",
   "type": "module",
   "license": "MIT",
   "description": "Smart podcast editing desktop tool — filler/stutter removal, loudness leveling, AI review suggestions",
   "scripts": {
     "dev": "vite",
     "build": "tsc && eslint src && vite build",
+    "try": "node scripts/try.mjs",
+    "sound:build": "node scripts/build-sound.mjs",
+    "web:build": "tsc && vite build --outDir dist-web --emptyOutDir=false && node scripts/web-publish.mjs",
     "lint": "eslint src",
     "preview": "vite preview",
     "test": "vitest run",
@@ -17,21 +20,17 @@
     "measure:render": "node scripts/measure/render-length.mjs",
     "check": "tsc --noEmit && eslint src && vitest run && node scripts/check-theme-tokens.mjs && node scripts/check-i18n.mjs && node scripts/check-secrets.mjs",
     "tauri": "tauri",
-    "make:app-icon": "node scripts/make-app-icon.mjs",
-    "cli:build": "node scripts/build-cli.mjs",
-    "aicut": "node dist-cli/aicut.mjs"
+    "make:app-icon": "node scripts/make-app-icon.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.2.8",
     "@fontsource-variable/jetbrains-mono": "^5.2.8",
     "@tauri-apps/api": "^2.11.1",
     "@tauri-apps/plugin-dialog": "^2.7.1",
-    "@tauri-apps/plugin-process": "^2.4.0",
-    "@tauri-apps/plugin-updater": "^2.13.1",
     "lucide-react": "^1.21.0",
+    "marked": "^18.4.5",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "wavesurfer.js": "7.12.11",
     "zustand": "^4.5.5"
   },
   "devDependencies": {
@@ -49,8 +48,5 @@
     "typescript-eslint": "^8.62.0",
     "vite": "^5.4.2",
     "vitest": "^4.1.9"
-  },
-  "bin": {
-    "aicut": "dist-cli/aicut.mjs"
   }
 }

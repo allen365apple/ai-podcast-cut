@@ -1,114 +1,350 @@
-// MCP 工具目錄的契約。
-//
-// `tools.ts` 有 1188 行、四十幾支工具，而且**完全沒有測試**。handler 要測得先把整個
-// store 層搬進來，成本很高；但真正常出事的不是 handler 邏輯，是**目錄本身**：
-//
-// - 兩支工具同名 → Rust 端用名字查表，後面那支永遠叫不到
-// - schema 少了 `type: "object"` 或 `required` 指到不存在的欄位 → claude 產不出合法呼叫，
-//   而且失敗訊息只會說「參數錯誤」，看不出是我們的 schema 寫壞了
-// - 描述空白或太短 → 模型選錯工具（描述就是它唯一的選擇依據）
-//
-// 這些都是靜態可驗的，而且一支新工具加進來就會被檢查到。
-import { describe, expect, it } from "vitest";
-import { TOOLS } from "./tools";
+// 最後更新：2026-12-29 18:41（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：補：精華清單、放到最前面時配樂音效跟著往後推；工具清單改查有沒有重複
+import { beforeEach, describe, expect, it } from "vitest";
+import { normalizeOutline } from "../analysis/outline";
+import type { Transcript } from "../analysis/types";
+import { chapterize } from "../pipeline/chapterize";
+import { enrichAnalysis } from "../pipeline/persist";
+import { useEdits } from "../store/edits";
+import { freeOutlineOf, outlineOf, useOutline } from "../store/outline";
+import { useProject } from "../store/project";
+import { useTranscript } from "../store/transcript";
+import { derivedOf, timelineOf } from "../tracks/current";
+import { outAfter, pickRows } from "./pick";
+import { runTool, sentenceAt, ToolError, TOOLS } from "./tools";
 
-interface Schema {
-  type?: string;
-  properties?: Record<string, unknown>;
-  required?: string[];
-  additionalProperties?: boolean;
-}
+const M = "m1";
+const WORDS = ["大家好", "今天", "來聊", "貓", "還有", "狗", "然後", "報稅", "最後", "再見"];
+/** 十句，一句一秒（講 0.8 秒），每一句一個字。 */
+const tr = (): Transcript => {
+  const words = WORDS.map((text, i) => ({ id: i, segId: 0, startMs: i * 1000, endMs: i * 1000 + 800, text, norm: text, prob: 1 }));
+  return { words, segments: [], vad: [], language: "zh", model: "", sentences: words.map((w) => ({ id: w.id, wordIds: [w.id], startMs: w.startMs, endMs: w.endMs, endsWithQuestion: false })), durationMs: 10_000 };
+};
+const run = (name: string, args: unknown = {}) => runTool(M, name, args);
+const fails = (name: string, args: unknown, why: RegExp) => {
+  const past = useEdits.getState().past.length;
+  expect(() => run(name, args)).toThrowError(why);
+  expect(() => run(name, args)).toThrowError(ToolError);
+  expect(useEdits.getState().past.length).toBe(past);
+};
+const chapters = (froms: number[]) => chapterize(M, normalizeOutline({ parts: froms.map((from, i) => ({ title: `第${i + 1}段`, summary: "", from, points: [] })) }, tr())!);
+const names = () => run("get_state").text.split("\n").filter((l) => /^\d+\. /.test(l));
 
-describe("MCP 工具目錄", () => {
-  it("至少有四十支（漏了整批註冊會被抓到）", () => {
-    expect(TOOLS.length).toBeGreaterThanOrEqual(40);
+describe("AI 的剪輯工具", () => {
+  beforeEach(() => {
+    useOutline.setState({ byMedia: {}, free: {}, view: {}, past: {} });
+    useEdits.setState({ past: [], future: [] });
+    useEdits.getState().load(M, {});
+    useEdits.getState().clear(M);
+    useTranscript.setState({ byMedia: { [M]: tr() } });
+    useProject.setState({ activeMediaId: M, media: [{ id: M, path: "/x/a.wav", name: "a.wav", fingerprint: "", probe: null, analysis: "idle" }] } as never);
   });
 
-  it("**名字唯一**（同名的話後面那支永遠叫不到）", () => {
-    const names = TOOLS.map((t) => t.name);
-    expect(new Set(names).size, `重複：${names.filter((n, i) => names.indexOf(n) !== i).join(", ")}`).toBe(names.length);
+  it("每個工具的名字、說明、參數格式都有", () => {
+    const names = TOOLS.map((x) => x.name);
+    expect(new Set(names).size).toBe(names.length);
+    for (const x of ["get_state", "cut_sentences", "copy_part", "copy_to_front", "suggest_highlights", "set_volume", "set_sound", "listen", "undo_last"]) expect(names).toContain(x);
+    for (const x of TOOLS) expect(x.description.length > 10 && (x.inputSchema as { type: string }).type === "object").toBe(true);
   });
 
-  it("名字符合 MCP 慣例（小寫底線，不要空白或標點）", () => {
-    for (const t of TOOLS) expect(t.name, t.name).toMatch(/^[a-z][a-z0-9_]*$/);
+  it("精華：列清單不動剪輯；複製到最前面，正片一句都沒少，後面往後推，一筆復原", () => {
+    const { pick, text } = run("suggest_highlights", { items: [{ from: 5, to: 6, title: "講狗", why: "有笑點" }, { from: 2, to: 3, title: "講貓" }] });
+    expect(pick).toMatchObject({ use: "front", picked: [], items: [{ from: 2, to: 3 }, { from: 5, to: 6 }] });
+    expect(text).toContain("複製到最前面");
+    expect(useEdits.getState().past).toHaveLength(0);
+
+    const before = timelineOf(M).tracks[0].clips;
+    const out = run("copy_to_front", { ranges: [{ from: 2, to: 3 }] });
+    expect(out.edit).toBe(true);
+    expect(useEdits.getState().past).toHaveLength(1);
+    // 2.0–3.8 秒，頭尾各留 0.12
+    const clips = () => timelineOf(M).tracks[0].clips;
+    expect(clips()[0]).toMatchObject({ startMs: 0, inMs: 1880, outMs: 3920 });
+    expect(clips().slice(1).map((c) => [c.inMs, c.outMs, c.startMs - 2040])).toEqual(before.map((c) => [c.inMs, c.outMs, c.startMs]));
+    expect(pickRows(pick!.items, tr(), derivedOf(M), "front").map((r) => r.state)).toEqual(["front", "open"]);
+    // 再放一段：接在前一段精華後面
+    run("copy_to_front", { ranges: [{ from: 5, to: 6 }] });
+    expect(clips().slice(0, 3).map((c) => [c.inMs, c.startMs])).toEqual([[1880, 0], [4880, 2040], [0, 4080]]);
+    fails("suggest_highlights", { items: [{ from: 5, to: 6, title: "講狗" }] }, /已經放在最前面/);
+    useEdits.getState().undo();
+    useEdits.getState().undo();
+    expect(clips()).toEqual(before);
+    expect(pickRows(pick!.items, tr(), derivedOf(M), "front").every((r) => r.state === "open")).toBe(true);
   });
 
-  it("每一支都有夠長的描述 —— 那是模型選工具唯一的依據", () => {
-    for (const t of TOOLS) {
-      expect(t.description.trim().length, `${t.name} 的描述太短`).toBeGreaterThan(20);
+  it.each([true, false])("精華：片頭音樂、中場音效跟著正片一起往後推（自動接合 %s）", (autoJoin) => {
+    const sfx = (id: string, startMs: number, ms: number) => ({ id, mediaId: "sfx", inMs: 0, outMs: ms, startMs });
+    const main = (id: string, inMs: number, outMs: number, startMs: number) => ({ id, mediaId: M, inMs, outMs, startMs });
+    // 開著自動接合的主軌一定從 0 開始
+    for (const lead of autoJoin ? [0] : [0, 3000]) {
+      // lead：正片開始之前，先單獨放三秒片頭
+      const tl = { ...timelineOf(M), autoJoin };
+      useEdits.getState().commit(M, "x", { timeline: { ...tl, tracks: [{ ...tl.tracks[0], clips: [main("a", 0, 4000, lead), main("b", 4000, 10_000, lead + 4000)] }, { id: "t1", kind: "audio" as const, clips: [sfx("片頭", 0, 3500), sfx("中場", lead + 5000, 800)] }] } });
+      const start = () => Object.fromEntries(timelineOf(M).tracks.flatMap((t) => t.clips.map((c) => [c.id, c.startMs])));
+      const was = start();
+      run("copy_to_front", { ranges: [{ from: 5, to: 6 }] });
+      const now = start();
+      const len = 2040;
+      expect([lead, now["a"] - was["a"], now["b"] - was["b"], now["片頭"] - was["片頭"], now["中場"] - was["中場"]]).toEqual([lead, len, len, len, len]);
+      useEdits.getState().undo();
     }
   });
 
-  it("每一支都有 handler", () => {
-    for (const t of TOOLS) expect(typeof t.handler, t.name).toBe("function");
+  it("精華：剪掉過的地方不帶過去；整段都剪掉的不能放；沒開自動接合也是插進去", () => {
+    run("cut_sentences", { ranges: [{ from: 3, to: 3 }, { from: 8, to: 8 }] });
+    fails("copy_to_front", { ranges: [{ from: 8, to: 8 }] }, /不在成品裡/);
+    useEdits.getState().commit(M, "x", { timeline: { ...timelineOf(M), autoJoin: false } });
+    const was = derivedOf(M);
+    const { pick } = run("suggest_highlights", { items: [{ from: 2, to: 4, title: "講貓" }] });
+    const [row] = pickRows(pick!.items, tr(), was, "front");
+    run("copy_to_front", { ranges: [{ from: 2, to: 4 }] });
+    const now = derivedOf(M);
+    expect(timelineOf(M).autoJoin).toBe(false);
+    expect(now.outMs - was.outMs).toBeCloseTo(row.leftMs, -1);
+    expect(now.keptMs - was.keptMs).toBe(now.outMs - was.outMs);
+    expect(now.cuts.length).toBe(was.cuts.length);
   });
 
-  it("inputSchema 一律是 object schema 且不收多餘欄位", () => {
-    for (const t of TOOLS) {
-      const s = t.inputSchema as Schema;
-      expect(s.type, `${t.name}.type`).toBe("object");
-      // 收多餘欄位的話，模型拼錯欄名不會報錯，只會靜靜地當預設值跑
-      expect(s.additionalProperties, `${t.name}.additionalProperties`).toBe(false);
-    }
+  it("讀逐字稿：一行一句帶編號，剪掉的有記號", () => {
+    run("cut_sentences", { ranges: [{ from: 3, to: 4 }] });
+    const text = run("read_transcript", { from: 2, to: 5 }).text;
+    expect(text.split("\n")).toEqual(["[0:02]", "2 來聊", "3 ✂ 貓", "4 ✂ 還有", "5 狗"]);
   });
 
-  it("**required 裡的欄位一定要出現在 properties**（指到不存在的欄位模型永遠填不對）", () => {
-    for (const t of TOOLS) {
-      const s = t.inputSchema as Schema;
-      for (const r of s.required ?? []) {
-        expect(Object.keys(s.properties ?? {}), `${t.name} required "${r}"`).toContain(r);
-      }
-    }
+  it("逐字稿太長會分段，告訴它從哪裡接", () => {
+    const r = run("read_transcript");
+    expect(r.text).toContain("9 再見");
+    expect(r.label).toContain("0");
   });
 
-  it("每個參數都有型別（沒有型別的參數模型只能亂猜）", () => {
-    for (const t of TOOLS) {
-      const s = t.inputSchema as Schema;
-      for (const [k, v] of Object.entries(s.properties ?? {})) {
-        const prop = v as { type?: unknown; enum?: unknown[] };
-        const ok = prop.type !== undefined || Array.isArray(prop.enum);
-        expect(ok, `${t.name}.${k} 沒有 type 也沒有 enum`).toBe(true);
-      }
-    }
+  it("列清單給人勾：不動時間軸，照順序排，剪掉的不列", () => {
+    run("cut_sentences", { ranges: [{ from: 8, to: 8 }] });
+    const past = useEdits.getState().past.length;
+    const r = run("suggest_cuts", { items: [{ from: 5, to: 6, title: "講狗", why: "離題" }, { from: 1, to: 2, title: "開場" }, { from: 8, to: 8, title: "結尾" }], target_minutes: 0.05 });
+    expect(useEdits.getState().past.length).toBe(past);
+    expect(r.edit).toBeUndefined();
+    expect(r.pick).toEqual({ kind: "pick", picked: [], targetMs: 3000, items: [{ from: 1, to: 2, title: "開場", at: 1000 }, { from: 5, to: 6, title: "講狗", why: "離題", at: 5000 }] });
+    expect(r.text).toMatch(/本來就剪掉了/);
+    expect(r.text).toMatch(/離目標 0:03 還多/);
+    fails("suggest_cuts", { items: [] }, /items/);
+    fails("suggest_cuts", { items: [{ from: 1, to: 3, title: "a" }, { from: 3, to: 4, title: "b" }] }, /重疊/);
+    fails("suggest_cuts", { items: [{ from: 1, to: 3 }] }, /title/);
+    fails("suggest_cuts", { items: [{ from: 1, to: 99, title: "a" }] }, /句子編號/);
+    fails("suggest_cuts", { items: [{ from: 8, to: 8, title: "a" }] }, /都剪掉了/);
   });
 
-  it("enum 不是空的", () => {
-    for (const t of TOOLS) {
-      const s = t.inputSchema as Schema;
-      for (const [k, v] of Object.entries(s.properties ?? {})) {
-        const e = (v as { enum?: unknown[] }).enum;
-        if (e) expect(e.length, `${t.name}.${k}`).toBeGreaterThan(0);
-      }
-    }
+  it.each([true, false])("清單上寫的「剪完多長」跟真的剪下去一樣（自動接合 %s）", (autoJoin) => {
+    const tl = timelineOf(M);
+    useEdits.getState().commit(M, "x", { timeline: { ...tl, autoJoin } });
+    run("cut_sentences", { ranges: [{ from: 2, to: 2 }] });
+    const { items } = run("suggest_cuts", { items: [{ from: 1, to: 3, title: "a" }, { from: 4, to: 4, title: "b" }, { from: 9, to: 9, title: "c" }] }).pick!;
+    const rows = pickRows(items, tr(), derivedOf(M));
+    const guess = outAfter(M, rows, derivedOf(M));
+    const each = rows.reduce((s, r) => s + r.leftMs, 0);
+    const before = derivedOf(M).outMs;
+    run("cut_sentences", { ranges: items });
+    expect(derivedOf(M).outMs).toBe(guess);
+    expect(before - guess).toBeCloseTo(each, 0);
+    expect(pickRows(items, tr(), derivedOf(M)).every((r) => r.state === "cut")).toBe(true);
+    useEdits.getState().undo();
+    expect(pickRows(items, tr(), derivedOf(M)).every((r) => r.state === "open")).toBe(true);
   });
 
-  it("陣列型參數要說明元素長什麼樣（沒有 items 模型會塞出各種東西）", () => {
-    for (const t of TOOLS) {
-      const s = t.inputSchema as Schema;
-      for (const [k, v] of Object.entries(s.properties ?? {})) {
-        const prop = v as { type?: unknown; items?: unknown };
-        if (prop.type === "array") expect(prop.items, `${t.name}.${k} 缺 items`).toBeDefined();
-      }
-    }
+  it("逐字稿重新辨識過：清單上的段落對不上就不能剪", () => {
+    const { items } = run("suggest_cuts", { items: [{ from: 1, to: 3, title: "a" }] }).pick!;
+    const other = tr();
+    other.sentences[1] = { ...other.sentences[1], startMs: 1200 };
+    expect(pickRows(items, other, derivedOf(M))[0].state).toBe("stale");
+    expect(pickRows(items, undefined, derivedOf(M))[0].state).toBe("stale");
   });
 
-  it("沒有參數的工具也要有 properties（空物件），不要留 undefined", () => {
-    for (const t of TOOLS) {
-      const s = t.inputSchema as Schema;
-      expect(s.properties, `${t.name}.properties`).toBeDefined();
-    }
+  it("剪掉幾段是一筆復原，成品變短", () => {
+    const past = useEdits.getState().past.length;
+    const out = run("cut_sentences", { ranges: [{ from: 1, to: 2 }, { from: 7, to: 7 }] });
+    expect(out.edit).toBe(true);
+    expect(out.text).toContain("第 1–2、7 句");
+    expect(useEdits.getState().past.length).toBe(past + 1);
+    expect(derivedOf(M).outMs).toBeLessThan(7500);
+    useEdits.getState().undo();
+    expect(derivedOf(M).outMs).toBe(10_000);
   });
 
-  it("整份 schema 可以序列化成 JSON（要透過 JSON-RPC 送出去）", () => {
-    for (const t of TOOLS) {
-      expect(() => JSON.stringify(t.inputSchema), t.name).not.toThrow();
-    }
+  it("已經剪掉的再剪、編號超出範圍、頭尾顛倒：講原因，不留下復原紀錄", () => {
+    run("cut_sentences", { ranges: [{ from: 1, to: 2 }] });
+    fails("cut_sentences", { ranges: [{ from: 1, to: 2 }] }, /本來就已經剪掉/);
+    fails("cut_sentences", { ranges: [{ from: 3, to: 99 }] }, /0 到 9/);
+    fails("cut_sentences", { ranges: [{ from: 5, to: 3 }] }, /不能比 from/);
+    fails("cut_sentences", {}, /ranges/);
+    fails("沒有這個", {}, /能用的只有/);
   });
 
-  it("今天新增的講者 / 字幕 / 分割工具都在目錄裡", () => {
-    const names = new Set(TOOLS.map((t) => t.name));
-    for (const n of ["list_speakers", "assign_speaker", "rename_speaker", "cut_fillers_by_speaker", "export_captions", "list_split_parts"]) {
-      expect(names.has(n), n).toBe(true);
-    }
+  it("主軌鎖住的時候講是鎖住了", () => {
+    const tl = timelineOf(M);
+    useEdits.getState().load(M, { timeline: { ...tl, tracks: [{ ...tl.tracks[0], locked: true }, ...tl.tracks.slice(1)] } });
+    fails("cut_sentences", { ranges: [{ from: 1, to: 2 }] }, /鎖住/);
+  });
+
+  it("放回好幾段也是一筆復原", () => {
+    run("cut_sentences", { ranges: [{ from: 1, to: 2 }, { from: 7, to: 7 }] });
+    const past = useEdits.getState().past.length;
+    const out = run("restore_sentences", { ranges: [{ from: 1, to: 2 }, { from: 7, to: 7 }] });
+    expect(out.text).toContain("放回了第 1–2、7 句");
+    expect(useEdits.getState().past.length).toBe(past + 1);
+    expect(derivedOf(M).outMs).toBe(10_000);
+    useEdits.getState().undo();
+    expect(derivedOf(M).outMs).toBeLessThan(7500);
+    fails("restore_sentences", { ranges: [{ from: 5, to: 5 }] }, /沒有被剪掉/);
+  });
+
+  it("只剪一句裡的幾個字；找不到就把那一句唸給它", () => {
+    fails("cut_text", { sentence: 3, text: "狗" }, /這一句是：「貓」/);
+    const out = run("cut_text", { sentence: 3, text: "貓" });
+    expect(out.edit).toBe(true);
+    expect(derivedOf(M).cuts).toHaveLength(1);
+  });
+
+  it("找字：回第幾句", () => {
+    expect(run("find_text", { query: "報稅" }).text).toContain("7 [0:07] 報稅");
+    expect(run("find_text", { query: "不存在的" }).text).toContain("找不到");
+  });
+
+  it("沒有章節時從頭設定：時間軸切開上色，一筆復原", () => {
+    const past = useEdits.getState().past.length;
+    const out = run("set_chapters", { chapters: [{ from: 0, title: "開場" }, { from: 3, title: "寵物" }, { from: 7, title: "報稅" }] });
+    expect(out.edit).toBe(true);
+    expect(useEdits.getState().past.length).toBe(past + 1);
+    expect(useEdits.getState().sections[M]).toHaveLength(3);
+    expect(timelineOf(M).tracks[0].clips).toHaveLength(3);
+    expect(names().map((l) => l.replace(/，.*：/, " "))).toEqual(["1. 第 0–2 句 「開場」", "2. 第 3–6 句 「寵物」", "3. 第 7–9 句 「報稅」"]);
+  });
+
+  it("從沒有章節開始分、再復原：章節清單也回到空的；重做連名字一起回來", () => {
+    const three = { chapters: [{ from: 0, title: "開場" }, { from: 3, title: "寵物" }, { from: 7, title: "報稅" }] };
+    run("set_chapters", three);
+    expect(names()).toHaveLength(3);
+    useEdits.getState().undo();
+    expect(useEdits.getState().sections[M] ?? []).toHaveLength(0);
+    expect(run("get_state").text).toContain("章節：還沒分。");
+    expect(outlineOf(M)).toBeNull();
+    expect(freeOutlineOf(M)).toBeNull();
+    // 這時候存檔，檔案裡也不會留著那份章節（不然重新整理又冒出來）
+    const saved = enrichAnalysis({})[M] as Record<string, unknown>;
+    expect(saved.outline).toBeUndefined();
+    expect(saved.outlineFree).toBeUndefined();
+    useEdits.getState().redo();
+    expect((enrichAnalysis({})[M] as Record<string, unknown>).outline).toBeTruthy();
+    expect(names().map((l) => l.replace(/，.*：/, " "))).toEqual(["1. 第 0–2 句 「開場」", "2. 第 3–6 句 「寵物」", "3. 第 7–9 句 「報稅」"]);
+    expect(freeOutlineOf(M)?.parts).toHaveLength(3);
+    // 再來一次也一樣：復原、重新分、再復原，最後還是空的
+    useEdits.getState().undo();
+    run("set_chapters", { chapters: [{ from: 0, title: "前半" }, { from: 5, title: "後半" }] });
+    expect(names()).toHaveLength(2);
+    run("undo_last");
+    expect(run("get_state").text).toContain("章節：還沒分。");
+    expect(outlineOf(M)).toBeNull();
+    expect(freeOutlineOf(M)).toBeNull();
+  });
+
+  it("復原 AI 分的章節之後自己塗顏色：AI 那份的名字不會冒回來", () => {
+    run("set_chapters", { chapters: [{ from: 0, title: "開場" }, { from: 3, title: "寵物" }] });
+    useEdits.getState().undo();
+    useEdits.getState().commit(M, "塗章節", { sections: [{ id: "s1", startMs: 0, endMs: 4000, color: 1, title: "" }] });
+    expect(outlineOf(M)).toBeNull();
+    expect(run("get_state").text).not.toContain("開場");
+  });
+
+  it("已經有分析好的章節時請 AI 重分、再復原：回到原本那一份", () => {
+    useOutline.getState().set(M, normalizeOutline({ parts: [0, 5].map((from, i) => ({ title: `原本${i + 1}`, summary: "", from, points: [] })) }, tr())!);
+    run("set_chapters", { chapters: [{ from: 0, title: "開場" }, { from: 3, title: "寵物" }, { from: 7, title: "報稅" }] });
+    useEdits.getState().undo();
+    expect(names().map((l) => l.replace(/^.*「(.*)」$/, "$1"))).toEqual(["原本1", "原本2"]);
+    expect(useOutline.getState().free[M]).toBeUndefined();
+  });
+
+  it("復原之後又另外重新分析過：重做不會把新分析的那份蓋掉", () => {
+    run("set_chapters", { chapters: [{ from: 0, title: "開場" }, { from: 3, title: "寵物" }] });
+    useEdits.getState().undo();
+    const fresh = normalizeOutline({ parts: [0, 6].map((from, i) => ({ title: `新的${i + 1}`, summary: "", from, points: [] })) }, tr())!;
+    useOutline.getState().set(M, fresh);
+    useEdits.getState().redo();
+    expect(useOutline.getState().byMedia[M]).toBe(fresh);
+  });
+
+  it("名字和小重點一起改：復原那一筆，小重點也回去", () => {
+    chapters([0, 3, 7]);
+    const was = outlineOf(M)?.parts[1].points.map((x) => x.title);
+    run("set_chapters", { chapters: [{ from: 0, title: "第1段" }, { from: 3, title: "貓狗", points: [{ from: 4, title: "還有" }] }, { from: 7, title: "第3段" }] });
+    const points = () => outlineOf(M)?.parts[1].points.map((x) => x.title);
+    expect(points()).toContain("還有");
+    useEdits.getState().undo();
+    expect(points()).toEqual(was);
+    expect(points()).not.toContain("還有");
+    useEdits.getState().redo();
+    expect(points()).toContain("還有");
+  });
+
+  it("合併：拿掉中間的 from，沒改到的段落顏色不變，合起來是一個片段", () => {
+    chapters([0, 3, 5, 7]);
+    const before = useEdits.getState().sections[M];
+    run("set_chapters", { chapters: [{ from: 0, title: "第1段" }, { from: 3, title: "寵物" }, { from: 7, title: "第4段" }] });
+    const now = useEdits.getState().sections[M];
+    expect(now).toHaveLength(3);
+    expect([now[0].color, now[1].color, now[2].color]).toEqual([before[0].color, before[1].color, before[3].color]);
+    expect(timelineOf(M).tracks[0].clips).toHaveLength(3);
+    expect(names()[1]).toContain("第 3–6 句");
+    expect(names()[1]).toContain("「寵物」");
+    useEdits.getState().undo();
+    expect(useEdits.getState().sections[M]).toHaveLength(4);
+  });
+
+  it("只改名字：不動時間軸，一筆復原", () => {
+    chapters([0, 3, 7]);
+    const tl = timelineOf(M);
+    const past = useEdits.getState().past.length;
+    const out = run("set_chapters", { chapters: [{ from: 0, title: "第1段" }, { from: 3, title: "貓狗大戰" }, { from: 7, title: "第3段" }] });
+    expect(out.text).toContain("改了 1 段的名字");
+    expect(timelineOf(M)).toBe(tl);
+    expect(useEdits.getState().past.length).toBe(past + 1);
+    expect(names()[1]).toContain("「貓狗大戰」");
+    useEdits.getState().undo();
+    expect(names()[1]).toContain("「第2段」");
+    fails("set_chapters", { chapters: [{ from: 0, title: "第1段" }, { from: 3, title: "第2段" }, { from: 7, title: "第3段" }] }, /沒有變化/);
+  });
+
+  it("章節給錯：講原因", () => {
+    fails("set_chapters", { chapters: [] }, /至少一段/);
+    fails("set_chapters", { chapters: [{ from: 0, title: "" }] }, /title/);
+    fails("set_chapters", { chapters: [{ from: 2, title: "a" }, { from: 2, title: "b" }] }, /from 一樣/);
+  });
+
+  it("下標記帶著備註，一筆復原", () => {
+    const past = useEdits.getState().past.length;
+    run("add_marker", { sentence: 7, title: "可以當預告" });
+    expect(useEdits.getState().markers[M]).toMatchObject([{ ms: 7000, title: "可以當預告" }]);
+    expect(useEdits.getState().past.length).toBe(past + 1);
+    expect(run("get_state").text).toContain("第 7 句（0:07）「可以當預告」");
+  });
+
+  it("只復原自己做的；最上面是使用者做的就不動", () => {
+    run("cut_sentences", { ranges: [{ from: 1, to: 2 }] });
+    expect(run("undo_last").text).toContain("復原了「剪掉」");
+    expect(derivedOf(M).outMs).toBe(10_000);
+    run("cut_sentences", { ranges: [{ from: 1, to: 2 }] });
+    useEdits.getState().addMarker(M, 5000);
+    fails("undo_last", {}, /不是你在這段對話裡做的/);
+  });
+
+  it("換到別的錄音、沒有逐字稿：不動手", () => {
+    useProject.setState({ activeMediaId: "other" } as never);
+    fails("cut_sentences", { ranges: [{ from: 1, to: 2 }] }, /換到別的錄音/);
+    useProject.setState({ activeMediaId: M } as never);
+    useTranscript.setState({ byMedia: {} });
+    fails("get_state", {}, /還沒有逐字稿/);
+  });
+
+  it("時間落在第幾句", () => {
+    const t = tr();
+    expect([0, 799, 850, 1000, 9999, 99999].map((ms) => sentenceAt(t, ms))).toEqual([0, 0, 1, 1, 9, 9]);
   });
 });

@@ -1,560 +1,790 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import WaveSurfer from "wavesurfer.js";
-import RegionsPlugin, { type Region } from "wavesurfer.js/dist/plugins/regions.esm.js";
-import TimelinePlugin from "wavesurfer.js/dist/plugins/timeline.esm.js";
-import HoverPlugin from "wavesurfer.js/dist/plugins/hover.esm.js";
-import { effectLabel, isGainEffect, type AudioEffect } from "../analysis/effects";
-import type { Edl } from "../analysis/edl/build";
-import type { Overlay } from "../analysis/overlays";
-import { wavesurferPeaks, type LocalAnalysis } from "../analysis/peaks";
-import { isActiveState, type Candidate, type CandidateKind, type DecisionMap, type Marker } from "../analysis/types";
-import { getPlayer } from "../preview/playerRef";
-import { setSkimSource, skimTo, stopSkim } from "../preview/skimPlayer";
+// 最後更新：2026-12-29 19:22（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：沒有章節、但有取過名字的一段時，也顯示名條
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import type { CutRange } from "../analysis/cuts";
+import type { AudioEffect } from "../analysis/effects";
+import type { Marker, Transcript } from "../analysis/types";
+import { joinsNear, seamOf, xfadeFit, xfadeRoom } from "../engine/mix";
+import { scrub, seek } from "../engine/player";
+import { useT } from "../i18n";
+import { useChapters } from "../store/chapters";
+import { useEdits } from "../store/edits";
+import { useSolo } from "../store/solo";
+import { audible, lanesOf } from "../stems/model";
 import { usePlayback } from "../store/playback";
 import { useProject } from "../store/project";
-import { useTimeline } from "../store/timeline";
-import { useT } from "../i18n";
+import { pxPerSecOf, useTimeline } from "../store/timeline";
+import { useTranscript } from "../store/transcript";
 import { useTheme } from "../theme";
 import { formatMs } from "../time";
-import type { Speaker, SpeakerTurn } from "../analysis/speakers";
-import BeatGridOverlay from "./BeatGridOverlay";
-import PlayheadOverlay from "./PlayheadOverlay";
+import { sourceMs } from "../tracks/current";
+import { toOut, toSrc, type Derived } from "../tracks/derive";
+import { endOf, findClip, lenOf, type Clip, type Timeline as Tracks } from "../tracks/model";
+import * as ops from "../tracks/ops";
+import { addXfadeAt, applyDraft, dropClips, placeMedia, sayLocked, whyNoXfade } from "./actions";
+import CutFlash from "./CutFlash";
+import { drawTimeline, lengthText, sentenceAt, type Scene } from "./draw";
+import ChapterStrip from "./ChapterStrip";
+import { follow } from "./follow";
+import { CAPTION_H, clipsIn, dividerAt, hitAt, joinNear, laneAt, laneSizes, layoutRows, mainMinH, pullDivider, rowAt, RULER_H, seamYields, snapBy, snapPoints, STRIP_H, type Grip, type Hit, type SeamHit } from "./geometry";
 import MarkerOverlay from "./MarkerOverlay";
-import SpeakerRibbon from "./SpeakerRibbon";
-import SnapIndicator from "./SnapIndicator";
-import OverlayLanes from "./OverlayLanes";
-import SpectrogramLayer from "./SpectrogramLayer";
-import TrimHandles from "./TrimHandles";
-import type { SeamInfo } from "./trimActions";
+import PlayheadOverlay from "./PlayheadOverlay";
 import TimelinePlaceholder from "./TimelinePlaceholder";
+import TrackHeaders from "./TrackHeaders";
+import { onXfadeDrag, type XfadeDragTarget } from "./xfadeDrag";
+import { toast } from "../ui";
+import { waveOf } from "./wave";
 
-/** 時間尺高度（TimelinePlugin，插在波形上方）。 */
-export const RULER_H = 18;
-const SEL_ID = "__sel";
+/** 從媒體清單拖過來的東西。 */
+export const MEDIA_DRAG = "application/x-aicut-media";
+/** 按住移動超過這麼多才算拖曳，不然是點一下。 */
+const DRAG_PX = 4;
+/** 磁吸的距離。 */
+const SNAP_PX = 7;
+/** 拖到離左右邊這麼近就自動捲過去。 */
+const EDGE_PX = 28;
+/** 交叉淡化拖到離接點這麼近就算放在它上面。 */
+const DROP_PX = 28;
 
-function cssTriple(varName: string): string {
-  return getComputedStyle(document.documentElement).getPropertyValue(varName).trim() || "248 248 242";
-}
-function cssRgb(varName: string, alpha = 1): string {
-  return `rgb(${cssTriple(varName).split(/\s+/).join(" ")} / ${alpha})`;
-}
-
-const KIND_VAR: Record<CandidateKind, string> = {
-  filler: "--c-kind-filler",
-  stutter: "--c-kind-stutter",
-  restart: "--c-kind-stutter",
-  long_pause: "--c-kind-pause",
-  noise: "--c-kind-noise",
-  unclear: "--c-kind-unclear",
-  rambling: "--c-kind-unclear",
-  off_topic: "--c-kind-unclear",
-  redo: "--c-kind-unclear",
-  manual: "--c-kind-manual",
-};
-
-function regionColor(c: Candidate, decisions: DecisionMap, selected: boolean): string {
-  const st = decisions[c.id]?.state ?? "pending";
-  const alpha = selected ? 0.34 : isActiveState(st) ? 0.36 : st === "pending" ? 0.14 : 0.04;
-  return cssRgb(KIND_VAR[c.kind], alpha);
-}
-
-/** 狀態樣式直接寫在 region 元素上（regions 在 shadow DOM，CSS 進不去）：active 邊線、pending 虛框、rejected 淡出、選取內陰影。 */
-function styleRegion(r: Region, c: Candidate, decisions: DecisionMap, selected: boolean, interactive: boolean) {
-  const el = r.element;
-  if (!el) return;
-  const st = decisions[c.id]?.state ?? "pending";
-  const kind = cssRgb(KIND_VAR[c.kind], 0.9);
-  el.style.borderLeft = "";
-  el.style.borderRight = "";
-  el.style.outline = "";
-  el.style.outlineOffset = "";
-  el.style.opacity = "";
-  el.style.boxShadow = "";
-  if (isActiveState(st)) {
-    el.style.borderLeft = `1px solid ${kind}`;
-    el.style.borderRight = `1px solid ${kind}`;
-  } else if (st === "pending") {
-    el.style.outline = `1px dashed ${kind}`;
-    el.style.outlineOffset = "-1px";
-  } else el.style.opacity = "0.3";
-  if (selected) el.style.boxShadow = `inset 0 0 0 2px ${cssRgb("--c-accent", 0.9)}`;
-  el.style.pointerEvents = interactive ? "all" : "none";
-  el.title = `${c.reason}\n${formatMs(c.startMs)} – ${formatMs(c.endMs)}`;
-}
-
-function styleSelection(r: Region) {
-  const el = r.element;
-  if (!el) return;
-  el.style.backgroundColor = cssRgb("--c-accent", 0.18);
-  el.style.outline = `1px solid ${cssRgb("--c-accent", 0.85)}`;
-  el.style.outlineOffset = "-1px";
-  el.style.zIndex = "4";
-}
-
-/** 右鍵選單需要的位置資訊（由 MainArea 決定選單內容）。 */
+/** 右鍵選單需要的位置資訊（選單內容由 Workspace 決定）。 */
 export interface WaveMenuInfo {
   x: number;
   y: number;
-  /** 游標所在的來源時間。 */
+  /** 游標在剪完之後的第幾毫秒。 */
   ms: number;
-  candidateId: string | null;
+  clip: Clip | null;
+  /** 點在跟下一段的接縫上。 */
+  seam: Clip | null;
+  gap: (CutRange & { track: string }) | null;
+  /** 分軌拆開來修，而且點在其中一條上（那一段已經選起來了）。 */
+  lane: boolean;
   effectId: string | null;
 }
 
-function styleEffect(r: Region, e: AudioEffect) {
-  const el = r.element;
-  if (!el) return;
-  const accent = cssTriple("--c-accent").split(/\s+/).join(" ");
-  el.style.backgroundImage = "";
-  el.style.backgroundColor = "transparent";
-  el.style.outline = "";
-  const rangeFx = !isGainEffect(e);
-  el.style.borderTop = rangeFx ? `2px dashed ${cssRgb("--c-info", 0.8)}` : `2px solid ${cssRgb(e.kind === "gain" ? "--c-warning" : e.kind === "mute" ? "--c-fg" : "--c-accent", 0.8)}`;
-  el.style.zIndex = "3";
-  switch (e.kind) {
-    case "invert":
-      el.style.backgroundImage = `repeating-linear-gradient(45deg, ${cssRgb("--c-accent", 0.14)} 0 3px, transparent 3px 8px)`;
-      break;
-    case "mute":
-      el.style.backgroundImage = `repeating-linear-gradient(135deg, ${cssRgb("--c-fg", 0.16)} 0 4px, transparent 4px 9px)`;
-      break;
-    case "gain":
-      el.style.backgroundColor = cssRgb("--c-warning", (e.db ?? 0) >= 0 ? 0.16 : 0.1);
-      break;
-    case "fade_in":
-      el.style.backgroundImage = `linear-gradient(90deg, rgb(${accent} / 0), rgb(${accent} / 0.35))`;
-      break;
-    case "fade_out":
-      el.style.backgroundImage = `linear-gradient(90deg, rgb(${accent} / 0.35), rgb(${accent} / 0))`;
-      break;
-    default:
-      // 範圍濾波：輸出時才套，即時播放聽不到 —— 用另一種花紋提醒
-      el.style.backgroundImage = `repeating-linear-gradient(-45deg, ${cssRgb("--c-info", 0.12)} 0 6px, transparent 6px 12px)`;
-      break;
-  }
-  const c = r.content;
-  if (c) {
-    c.style.fontSize = "10px";
-    c.style.lineHeight = "1";
-    c.style.padding = "2px 4px";
-    c.style.color = cssRgb("--c-fg", 0.85);
-    c.style.background = cssRgb("--c-elevated", 0.85);
-    c.style.borderRadius = "3px";
-    c.style.margin = "3px";
-    c.style.whiteSpace = "nowrap";
-  }
-  el.title = `${effectLabel(e)} · ${formatMs(e.startMs)} – ${formatMs(e.endMs)}${rangeFx ? "\n輸出時套用 —— 即時播放聽不到" : ""}\n拖曳移動、拖邊緣調整範圍、右鍵移除`;
+export interface TimelineProps {
+  mediaId: string;
+  d: Derived;
+  height: number;
+  transcript: Transcript | null;
+  effects: AudioEffect[];
+  markers: Marker[];
+  onContextMenu: (info: WaveMenuInfo) => void;
+  onRetry: () => void;
+  onOpenSettings: (focus?: "ffmpeg") => void;
 }
 
-export interface TimelineProps {
-  mediaId: string | null;
-  effects: AudioEffect[];
-  onEffectChange: (id: string, startMs: number, endMs: number) => void;
-  onContextMenu: (info: WaveMenuInfo) => void;
-  analysis: LocalAnalysis | null;
-  durationMs: number;
-  height: number;
-  candidates: Candidate[];
-  decisions: DecisionMap;
-  selectedIds: string[];
-  onSelect: (id: string) => void;
-  /** 雙擊候選：剪 ↔ 不剪。 */
-  onToggle: (id: string) => void;
-  /** 拉候選邊界後。 */
-  onRangeChange: (id: string, startMs: number, endMs: number) => void;
-  onRetry: () => void;
-  onOpenSettings: (focus?: "asr" | "ffmpeg") => void;
-  /** 目前 EDL 的接縫（修剪把手 / 切點記號）。 */
-  seams: SeamInfo[];
-  /** 右鍵接縫。 */
-  onSeamMenu: (seam: SeamInfo, x: number, y: number) => void;
-  markers: Marker[];
-  /** 講者段落與名單（沒有講者標籤時給空的）。 */
-  speakerTurns: SpeakerTurn[];
-  speakers: Speaker[];
-  onMarkerMove: (id: string, ms: number) => void;
-  onMarkerMenu: (marker: Marker, x: number, y: number) => void;
-  edl: Edl | null;
-  overlays: Overlay[];
-  mediaNameOf: (mediaId: string) => string;
-  onOverlayChange: (id: string, patch: Partial<Overlay>, label: string) => void;
-  onOverlayMenu: (o: Overlay, x: number, y: number) => void;
+interface Point {
+  clientX: number;
+  clientY: number;
+  altKey: boolean;
 }
+
+/** 滑鼠正在做的事。每一格都在變，不經過 React。 */
+interface Live {
+  dragging: boolean;
+  /** 拖的時候看到的樣子，放開才算數。 */
+  draft: Tracks | null;
+  picked: string[] | null;
+  grip: Scene["grip"];
+  divider: number | null;
+  ghosts: Scene["ghosts"];
+  snapMs: number | null;
+  marquee: Scene["marquee"];
+  tip: Scene["tip"];
+  seamHot: Scene["seamHot"];
+  seamDrop: ReadonlySet<string> | null;
+}
+
+const IDLE: Live = { dragging: false, draft: null, picked: null, grip: null, divider: null, ghosts: [], snapMs: null, marquee: null, tip: null, seamHot: null, seamDrop: null };
+/** 交叉淡化用拉的最短拉到這麼短；要整個拿掉是選起來按 Delete。 */
+const XFADE_MIN_MS = 20;
+const CURSOR: Record<Grip, string> = { head: "ew-resize", tail: "ew-resize", roll: "col-resize", fadeIn: "ew-resize", fadeOut: "ew-resize" };
+const seconds = (ms: number) => `${ms > 0 ? "+" : "−"}${(Math.abs(ms) / 1000).toFixed(2)}s`;
 
 /**
- * 波形時間軸：wavesurfer 7 + 預算好的 peaks（不在 WebView 解碼）+ 共用 <audio>。
- * 首繪整段適配；時間尺 / 游標時間；Ctrl+滾輪以游標為錨縮放、放大後滾輪水平捲動；
- * 候選以 Regions 上色（類型色 × 狀態）可拉邊界；「選取」工具拖出時間選取（store.selection）供剪掉 / 只保留 / 播放。
+ * 時間軸：每條軌上面放片段。
+ *
+ * 點片段 = 選起來並把播放線移過去；點兩段的接點 = 選那個接點（T 或工具列的交叉淡化就加在那裡）；按住拖曳 = 換位置、換軌（⌥ 複製一份），疊到隔壁就交叉淡化；
+ * 片段邊緣 = 修剪；兩條軌中間的分隔線 = 改高度；兩段的接縫 = 一起移；選著的片段下緣的圓點 = 淡入淡出；空的地方拖曳 = 框選。
+ * 時間尺按住拖曳 = 找位置。滾輪左右捲，⌘ 或 ⌥ 加滾輪、觸控板兩指開合縮放：播放線留在原位，跟按鈕、快捷鍵一樣。
  */
 export default function Timeline(props: TimelineProps) {
-  const { analysis, durationMs, height, candidates, decisions, selectedIds } = props;
-  const boxRef = useRef<HTMLDivElement>(null);
-  const wsRef = useRef<WaveSurfer | null>(null);
-  const regionsRef = useRef<RegionsPlugin | null>(null);
-  const regionMap = useRef(new Map<string, Region>());
-  const selRegionRef = useRef<Region | null>(null);
-  const effectMap = useRef(new Map<string, Region>());
-  const disableDragRef = useRef<(() => void) | null>(null);
-  // 交給拍線疊層用（state 而非 ref：實例換掉要重新訂閱事件）
-  const [wsInstance, setWsInstance] = useState<WaveSurfer | null>(null);
-  const cb = useRef(props);
-  cb.current = props;
+  const { mediaId, d, height } = props;
+  const { tl } = d;
   const t = useT();
+  const stageRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
   const themeId = useTheme((s) => s.themeId);
-  const followMode = usePlayback((s) => s.followMode);
-  const tool = useTimeline((s) => s.tool);
-  const skim = useTimeline((s) => s.skim);
-  const playing = usePlayback((s) => s.playing);
-  const selection = useTimeline((s) => s.selection);
-  const viewMode = useTimeline((s) => s.viewMode);
-  const waveH = Math.max(40, height - 16 - RULER_H);
+  const local = useTranscript((s) => s.local);
+  const media = useProject((s) => s.media);
+  const heights = useTimeline((s) => s.rowH);
+  const ready = !!local[mediaId];
+  const stageH = height - 16;
+  const { sections, byColor: parts } = useChapters(mediaId);
+  const stripTop = RULER_H + CAPTION_H;
+  const strip = sections.length > 0 || tl.tracks[0].clips.some((c) => c.name);
+  const top = stripTop + (strip ? STRIP_H : 0);
 
-  // 建立 wavesurfer（analysis / 時長 / 主題變更時重建；重建時沿用縮放與播放位置）
-  // useLayoutEffect：卸載時要在 React 移除 DOM 之前 destroy，否則 wavesurfer 的 removeChild 會丟例外
+  /** 拖出一條新軌道時，畫面要先長出那一列。 */
+  const [extra, setExtra] = useState<Tracks | null>(null);
+  const shown = extra ?? tl;
+  const stems = useEdits((s) => s.stems[mediaId]);
+  const solo = useSolo((s) => s.ids[mediaId]);
+  /** 主錄音的分軌（混音加每支麥克風），畫波形用。 */
+  const laneH = useTimeline((s) => s.laneH[mediaId]);
+  const laneFold = useTimeline((s) => s.laneFold.includes(mediaId));
+  const lanes = useMemo(() => {
+    const all = lanesOf(mediaId, stems);
+    const on = new Set(audible(all, solo).map((l) => l.id));
+    const sizes = laneSizes(all.map((l) => l.id), laneH, laneFold);
+    return all.map((l, i) => ({ id: l.id, mediaId: l.mediaId, gainDb: l.gainDb, on: on.has(l.id), patches: l.patches, size: sizes[i] }));
+  }, [mediaId, stems, solo, laneH, laneFold]);
+  /** 每條分軌想佔多高（0 = 收起來）；左邊的名字那一欄用同一份。 */
+  const sizes = useMemo(() => lanes.map((l) => l.size), [lanes]);
+  const mainMin = mainMinH(sizes);
+  const { rows, height: rowsH } = useMemo(() => layoutRows(shown.tracks, stageH - top, heights, mainMin), [shown.tracks, stageH, top, heights, mainMin]);
+  const maxTop = Math.max(0, rowsH - (stageH - top));
+  useEffect(() => {
+    const s = useTimeline.getState();
+    if (s.viewTop > maxTop) s.setViewTop(maxTop);
+  }, [maxTop]);
+
+  const live = useRef<Live>({ ...IDLE });
+  /** ⇧ 連選從哪一段開始算。 */
+  const anchor = useRef<string | null>(null);
+  const latest = useRef({ props, rows, stageH, top, sections, maxTop, local, media, t, lanes });
+  latest.current = { props, rows, stageH, top, sections, maxTop, local, media, t, lanes };
+
+  const raf = useRef(0);
+  const redraw = useRef(() => {
+    raf.current ||= requestAnimationFrame(() => {
+      raf.current = 0;
+      const cv = canvasRef.current;
+      const g = cv?.getContext("2d");
+      const v = latest.current;
+      const p = v.props;
+      if (!cv || !g) return;
+      const s = useTimeline.getState();
+      const m = live.current;
+      const dpr = window.devicePixelRatio || 1;
+      const [cw, ch] = [Math.round(s.viewWidth * dpr), Math.round(v.stageH * dpr)];
+      if (cv.width !== cw || cv.height !== ch) {
+        cv.width = cw;
+        cv.height = ch;
+      }
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.clearRect(0, 0, s.viewWidth, v.stageH);
+      const pxPerMs = pxPerSecOf(s) / 1000;
+      drawTimeline(g, {
+        w: s.viewWidth,
+        h: v.stageH,
+        top: v.top,
+        tl: m.draft ?? p.d.tl,
+        rows: v.rows,
+        viewTop: s.viewTop,
+        mediaId: p.mediaId,
+        lanes: v.lanes,
+        pxPerMs,
+        scroll: Math.round(s.viewStartMs * pxPerMs),
+        waveOf: (id) => (v.local[id] ? waveOf(v.local[id]) : null),
+        nameOf: (id) => v.media.find((x) => x.id === id)?.name ?? "",
+        lengthOf: sourceMs,
+        transcript: p.transcript,
+        effects: p.effects,
+        sections: v.sections,
+        picked: new Set(m.picked ?? s.clips),
+        // 正拖著交叉淡化要放上來：只畫預告，接點上原本的提示先不畫
+        grip: m.seamDrop ? null : m.grip,
+        divider: m.divider,
+        gap: s.gap,
+        seam: s.seam,
+        unlinked: s.unlinked,
+        lanePick: s.lane,
+        seamHot: m.seamDrop ? null : m.seamHot,
+        seamDrop: m.seamDrop,
+        // 選的字畫在它現在的位置；那幾個字剪掉了就沒有寬度
+        range: s.range ?? (s.words ? { startMs: toOut(p.d, s.words.startMs), endMs: toOut(p.d, s.words.endMs, "prev") } : null),
+        inMs: s.markInMs,
+        outMs: s.markOutMs,
+        preview: usePlayback.getState().preview,
+        ghosts: m.ghosts,
+        snapMs: m.snapMs,
+        marquee: m.marquee,
+        tip: m.tip,
+      });
+    });
+  }).current;
+
+  // 量寬度要趕在第一次畫之前，不然會先閃一下錯的比例
   useLayoutEffect(() => {
-    const box = boxRef.current;
-    const media = getPlayer();
-    if (!box || !analysis || !media) return;
-    const durSec = Math.max(0.001, durationMs / 1000);
-    const fitOf = () => Math.max(0.05, box.clientWidth / durSec);
-    const tl = useTimeline.getState();
-    tl.setFit(fitOf(), box.clientWidth);
+    const el = stageRef.current;
+    if (!el) return;
+    const measure = () => useTimeline.getState().setViewWidth(el.clientWidth);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ready]);
 
-    const regions = RegionsPlugin.create();
-    const ruler = TimelinePlugin.create({
-      height: RULER_H,
-      insertPosition: "beforebegin",
-      formatTimeCallback: (s) => formatMs(s * 1000, { millis: false }),
-      secondaryLabelOpacity: 0.35,
-      style: { color: cssRgb("--c-fg", 0.5), fontSize: "10px", fontFamily: "'JetBrains Mono Variable', ui-monospace, monospace" },
-    });
-    const hover = HoverPlugin.create({
-      lineColor: cssRgb("--c-accent", 0.7),
-      lineWidth: 1,
-      labelColor: cssRgb("--c-fg", 0.95),
-      labelBackground: cssRgb("--c-elevated", 0.95),
-      labelSize: 11,
-      formatTimeCallback: (s) => formatMs(s * 1000),
-    });
-    const ws = WaveSurfer.create({
-      container: box,
-      media,
-      peaks: wavesurferPeaks(analysis),
-      duration: durSec,
-      height: Math.max(40, boxHeight(box) - RULER_H),
-      waveColor: cssRgb("--c-fg", 0.55),
-      progressColor: cssRgb("--c-fg", 0.72),
-      cursorColor: "transparent",
-      // 內建 cursor 停用：它畫在 .wrapper 裡會被 region 色塊蓋住，而且位置取自 media.duration
-      // （我們餵給 wavesurfer 的是 ffprobe 時長），兩者不一致時會出現兩條線。改由 PlayheadOverlay 畫。
-      cursorWidth: 0,
-      barWidth: 2,
-      barGap: 1,
-      barRadius: 1,
-      minPxPerSec: tl.pxPerSec ?? fitOf(),
-      fillParent: true,
-      // page 模式的翻頁由 PlayheadOverlay 負責（wavesurfer 只有 autoCenter 一種跟隨）
-      autoScroll: usePlayback.getState().followMode === "center",
-      autoCenter: usePlayback.getState().followMode === "center",
-      dragToSeek: tl.tool === "seek",
-      hideScrollbar: false,
-      normalize: false,
-      plugins: [regions, ruler, hover],
-    });
-    wsRef.current = ws;
-    setWsInstance(ws);
-    regionsRef.current = regions;
-    regionMap.current = new Map();
-    effectMap.current = new Map();
-    selRegionRef.current = null;
-
-    regions.on("region-created", (r) => {
-      if (regionMap.current.has(r.id) || r.id.startsWith("fx:") || r === selRegionRef.current) return;
-      // 拖曳選取（enableDragSelection）或本元件 addRegion 產生的選取 region
-      const prev = selRegionRef.current;
-      if (prev && prev !== r) prev.remove();
-      selRegionRef.current = r;
-      styleSelection(r);
-      useTimeline.getState().setSelection({ startMs: r.start * 1000, endMs: r.end * 1000 });
-      if (!useTimeline.getState().selection) {
-        selRegionRef.current = null;
-        r.remove();
-      }
-    });
-    regions.on("region-updated", (r) => {
-      if (r.id.startsWith("fx:")) {
-        cb.current.onEffectChange(r.id.slice(3), r.start * 1000, r.end * 1000);
-        return;
-      }
-      if (r === selRegionRef.current) {
-        useTimeline.getState().setSelection({ startMs: r.start * 1000, endMs: r.end * 1000 });
-        return;
-      }
-      if (regionMap.current.get(r.id) === r) cb.current.onRangeChange(r.id, r.start * 1000, r.end * 1000);
-    });
-    regions.on("region-clicked", (r, e) => {
-      e.stopPropagation();
-      if (r === selRegionRef.current || r.id.startsWith("fx:")) {
-        ws.setTime(r.start);
-        return;
-      }
-      if (regionMap.current.has(r.id)) {
-        cb.current.onSelect(r.id);
-        ws.setTime(r.start);
-      }
-    });
-    regions.on("region-double-clicked", (r, e) => {
-      e.stopPropagation();
-      if (regionMap.current.has(r.id)) cb.current.onToggle(r.id);
-    });
-
-    // store → wavesurfer：縮放（同步套用，wheel 錨定才算得準）與捲動請求
-    const safeZoom = (px: number) => {
-      if (ws.getDecodedData()) ws.zoom(px);
-    };
-    const unsub = useTimeline.subscribe((s, prev) => {
-      if (s.pxPerSec !== prev.pxPerSec || s.fitPxPerSec !== prev.fitPxPerSec) safeZoom(s.pxPerSec ?? s.fitPxPerSec);
-      if (s.scrollReq && s.scrollReq !== prev.scrollReq) ws.setScrollTime(s.scrollReq.ms / 1000);
-    });
-    // 捲動位置是 wavesurfer 自己管的；總覽條要畫「你在看哪一段」就得把它回填到 store
-    ws.on("scroll", (visibleStartTime) => useTimeline.getState().setViewStart(visibleStartTime * 1000));
-    ws.once("ready", () => {
-      const s = useTimeline.getState();
-      safeZoom(s.pxPerSec ?? s.fitPxPerSec);
-      if (s.pxPerSec !== null) ws.setScrollTime(usePlayback.getState().currentMs / 1000);
-    });
-
-    const onWheel = (e: WheelEvent) => {
-      const s = useTimeline.getState();
-      if (e.ctrlKey || e.metaKey) {
-        e.preventDefault();
-        const x = e.clientX - box.getBoundingClientRect().left;
-        const cur = s.pxPerSec ?? s.fitPxPerSec;
-        const tAt = (ws.getScroll() + x) / cur;
-        s.zoomBy(e.deltaY < 0 ? 1.25 : 0.8);
-        const n = useTimeline.getState();
-        if (n.pxPerSec !== null) ws.setScroll(tAt * n.pxPerSec - x);
-        return;
-      }
-      if (s.pxPerSec !== null) {
-        e.preventDefault();
-        ws.setScroll(ws.getScroll() + (e.deltaX || e.deltaY));
-      }
-    };
-    box.addEventListener("wheel", onWheel, { passive: false });
-    const ro = new ResizeObserver(() => useTimeline.getState().setFit(fitOf(), box.clientWidth));
-    ro.observe(box);
-
+  useEffect(redraw, [redraw, d, local, media, rows, lanes, stageH, sections, props.transcript, props.effects, themeId]);
+  useEffect(() => {
+    const offs = [
+      useTimeline.subscribe(redraw),
+      usePlayback.subscribe((s, p) => {
+        if (s.preview !== p.preview) redraw();
+      }),
+    ];
+    void document.fonts?.ready.then(redraw);
     return () => {
-      ro.disconnect();
-      unsub();
-      box.removeEventListener("wheel", onWheel);
-      disableDragRef.current?.();
-      disableDragRef.current = null;
-      try {
-        ws.destroy();
-      } catch {
-        /* 容器已被移除時 wavesurfer 會丟 removeChild 例外，忽略 */
-      }
-      wsRef.current = null;
-      setWsInstance(null);
-      regionsRef.current = null;
-      regionMap.current = new Map();
-      effectMap.current = new Map();
-      selRegionRef.current = null;
+      offs.forEach((f) => f());
+      cancelAnimationFrame(raf.current);
+      raf.current = 0;
     };
-    // height / candidates / tool / selection 由下面的 effect 動態調整
-     
-  }, [analysis, durationMs, themeId]);
+  }, [redraw]);
 
+  // 滾輪要能擋掉瀏覽器自己的縮放與上一頁，所以不能用 React 的（passive）
   useEffect(() => {
-    wsRef.current?.setOptions({ height: waveH });
-  }, [waveH]);
+    const el = stageRef.current?.parentElement;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const s = useTimeline.getState();
+      const down = Math.abs(e.deltaY) > Math.abs(e.deltaX);
+      if (e.ctrlKey || e.metaKey || e.altKey) {
+        // 觸控板兩指開合也是 ctrlKey，一次只動一點點
+        const step = Math.exp(-e.deltaY * (e.ctrlKey ? 0.012 : 0.003));
+        s.zoomBy(Math.min(1.6, Math.max(0.625, step)));
+      } else if (down && latest.current.maxTop) s.setViewTop(Math.min(latest.current.maxTop, Math.max(0, s.viewTop + e.deltaY)));
+      else s.setViewStart(s.viewStartMs + ((down ? e.deltaY : e.deltaX) / pxPerSecOf(s)) * 1000);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [ready]);
 
-  useEffect(() => {
-    const center = followMode === "center";
-    wsRef.current?.setOptions({ autoScroll: center, autoCenter: center });
-  }, [followMode]);
-
-  // 工具：定位（拖曳 seek）↔ 選取（拖曳選一段；候選 region 暫時不吃滑鼠，才能從任何地方開始拖）
-  useEffect(() => {
-    const ws = wsRef.current;
-    const regions = regionsRef.current;
-    const box = boxRef.current;
-    if (!ws || !regions || !box) return;
-    ws.setOptions({ dragToSeek: tool === "seek" });
-    disableDragRef.current?.();
-    disableDragRef.current = null;
-    if (tool === "select") {
-      disableDragRef.current = regions.enableDragSelection({ color: cssRgb("--c-accent", 0.18), drag: true, resize: true }, 3);
-    }
-    box.style.cursor = tool === "select" ? "text" : "";
-    for (const [id, r] of regionMap.current) {
-      const c = candidates.find((x) => x.id === id);
-      if (c) styleRegion(r, c, decisions, selectedIds.includes(id), tool === "seek");
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tool, analysis, themeId]);
-
-  // 候選 → regions（依 id 差分：新增 / 更新顏色與樣式 / 移除）
-  useEffect(() => {
-    const regions = regionsRef.current;
-    if (!regions || !analysis) return;
-    const map = regionMap.current;
-    const seen = new Set<string>();
-    for (const c of candidates) {
-      seen.add(c.id);
-      const selected = selectedIds.includes(c.id);
-      const color = regionColor(c, decisions, selected);
-      let r = map.get(c.id);
-      if (r) {
-        r.setOptions({ color });
-        if (Math.abs(r.start * 1000 - c.startMs) > 1 || Math.abs(r.end * 1000 - c.endMs) > 1) r.setOptions({ start: c.startMs / 1000, end: c.endMs / 1000 });
-      } else {
-        r = regions.addRegion({ id: c.id, start: c.startMs / 1000, end: c.endMs / 1000, color, drag: false, resize: true });
-        map.set(c.id, r);
-      }
-      styleRegion(r, c, decisions, selected, useTimeline.getState().tool === "seek");
-    }
-    for (const [id, r] of map) {
-      if (!seen.has(id)) {
-        r.remove();
-        map.delete(id);
-      }
-    }
-  }, [analysis, candidates, decisions, selectedIds, themeId]);
-
-  // 效果 → regions（可拖曳 / 拉邊界，帶標籤）
-  useEffect(() => {
-    const regions = regionsRef.current;
-    if (!regions || !analysis) return;
-    const map = effectMap.current;
-    const seen = new Set<string>();
-    for (const e of props.effects) {
-      const rid = `fx:${e.id}`;
-      seen.add(rid);
-      let r = map.get(rid);
-      if (r) {
-        if (Math.abs(r.start * 1000 - e.startMs) > 1 || Math.abs(r.end * 1000 - e.endMs) > 1) r.setOptions({ start: e.startMs / 1000, end: e.endMs / 1000 });
-        r.setOptions({ content: effectLabel(e) });
-      } else {
-        r = regions.addRegion({ id: rid, start: e.startMs / 1000, end: e.endMs / 1000, color: "transparent", drag: true, resize: true, content: effectLabel(e) });
-        map.set(rid, r);
-      }
-      styleEffect(r, e);
-    }
-    for (const [id, r] of map) {
-      if (!seen.has(id)) {
-        r.remove();
-        map.delete(id);
-      }
-    }
-  }, [analysis, props.effects, themeId]);
-
-  useEffect(() => {
-    const m = useProject.getState().media.find((x) => x.id === props.mediaId);
-    setSkimSource(skim && !playing && m ? m.path : null);
-    return stopSkim;
-  }, [skim, playing, props.mediaId]);
-
-  // 游標的 x → 來源時間（skim 與右鍵選單共用同一條換算）
-  const msAtClientX = (clientX: number): number | null => {
-    const ws = wsRef.current;
-    const box = boxRef.current;
-    if (!ws || !box) return null;
+  /** 滑鼠位置 → 畫布座標與剪完之後的時間。 */
+  const at = (e: { clientX: number; clientY: number }) => {
+    const box = canvasRef.current!.getBoundingClientRect();
     const s = useTimeline.getState();
-    const px = s.pxPerSec ?? s.fitPxPerSec;
-    const x = clientX - box.getBoundingClientRect().left;
-    return Math.max(0, Math.min(durationMs, ((ws.getScroll() + x) / px) * 1000));
+    const pxPerMs = pxPerSecOf(s) / 1000;
+    const x = e.clientX - box.left;
+    const y = e.clientY - box.top;
+    return { x, y, rowY: y - top + s.viewTop, pxPerMs, out: s.viewStartMs + x / pxPerMs };
+  };
+  const inRows = (y: number) => y >= top;
+  const hit = (p: ReturnType<typeof at>): Hit => {
+    const { clips, unlinked } = useTimeline.getState();
+    const find = (len?: typeof sourceMs) => hitAt(tl, rows, p.out, p.rowY, p.pxPerMs, clips.length === 1 ? clips[0] : null, len);
+    const h = find(sourceMs);
+    if (!unlinked || !h.seam || !seamYields(h.seam, p.out, p.pxPerMs, sourceMs)) return h;
+    const under = find();
+    return laneUnder(under, p) ? under : h;
   };
 
-  // 滑過就聽得到。正在播的時候不做 —— 那會變成兩個聲音疊在一起
-  const onPointerMove = (ev: React.PointerEvent<HTMLDivElement>) => {
-    if (!skim || ev.buttons !== 0) return;
-    const ms = msAtClientX(ev.clientX);
-    if (ms !== null) skimTo(ms, durationMs);
-  };
-
-  const onContextMenu = (ev: React.MouseEvent<HTMLDivElement>) => {
-    const ws = wsRef.current;
-    const box = boxRef.current;
-    if (!ws || !box) return;
-    ev.preventDefault();
-    const s = useTimeline.getState();
-    const px = s.pxPerSec ?? s.fitPxPerSec;
-    const x = ev.clientX - box.getBoundingClientRect().left;
-    const ms = Math.max(0, Math.min(durationMs, ((ws.getScroll() + x) / px) * 1000));
-    let candidateId: string | null = null;
-    let best = Number.POSITIVE_INFINITY;
-    for (const c of candidates) {
-      if (c.startMs <= ms && ms <= c.endMs && c.endMs - c.startMs < best) {
-        best = c.endMs - c.startMs;
-        candidateId = c.id;
+  /** 按住之後一路跟到放開；拖到邊邊會自動捲。Esc 或系統中斷就當作沒拖過。 */
+  const track = (e: ReactPointerEvent, onMove: (p: Point) => void, onEnd: (ok: boolean) => void) => {
+    const id = e.pointerId;
+    let last: Point = e.nativeEvent;
+    let moved = false;
+    let pan = 0;
+    live.current = { ...IDLE, dragging: true, grip: live.current.grip };
+    const step = () => {
+      pan = requestAnimationFrame(step);
+      const box = stageRef.current?.getBoundingClientRect();
+      if (!moved || !box) return;
+      const over = (v: number, a: number, b: number) => (v < a + EDGE_PX ? Math.max(-EDGE_PX, v - a - EDGE_PX) : v > b - EDGE_PX ? Math.min(EDGE_PX, v - b + EDGE_PX) : 0) / 2;
+      const s = useTimeline.getState();
+      const [dx, dy] = [over(last.clientX, box.left, box.right), over(last.clientY, box.top + top - EDGE_PX, box.bottom)];
+      s.setViewStart(s.viewStartMs + (dx / pxPerSecOf(s)) * 1000);
+      if (latest.current.maxTop) s.setViewTop(Math.min(latest.current.maxTop, Math.max(0, s.viewTop + dy)));
+      const now = useTimeline.getState();
+      if (now.viewStartMs !== s.viewStartMs || now.viewTop !== s.viewTop) onMove(last);
+    };
+    const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== id) return;
+      last = ev;
+      moved ||= Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) >= DRAG_PX;
+      onMove(ev);
+    };
+    const finish = (ok: boolean) => {
+      cancelAnimationFrame(pan);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", cancel);
+      window.removeEventListener("keydown", key, true);
+      window.removeEventListener("keyup", key, true);
+      live.current = { ...IDLE };
+      setExtra(null);
+      onEnd(ok);
+      redraw();
+    };
+    const up = (ev: PointerEvent) => {
+      if (ev.pointerId === id) finish(true);
+    };
+    const cancel = () => finish(false);
+    const key = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape" && ev.type === "keydown") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        finish(false);
+      } else if (ev.key === "Alt" && moved) {
+        // 拖到一半才按 ⌥ 也算複製
+        ev.preventDefault();
+        last = { clientX: last.clientX, clientY: last.clientY, altKey: ev.altKey };
+        onMove(last);
       }
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", cancel);
+    window.addEventListener("keydown", key, true);
+    window.addEventListener("keyup", key, true);
+    pan = requestAnimationFrame(step);
+  };
+
+  /** 磁吸的位置：別的片段的頭尾、播放線、標記。關著的時候是空的。 */
+  const points = (skip: (c: Clip, track: string) => boolean): number[] =>
+    useTimeline.getState().snap ? snapPoints(tl, (c, x) => skip(c, x.id), [usePlayback.getState().outMs, ...props.markers.map((m) => toOut(d, m.ms))]) : [];
+
+  const seekDrag = (e: ReactPointerEvent) => {
+    const snaps = useTimeline.getState().snap ? snapPoints(tl, () => false, []) : [];
+    const go = (ev: { clientX: number; clientY: number }) => {
+      const p = at(ev);
+      const out = Math.min(d.outMs, Math.max(0, p.out));
+      seek(out + (snapBy(snaps, [out], SNAP_PX / p.pxPerMs)?.by ?? 0));
+    };
+    go(e);
+    track(e, go, () => {});
+  };
+
+  /** 拉邊緣、接縫、淡化：放開之前都只是預覽。 */
+  const gripDrag = (e: ReactPointerEvent, c: Clip, grip: Grip) => {
+    const p0 = at(e);
+    const row = findClip(tl, c.id)!.track;
+    const dur = sourceMs(c.mediaId);
+    const from = grip === "head" || grip === "fadeIn" ? c.startMs : endOf(c);
+    const fade = grip === "fadeIn" ? (c.fadeInMs ?? 0) : grip === "fadeOut" ? (c.fadeOutMs ?? 0) : 0;
+    const start = grip === "fadeIn" ? from + fade : from - fade;
+    // 同一條軌的其他片段會跟著動，拿來當參考點會越拉越遠
+    const snaps = fade || grip === "fadeIn" || grip === "fadeOut" ? points((x) => x.id === c.id) : points((_, id) => id === row.id).filter((ms) => Math.abs(ms - from) > 1);
+    let next = tl;
+    live.current.grip = { clip: c.id, grip };
+    track(
+      e,
+      (ev) => {
+        const p = at(ev);
+        let by = p.out - p0.out;
+        // 還沒真的拖動之前不動，點一下邊緣不會剪到東西
+        if (next === tl && Math.abs(p.x - p0.x) < 2) return;
+        const near = snapBy(snaps, [start + by], SNAP_PX / p.pxPerMs);
+        if (near) by += near.by;
+        if (grip === "fadeIn" || grip === "fadeOut") {
+          const room = lenOf(c) - ((grip === "fadeIn" ? c.fadeOutMs : c.fadeInMs) ?? 0);
+          const ms = Math.min(room, Math.max(0, fade + (grip === "fadeIn" ? by : -by)));
+          next = ops.setClip(tl, [c.id], { [grip === "fadeIn" ? "fadeInMs" : "fadeOutMs"]: ms < 30 ? 0 : Math.round(ms) });
+          live.current.tip = { text: `${(ms / 1000).toFixed(2)}s`, x: p.x, y: p.y };
+        } else {
+          next = grip === "roll" ? ops.roll(tl, c.id, by, dur) : ops.trim(tl, c.id, grip, by, dur);
+          const now = findClip(next, c.id)?.clip ?? c;
+          const delta = grip === "head" ? c.inMs - now.inMs : now.outMs - c.outMs;
+          live.current.tip = { text: `${seconds(delta)}　${lengthText(now)}`, x: p.x, y: p.y };
+        }
+        live.current.draft = next;
+        live.current.snapMs = near?.at ?? null;
+        redraw();
+      },
+      (ok) => {
+        if (ok) applyDraft(grip === "roll" ? "移動接點" : grip === "head" || grip === "tail" ? "修剪" : "淡入淡出", tl, next, grip === "head" || grip === "tail" || grip === "roll");
+        // 沒拖動、點在兩段接著的地方：選那個接點
+        if (!ok || next !== tl || grip === "fadeIn" || grip === "fadeOut") return;
+        const i = row.clips.indexOf(c);
+        const [left, right] = grip === "head" ? [row.clips[i - 1], c] : [c, row.clips[i + 1]];
+        if (left && right && Math.abs(endOf(left) - right.startMs) < 1) useTimeline.getState().setSeam(right.id);
+      },
+    );
+  };
+
+  /**
+   * 交叉淡化的記號：點一下選起來（Delete 拿掉），抓兩邊拉長拉短。只改淡化多長，中間那一點和別的片段不動。
+   * 自己加的、兩段疊出來的都一樣：前一種改的是記在接點上的長度，後一種是兩段各伸縮一半。
+   */
+  const seamDrag = (e: ReactPointerEvent, h: SeamHit) => {
+    useTimeline.getState().setSeam(h.right.id);
+    const { edge } = h;
+    if (!edge) return;
+    const p0 = at(e);
+    const lap = endOf(h.left) - h.right.startMs;
+    const room = xfadeRoom(h.left, h.right, sourceMs);
+    const from = lap > 0 ? lap : (seamOf(h.left, h.right, sourceMs)?.fadeMs ?? 0);
+    let next = tl;
+    track(
+      e,
+      (ev) => {
+        const p = at(ev);
+        // 還沒真的拖動之前不動，點一下邊邊只是選起來
+        if (next === tl && Math.abs(p.x - p0.x) < 2) return;
+        // 兩邊一起長：這一邊拉出去多少，另一邊也多那麼多
+        const by = (p.out - p0.out) * (edge === "r" ? 2 : -2);
+        const want = Math.max(XFADE_MIN_MS, Math.round((from + by) / 2) * 2);
+        let ms = Math.min(room, want);
+        if (lap > 0) {
+          // 疊出來的：放不放得下由 setLap 決定，實際疊了多長再量回來
+          next = ops.setLap(tl, h.right.id, want, sourceMs);
+          const now = findClip(next, h.right.id);
+          const prev = now?.track.clips[now.index - 1];
+          ms = now && prev ? endOf(prev) - now.clip.startMs : lap;
+        } else next = ops.setXfade(tl, h.right.id, ms);
+        live.current.draft = next;
+        live.current.tip = { text: `${(ms / 1000).toFixed(2)}s`, x: p.x, y: p.y };
+        redraw();
+      },
+      (ok) => {
+        if (ok) applyDraft("交叉淡化", tl, next, false);
+      },
+    );
+    live.current.seamHot = { right: h.right.id, edge };
+  };
+
+  /**
+   * 工具列的交叉淡化拖過來：滑鼠附近放得上去的接點直接畫出放下去的樣子，放開就加在那裡。
+   * 每條軌同一個位置的接點會一起加，所以預告也是一起亮。
+   */
+  const dropXfade = useRef<XfadeDragTarget>(() => false);
+  dropXfade.current = (phase, pt) => {
+    const cv = canvasRef.current;
+    const show = (ids: readonly string[] | null) => {
+      const key = (v: Iterable<string> | null) => (v ? [...v].join("|") : "");
+      if (key(live.current.seamDrop) === key(ids)) return;
+      live.current = { ...live.current, seamDrop: ids?.length ? new Set(ids) : null };
+      redraw();
+    };
+    if (phase === "cancel" || !cv) return show(null), false;
+    const box = cv.getBoundingClientRect();
+    const p = at(pt);
+    const inside = pt.clientX >= box.left && pt.clientX <= box.right && pt.clientY >= box.top && pt.clientY <= box.bottom && inRows(p.y);
+    const line = inside ? tl.tracks[rowAt(rows, p.rowY)] : undefined;
+    const near = (ok?: (a: Clip, b: Clip) => boolean) => (line && !line.locked ? joinNear(line, p.out, DROP_PX / p.pxPerMs, ok) : null);
+    const to = near((a, b) => !!xfadeFit(a, b, sourceMs));
+    if (phase === "move") return show(to ? joinsNear(tl, to.startMs, 1, sourceMs) : null), !!to;
+    show(null);
+    if (!to) {
+      if (line?.locked) sayLocked();
+      else {
+        const no = near();
+        if (no) toast.info(whyNoXfade(no.id));
+      }
+      return false;
     }
-    const fx = props.effects.find((e) => e.startMs <= ms && ms <= e.endMs);
-    cb.current.onContextMenu({ x: ev.clientX, y: ev.clientY, ms, candidateId, effectId: fx?.id ?? null });
+    const done = addXfadeAt(to.id);
+    if (done) {
+      useTimeline.getState().setSeam(to.id);
+      // 接點變成交叉淡化了，剛才滑過去留下的「滾動剪輯點」提示不留
+      live.current = { ...live.current, grip: null };
+    }
+    return done;
+  };
+  useEffect(() => onXfadeDrag((phase, pt) => dropXfade.current(phase, pt)), []);
+
+  /** 拉兩條軌中間的分隔線。不走 track()：靠近左右邊緣時畫面不該跟著捲。 */
+  const dividerDrag = (e: ReactPointerEvent, i: number) => {
+    if (e.button !== 0) return;
+    // 抓住指標，拖到別的東西上面游標也不會變
+    e.currentTarget.setPointerCapture(e.pointerId);
+    live.current = { ...IDLE, dragging: true, divider: i };
+    redraw();
+    follow(
+      e,
+      (ev) => {
+        const { id, h } = pullDivider(rows, i, ev.clientY - e.clientY, maxTop > 0, mainMin);
+        useTimeline.getState().setRowH(id, h);
+      },
+      () => {
+        live.current = { ...IDLE };
+        redraw();
+      },
+    );
   };
 
-  // 時間選取（store）→ 選取 region
-  useEffect(() => {
-    const regions = regionsRef.current;
-    if (!regions || !analysis) return;
-    const cur = selRegionRef.current;
-    if (!selection) {
-      if (cur) {
-        selRegionRef.current = null;
-        cur.remove();
-      }
+  /** 按兩下分隔線：上下兩條都回到預設高度。 */
+  const dividerReset = (i: number) => {
+    for (const r of rows.slice(i, i + 2)) useTimeline.getState().setRowH(r.id, null);
+  };
+
+  /** 點片段 = 選取，按住拖曳 = 換位置、換軌。 */
+  const clipDrag = (e: ReactPointerEvent, h: Hit & { clip: Clip }) => {
+    const s = useTimeline.getState();
+    const p0 = at(e);
+    const add = e.metaKey || e.ctrlKey;
+    const c = h.clip;
+    const had = s.clips.includes(c.id);
+    if (e.shiftKey) {
+      const from = tl.tracks[h.row].clips.findIndex((x) => x.id === anchor.current);
+      const to = tl.tracks[h.row].clips.indexOf(c);
+      s.setClips(from < 0 ? [c.id] : tl.tracks[h.row].clips.slice(Math.min(from, to), Math.max(from, to) + 1).map((x) => x.id));
+      if (from < 0) anchor.current = c.id;
       return;
     }
-    const s = selection.startMs / 1000;
-    const e = selection.endMs / 1000;
-    if (cur) {
-      if (Math.abs(cur.start - s) > 0.0005 || Math.abs(cur.end - e) > 0.0005) cur.setOptions({ start: s, end: e });
-      return;
+    anchor.current = c.id;
+    if (add) return s.setClips(had ? s.clips.filter((x) => x !== c.id) : [...s.clips, c.id]);
+    if (!had) s.setClips([c.id]);
+
+    const ids = useTimeline.getState().clips;
+    const group = ops.movable(tl, ids);
+    const snaps = points((x) => ids.includes(x.id));
+    let added: { tl: Tracks; id: string } | null = null;
+    let drop: { base: Tracks; to: ops.Drop; copy: boolean } | null = null;
+    let warned = false;
+    track(
+      e,
+      (ev) => {
+        const p = at(ev);
+        if (!drop && Math.hypot(p.x - p0.x, p.y - p0.y) < DRAG_PX) return;
+        if (!group.some((x) => x.id === c.id)) {
+          if (!warned) sayLocked();
+          warned = true;
+          return;
+        }
+        // 拖到最下面那條軌的下面：多開一條。已經長出來之後，還在那一列裡就不縮回去
+        const list = latest.current.rows;
+        const r = Math.max(0, rowAt(list, p.rowY));
+        const fresh = r >= tl.tracks.length;
+        if (fresh) added ??= ops.addTrack(tl);
+        const base = fresh ? added!.tl : tl;
+        const row = fresh ? tl.tracks.length : r;
+        let by = p.out - p0.out;
+        const near = snapBy(snaps, [...new Set([c.startMs, endOf(c), group[0].startMs, Math.max(...group.map(endOf))])].map((ms) => ms + by), SNAP_PX / p.pxPerMs);
+        if (near) by += near.by;
+        by = Math.max(by, -group[0].startMs);
+        drop = { base, to: { track: base.tracks[row].id, startMs: c.startMs + by }, copy: ev.altKey };
+        const res = ops.moveClips(base, ids, c.id, drop.to, drop.copy);
+        const lift = row - h.row;
+        const m = live.current;
+        m.draft = res.tl;
+        m.picked = res.ids;
+        m.ghosts = group.map((x) => ({ row: Math.min(base.tracks.length - 1, Math.max(0, findClip(tl, x.id)!.trackIndex + lift)), startMs: x.startMs + by, lenMs: lenOf(x) }));
+        m.snapMs = near?.at ?? null;
+        m.tip = { text: `${drop.copy ? "＋ " : ""}${formatMs(findClip(res.tl, res.ids[ids.indexOf(c.id)] ?? c.id)?.clip.startMs ?? c.startMs)}`, x: p.x, y: p.y };
+        canvasRef.current!.style.cursor = drop.copy ? "copy" : "grabbing";
+        setExtra(fresh ? base : null);
+        redraw();
+      },
+      (ok) => {
+        canvasRef.current!.style.cursor = "";
+        if (drop) return void (ok && dropClips(drop.base, ids, c.id, drop.to, drop.copy));
+        if (!ok || warned) return;
+        // 點一下：只留這一段，播放線也過去
+        if (ids.length > 1) useTimeline.getState().setClips([c.id]);
+        seek(Math.min(d.outMs, p0.out));
+      },
+    );
+  };
+
+  /** 分軌拆開來修的時候，滑鼠在主錄音片段的哪一條上（空的聲道、鎖住的軌不算）。 */
+  const laneUnder = (h: Hit, p: { rowY: number }): string | null => {
+    if (!useTimeline.getState().unlinked || !h.clip || !h.track || h.track.locked || h.clip.mediaId !== mediaId || !lanes.length) return null;
+    const i = laneAt(rows[h.row].h, sizes, p.rowY - rows[h.row].top);
+    return i !== null && lanes[i].mediaId ? lanes[i].id : null;
+  };
+
+  /** 分軌拆開來修：在其中一條上按住拖 = 選那一條的一段；點一下 = 選那一條在這個片段裡的全部，播放線也過去。 */
+  const laneDrag = (e: ReactPointerEvent, h: Hit & { clip: Clip }, lane: string) => {
+    const p0 = at(e);
+    const trackId = h.track!.id;
+    const c = h.clip;
+    const before = useTimeline.getState().lane;
+    const snaps = points(() => false);
+    const from = Math.min(d.outMs, Math.max(0, p0.out));
+    let dragged = false;
+    track(
+      e,
+      (ev) => {
+        const p = at(ev);
+        if (!dragged && Math.abs(p.x - p0.x) < DRAG_PX) return;
+        dragged = true;
+        let to = Math.min(d.outMs, Math.max(0, p.out));
+        const near = snapBy(snaps, [to], SNAP_PX / p.pxPerMs);
+        if (near) to += near.by;
+        const s = useTimeline.getState();
+        if (Math.abs(to - from) < 20) s.clearSelection();
+        else s.setLaneRange({ lane, track: trackId, startMs: Math.min(from, to), endMs: Math.max(from, to) });
+        live.current.snapMs = near?.at ?? null;
+        live.current.tip = { text: `${(Math.abs(to - from) / 1000).toFixed(2)}s`, x: p.x, y: p.y };
+        canvasRef.current!.style.cursor = "text";
+      },
+      (ok) => {
+        canvasRef.current!.style.cursor = "";
+        const s = useTimeline.getState();
+        if (!ok) return before ? s.setLaneRange(before) : s.clearSelection();
+        if (dragged) return;
+        s.setLaneRange({ lane, track: trackId, startMs: c.startMs, endMs: endOf(c) });
+        seek(from);
+      },
+    );
+  };
+
+  /** 空的地方：點一下清掉選取（或選到那段空白），按住拖曳是框選。 */
+  const emptyDrag = (e: ReactPointerEvent, h: Hit) => {
+    const s = useTimeline.getState();
+    const p0 = at(e);
+    const top0 = s.viewTop;
+    const start0 = s.viewStartMs;
+    const add = e.metaKey || e.ctrlKey || e.shiftKey;
+    const before = add ? s.clips : [];
+    if (!add) {
+      if (h.gap && h.track && !h.track.locked) s.setGap({ ...h.gap, track: h.track.id });
+      else s.clearSelection();
     }
-    const r = regions.addRegion({ id: SEL_ID, start: s, end: e, color: cssRgb("--c-accent", 0.18), drag: true, resize: true });
-    selRegionRef.current = r;
-    styleSelection(r);
-  }, [selection, analysis]);
+    let boxed = false;
+    track(
+      e,
+      (ev) => {
+        const p = at(ev);
+        if (!boxed && Math.hypot(p.x - p0.x, p.y - p0.y) < DRAG_PX) return;
+        boxed = true;
+        const now = useTimeline.getState();
+        const clampY = (y: number) => Math.min(stageH - 1, Math.max(top, y));
+        // 起點跟著捲動走，框才不會跑掉
+        live.current.marquee = { x0: p0.x - (now.viewStartMs - start0) * p.pxPerMs, y0: clampY(p0.y - (now.viewTop - top0)), x1: p.x, y1: clampY(p.y) };
+        now.setClips([...new Set([...before, ...clipsIn(tl, rows, [p0.out, p.out], [p0.rowY, Math.max(0, p.rowY)])])]);
+        redraw();
+      },
+      (ok) => {
+        if (ok && !boxed && !add) seek(Math.min(d.outMs, Math.max(0, p0.out)));
+      },
+    );
+  };
 
-  const hint = tool === "select" && !selection && candidates.length === 0;
+  const onPointerDown = (e: ReactPointerEvent) => {
+    if (e.button !== 0) return;
+    // 不搶走焦點，但輸入框要放掉（不然快捷鍵會打進框裡）
+    e.preventDefault();
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    const p = at(e);
+    if (!inRows(p.y)) return seekDrag(e);
+    // 分隔線只有這幾個像素；片段邊緣整條高度都抓得到，讓給它
+    const line = dividerAt(rows, p.rowY);
+    if (line !== null) return dividerDrag(e, line);
+    const h = hit(p);
+    if (h.seam) seamDrag(e, h.seam);
+    else if (h.clip && h.grip && !e.shiftKey && !e.metaKey && !e.ctrlKey) gripDrag(e, h.clip, h.grip);
+    else if (h.clip && !e.shiftKey && !e.metaKey && !e.ctrlKey && laneUnder(h, p)) laneDrag(e, { ...h, clip: h.clip }, laneUnder(h, p)!);
+    else if (h.clip) clipDrag(e, { ...h, clip: h.clip });
+    else emptyDrag(e, h);
+  };
 
-  if (!analysis) {
-    return <TimelinePlaceholder mediaId={props.mediaId} height={height} onRetry={props.onRetry} onOpenSettings={props.onOpenSettings} />;
-  }
+  const onPointerMove = (e: ReactPointerEvent) => {
+    if (live.current.dragging) return;
+    const p = at(e);
+    const divider = inRows(p.y) ? dividerAt(rows, p.rowY) : null;
+    const h = inRows(p.y) && divider === null ? hit(p) : null;
+    const grip = h?.clip && h.grip ? { clip: h.clip.id, grip: h.grip } : null;
+    const seamHot = h?.seam ? { right: h.seam.right.id, edge: h.seam.edge } : null;
+    const was = live.current;
+    if (grip?.clip !== was.grip?.clip || grip?.grip !== was.grip?.grip || divider !== was.divider || seamHot?.right !== was.seamHot?.right || seamHot?.edge !== was.seamHot?.edge) {
+      live.current = { ...was, grip, divider, seamHot };
+      redraw();
+    }
+    // 分軌拆開來修：在其中一條上是選一段，游標跟選字一樣
+    const onLane = !!h && !seamHot && !grip && !!laneUnder(h, p);
+    canvasRef.current!.style.cursor = seamHot ? (seamHot.edge ? "ew-resize" : "pointer") : grip ? CURSOR[grip.grip] : divider !== null ? "row-resize" : onLane ? "text" : "";
+    // 滑過就聽得到。正在播的時候不做 —— 那會變成兩個聲音疊在一起
+    if (useTimeline.getState().skim && e.buttons === 0 && p.out >= 0 && p.out <= d.outMs) scrub(p.out);
+  };
+
+  const onPointerLeave = () => {
+    const m = live.current;
+    if (m.dragging || (!m.grip && m.divider === null && !m.seamHot)) return;
+    live.current = { ...m, grip: null, divider: null, seamHot: null };
+    redraw();
+  };
+
+  const onContextMenu = (e: ReactMouseEvent) => {
+    e.preventDefault();
+    const p = at(e);
+    const h = inRows(p.y) ? hit(p) : null;
+    const ms = Math.min(d.outMs, Math.max(0, p.out));
+    const s = useTimeline.getState();
+    const seam = h?.seam ? h.seam.left : h?.grip === "roll" ? h.clip : null;
+    const gap = h?.gap && h.track && !h.track.locked ? { ...h.gap, track: h.track.id } : null;
+    const lane = h?.clip && !seam && h.track ? laneUnder(h, p) : null;
+    if (h?.seam) s.setSeam(h.seam.right.id);
+    else if (gap) s.setGap(gap);
+    else if (lane && h?.clip && h.track) {
+      // 右鍵點在已經選的那一段裡面就留著，不然選那一條在這個片段裡的全部
+      const on = s.lane && s.lane.lane === lane && s.lane.track === h.track.id && ms >= s.lane.startMs && ms <= s.lane.endMs;
+      if (!on) s.setLaneRange({ lane, track: h.track.id, startMs: h.clip.startMs, endMs: endOf(h.clip) });
+    } else if (h?.clip && !seam && !s.clips.includes(h.clip.id) && !s.range && !s.words) s.setClips([h.clip.id]);
+    const src = h?.clip?.mediaId === mediaId ? h.clip.inMs + ms - h.clip.startMs : null;
+    props.onContextMenu({
+      x: e.clientX,
+      y: e.clientY,
+      ms,
+      clip: h?.clip ?? null,
+      seam,
+      gap,
+      lane: !!lane,
+      effectId: src === null ? null : (props.effects.find((f) => f.startMs <= src && src <= f.endMs)?.id ?? null),
+    });
+  };
+
+  const onDoubleClick = (e: ReactMouseEvent) => {
+    const p = at(e);
+    const line = inRows(p.y) ? dividerAt(rows, p.rowY) : null;
+    if (line !== null) return dividerReset(line);
+    if (p.y < RULER_H || p.y >= stripTop || !props.transcript) return;
+    const q = sentenceAt(props.transcript.sentences, toSrc(d, p.out));
+    if (q) useTimeline.getState().setWords({ startMs: q.startMs, endMs: q.endMs });
+  };
+
+  /** 媒體清單拖過來：先畫出會放在哪裡。 */
+  const onDragOver = (e: ReactDragEvent) => {
+    if (!e.dataTransfer.types.includes(MEDIA_DRAG)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    const p = at(e);
+    live.current.snapMs = Math.max(0, p.out);
+    redraw();
+  };
+  const onDragLeave = () => {
+    live.current.snapMs = null;
+    redraw();
+  };
+  const onDrop = (e: ReactDragEvent) => {
+    const id = e.dataTransfer.getData(MEDIA_DRAG);
+    if (!id) return;
+    e.preventDefault();
+    onDragLeave();
+    const p = at(e);
+    const r = inRows(p.y) ? rowAt(rows, p.rowY) : -1;
+    placeMedia(id, p.out, tl.tracks[r]?.id ?? null);
+  };
+
+  if (!ready) return <TimelinePlaceholder mediaId={mediaId} height={height} onRetry={props.onRetry} onOpenSettings={props.onOpenSettings} />;
   return (
-    <div className="relative h-full px-2 py-2 overflow-hidden" style={{ height }}>
-      <div className="relative w-full h-full">
-        {/* 頻譜圖在波形底下（DOM 排前面）；spectrum 模式時波形用 CSS ::part 壓淡 */}
-        <SpectrogramLayer ws={wsInstance} mediaId={props.mediaId} top={RULER_H} height={waveH} />
-        <div ref={boxRef} className={`w-full h-full tl-view-${viewMode}`} onContextMenu={onContextMenu} onPointerMove={onPointerMove} onPointerLeave={stopSkim} />
-        <BeatGridOverlay ws={wsInstance} height={waveH + RULER_H} />
-        <TrimHandles ws={wsInstance} height={waveH + RULER_H} seams={props.seams} onOpenMenu={props.onSeamMenu} />
-        <MarkerOverlay ws={wsInstance} markers={props.markers} onMove={props.onMarkerMove} onMenu={props.onMarkerMenu} />
-        <SpeakerRibbon ws={wsInstance} turns={props.speakerTurns} speakers={props.speakers} top={RULER_H + waveH - 4} />
-        <SnapIndicator ws={wsInstance} height={waveH + RULER_H} />
-        <OverlayLanes
-          ws={wsInstance}
-          edl={props.edl}
-          overlays={props.overlays}
-          nameOf={props.mediaNameOf}
-          onChange={props.onOverlayChange}
-          onMenu={props.onOverlayMenu}
-        />
-        <PlayheadOverlay ws={wsInstance} height={waveH + RULER_H} />
-      </div>
-      {hint && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
-          <span className="text-[11px] text-fg/45 bg-well/85 px-2 py-1 rounded">{t("在波形上拖曳選一段 → 播放 / 剪掉 / 只保留（右鍵有更多）")}</span>
+    <div className="relative h-full overflow-hidden px-2 py-2" style={{ height }}>
+      <div className="flex h-full w-full">
+        <TrackHeaders mediaId={mediaId} tl={shown} rows={rows} height={stageH} top={top} onDivider={dividerDrag} onDividerReset={dividerReset} />
+        <div ref={stageRef} className="relative h-full min-w-0 flex-1 touch-none select-none overflow-hidden">
+          <canvas
+            ref={canvasRef}
+            className="absolute inset-x-0 top-0 w-full"
+            style={{ height: stageH }}
+            data-testid="timeline-canvas"
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerLeave={onPointerLeave}
+            onContextMenu={onContextMenu}
+            onDoubleClick={onDoubleClick}
+            onDragOver={onDragOver}
+            onDragLeave={onDragLeave}
+            onDrop={onDrop}
+          />
+          {strip && <ChapterStrip mediaId={mediaId} d={d} sections={sections} parts={parts} top={stripTop} />}
+          <MarkerOverlay mediaId={mediaId} markers={props.markers} d={d} />
+          <PlayheadOverlay height={stageH} dragging={() => live.current.dragging} />
+          <CutFlash top={top} height={stageH - top} />
         </div>
-      )}
+      </div>
     </div>
   );
-}
-
-/** 建立當下的可用高度（外層 py-2 = 16px 已扣在 box 上）。 */
-function boxHeight(box: HTMLDivElement): number {
-  return Math.max(56, box.clientHeight);
 }

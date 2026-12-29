@@ -1,3 +1,6 @@
+// 最後更新：2026-12-26 07:54（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：選一段降噪的參數直接寫在這裡
 //! 範圍濾波（降噪 / 去爆音 / 去削波 / 去嗡聲 / DC）：在成品時間軸上 punch-in。
 //!
 //! 主聲軌先由 Cutter 剪成 `concat.wav`（成品時間）。這裡順序讀它，遇到一個 `FxRegion`
@@ -116,7 +119,7 @@ fn kind_name(fx: &RangeFx) -> &'static str {
 /// 單一濾鏡的 ffmpeg 字串（golden 測試釘死）。
 pub fn filter_for(fx: &RangeFx) -> String {
     match fx {
-        RangeFx::Denoise { nr_db, nf_db } => crate::cleanup::afftdn(*nr_db, *nf_db, true),
+        RangeFx::Denoise { nr_db, nf_db } => format!("afftdn=nr={:.1}:nf={:.0}:tn=1", nr_db.clamp(1.0, 30.0), nf_db.clamp(-80.0, -20.0)),
         RangeFx::Declick { threshold } => format!("adeclick=t={:.1}", clamp(*threshold, 1.0, 100.0)),
         RangeFx::Declip { threshold } => format!("adeclip=t={:.1}", clamp(*threshold, 1.0, 100.0)),
         RangeFx::Hum { base_hz, harmonics } => {

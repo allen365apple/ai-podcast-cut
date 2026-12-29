@@ -1,3 +1,6 @@
+// 最後更新：2026-12-26 03:20（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：拿掉舊波形元件用的程式
 // 解析 Rust media.rs 的 analysis.bin（"AIPK"）：波形 min/max/RMS（5 ms 桶）+ 響度視窗（100 ms hop）。
 // v3 起每個桶多一個 byte：桶內第一個上升零交越的樣本位移（255 = 沒有）。
 // **v2 的檔照樣讀得動**，只是沒有零交越資料 —— 舊專案不必強迫重新分析。
@@ -166,15 +169,4 @@ export function loudnessWindows(a: LocalAnalysis): LoudnessWindow[] {
     out[i] = { tMs: i * a.hopMs, momentary: a.win[i * 3], shortTerm: a.win[i * 3 + 1], rmsDb: a.win[i * 3 + 2] };
   }
   return out;
-}
-
-/** wavesurfer 雙通道 peaks：[上=max, 下=min]，-1..1。 */
-export function wavesurferPeaks(a: LocalAnalysis): [Float32Array, Float32Array] {
-  const top = new Float32Array(a.nBuckets);
-  const bottom = new Float32Array(a.nBuckets);
-  for (let i = 0; i < a.nBuckets; i++) {
-    top[i] = Math.max(0, a.maxs[i] / 127);
-    bottom[i] = Math.min(0, a.mins[i] / 127);
-  }
-  return [top, bottom];
 }

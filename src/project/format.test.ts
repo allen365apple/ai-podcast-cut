@@ -1,5 +1,8 @@
+// 最後更新：2026-12-29 16:06（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：補專案名稱的測試：存讀、當檔名、舊檔沒有這一欄
 import { describe, expect, it } from "vitest";
-import { buildProjectFile, defaultProjectFileName, parseProjectFile, ProjectFormatError } from "./format";
+import { buildProjectFile, cleanName, defaultProjectFileName, fileSafe, NAME_MAX, parseProjectFile, ProjectFormatError } from "./format";
 
 const snap = {
   media: [{ id: "m1", path: "D:\\pod\\ep1.mp3", name: "ep1.mp3", fingerprint: "abc", probe: null }],
@@ -47,5 +50,34 @@ describe("project format", () => {
   it("derives default file name", () => {
     expect(defaultProjectFileName("ep1.mp3")).toBe("ep1.aicut.json");
     expect(defaultProjectFileName(null)).toBe("untitled.aicut.json");
+  });
+
+  it("專案名稱：有取就用它當檔名，不能用的符號換掉", () => {
+    expect(defaultProjectFileName("ep1.mp3", "第 3 集 訪談")).toBe("第 3 集 訪談.aicut.json");
+    expect(defaultProjectFileName("ep1.mp3", "v1.2 final")).toBe("v1.2 final.aicut.json");
+    expect(defaultProjectFileName("ep1.mp3", "  ")).toBe("ep1.aicut.json");
+    expect(fileSafe('a/b\\c:d*e?f"g<h>i|j')).toBe("a b c d e f g h i j");
+    expect(fileSafe(" ..name.. ")).toBe("name");
+    expect(fileSafe("///")).toBeNull();
+  });
+
+  it("專案名稱存得進去、讀得回來", () => {
+    const f = buildProjectFile({ ...snap, name: "  第 3 集\n訪談  " }, { name: "x", version: "0" });
+    expect(f.name).toBe("第 3 集 訪談");
+    expect(parseProjectFile(JSON.parse(JSON.stringify(f))).name).toBe("第 3 集 訪談");
+  });
+
+  it("沒取名、舊的專案檔：沒有 name 這一欄", () => {
+    const f = buildProjectFile(snap, { name: "x", version: "0" });
+    expect("name" in f).toBe(false);
+    expect("name" in buildProjectFile({ ...snap, name: " " }, { name: "x", version: "0" })).toBe(false);
+    expect(parseProjectFile(JSON.parse(JSON.stringify(f))).name).toBeUndefined();
+    expect(parseProjectFile({ ...JSON.parse(JSON.stringify(f)), name: 42 }).name).toBeUndefined();
+  });
+
+  it("專案名稱太長會截短", () => {
+    expect(cleanName("字".repeat(200))).toHaveLength(NAME_MAX);
+    expect(cleanName("")).toBeNull();
+    expect(cleanName(undefined)).toBeNull();
   });
 });

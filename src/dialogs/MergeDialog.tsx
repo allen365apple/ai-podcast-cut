@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
 import { useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, Layers, Plus, X } from "lucide-react";
 import { api, errMessage } from "../api";
@@ -9,7 +12,7 @@ import { newJobId, useJobs } from "../store/jobs";
 import { useProject } from "../store/project";
 import { useTranscript } from "../store/transcript";
 import { formatMs } from "../time";
-import { Button, Field, Modal, Segmented } from "../ui/index";
+import { Button, Field, Modal, Segmented, Hint } from "../ui/index";
 import { pickOpenFiles, pickSaveFile, toast } from "../ui";
 
 /**
@@ -153,7 +156,7 @@ export default function MergeDialog({ onClose }: { onClose: () => void }) {
         <Field label={`${join === "gap" ? t("留白") : t("交越")}　${joinMs} ms`}>
           <input type="range" min={0} max={join === "gap" ? 5000 : 3000} step={50} value={joinMs} onChange={(e) => setJoinMs(Number(e.target.value))} className="w-full" />
           {join === "crossfade" && effJoinMs < joinMs && (
-            <div className="text-[11px] text-amber-500/90 mt-1" data-testid="merge-xf-clamped">
+            <div className="text-[11px] text-warning/90 mt-1" data-testid="merge-xf-clamped">
               {t("最短的檔只有 {len}，交越縮成 {ms} ms（不能超過它的一半）", { len: formatMs(Math.min(...items.map((i) => i.durationMs)), { millis: false }), ms: effJoinMs })}
             </div>
           )}
@@ -173,7 +176,7 @@ export default function MergeDialog({ onClose }: { onClose: () => void }) {
           <input type="checkbox" className="mt-1" checked={level} onChange={(e) => setLevel(e.target.checked)} />
           <span>
             {t("拉到同一響度")}
-            <span className="block text-[11px] text-fg/45">{t("有分析過的檔才量得到；量不到的不動")}</span>
+            <Hint text={t("有分析過的檔才量得到；量不到的不動")} />
           </span>
         </label>
         <Field label={t("輸出到")}>

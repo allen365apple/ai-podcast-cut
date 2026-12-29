@@ -1,20 +1,8 @@
+// 最後更新：2026-12-26 03:20（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：拿掉舊波形元件用的程式
 import { describe, expect, it } from "vitest";
-import { isVisibleX, pageScroll, playheadX } from "./playhead";
-
-describe("playheadX", () => {
-  it("時間 × px/s 減掉捲動量", () => {
-    expect(playheadX(2000, 100, 0)).toBe(200);
-    expect(playheadX(2000, 100, 150)).toBe(50);
-  });
-
-  it("跟拍線用同一組公式：同一個時間點算出同一個 x", () => {
-    const px = 300;
-    const scroll = 1234.5;
-    const ms = 4321;
-    const beatX = (ms / 1000) * px - scroll; // BeatGridOverlay 的算法
-    expect(playheadX(ms, px, scroll)).toBeCloseTo(beatX, 10);
-  });
-});
+import { isVisibleX, pageScroll } from "./playhead";
 
 describe("isVisibleX", () => {
   it("含邊界（pad）", () => {

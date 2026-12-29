@@ -1,5 +1,8 @@
+// 最後更新：2026-12-26 03:20（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：拿掉舊波形元件用的程式
 import { describe, expect, it } from "vitest";
-import { minEnergyPointMs, parseAnalysis, rmsDbAt, wavesurferPeaks } from "./peaks";
+import { minEnergyPointMs, parseAnalysis, rmsDbAt } from "./peaks";
 
 /** 依 media.rs Analyzer::finish 的 layout 手工打包一份假資料。 */
 function pack(opts: { pps: number; hopMs: number; sr: number; mins: number[]; maxs: number[]; rms: number[]; win: number[]; total: number }) {
@@ -46,12 +49,6 @@ describe("peaks", () => {
     expect(rmsDbAt(a, 999)).toBe(-120);
     // 桶 3（15–20 ms）rms=0 最安靜 → 中點 17.5 ms
     expect(minEnergyPointMs(a, 0, 19)).toBeCloseTo(17.5);
-  });
-
-  it("wavesurfer peaks are normalized and signed", () => {
-    const [top, bottom] = wavesurferPeaks(a);
-    expect(top[0]).toBeCloseTo(100 / 127);
-    expect(bottom[0]).toBeCloseTo(-100 / 127);
   });
 
   it("rejects garbage", () => {

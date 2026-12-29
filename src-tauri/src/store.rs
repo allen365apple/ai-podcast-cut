@@ -1,3 +1,6 @@
+// 最後更新：2026-12-29 20:30（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：試用版可以把設定和快取放到別的資料夾（AICUT_DATA_DIR）
 //! App 設定持久化 + OS keychain。
 //!
 //! - `settings.json` 放 `<app_config_dir>`（原子寫入：tmp + rename）。
@@ -64,9 +67,17 @@ pub struct AppSettings {
     pub ffmpeg_path: Option<String>,
     /// claude CLI 的 --model（空＝CLI 預設）。
     pub claude_model: String,
-    /// AI 後端："claude"（預設）/ "codex" / "anthropic-api" / "openai-api"。
+    /// Claude 想多久（low / medium / high / xhigh / max）。
+    pub claude_effort: String,
+    /// ChatGPT（codex）的模型；空＝照使用者 codex 自己的設定。
+    pub codex_model: String,
+    /// ChatGPT 想多久；空＝照使用者 codex 自己的設定。
+    pub codex_effort: String,
+    /// Gemini（agy）的 --model，名稱最後就是想多久（…-medium）；空＝用預設的那個。
+    pub gemini_model: String,
+    /// AI 後端："claude"（預設）/ "codex" / "antigravity" / "anthropic-api" / "openai-api"。
     ///
-    /// 前兩個是本機 CLI（吃使用者的訂閱登入），後兩個直接打相容端點。
+    /// 前三個是本機 CLI（吃使用者的訂閱登入），後兩個直接打相容端點。
     /// codex 的助手工具迴圈仍走 claude（App 寫不進使用者的 config.toml），
     /// 但 API 供應商的助手是自家 agent loop（`llm::agent_loop`），工具照樣可用。
     #[serde(default = "default_agent_backend")]
@@ -101,8 +112,15 @@ pub struct AppSettings {
     pub judge_enabled: bool,
     /// 逐字稿來源："local"（預設，本機 faster-whisper）或 "ttls"（上傳到伺服器）。
     pub asr_language: String,
+    /// "auto"、下載清單裡的名字，或 "folder"（用 asr_model_dir 那個資料夾）。
     pub asr_model: String,
+    /// 使用者自己選的模型資料夾。
+    #[serde(default)]
+    pub asr_model_dir: Option<String>,
     pub hotwords: String,
+    /// 詞表裡「常聽錯成什麼」的那一半：一行一個詞，「正確 = 錯字、錯字?」。前端照它改逐字稿。
+    #[serde(default)]
+    pub corrections: String,
     pub recent_projects: Vec<String>,
     /// 使用者改過的提示詞（id -> 內容）。**只存被改過的那幾條** ——
     /// 全部存下來的話，之後改了預設值，舊使用者永遠拿不到新的版本。
@@ -135,6 +153,10 @@ pub struct AppSettings {
     /// 那會把使用者訓練成不看內容就按掉，連真的該看的也一起按掉。
     #[serde(default)]
     pub filler_dismissed: Vec<String>,
+    /// AI 對話裡的 Claude 能不能用這台電腦上其他的工具（執行指令、讀寫檔案、使用者自己接的連接器）。
+    /// 預設不行：只拿得到剪輯台給的工具。
+    #[serde(default)]
+    pub ai_open_tools: bool,
 }
 
 impl Default for AppSettings {
@@ -142,6 +164,10 @@ impl Default for AppSettings {
         Self {
             ffmpeg_path: None,
             claude_model: "sonnet".to_string(),
+            claude_effort: "medium".to_string(),
+            codex_model: String::new(),
+            codex_effort: String::new(),
+            gemini_model: String::new(),
             agent_backend: default_agent_backend(),
             llm_anthropic_base_url: default_anthropic_base_url(),
             llm_anthropic_model: default_anthropic_model(),
@@ -158,7 +184,9 @@ impl Default for AppSettings {
             judge_enabled: true,
             asr_language: "zh".to_string(),
             asr_model: "auto".to_string(),
+            asr_model_dir: None,
             hotwords: String::new(),
+            corrections: String::new(),
             recent_projects: Vec::new(),
             prompt_overrides: std::collections::HashMap::new(),
             filler_rules: std::collections::HashMap::new(),
@@ -166,11 +194,20 @@ impl Default for AppSettings {
             project_templates: Vec::new(),
             filler_observations: Vec::new(),
             filler_dismissed: Vec::new(),
+            ai_open_tools: false,
         }
     }
 }
 
+/// 試用版（`npm run try`）把設定、草稿、快取放在別的地方，不碰到平常用的那一份。
+fn data_dir(sub: &str) -> Option<PathBuf> {
+    std::env::var_os("AICUT_DATA_DIR").filter(|d| !d.is_empty()).map(|d| PathBuf::from(d).join(sub))
+}
+
 pub fn app_config_dir(app: &AppHandle) -> AppResult<PathBuf> {
+    if let Some(d) = data_dir("config") {
+        return Ok(d);
+    }
     app.path()
         .app_config_dir()
         .map_err(|e| AppError::Storage(format!("無法取得設定目錄：{e}")))
@@ -178,12 +215,15 @@ pub fn app_config_dir(app: &AppHandle) -> AppResult<PathBuf> {
 
 /// 媒體快取（抽出的 wav / 上傳用 opus / 波形 / 逐字稿）放 cache dir，可隨時清。
 pub fn app_cache_dir(app: &AppHandle) -> AppResult<PathBuf> {
+    if let Some(d) = data_dir("cache") {
+        return Ok(d);
+    }
     app.path()
         .app_cache_dir()
         .map_err(|e| AppError::Storage(format!("無法取得快取目錄：{e}")))
 }
 
-async fn ensure_dir_at(dir: &Path) -> AppResult<()> {
+pub async fn ensure_dir_at(dir: &Path) -> AppResult<()> {
     tokio::fs::create_dir_all(dir)
         .await
         .map_err(|e| AppError::Storage(format!("建立目錄失敗：{e}")))
@@ -274,7 +314,7 @@ mod tests {
         // 新安裝（沒有設定檔）預設走本機辨識：ttls 是作者自架的伺服器，
         // 新使用者拿不到金鑰，預設指過去等於一打開就是死路。
         let dir = tmpdir();
-        let s: AppSettings = read_json_in(&dir, SETTINGS_FILE).await.unwrap();
+        let _: AppSettings = read_json_in(&dir, SETTINGS_FILE).await.unwrap();
     }
 
     

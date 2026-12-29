@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:53（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：拿掉圖示外的圓底；說明放提示框
 import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import Icon from "./Icon";
@@ -36,8 +39,9 @@ export default function EmptyState({
     >
       {icon && (
         <div
+          title={typeof hint === "string" ? hint : undefined}
           className={
-            `grid place-items-center rounded-full bg-fg/5 text-fg/30 ` +
+            `grid place-items-center text-fg/30 ` +
             (compact ? "w-10 h-10" : "w-14 h-14")
           }
         >
@@ -45,7 +49,7 @@ export default function EmptyState({
         </div>
       )}
       <div className={`text-fg/55 ${compact ? "text-xs" : "text-sm"}`}>{title}</div>
-      {hint && <div className="text-xs text-fg/35 max-w-[42ch] leading-relaxed">{hint}</div>}
+      {hint && typeof hint !== "string" && <div className="text-xs text-fg/35 max-w-[42ch] leading-relaxed">{hint}</div>}
       {action && <div className="mt-1 flex items-center gap-2">{action}</div>}
     </div>
   );

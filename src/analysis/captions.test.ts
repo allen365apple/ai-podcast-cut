@@ -1,3 +1,6 @@
+// 最後更新：2026-12-26 05:45（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：測試改用多軌時間軸
 import { describe, expect, it } from "vitest";
 import {
   buildCues,
@@ -16,7 +19,7 @@ import {
   wordSurvives,
   type Cue,
 } from "./captions";
-import type { KeepSegment } from "./edl/build";
+import type { Keep } from "../tracks/derive";
 import type { Sentence, Word } from "./types";
 
 function w(id: number, s: number, e: number, text: string): Word {
@@ -30,8 +33,8 @@ function sent(id: number, wordIds: number[], words: Word[]): Sentence {
 }
 
 /** 完整保留（來源時間 = 成品時間）。 */
-function keepAll(durationMs: number): KeepSegment[] {
-  return [{ id: 0, srcStartMs: 0, srcEndMs: durationMs, outStartMs: 0, outEndMs: durationMs, gainDb: 0 }];
+function keepAll(durationMs: number): Keep[] {
+  return [{ id: 0, clipId: "c0", srcStartMs: 0, srcEndMs: durationMs, outStartMs: 0, outEndMs: durationMs }];
 }
 
 describe("displayWidth", () => {
@@ -69,9 +72,9 @@ describe("joinWords", () => {
 });
 
 describe("wordSurvives", () => {
-  const keeps: KeepSegment[] = [
-    { id: 0, srcStartMs: 0, srcEndMs: 1000, outStartMs: 0, outEndMs: 1000, gainDb: 0 },
-    { id: 1, srcStartMs: 2000, srcEndMs: 3000, outStartMs: 1000, outEndMs: 2000, gainDb: 0 },
+  const keeps: Keep[] = [
+    { id: 0, clipId: "c0", srcStartMs: 0, srcEndMs: 1000, outStartMs: 0, outEndMs: 1000 },
+    { id: 1, clipId: "c1", srcStartMs: 2000, srcEndMs: 3000, outStartMs: 1000, outEndMs: 2000 },
   ];
 
   it("落在保留段內的活著", () => {
@@ -95,7 +98,7 @@ describe("buildCues：時間", () => {
 
   it("**被剪掉的字整個不出現**", () => {
     // 只留 0–1000ms；「很好」在剪掉的區間
-    const keeps: KeepSegment[] = [{ id: 0, srcStartMs: 0, srcEndMs: 1000, outStartMs: 0, outEndMs: 1000, gainDb: 0 }];
+    const keeps: Keep[] = [{ id: 0, clipId: "c0", srcStartMs: 0, srcEndMs: 1000, outStartMs: 0, outEndMs: 1000 }];
     const cues = buildCues({ words, sentences, keeps });
     expect(cues).toHaveLength(1);
     expect(cues[0].text).toBe("今天天氣");
@@ -103,9 +106,9 @@ describe("buildCues：時間", () => {
 
   it("**時間是成品時間不是來源時間**（剪掉中間之後後面要往前挪）", () => {
     // 保留 0–1000 與 4000–4500；成品裡第二段從 1000 開始
-    const keeps: KeepSegment[] = [
-      { id: 0, srcStartMs: 0, srcEndMs: 1000, outStartMs: 0, outEndMs: 1000, gainDb: 0 },
-      { id: 1, srcStartMs: 4000, srcEndMs: 4500, outStartMs: 1000, outEndMs: 1500, gainDb: 0 },
+    const keeps: Keep[] = [
+      { id: 0, clipId: "c0", srcStartMs: 0, srcEndMs: 1000, outStartMs: 0, outEndMs: 1000 },
+      { id: 1, clipId: "c1", srcStartMs: 4000, srcEndMs: 4500, outStartMs: 1000, outEndMs: 1500 },
     ];
     const cues = buildCues({ words, sentences, keeps, opts: { minMs: 0 } });
     expect(cues.map((c) => c.text)).toEqual(["今天天氣", "很好"]);
@@ -113,12 +116,12 @@ describe("buildCues：時間", () => {
     expect(cues[1].endMs).toBe(1500);
   });
 
-  it("沒有 keeps 時回空的（還沒建 EDL）", () => {
+  it("沒有 keeps 時回空的", () => {
     expect(buildCues({ words, sentences, keeps: [] })).toEqual([]);
   });
 
   it("整份都被剪掉時回空的，不是一則空字幕", () => {
-    const keeps: KeepSegment[] = [{ id: 0, srcStartMs: 9000, srcEndMs: 9500, outStartMs: 0, outEndMs: 500, gainDb: 0 }];
+    const keeps: Keep[] = [{ id: 0, clipId: "c0", srcStartMs: 9000, srcEndMs: 9500, outStartMs: 0, outEndMs: 500 }];
     expect(buildCues({ words, sentences, keeps })).toEqual([]);
   });
 });
@@ -153,21 +156,6 @@ describe("buildCues：斷句", () => {
     const words = [w(0, 0, 400, "嗯"), w(1, 400, 9000, "啊")];
     const cues = buildCues({ words, sentences: [sent(0, [0, 1], words)], keeps: keepAll(10_000), opts: { maxMs: 3000, minMs: 0 } });
     expect(cues).toHaveLength(2);
-  });
-
-  it("換講者一定另起一則（一則混兩個人的話不能讀）", () => {
-    const words = [w(0, 0, 400, "你好"), w(1, 400, 800, "你好")];
-    const cues = buildCues({
-      words,
-      sentences: [sent(0, [0, 1], words)],
-      keeps: keepAll(1000),
-      speakerOf: new Map([
-        [0, "a"],
-        [1, "b"],
-      ]),
-      opts: { minMs: 0 },
-    });
-    expect(cues.map((c) => c.speakerId)).toEqual(["a", "b"]);
   });
 
   it("沒有內容的字跳過（Whisper 偶爾給空字串）", () => {
@@ -259,10 +247,9 @@ describe("時間格式", () => {
 
 describe("輸出格式", () => {
   const cues: Cue[] = [
-    { index: 1, startMs: 0, endMs: 1500, text: "你好", speakerId: "a" },
-    { index: 2, startMs: 2000, endMs: 3500, text: "很高興認識你", speakerId: "b" },
+    { index: 1, startMs: 0, endMs: 1500, text: "你好" },
+    { index: 2, startMs: 2000, endMs: 3500, text: "很高興認識你" },
   ];
-  const labelOf = (id: string) => (id === "a" ? "Mark" : "來賓");
 
   it("SRT 的每一則是「編號 / 時間 / 文字 / 空行」", () => {
     expect(toSrt(cues)).toBe("1\n00:00:00,000 --> 00:00:01,500\n你好\n\n2\n00:00:02,000 --> 00:00:03,500\n很高興認識你\n");
@@ -273,29 +260,14 @@ describe("輸出格式", () => {
     expect(toVtt(cues)).toContain("00:00:00.000 --> 00:00:01.500");
   });
 
-  it("講者名字可以寫進字幕文字", () => {
-    expect(toSrt(cues, { speakerPrefix: true, labelOf })).toContain("Mark：你好");
-    expect(toPlainText(cues, { speakerPrefix: true, labelOf })).toBe("Mark：你好\n來賓：很高興認識你\n");
-  });
-
-  it("沒開 speakerPrefix 就不寫名字", () => {
-    expect(toSrt(cues)).not.toContain("Mark");
-  });
-
-  it("Markdown 換人時另起一段並加粗名字", () => {
-    const md = toMarkdown(cues, { labelOf });
-    expect(md).toContain("**Mark**");
-    expect(md).toContain("**來賓**");
-    expect(md).toContain("`0:00` 你好");
-  });
-
-  it("Markdown 可以不要時間戳", () => {
-    expect(toMarkdown(cues, { labelOf, timestamps: false })).not.toContain("`0:00`");
+  it("Markdown 與純文字：每則一行，前者帶時間", () => {
+    expect(toMarkdown(cues)).toBe("`0:00` 你好\n`0:02` 很高興認識你\n");
+    expect(toPlainText(cues)).toBe("你好\n很高興認識你\n");
   });
 
   it("renderCaptions 四種格式都通", () => {
     for (const f of ["srt", "vtt", "md", "txt"] as const) {
-      expect(renderCaptions(cues, f, { labelOf }).length).toBeGreaterThan(0);
+      expect(renderCaptions(cues, f).length).toBeGreaterThan(0);
     }
   });
 
@@ -314,9 +286,9 @@ describe("端到端：剪掉贅字之後字幕不會飄", () => {
       w(2, 4000, 4900, "第三句"),
     ];
     const sentences = [sent(0, [0], words), sent(1, [1], words), sent(2, [2], words)];
-    const keeps: KeepSegment[] = [
-      { id: 0, srcStartMs: 0, srcEndMs: 1000, outStartMs: 0, outEndMs: 1000, gainDb: 0 },
-      { id: 1, srcStartMs: 3800, srcEndMs: 5000, outStartMs: 1000, outEndMs: 2200, gainDb: 0 },
+    const keeps: Keep[] = [
+      { id: 0, clipId: "c0", srcStartMs: 0, srcEndMs: 1000, outStartMs: 0, outEndMs: 1000 },
+      { id: 1, clipId: "c1", srcStartMs: 3800, srcEndMs: 5000, outStartMs: 1000, outEndMs: 2200 },
     ];
     const cues = buildCues({ words, sentences, keeps, opts: { minMs: 0 } });
     expect(cues.map((c) => c.text)).toEqual(["第一句", "第三句"]);
@@ -334,9 +306,9 @@ describe("buildCues：亂序的 EDL（剪下貼上 / 搬移）", () => {
 
   it("搬移：字幕依成品順序排，而且結束不會早於開始", () => {
     // 成品順序＝第三句、第一句（來源往回跳）
-    const keeps: KeepSegment[] = [
-      { id: 0, srcStartMs: 1900, srcEndMs: 2900, outStartMs: 0, outEndMs: 1000, gainDb: 0 },
-      { id: 1, srcStartMs: 0, srcEndMs: 900, outStartMs: 1000, outEndMs: 1900, gainDb: 0 },
+    const keeps: Keep[] = [
+      { id: 0, clipId: "c0", srcStartMs: 1900, srcEndMs: 2900, outStartMs: 0, outEndMs: 1000 },
+      { id: 1, clipId: "c1", srcStartMs: 0, srcEndMs: 900, outStartMs: 1000, outEndMs: 1900 },
     ];
     const cues = buildCues({ words, sentences, keeps, opts: { minMs: 0 } });
     expect(cues.map((c) => c.text)).toEqual(["第三句", "第一句"]);
@@ -351,10 +323,10 @@ describe("buildCues：亂序的 EDL（剪下貼上 / 搬移）", () => {
 
   it("貼上：同一句在成品出現兩次，字幕也要出現兩次", () => {
     // 成品＝第一句、第三句（貼上的那一份）、第三句（原本的位置）
-    const keeps: KeepSegment[] = [
-      { id: 0, srcStartMs: 0, srcEndMs: 900, outStartMs: 0, outEndMs: 900, gainDb: 0 },
-      { id: 1, srcStartMs: 1900, srcEndMs: 2900, outStartMs: 900, outEndMs: 1900, gainDb: 0 },
-      { id: 2, srcStartMs: 1900, srcEndMs: 2900, outStartMs: 1900, outEndMs: 2900, gainDb: 0 },
+    const keeps: Keep[] = [
+      { id: 0, clipId: "c0", srcStartMs: 0, srcEndMs: 900, outStartMs: 0, outEndMs: 900 },
+      { id: 1, clipId: "c1", srcStartMs: 1900, srcEndMs: 2900, outStartMs: 900, outEndMs: 1900 },
+      { id: 2, clipId: "c2", srcStartMs: 1900, srcEndMs: 2900, outStartMs: 1900, outEndMs: 2900 },
     ];
     const cues = buildCues({ words, sentences, keeps, opts: { minMs: 0 } });
     expect(cues.map((c) => c.text)).toEqual(["第一句", "第三句", "第三句"]);
@@ -365,9 +337,9 @@ describe("buildCues：亂序的 EDL（剪下貼上 / 搬移）", () => {
 
   it("接縫兩邊不會被黏成同一則字幕", () => {
     // 第一句與第四句在成品裡緊鄰，但來源上差了 2 秒以上
-    const keeps: KeepSegment[] = [
-      { id: 0, srcStartMs: 2900, srcEndMs: 3900, outStartMs: 0, outEndMs: 1000, gainDb: 0 },
-      { id: 1, srcStartMs: 0, srcEndMs: 900, outStartMs: 1000, outEndMs: 1900, gainDb: 0 },
+    const keeps: Keep[] = [
+      { id: 0, clipId: "c0", srcStartMs: 2900, srcEndMs: 3900, outStartMs: 0, outEndMs: 1000 },
+      { id: 1, clipId: "c1", srcStartMs: 0, srcEndMs: 900, outStartMs: 1000, outEndMs: 1900 },
     ];
     const cues = buildCues({ words, sentences, keeps, opts: { minMs: 0, maxWidth: 999, maxMs: 999_999 } });
     expect(cues.map((c) => c.text)).toEqual(["第四句", "第一句"]);
@@ -379,9 +351,9 @@ describe("buildCues：同一句話被搬移拆到接縫兩邊", () => {
     // 一句話的兩個字，成品裡「乙」在前、「甲」在後（搬移）
     const words = [w(0, 0, 400, "甲"), w(1, 3000, 3400, "乙")];
     const sentences = [sent(0, [0, 1], words)];
-    const keeps: KeepSegment[] = [
-      { id: 0, srcStartMs: 2900, srcEndMs: 3500, outStartMs: 0, outEndMs: 600, gainDb: 0 },
-      { id: 1, srcStartMs: 0, srcEndMs: 500, outStartMs: 600, outEndMs: 1100, gainDb: 0 },
+    const keeps: Keep[] = [
+      { id: 0, clipId: "c0", srcStartMs: 2900, srcEndMs: 3500, outStartMs: 0, outEndMs: 600 },
+      { id: 1, clipId: "c1", srcStartMs: 0, srcEndMs: 500, outStartMs: 600, outEndMs: 1100 },
     ];
     // breakGapMs 開到很大，把「大段剪除就斷開」那條規則排除掉 ——
     // 這裡要測的是「來源往回跳」本身有沒有被當成斷點。

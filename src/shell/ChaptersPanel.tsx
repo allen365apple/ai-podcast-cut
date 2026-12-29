@@ -1,0 +1,386 @@
+// 最後更新：2026-12-29 19:41（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：「剪掉」的圖示從垃圾桶改成剪刀
+import { Fragment, useEffect, useMemo, useRef } from "react";
+import { ArchiveRestore, Bot, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ListOrdered, MessagesSquare, Paintbrush, Play, RefreshCw, Scissors, WandSparkles } from "lucide-react";
+import { coverage, type Cut, type CutRange } from "../analysis/cuts";
+import { joinedSentences, joinSpot } from "../analysis/join";
+import { basisOf, cutRangeOf, sentenceText, spanOf, type OutlinePoint, type ShownPart } from "../analysis/outline";
+import type { Transcript } from "../analysis/types";
+import { playRange, seek, seekSrc } from "../engine/player";
+import { useT } from "../i18n";
+import { chapterize } from "../pipeline/chapterize";
+import { runJoin } from "../pipeline/join";
+import { openChapters, useChapterFold } from "../store/chapterFold";
+import { useChapters } from "../store/chapters";
+import { useDialogs } from "../store/dialogs";
+import { useJobs } from "../store/jobs";
+import { useOutline } from "../store/outline";
+import { usePlayback } from "../store/playback";
+import { selectActiveMedia, useProject } from "../store/project";
+import { aiState, agentBackend, useSettings } from "../store/settings";
+import { useTimeline } from "../store/timeline";
+import { useUi } from "../store/ui";
+import { formatDuration } from "../time";
+import { cutRanges, restoreRange, revertJoin } from "../timeline/actions";
+import { colorOf } from "../tracks/colors";
+import { derivedOf, useDerived } from "../tracks/current";
+import { toOut, type Derived } from "../tracks/derive";
+import { namedParts } from "../tracks/parts";
+import { heardIn } from "../tracks/sections";
+import { Button, EmptyState, IconButton, Segmented, Spinner } from "../ui/index";
+import Icon from "../ui/Icon";
+import { DockFrame, DockHeader } from "./DockPanel";
+import { toast, uiConfirm } from "../ui";
+import { withOrigin } from "../journal/store";
+
+/** 剪掉九成以上就當作整塊不要了（頭尾可能留了一點呼吸）。 */
+const GONE = 0.9;
+
+const NO_JOINS: ReadonlyMap<string, Cut> = new Map();
+
+type Block = Pick<OutlinePoint, "from" | "to">;
+
+const close = () => useUi.getState().setRailOpen(false);
+
+/** AI 分好的章節。點一下跳過去聽，垃圾桶整塊剪掉。預設在逐字稿右邊，可以拖到最右邊變成直的一整條，或浮著。 */
+export default function ChaptersPanel() {
+  const t = useT();
+  const media = useProject(selectActiveMedia);
+  const mediaId = media?.id ?? null;
+  const { transcript, outline, sections, parts, view } = useChapters(mediaId);
+  const d = useDerived(mediaId);
+  const cuts = d.cuts;
+  const job = useJobs((s) => s.jobs.filter((j) => j.kind === "outline" && j.mediaId === mediaId).pop() ?? null);
+  const busy = job?.status === "running";
+  const noAi = useSettings((x) => ["missing", "login", "unset"].includes(aiState(agentBackend(), x)));
+  const joins = useMemo(() => (transcript ? joinsAfter(parts, transcript, cuts) : NO_JOINS), [parts, transcript, cuts]);
+  // 塗的範圍跟上次分析時不一樣了
+  const stale = useMemo(() => view === "color" && !!transcript && sections.length > 0 && basisOf(sections, transcript) !== outline?.basis, [view, transcript, sections, outline]);
+  // 預設全部收著：一集十幾段全展開太長，先看大段再點開要看的
+  const opened = useChapterFold((s) => openChapters(s, mediaId));
+
+  const frame = { label: t("章節"), testid: "chapters" } as const;
+  if (!mediaId || !transcript)
+    return (
+      <DockFrame {...frame}>
+        <DockHeader id="chapters" title={t("章節")} onClose={close} />
+      </DockFrame>
+    );
+
+  // 看哪一種就重分哪一種，另一種留著。每次都先讓他確認用哪個 AI，按了開始才跑
+  const run = () => useDialogs.getState().open("aiPick", { free: view === "free" });
+  const foldable = parts.filter((p) => p.points.length > 0).map((p) => p.id);
+  const anyOpen = foldable.some((id) => opened.has(id));
+  // 另外取過名字的段落（例如開頭精華），還沒分章節也列得出來
+  const named = namedParts(d.tl).map((p) => (
+    <button
+      key={p.ids[0]}
+      type="button"
+      data-named={p.ids[0]}
+      className="flex w-full items-baseline gap-2 py-1.5 pl-[29px] pr-[34px] text-left hover:bg-fg/5 focus-visible:outline-2 focus-visible:outline-accent/60"
+      onClick={() => {
+        seek(p.startMs);
+        useTimeline.getState().setRange({ startMs: p.startMs, endMs: p.endMs });
+      }}
+    >
+      <span className="mono w-[46px] shrink-0 text-right text-[11px] text-fg/40">{formatDuration(p.startMs)}</span>
+      <span className="min-w-0 flex-1 text-[13px] font-medium leading-snug">{p.name}</span>
+      <span className="mono shrink-0 text-[11px] text-fg/35">{formatDuration(p.endMs - p.startMs)}</span>
+    </button>
+  ));
+
+  return (
+    <DockFrame {...frame}>
+      <DockHeader id="chapters" title={t("章節")} onClose={close}>
+        {foldable.length > 0 && (
+          <IconButton
+            icon={anyOpen ? ChevronsDownUp : ChevronsUpDown}
+            label={anyOpen ? t("全部收合") : t("全部展開")}
+            iconSize={14}
+            data-testid="chapters-fold-all"
+            onClick={() => useChapterFold.getState().setAll(mediaId, anyOpen ? [] : foldable)}
+          />
+        )}
+        {view === "free" && outline && !busy && (
+          <IconButton
+            icon={Paintbrush}
+            label={sections.length ? t("照這份切開、上色\n會換掉現在的章節顏色") : t("照這份切開、上色")}
+            iconSize={14}
+            data-testid="chapters-apply"
+            onClick={async () => {
+              // 「照顏色」分析的那一份會一起被換掉（按復原拿得回來），先問一聲
+              if (sections.length && !(await uiConfirm(t("照 AI 分的這一份重新切開、上色？\n現在的章節顏色，還有照顏色分析出來的名字和小重點，都會換成這一份。"), { confirmText: t("換掉") }))) return;
+              const n = chapterize(mediaId, outline);
+              if (n) toast.success(t("照章節切成 {n} 段、上好顏色了", { n }));
+            }}
+          />
+        )}
+        {busy ? <Spinner size={14} className="mx-1.5 text-accent" /> : outline && !stale && <IconButton icon={RefreshCw} label={t("重新分析章節")} iconSize={14} onClick={run} />}
+      </DockHeader>
+      {sections.length > 0 && (
+        <div className="shrink-0 border-b border-fg/8 px-3 py-1.5" data-testid="chapters-view">
+          <Segmented
+            size="sm"
+            full
+            ariaLabel={t("章節怎麼分")}
+            value={view}
+            onChange={(v) => useOutline.getState().setView(mediaId, v)}
+            options={[
+              { value: "color", label: t("照顏色"), title: t("自己分好段落時用\n塗的每一段就是一章，AI 補名字和小重點") },
+              { value: "free", label: t("AI 自己分"), title: t("想參考 AI 怎麼分時用\n不看顏色從頭分；兩種都留著") },
+            ]}
+          />
+        </div>
+      )}
+      {parts.length ? (
+        <div className="min-h-0 flex-1 overflow-y-auto pb-4">
+          {stale && !busy && (
+            <div className="px-3 pb-1 pt-2">
+              <Button variant="accent" className="w-full" onClick={noAi ? () => setTimeout(() => useUi.getState().setAiMenu(true)) : run}>
+                <Icon icon={noAi ? Bot : WandSparkles} size={14} />
+                {noAi ? t("接上 AI") : t("照顏色分析章節")}
+              </Button>
+            </div>
+          )}
+          {/* 開頭精華這類另外取過名字的段落，跟正片的章節是同一段錄音，所以自己一行 */}
+          {named}
+          {parts.map((p) => (
+            <Part key={p.id} part={p} mediaId={mediaId} transcript={transcript} d={d} joins={joins} open={opened.has(p.id)} onToggle={() => useChapterFold.getState().toggle(mediaId, p.id)} />
+          ))}
+        </div>
+      ) : (
+        <>
+          {named}
+          <EmptyState
+            compact
+            className="flex-1"
+            icon={noAi ? Bot : ListOrdered}
+            title={busy ? t("AI 正在讀逐字稿") : noAi ? t("分析章節要先接上 AI") : job?.status === "error" ? <span className="break-words text-danger">{job.error}</span> : t("還沒有章節")}
+            hint={busy ? t("一集大約一分鐘，推理越強越久") : undefined}
+            action={
+              busy ? undefined : noAi ? (
+                // 選單是「點外面就關」，等這一下放開再打開
+                <Button variant="accent" onClick={() => setTimeout(() => useUi.getState().setAiMenu(true))}>
+                  {t("接上 AI")}
+                </Button>
+              ) : (
+                <span className="flex gap-2">
+                  <Button variant="accent" onClick={run}>
+                    {t("分析章節")}
+                  </Button>
+                  {job?.status === "error" && <Button onClick={() => setTimeout(() => useUi.getState().setAiMenu(true))}>{t("換 AI")}</Button>}
+                </span>
+              )
+            }
+          />
+        </>
+      )}
+    </DockFrame>
+  );
+}
+
+/**
+ * 刪掉的小重點 → 它下面要不要放接點。連著刪好幾塊只有一個接點，放在最後那一塊下面。
+ */
+function joinsAfter(parts: readonly ShownPart[], t: Transcript, cuts: Cut[]): ReadonlyMap<string, Cut> {
+  const out = new Map<string, Cut>();
+  if (!cuts.length) return out;
+  const points = parts.flatMap((p) => p.points);
+  const gone = points.map((x) => isGone(t, cuts, x));
+  points.forEach((x, i) => {
+    if (!gone[i] || gone[i + 1] || i === points.length - 1) return;
+    const cut = cuts.find((c) => coverage([c], spanOf(t, x.to, x.to), true) >= 0.5);
+    if (cut && joinSpot(t, cuts, cut)) out.set(x.id, cut);
+  });
+  return out;
+}
+
+function Part({
+  part,
+  mediaId,
+  transcript,
+  d,
+  joins,
+  open,
+  onToggle,
+}: {
+  part: ShownPart;
+  mediaId: string;
+  transcript: Transcript;
+  d: Derived;
+  joins: ReadonlyMap<string, Cut>;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const t = useT();
+  const join = (id: string) => {
+    const cut = joins.get(id);
+    return cut && <JoinRow cut={cut} mediaId={mediaId} transcript={transcript} />;
+  };
+  const gone = isGone(transcript, d.cuts, part);
+  const { section } = part;
+  return (
+    <section>
+      <Row block={part} range={section} title={part.title || t("未命名")} tip={part.summary} gone={gone} mediaId={mediaId} transcript={transcript} d={d} head folded={!open}>
+        {part.points.length ? <IconButton icon={open ? ChevronDown : ChevronRight} label={open ? t("收合") : t("展開")} iconSize={14} box="h-6 w-6" onClick={onToggle} /> : <span className="w-6 shrink-0" />}
+        {section && (
+          <button
+            type="button"
+            title={t("改名字、換顏色")}
+            aria-label={t("改名字、換顏色")}
+            className="mt-1.5 grid h-4 w-4 shrink-0 place-items-center rounded-full hover:bg-fg/10"
+            onClick={() => {
+              seekSrc(section.startMs);
+              useTimeline.getState().setNaming(section.id);
+            }}
+          >
+            <span className="h-2.5 w-2.5 rounded-full" style={{ background: colorOf(section.color) }} />
+          </button>
+        )}
+      </Row>
+      {open
+        ? part.points.map((x) => (
+            <Fragment key={x.id}>
+              <Row block={x} title={x.title} chat={x.chat} gone={gone || isGone(transcript, d.cuts, x)} mediaId={mediaId} transcript={transcript} d={d} />
+              {join(x.id)}
+            </Fragment>
+          ))
+        : part.points.length > 0 && join(part.points[part.points.length - 1].id)}
+    </section>
+  );
+}
+
+const isGone = (t: Transcript, cuts: Cut[], b: Block) => coverage(cuts, spanOf(t, b.from, b.to), true) >= GONE;
+
+function Row({
+  block,
+  range,
+  title,
+  tip,
+  chat = false,
+  gone,
+  head = false,
+  folded = false,
+  mediaId,
+  transcript,
+  d,
+  children,
+}: {
+  block: Block;
+  /** 使用者塗的範圍；沒有就照句子算。 */
+  range?: CutRange;
+  title: string;
+  tip?: string;
+  chat?: boolean;
+  gone: boolean;
+  head?: boolean;
+  /** 大段收著的時候，播到裡面就亮大段自己。 */
+  folded?: boolean;
+  mediaId: string;
+  transcript: Transcript;
+  d: Derived;
+  children?: React.ReactNode;
+}) {
+  const t = useT();
+  const ref = useRef<HTMLDivElement>(null);
+  const span = range ?? spanOf(transcript, block.from, block.to);
+  // 塗了顏色的照顏色的範圍算，不然播放線停在交界上會前後兩段一起亮
+  const until = range ? range.endMs : (transcript.sentences[block.to + 1]?.startMs ?? Infinity);
+  const here = usePlayback((s) => s.currentMs >= span.startMs - 1 && s.currentMs < until);
+  const playing = usePlayback((s) => s.playing);
+  const at = toOut(d, span.startMs);
+  // 剪掉的顯示原本多長，其他的是剪完之後的長度
+  const len = gone ? span.endMs - span.startMs : heardIn(d, span);
+  const now = here && (!head || folded);
+  useEffect(() => {
+    if (now && playing) ref.current?.scrollIntoView({ block: "nearest" });
+  }, [now, playing]);
+
+  const go = () => {
+    seekSrc(span.startMs);
+    // 一起選起來：波形與逐字稿看得到這一塊有多長，也可以直接按 Delete
+    useTimeline.getState().setWords(cutRangeOf(transcript, block.from, block.to));
+  };
+  const cut = () => {
+    withOrigin("chapter", () => cutRanges(mediaId, [cutRangeOf(transcript, block.from, block.to)], t("剪掉「{title}」", { title })));
+    useTimeline.getState().clearSelection();
+  };
+
+  return (
+    <div
+      ref={ref}
+      data-block={`${head ? "part" : "point"}-${block.from}`}
+      data-gone={gone || undefined}
+      className={`group flex items-start gap-1 pr-1.5 ${head ? "sticky top-0 z-10 mt-1 border-t border-fg/8 bg-panel pl-1 pt-1" : "pl-8"} ${now ? (head ? "before:pointer-events-none before:absolute before:inset-0 before:bg-accent/10" : "bg-accent/10") : "hover:bg-fg/5"}`}
+      data-now={now || undefined}
+    >
+      {children}
+      <button type="button" onClick={go} title={tip || undefined} className="flex min-w-0 flex-1 items-baseline gap-2 py-1 text-left focus-visible:outline-2 focus-visible:outline-accent/60">
+        <span className="mono w-[46px] shrink-0 text-right text-[11px] text-fg/40">{formatDuration(at)}</span>
+        <span className={`min-w-0 flex-1 text-[13px] leading-snug ${head ? "font-medium" : ""} ${gone ? "text-fg/35 line-through" : head ? "text-fg" : "text-fg/75"}`}>
+          {title}
+        </span>
+        {chat && (
+          <span title={t("閒聊或試音")} className="shrink-0 self-center text-warning">
+            <Icon icon={MessagesSquare} size={13} />
+          </span>
+        )}
+        <span title={t("長度")} className="mono shrink-0 text-[11px] text-fg/35">
+          {formatDuration(Math.max(0, len))}
+        </span>
+      </button>
+      {gone ? (
+        <IconButton icon={ArchiveRestore} label={t("放回來")} iconSize={14} box="mt-0.5 h-6 w-6" onClick={() => void withOrigin("chapter", () => restoreRange(mediaId, cutRangeOf(transcript, block.from, block.to), { asBefore: true }))} />
+      ) : (
+        <IconButton icon={Scissors} label={head ? t("剪掉整段") : t("剪掉")} iconSize={14} box="mt-0.5 h-6 w-6" className="opacity-45 group-hover:opacity-100" onClick={cut} />
+      )}
+    </div>
+  );
+}
+
+const SNIP = 18;
+
+/** 接點：前面停在哪一句、後面從哪一句接。聽聽看，不順就讓 AI 找更好的位置。 */
+function JoinRow({ cut, mediaId, transcript }: { cut: Cut; mediaId: string; transcript: Transcript }) {
+  const t = useT();
+  const joining = useOutline((s) => s.joining.has(cut.id));
+  // 只有手動調過的不算 AI 接順的，照樣可以請 AI 接
+  const smooth = cut.join && !(cut.join.hand && !cut.join.reason) ? cut.join : null;
+  const ends = useMemo(() => joinedSentences(transcript, cut), [transcript, cut]);
+  if (!ends) return null;
+  const left = sentenceText(transcript, ends.left);
+  const right = sentenceText(transcript, ends.right);
+  const hear = () => {
+    const d = derivedOf(mediaId);
+    const ms = toOut(d, cut.startMs, "prev");
+    playRange(Math.max(0, ms - 3000), Math.min(d.outMs, ms + 4000));
+  };
+  return (
+    <div data-join={cut.id} className="my-0.5 ml-[52px] mr-1.5 flex items-center gap-0.5 border-l border-fg/15 pl-2">
+      <div className="min-w-0 flex-1 py-0.5 text-[12px] leading-snug text-fg/60">
+        <div className="truncate" title={left}>
+          {left.length > SNIP ? `…${left.slice(-SNIP)}` : left}
+        </div>
+        <div className="truncate" title={right}>
+          {right}
+        </div>
+      </div>
+      <IconButton icon={Play} label={t("聽接起來的樣子")} iconSize={14} box="h-6 w-6" onClick={hear} />
+      {joining ? (
+        <span className="grid h-6 w-6 place-items-center">
+          <Spinner size={14} className="text-accent" />
+        </span>
+      ) : (
+        <IconButton
+          icon={WandSparkles}
+          label={smooth ? [smooth.reason, t("按一下還原")].filter(Boolean).join("\n") : t("讓 AI 接順")}
+          iconSize={14}
+          box="h-6 w-6"
+          active={!!smooth}
+          onClick={() => (smooth ? revertJoin(mediaId, cut) : void runJoin(mediaId, cut.id))}
+        />
+      )}
+    </div>
+  );
+}

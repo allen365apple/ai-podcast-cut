@@ -1,7 +1,14 @@
+// 最後更新：2026-12-28 19:57（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：測試：面板上的效果都有使用時機，預設值一開就能套
 import { describe, expect, it } from "vitest";
 import { Volume2 } from "lucide-react";
 import { advancedParams, applyPresetKeepMeasured, mainParams, matchingPreset, resolveValues, type EffectSpec } from "./spec";
+import { fxKind } from "./registry";
 import { gainSpec } from "./specs/gain";
+import { peakNormalizeSpec } from "./specs/normalize";
+import { REPAIR_SPECS } from "./specs/repair";
+import { TONE_SPECS } from "./specs/tone";
 
 const spec: EffectSpec = {
   id: "t.x",
@@ -17,7 +24,7 @@ const spec: EffectSpec = {
   ],
   presets: [{ id: "p1", label: "p1", values: { a: 9, b: 1 } }],
   scope: "selection",
-  build: () => ({ kind: "custom", label: "x", apply: () => {} }),
+  build: () => ({ kind: "effects", effects: [], label: "x" }),
 };
 
 describe("resolveValues", () => {
@@ -74,16 +81,28 @@ describe("matchingPreset", () => {
 });
 
 describe("gainSpec", () => {
-  it("build 出一個 gain 效果，id 含範圍與 dB", () => {
+  it("build 出要加減幾 dB", () => {
     const v = resolveValues(gainSpec, gainSpec.presets.find((p) => p.id === "m6"));
-    const app = gainSpec.build(v, { startMs: 1000, endMs: 4000 }, { mediaId: "m", local: null, transcript: null, selection: null, durationMs: 10000 });
-    expect(app.kind).toBe("effects");
-    if (app.kind !== "effects") return;
-    expect(app.effects).toEqual([{ id: "gain:1000-4000:-6", kind: "gain", startMs: 1000, endMs: 4000, db: -6 }]);
-    expect(app.label).toBe("-6 dB");
+    expect(gainSpec.build(v, { startMs: 0, endMs: 1 }, { mediaId: "m", local: null, transcript: null, ranges: [], durationMs: 10000 })).toEqual({ kind: "gain", db: -6, label: "-6 dB" });
   });
   it("五個預設、一根 primary 滑桿", () => {
     expect(gainSpec.presets.map((p) => p.id)).toEqual(["p6", "p3", "m3", "m6", "m12"]);
     expect(mainParams(gainSpec, true).map((p) => p.id)).toEqual(["db"]);
+  });
+});
+
+describe("效果面板列的那幾個", () => {
+  const listed = [...REPAIR_SPECS, ...TONE_SPECS].filter((s) => !["repair.denoise", "effect.eq", "effect.compressor"].includes(s.id));
+
+  it("每一個都有一句使用時機，而且存成各自的範圍效果（開關靠這個認）", () => {
+    for (const s of [gainSpec, peakNormalizeSpec, ...listed]) expect(s.when, s.id).toBeTruthy();
+    expect(listed.map(fxKind)).toEqual(["declick", "declip", "hum", "dc", "echo", "reverb", "reverse", "pitch"]);
+    expect(fxKind(gainSpec)).toBeNull();
+    expect(fxKind(peakNormalizeSpec)).toBeNull();
+  });
+
+  it("開關一打開就要有東西可以套：預設值都過得了檢查", () => {
+    const ctx = { mediaId: "m", local: null, transcript: null, ranges: [], durationMs: 0 };
+    for (const s of listed) expect(s.validate?.(resolveValues(s), ctx) ?? null, s.id).toBeNull();
   });
 });

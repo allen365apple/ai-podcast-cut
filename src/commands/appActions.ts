@@ -1,29 +1,39 @@
+// 最後更新：2026-12-29 19:18（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：第一次存檔直接放在錄音旁邊，不問；可以回到舊版本；重開同一個錄音的專案時全部換成檔案裡的
 import { api, errMessage } from "../api";
 import { MEDIA_EXTENSIONS } from "../brand";
-import { nextSpeakerChange, speakerAtMs } from "../analysis/speakers";
-import { isActiveState } from "../analysis/types";
 import { t } from "../i18n";
-import { runAnalyze } from "../pipeline/analyze";
-import { runJudge } from "../pipeline/judge";
+import { restoreAnalysis, runAnalyze, type AnalyzeOptions } from "../pipeline/analyze";
 import { enrichAnalysis } from "../pipeline/persist";
-import { runRulesFor } from "../pipeline/rules";
-import { runVerify } from "../pipeline/verify";
-import { playRange, seekTo } from "../preview/playerRef";
-import { isSilentDirection, nextShuttle, shuttleLabel } from "../preview/shuttle";
+import { heardMs, seek, seekBy, setShuttle } from "../engine/player";
+import { nextShuttle } from "../preview/shuttle";
 import { defaultProjectFileName } from "../project/format";
-import { useDecisions } from "../store/decisions";
+import { useEdits } from "../store/edits";
 import { openDialog, type SettingsFocus } from "../store/dialogs";
 import { usePlayback } from "../store/playback";
 import { selectActiveMedia, useProject } from "../store/project";
 import { useSettings } from "../store/settings";
-import { useTimeline } from "../store/timeline";
-import { useUi } from "../store/ui";
-import { useVerify } from "../store/verify";
-import { formatMs } from "../time";
-import { clipboard, copySelection, cutSelectionToClipboard, moveSelectionToPlayhead, pasteAtPlayhead } from "../timeline/clipboard";
-import { clearSelection, cutSelection } from "../timeline/selectionActions";
-import { bladeAtPlayhead, currentEdl, liftSelection, seamsOfEdl } from "../timeline/trimActions";
-import { pickOpenFile, pickSaveFile, toast } from "../ui";
+import { useSolo } from "../store/solo";
+import { outlineOf } from "../store/outline";
+import { activeModel, useSpeech } from "../store/speech";
+import { derivedOf } from "../tracks/current";
+import { activeRange, markedRange, useTimeline } from "../store/timeline";
+import { useTranscript } from "../store/transcript";
+import { onSeam, restoreSelected, splitAtPlayhead, trimToPlayhead } from "../timeline/actions";
+import { attachStems, byName, MULTI, openMulti, outPaths } from "../stems/import";
+import { pickOpenFile, pickOpenFiles, pickSaveFile, toast, uiConfirm } from "../ui";
+import { keysInText } from "./shortcut";
+import { isWeb } from "../web/env";
+import { useJournal } from "../journal/store";
+import { earlierProject, isDraftPath } from "../web/session";
+import { openPublishPage } from "../web/publish";
+import { useChat } from "../store/chat";
+import { useNoisePrint } from "../store/noisePrint";
+import { useOutline } from "../store/outline";
+import { usePublish } from "../store/shownotes";
+import { needsIdle } from "./guards";
+import { switchWindow } from "../web/window";
 
 /**
  * App 層的動作：從 App.tsx 的 closure 搬出來的 module 函式。
@@ -44,14 +54,21 @@ export function isAudioPath(p: string): boolean {
 
 export async function openMedia(path?: string): Promise<void> {
   try {
-    const p = path ?? (await pickOpenFile([{ name: t("音訊 / 影片"), extensions: MEDIA_EXTENSIONS }]));
-    if (!p) return;
+    const picked = path ? [path] : await pickOpenFiles([{ name: t("音訊 / 影片"), extensions: MEDIA_EXTENSIONS }]);
+    if (!picked.length) return;
+    if (picked.length > 1) return await openSeveral(picked);
+    const p = picked[0];
     if (p.endsWith(".aicut.json")) {
-      await useProject.getState().loadFrom(p);
+      await loadProject(p);
       rememberRecent(p);
-      toast.success(t("已載入專案"));
       return;
     }
+    if (await isMulti(p)) {
+      // 拆好的混音才是主錄音：之前拆過、剪過，就接著剪
+      if (await resume(outPaths([p]).mix)) return;
+      if (await openStems([p])) return;
+    }
+    if (await resume(p)) return rememberRecent(p);
     await useProject.getState().openMedia(p);
     rememberRecent(p);
   } catch (e) {
@@ -59,13 +76,181 @@ export async function openMedia(path?: string): Promise<void> {
   }
 }
 
+/** 一次進來好幾個檔（拖進來的）：跟在「開啟音檔」裡一次選好幾個一樣。 */
+export async function openPaths(paths: string[]): Promise<void> {
+  if (paths.length === 1) return openMedia(paths[0]);
+  try {
+    if (paths.length) await openSeveral(paths);
+  } catch (e) {
+    toast.error(errMessage(e));
+  }
+}
+
+/** 瀏覽器版會自動暫存：同一個音檔剪過就接著剪，不要從頭來。 */
+async function resume(p: string): Promise<boolean> {
+  if (!isWeb() || useProject.getState().media.length) return false;
+  const earlier = await earlierProject(p).catch(() => null);
+  if (!earlier) return false;
+  await loadProject(earlier);
+  return true;
+}
+
+/** 錄音機的多聲道檔（混音之外還有每支麥克風）。 */
+async function isMulti(p: string): Promise<boolean> {
+  return ((await api.mediaProbe(p)).audio?.channels ?? 0) >= MULTI;
+}
+
+/** 當成分軌錄音開。開不了（後端還是舊的、不是 WAV）回 false，照一般的音檔開。 */
+async function openStems(paths: string[]): Promise<boolean> {
+  try {
+    const id = await openMulti(paths);
+    if (id) rememberRecent(useProject.getState().media.find((m) => m.id === id)?.path ?? paths[0]);
+    return true;
+  } catch (e) {
+    const why = errMessage(e);
+    // 舊版後端沒有這個指令：不吵，照舊開
+    if (!/not found|stems_/i.test(why)) toast.error(why);
+    return false;
+  }
+}
+
+/** 一次選了好幾個：都是同一台錄音機的多聲道檔就接成一份，不然一個一個開。 */
+async function openSeveral(paths: string[]): Promise<void> {
+  const multi = await Promise.all(paths.map((p) => (p.endsWith(".aicut.json") ? false : isMulti(p))));
+  if (multi.every(Boolean)) {
+    const list = byName(paths);
+    if (await resume(outPaths(list).mix)) return;
+    if (!(await uiConfirm(t("這 {n} 個檔會照檔名接成一份錄音。", { n: list.length }), { title: t("分軌錄音"), confirmText: t("接起來") }))) return;
+    if (await openStems(list)) return;
+  }
+  for (const p of paths) await openMedia(p);
+}
+
+/** 幫現在這份主錄音加上分軌（每支麥克風各一條）。 */
+export async function addStems(): Promise<void> {
+  const id = useProject.getState().activeMediaId;
+  if (!id) return;
+  try {
+    await attachStems(id);
+  } catch (e) {
+    const why = errMessage(e);
+    toast.error(/not found|stems_/i.test(why) ? t("這個功能要先換上新版的程式") : why);
+  }
+}
+
+/** 手上這份還沒寫進檔案的修改先寫進去（自動儲存有 2 秒的延遲）。 */
+export async function flushProject(): Promise<void> {
+  const s = useProject.getState();
+  if (s.dirty && s.path) await s.saveTo(s.path, enrichAnalysis);
+}
+
+export async function loadProject(path: string): Promise<void> {
+  const cur = useProject.getState();
+  if (cur.path === path) return; // 已經開著
+  await flushProject();
+  await readProject(path);
+}
+
+async function readProject(path: string): Promise<void> {
+  // 逐字稿與剪輯依媒體 id 存在各自的 store。同一個音檔的另一份專案如果不先清掉，
+  // 畫面會留著舊的剪輯，兩秒後的自動儲存就把它寫進剛打開的這個檔。
+  await useProject.getState().loadFrom(path, (f) => {
+    for (const m of f.media) {
+      useTranscript.getState().setTranscript(m.id, null);
+      useEdits.getState().clear(m.id);
+      useJournal.getState().clear(m.id);
+      useNoisePrint.getState().load(m.id, null);
+      useOutline.getState().load(m.id, null, null);
+      usePublish.getState().load(m.id, undefined);
+    }
+  });
+  // 同一個錄音（回到舊版本、開它的另一份專案）畫面看不出換過了，要自己把剪輯放回來，
+  // 不然下一次自動儲存會把檔案裡的剪輯清空
+  const id = useProject.getState().activeMediaId;
+  if (id) await restoreAnalysis(id);
+}
+
+/** 回到某個舊版本。現在的樣子後端會先留一份，換錯了還能換回來。 */
+export async function restoreVersion(name: string): Promise<boolean> {
+  const idle = needsIdle();
+  if (!idle.ok) {
+    toast.error(t(idle.why));
+    return false;
+  }
+  if (useChat.getState().running) {
+    toast.error(t("AI 還在回，等它說完"));
+    return false;
+  }
+  try {
+    await flushProject();
+    const { path, media } = useProject.getState();
+    if (!path || !media[0]) return false;
+    await api.projectVersionRestore(path, media[0].id, name);
+    await readProject(path);
+    return true;
+  } catch (e) {
+    toast.error(errMessage(e));
+    return false;
+  }
+}
+
+/** 瀏覽器版：一般分頁與獨立視窗互換。 */
+export async function switchWebWindow(): Promise<void> {
+  try {
+    if (!(await switchWindow(flushProject))) toast.error(t("還沒存好，請再按一次"));
+  } catch (e) {
+    toast.error(errMessage(e));
+  }
+}
+
+/** 開上架台（另一個分頁）。這一頁會先停住，從上架台按「剪輯台」或在這一頁按「回來剪輯」就接回來。 */
+export async function openPublish(): Promise<void> {
+  // 這一頁一交棒，跑到一半的工作就沒有地方收結果了
+  const idle = needsIdle();
+  if (!idle.ok) return void toast.error(t(idle.why));
+  try {
+    const r = await openPublishPage(flushProject);
+    if (r === "blocked") toast.error(t("瀏覽器擋住了新分頁。請允許這個網站開新分頁，再按一次。"));
+    else if (r === "unsaved") toast.error(t("還沒存好，請再按一次"));
+  } catch (e) {
+    toast.error(errMessage(e));
+  }
+}
+
+export async function newProject(): Promise<void> {
+  try {
+    await flushProject();
+    useProject.getState().newProject();
+  } catch (e) {
+    toast.error(errMessage(e));
+  }
+}
+
+/** 存在錄音旁邊，不問。已經有同名的檔、或那裡寫不進去就回 false，改成問放哪裡。 */
+async function saveBeside(dir: string, name: string): Promise<boolean> {
+  try {
+    const [taken] = await api.pathsExist([dir + name]);
+    if (taken !== false) return false;
+    await useProject.getState().saveTo(dir + name, enrichAnalysis);
+  } catch {
+    return false;
+  }
+  rememberRecent(dir + name);
+  toast.success(t("已存到錄音旁邊：{name}", { name }));
+  return true;
+}
+
 export async function saveProject(opts?: { as?: boolean }): Promise<void> {
   const st = useProject.getState();
   try {
-    let target = opts?.as ? null : st.path;
+    // 暫存檔不算使用者存的檔：第一次按存檔直接放在錄音旁邊
+    let target = opts?.as || isDraftPath(st.path) ? null : st.path;
     if (!target) {
-      const name = defaultProjectFileName(selectActiveMedia(st)?.name ?? null);
-      target = await pickSaveFile(name, [{ name: t("AI Podcast Cut 專案"), extensions: ["json"] }]);
+      const media = selectActiveMedia(st);
+      const name = defaultProjectFileName(media?.name ?? null, st.name);
+      const dir = media?.path.match(/^.*[\\/]/)?.[0] ?? "";
+      if (!opts?.as && dir && (await saveBeside(dir, name))) return;
+      target = await pickSaveFile(dir + name, [{ name: t("AI Podcast Cut 專案"), extensions: ["json"] }]);
       if (!target) return;
     }
     await st.saveTo(target, enrichAnalysis);
@@ -81,7 +266,7 @@ export function openSettings(focus: SettingsFocus = null): void {
 }
 
 /** 所有「分析」入口共用的前置檢查：缺 ffmpeg 就不動手，直接帶到該設定欄位。 */
-export function analyzeWithPreflight(mediaId?: string): void {
+export function analyzeWithPreflight(mediaId?: string, opts: AnalyzeOptions = {}): void {
   const id = mediaId ?? useProject.getState().activeMediaId;
   if (!id) return;
   const st = useSettings.getState();
@@ -90,233 +275,97 @@ export function analyzeWithPreflight(mediaId?: string): void {
     openSettings("ffmpeg");
     return;
   }
-  void runAnalyze(id).catch(() => {});
+  void runAnalyze(id, opts).catch(() => {});
 }
 
-export function judgeActive(): void {
+/** 章節是照句子編號記的，換了逐字稿就要重分；先講，免得白等一次。 */
+const chaptersNote = (mediaId: string) => (outlineOf(mediaId) ? t("章節會重新分析。") : "");
+
+/** 選單的「語音辨識」。已經有逐字稿的話，問過才重來一次。 */
+export async function recognize(): Promise<void> {
+  const media = selectActiveMedia(useProject.getState());
+  if (!media) return;
+  if (media.analysis !== "ready") return analyzeWithPreflight(media.id);
+  await useSpeech.getState().refresh();
+  const model = activeModel(useSpeech.getState().models);
+  const ok = await uiConfirm(t("用 {model} 重新辨識？現在的逐字稿會換掉，剪好的地方不變。", { model: model?.name ?? "" }) + chaptersNote(media.id));
+  if (ok) analyzeWithPreflight(media.id, { forceTranscribe: true });
+}
+
+/** 匯入現成的逐字稿（SRT / VTT），取代「重新辨識」那一步。 */
+export async function importTranscript(): Promise<void> {
+  const media = selectActiveMedia(useProject.getState());
+  if (!media) return;
+  const p = await pickOpenFile([{ name: t("字幕檔（SRT / VTT）"), extensions: ["srt", "vtt"] }]);
+  if (!p) return;
+  if (media.analysis === "ready" && !(await uiConfirm(t("這一集已經有逐字稿，要換成匯入的這一份嗎？") + chaptersNote(media.id)))) return;
+  analyzeWithPreflight(media.id, { subtitlePath: p });
+}
+
+/** 標了入點、出點就只輸出那一段（視窗裡可以改回整集），沒標就是整集。 */
+export function openRender(): void {
+  // 獨聽只是用來聽的；輸出看的是靜音。開著獨聽按輸出的人多半以為會照現在聽到的出
   const id = useProject.getState().activeMediaId;
-  if (!id) return;
-  void runJudge(id).catch((e) => toast.error(errMessage(e)));
+  if (id && useSolo.getState().ids[id]?.length) toast.info(t("獨聽（S）不影響輸出：輸出照的是靜音（M）的設定"));
+  openDialog("render", { range: id ? markedRange(derivedOf(id).outMs) : null });
 }
 
-export function rerunRules(): void {
-  const id = useProject.getState().activeMediaId;
-  if (id) runRulesFor(id, { label: t("調整激進度"), record: true });
+export function restoreWithToast(): void {
+  const lane = !!useTimeline.getState().lane;
+  if (!restoreSelected()) toast.info(t(lane ? "這一段沒有改過" : "這裡沒有剪掉的東西"));
 }
 
-export function openRender(range?: { startMs: number; endMs: number } | null): void {
-  openDialog("render", { range: range ?? null, reel: null, reelBed: null });
+/**
+ * 分軌拆開來修。拆開之後 Delete、R、點和拖的意思都跟平常不一樣，所以打開前先講清楚（可以勾「下次不用再提醒」）；
+ * 連回去不用問。
+ */
+export async function toggleUnlinkLanes(): Promise<void> {
+  if (useTimeline.getState().unlinked) return useTimeline.getState().toggleUnlinked();
+  const lines = [
+    t("拆開之後，這幾件事跟平常不一樣："),
+    `・${t("在混音或某支麥克風上點、拖：選到的只有那一條（平常是整個片段）")}`,
+    `・${t("Delete：只讓那一條在那裡沒聲音，片段還在、後面不會補上來（平常是剪掉）")}`,
+    `・${t("R：那一段回到沒改過（平常是把剪掉的放回來）")}`,
+    `・${t("片段不能用拖的搬位置")}`,
+    `・${t("第一次改某支麥克風，會自動改成聽各支麥克風（聽混音的話聽不出差別）")}`,
+    "",
+    t("照舊的：切一刀、拉片段的邊緣、逐字稿刪字，都還是每一條一起。"),
+    t("要剪掉整段：按著 Ctrl 點片段再按 Delete，或再按一次 U 連回去。改過的會留著。"),
+  ];
+  const ok = await uiConfirm(keysInText(lines.join("\n")), { title: t("分軌拆開來修"), confirmText: t("拆開"), skipKey: "aicut:unlinkHint" });
+  if (ok && !useTimeline.getState().unlinked) useTimeline.getState().toggleUnlinked();
 }
 
-/** 開驗收報告：已有報告就直接看，否則對最近一次輸出跑一次。 */
-export function openVerify(): void {
-  const id = useProject.getState().activeMediaId;
-  if (!id) return;
-  const v = useVerify.getState();
-  const last = v.lastOutput[id] ?? null;
-  // durationMs 交給 runVerify 自己去 probe 成品；這裡不再塞「期望長度」進去（那會讓時長檢查失效）
-  openDialog("verify", { outPath: last?.path ?? v.byMedia[id]?.outPath ?? null, outDurationMs: null });
-  if (!v.byMedia[id] && last) void runVerify(id, { outPath: last.path }).catch(() => {});
-}
-
-/** 輸出完成 → 直接跑 ASR 驗收並開報告（人只要聽機器標出來的可疑處）。 */
-export function startVerify(outPath: string, durationMs: number | null): void {
-  const id = useProject.getState().activeMediaId;
-  if (!id) return;
-  openDialog("verify", { outPath, outDurationMs: durationMs });
-  void runVerify(id, { outPath, outDurationMs: durationMs }).catch(() => {});
-}
-
-// ---- 候選導覽 ----
-
-/** 精準修剪器開著時在接縫之間跳；沒開就回 false 讓 [ ] 回到候選導覽。 */
-function stepSeam(dir: 1 | -1): boolean {
-  const focus = useTimeline.getState().focusSeamMs;
-  if (focus == null) return false;
-  const seams = seamsOfEdl(currentEdl());
-  if (!seams.length) return false;
-  let idx = 0;
-  let best = Infinity;
-  seams.forEach((s, i) => {
-    const d = Math.abs(s.srcBeforeMs - focus);
-    if (d < best) {
-      best = d;
-      idx = i;
-    }
-  });
-  const next = seams[Math.max(0, Math.min(seams.length - 1, idx + dir))];
-  if (next) {
-    useTimeline.getState().setFocusSeam(next.srcBeforeMs);
-    seekTo(Math.max(0, next.srcBeforeMs - 300));
-  }
-  return true;
-}
-
-/** 依時間順序選上一個 / 下一個候選並 seek。 */
-export function stepCandidate(dir: 1 | -1): void {
-  if (stepSeam(dir)) return;
-  const id = useProject.getState().activeMediaId;
-  if (!id) return;
-  const d = useDecisions.getState();
-  const list = d.candidates[id] ?? [];
-  if (!list.length) return;
-  const cur = list.findIndex((c) => d.selectedIds.includes(c.id));
-  let next: number;
-  if (cur < 0) {
-    const now = usePlayback.getState().currentMs;
-    next = dir > 0 ? list.findIndex((c) => c.startMs > now) : list.length - 1;
-    if (next < 0) next = 0;
-  } else next = Math.max(0, Math.min(list.length - 1, cur + dir));
-  const c = list[next];
-  d.select([c.id]);
-  usePlayback.getState().seek(Math.max(0, c.startMs - 300));
-  // 捲進視野交給 DecisionPanel：清單虛擬化之後，那一列可能不在 DOM 裡，querySelector 會落空。
-}
-
-export function decideSelected(state: "accepted" | "rejected"): void {
-  const id = useProject.getState().activeMediaId;
-  const d = useDecisions.getState();
-  if (!id || !d.selectedIds.length) return;
-  d.decide(id, d.selectedIds, state);
-}
-
-export function previewSelected(): void {
-  const id = useProject.getState().activeMediaId;
-  const d = useDecisions.getState();
-  if (!id || !d.selectedIds.length) return;
-  const c = (d.candidates[id] ?? []).find((x) => x.id === d.selectedIds[0]);
-  if (!c) return;
-  playRange(c.startMs - 1000, c.endMs + 1000, { skip: isActiveState(d.decisions[id]?.[c.id]?.state) });
-}
-
-/** Delete：有時間選取 → 剪掉選取；否則拒絕選取的候選。 */
-export function deleteKey(): void {
-  if (useTimeline.getState().selection) {
-    cutSelection();
-    return;
-  }
-  decideSelected("rejected");
-}
-
-// ---- 播放線 / 標記 ----
+// ---- 播放線 ----
 
 export function shuttle(key: "J" | "K" | "L", opts: { slow: boolean }): void {
-  const pb = usePlayback.getState();
-  const next = nextShuttle(pb.shuttle, key, { slow: opts.slow });
-  pb.setShuttle(next);
-  // 只在「剛進入倒退」時說一次，不然每點一下都跳一個 toast
-  if (isSilentDirection(next) && !isSilentDirection(pb.shuttle)) toast.info(t("{label}　倒退只移動播放線，沒有聲音", { label: shuttleLabel(next) }));
+  const { shuttle: now, playing, rate } = usePlayback.getState();
+  // 一般播放中按 L 是再快一格，不是從頭開始算
+  setShuttle(nextShuttle(playing && !now.dir ? { dir: 1, rate } : now, key, opts));
 }
 
-export function nudge(ms: number): void {
-  seekTo(Math.max(0, usePlayback.getState().currentMs + ms));
-}
+export const nudge = (ms: number): void => seekBy(ms);
 
-export function markIn(): void {
-  const ms = usePlayback.getState().currentMs;
-  // 只標了一端要說一聲，否則按了 I 畫面上什麼都沒有，看起來像壞掉
-  if (!useTimeline.getState().markIn(ms)) toast.info(t("入點 {at}　再按 O 標出點", { at: formatMs(ms, { millis: true }) }));
-}
-
-export function markOut(): void {
-  const ms = usePlayback.getState().currentMs;
-  if (!useTimeline.getState().markOut(ms)) toast.info(t("出點 {at}　再按 I 標入點", { at: formatMs(ms, { millis: true }) }));
-}
+export const markIn = (): void => void useTimeline.getState().markIn(heardMs());
+export const markOut = (): void => void useTimeline.getState().markOut(heardMs());
 
 export function gotoIn(): void {
-  const sel = useTimeline.getState().selection;
-  if (sel) seekTo(sel.startMs);
+  const ms = useTimeline.getState().markInMs ?? activeRange()?.startMs;
+  if (ms !== undefined) seek(ms);
 }
 
 export function gotoOut(): void {
-  const sel = useTimeline.getState().selection;
-  if (sel) seekTo(sel.endMs);
+  const ms = useTimeline.getState().markOutMs ?? activeRange()?.endMs;
+  if (ms !== undefined) seek(ms);
 }
 
-export function addMarkerAtPlayhead(kind: "standard" | "chapter" | "todo"): void {
-  const id = useProject.getState().activeMediaId;
-  if (!id) return;
-  const ms = usePlayback.getState().currentMs;
-  useDecisions.getState().addMarker(id, ms, kind);
-  // 章節與待辦都要取名字才有用，直接把索引分頁叫出來
-  if (kind !== "standard") useUi.getState().setTab("index");
-  const at = formatMs(ms, { millis: false });
-  toast.info(
-    kind === "chapter" ? t("下了章節 {at}　到「索引」分頁取名字", { at }) : kind === "todo" ? t("下了待辦 {at}　到「索引」分頁寫要做什麼", { at }) : t("下了標記 {at}", { at }),
-  );
+/** 切在播放線正下方，不吸附：線畫在哪裡就切在哪裡。 */
+export function bladeWithToast(): void {
+  if (!splitAtPlayhead()) toast.info(onSeam() ? t("這裡已經切開了") : t("這裡切不了"));
 }
 
-export function stepMarker(dir: 1 | -1): void {
-  const id = useProject.getState().activeMediaId;
-  if (!id) return;
-  const list = (useDecisions.getState().markers[id] ?? []).slice().sort((a, b) => a.ms - b.ms);
-  if (!list.length) return;
-  const cur = usePlayback.getState().currentMs;
-  const next = dir > 0 ? list.find((m) => m.ms > cur + 5) : [...list].reverse().find((m) => m.ms < cur - 5);
-  if (next) seekTo(next.ms);
-}
-
-export function stepSpeaker(dir: 1 | -1): void {
-  const id = useProject.getState().activeMediaId;
-  if (!id) return;
-  const st = useDecisions.getState().speakers[id];
-  if (!st?.turns.length) {
-    toast.info(t("這一集還沒有講者標籤"));
-    return;
-  }
-  const next = nextSpeakerChange(st.turns, usePlayback.getState().currentMs, dir);
-  if (next == null) {
-    toast.info(dir > 0 ? t("後面沒有換人了") : t("前面沒有換人了"));
-    return;
-  }
-  seekTo(next);
-  const who = st.list.find((x) => x.id === speakerAtMs(st.turns, next))?.label;
-  if (who) toast.info(t("換到 {who}", { who }));
-}
-
-export function bladeToggle(): void {
-  const r = bladeAtPlayhead({ toggle: true });
-  if (r === null) toast.info(t("這裡切不了：太靠近既有的接縫，或落在已剪掉的區段裡"));
-  else toast.info(r ? t("切了一刀") : t("移除切點"));
-}
-
-export function toggleSnapWithToast(): void {
-  useTimeline.getState().toggleSnap();
-  toast.info(useTimeline.getState().snap.enabled ? t("吸附：開") : t("吸附：關"));
-}
-
-export function liftWithToast(): void {
-  if (!liftSelection()) toast.info(t("先選一段再提起"));
-}
-
-export function selectAll(): void {
-  const m = selectActiveMedia(useProject.getState());
-  if (m?.probe) useTimeline.getState().setSelection({ startMs: 0, endMs: m.probe.duration_ms });
-}
-
-export { clearSelection };
-
-// ---- 剪貼簿 ----
-
-export function cutToClipboard(): void {
-  if (!cutSelectionToClipboard()) toast.info(t("先在波形上拖一段"));
-  else toast.success(t("已剪下（Ctrl+V 貼到播放線）"));
-}
-
-export function copyToClipboardAction(): void {
-  if (!copySelection()) toast.info(t("先在波形上拖一段"));
-  else toast.success(t("已複製（Ctrl+V 貼到播放線）"));
-}
-
-export function pasteAtPlayheadAction(): void {
-  if (!clipboard()) return toast.info(t("剪貼簿是空的"));
-  if (!pasteAtPlayhead()) toast.error(t("貼不上去（剪貼簿是別的音檔，或那一段太短）"));
-  else toast.success(t("已貼上"));
-}
-
-export function moveToPlayheadAction(): void {
-  if (!moveSelectionToPlayhead()) toast.info(t("搬不過去（沒有選取，或播放線就在選取範圍裡）"));
-  else toast.success(t("已搬移"));
+export function cutToEditPointWithToast(side: "before" | "after"): void {
+  if (!trimToPlayhead(side)) toast.info(t("這一側沒有東西可以剪"));
 }
 
 export function openPath(path: string): void {

@@ -1,3 +1,6 @@
+// 最後更新：2026-12-26 05:45（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：字幕改看多軌的保留段，拿掉講者
 // 字幕與逐字稿匯出（SRT / WebVTT / Markdown / 純文字）。
 //
 // Podcast 上架 YouTube 要字幕、部落格要逐字稿、無障礙要文字檔 —— 現在這些全都得
@@ -10,10 +13,9 @@
 // 反過來，剪下貼上讓同一段話在成品裡出現兩次時，字幕也要出現兩次。
 //
 // 第二個容易錯的地方是**斷句**。播放器不接受重疊或零長度的字幕；一則太長讀不完、
-// 太短閃一下就消失。所以除了字數與時長上限之外，換講者一定另起一則（同一則字幕
-// 混兩個人的話是不能讀的），大段剪除的兩邊也要斷開。
+// 太短閃一下就消失。所以除了字數與時長上限之外，大段剪除的兩邊也要斷開。
 
-import type { KeepSegment } from "./edl/build";
+import type { Keep } from "../tracks/derive";
 import type { Sentence, Word } from "./types";
 
 export interface Cue {
@@ -23,8 +25,6 @@ export interface Cue {
   startMs: number;
   endMs: number;
   text: string;
-  /** 講者 id（有講者標籤時）。 */
-  speakerId?: string;
 }
 
 export interface CaptionOptions {
@@ -101,7 +101,7 @@ export function joinWords(texts: string[]): string {
  * 用起點的話，剛好落在剪除區邊界上的字會被整個算進來或整個丟掉，取決於邊界是
  * 開區間還是閉區間 —— 中點對「這個字大部分還在嗎」是穩定得多的答案。
  */
-export function wordSurvives(keeps: KeepSegment[], w: Word): boolean {
+export function wordSurvives(keeps: readonly Keep[], w: Word): boolean {
   const mid = (w.startMs + w.endMs) / 2;
   return keeps.some((k) => mid >= k.srcStartMs && mid < k.srcEndMs);
 }
@@ -109,9 +109,7 @@ export function wordSurvives(keeps: KeepSegment[], w: Word): boolean {
 export interface BuildCuesInput {
   words: Word[];
   sentences: Sentence[];
-  keeps: KeepSegment[];
-  /** wordId → 講者 id（沒有講者標籤時不傳）。 */
-  speakerOf?: Map<number, string>;
+  keeps: readonly Keep[];
   opts?: Partial<CaptionOptions>;
 }
 
@@ -136,7 +134,7 @@ interface WordByMid {
  * 二分找起點而不是整份掃：贅字剪多了保留段會有上千個，每一段都掃一次整份逐字稿
  * 就是上千萬次比較。
  */
-function wordsInKeep(byMid: WordByMid[], k: KeepSegment): Word[] {
+function wordsInKeep(byMid: WordByMid[], k: Keep): Word[] {
   let lo = 0;
   let hi = byMid.length;
   while (lo < hi) {
@@ -152,12 +150,12 @@ function wordsInKeep(byMid: WordByMid[], k: KeepSegment): Word[] {
 /**
  * 逐字稿 → 字幕。
  *
- * 順序是：依**成品順序**走保留段、把段內的字放到成品時間上 → 依「換講者 / 大段剪除 /
+ * 順序是：依**成品順序**走保留段、把段內的字放到成品時間上 → 依「大段剪除 /
  * 來源往回跳 / 句號」切成段 → 段內依字數與時長打包成一則一則 → 修掉太短與重疊。
  */
 export function buildCues(input: BuildCuesInput): Cue[] {
   const o = { ...DEFAULT_CAPTIONS, ...input.opts };
-  const { words, sentences, keeps, speakerOf } = input;
+  const { words, sentences, keeps } = input;
   if (!keeps.length) return [];
 
   const sentenceOf = new Map<number, number>();
@@ -192,7 +190,6 @@ export function buildCues(input: BuildCuesInput): Cue[] {
 
   const cues: Cue[] = [];
   let pending: PlacedWord[] = [];
-  let pendingSpeaker: string | undefined;
 
   const flush = () => {
     if (!pending.length) return;
@@ -203,7 +200,6 @@ export function buildCues(input: BuildCuesInput): Cue[] {
         startMs: pending[0].outStartMs,
         endMs: pending[pending.length - 1].outEndMs,
         text,
-        speakerId: pendingSpeaker,
       });
     }
     pending = [];
@@ -211,9 +207,6 @@ export function buildCues(input: BuildCuesInput): Cue[] {
 
   let prev: PlacedWord | null = null;
   for (const p of placed) {
-    const sp = speakerOf?.get(p.w.id);
-    // 換講者一定另起一則：一則字幕混兩個人的話是不能讀的
-    if (pending.length && sp !== pendingSpeaker) flush();
     if (pending.length && prev) {
       const srcGap = p.w.startMs - prev.w.endMs;
       // 中間被剪掉一大段 → 斷開（剪一個贅字不算）。
@@ -228,7 +221,6 @@ export function buildCues(input: BuildCuesInput): Cue[] {
       const spanMs = p.outEndMs - pending[0].outStartMs;
       if (displayWidth(wouldBe) > o.maxWidth || spanMs > o.maxMs) flush();
     }
-    if (!pending.length) pendingSpeaker = sp;
     pending.push(p);
     prev = p;
   }
@@ -287,48 +279,25 @@ function pad(n: number, w: number): string {
   return String(n).padStart(w, "0");
 }
 
-export interface RenderOptions {
-  /** 把講者名字寫進字幕文字（`Mark：…`）。 */
-  speakerPrefix?: boolean;
-  labelOf?: (speakerId: string) => string;
-}
-
-function withSpeaker(c: Cue, o: RenderOptions): string {
-  if (!o.speakerPrefix || !c.speakerId) return c.text;
-  const label = o.labelOf?.(c.speakerId) ?? c.speakerId;
-  return `${label}：${c.text}`;
-}
-
 /** SRT。行尾用 \n（多數播放器兩種都吃，\n 比較不會被編輯器改壞）。 */
-export function toSrt(cues: Cue[], o: RenderOptions = {}): string {
-  return cues.map((c) => `${c.index}\n${srtTime(c.startMs)} --> ${srtTime(c.endMs)}\n${withSpeaker(c, o)}\n`).join("\n");
+export function toSrt(cues: Cue[]): string {
+  return cues.map((c) => `${c.index}\n${srtTime(c.startMs)} --> ${srtTime(c.endMs)}\n${c.text}\n`).join("\n");
 }
 
 /** WebVTT。第一行的 `WEBVTT` 是規格要求，少了整份檔案會被當成不合法。 */
-export function toVtt(cues: Cue[], o: RenderOptions = {}): string {
-  const body = cues.map((c) => `${vttTime(c.startMs)} --> ${vttTime(c.endMs)}\n${withSpeaker(c, o)}\n`).join("\n");
+export function toVtt(cues: Cue[]): string {
+  const body = cues.map((c) => `${vttTime(c.startMs)} --> ${vttTime(c.endMs)}\n${c.text}\n`).join("\n");
   return `WEBVTT\n\n${body}`;
 }
 
-/** 給部落格 / 節目筆記用的 Markdown 逐字稿：換人時另起一段並加粗名字。 */
-export function toMarkdown(cues: Cue[], o: RenderOptions & { timestamps?: boolean } = {}): string {
-  const lines: string[] = [];
-  let lastSpeaker: string | undefined;
-  for (const c of cues) {
-    const ts = o.timestamps === false ? "" : `\`${stampOf(c.startMs)}\` `;
-    if (c.speakerId && c.speakerId !== lastSpeaker) {
-      const label = o.labelOf?.(c.speakerId) ?? c.speakerId;
-      lines.push("", `**${label}**`, "");
-      lastSpeaker = c.speakerId;
-    }
-    lines.push(`${ts}${c.text}`);
-  }
-  return lines.join("\n").replace(/^\n+/, "").trimEnd() + "\n";
+/** 給部落格 / 節目筆記用的 Markdown 逐字稿。 */
+export function toMarkdown(cues: Cue[]): string {
+  return cues.map((c) => `\`${stampOf(c.startMs)}\` ${c.text}`).join("\n") + "\n";
 }
 
 /** 純文字：只有內容，沒有時間也沒有標記。 */
-export function toPlainText(cues: Cue[], o: RenderOptions = {}): string {
-  return cues.map((c) => withSpeaker(c, o)).join("\n") + "\n";
+export function toPlainText(cues: Cue[]): string {
+  return cues.map((c) => c.text).join("\n") + "\n";
 }
 
 /** `12:34` / `1:02:03`（Markdown 的可讀時間戳）。 */
@@ -344,15 +313,15 @@ export type CaptionFormat = "srt" | "vtt" | "md" | "txt";
 
 export const CAPTION_EXT: Record<CaptionFormat, string> = { srt: "srt", vtt: "vtt", md: "md", txt: "txt" };
 
-export function renderCaptions(cues: Cue[], format: CaptionFormat, o: RenderOptions & { timestamps?: boolean } = {}): string {
+export function renderCaptions(cues: Cue[], format: CaptionFormat): string {
   switch (format) {
     case "srt":
-      return toSrt(cues, o);
+      return toSrt(cues);
     case "vtt":
-      return toVtt(cues, o);
+      return toVtt(cues);
     case "md":
-      return toMarkdown(cues, o);
+      return toMarkdown(cues);
     case "txt":
-      return toPlainText(cues, o);
+      return toPlainText(cues);
   }
 }

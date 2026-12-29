@@ -1,20 +1,24 @@
+// 最後更新：2026-12-29 18:17（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：剪輯經驗傳送不用金鑰
 import { useEffect, useMemo, useState } from "react";
-import { BadgeCheck, ClipboardCheck, FileMusic, FolderOpen } from "lucide-react";
+import { useTranscript } from "../store/transcript";
+import { ArrowDownToLine, ArrowRight, FolderOpen, Play, Scissors, Send } from "lucide-react";
 import { api, errMessage, type RenderDone, type RenderProgress } from "../api";
-import { KIND_LABEL, type CandidateKind } from "../analysis/types";
-import { Button, Field, FormGrid, Input, Modal, Select } from "../ui/index";
+import type { CutRange } from "../analysis/cuts";
+import { Button, Field, FormGrid, Input, Modal, Segmented, Select } from "../ui/index";
 import { pickSaveFile, toast, uiPrompt } from "../ui";
-import { useUi } from "../store/ui";
 import { useT } from "../i18n";
-import { clipPath } from "../analysis/clip";
-import { normalizeRanges, reelSourceMs, type ReelRange } from "../analysis/reel";
-import { startVerify } from "../commands/appActions";
-import { buildRenderPlan, defaultOutPath, runRender, type RenderFormat } from "../pipeline/render";
+import { openPublish } from "../commands/appActions";
+import { isWeb } from "../web/env";
+import { withUndoToast } from "../commands/undoToast";
+import { pause, seekSrc, togglePlayback } from "../engine/player";
+import { buildRenderPlan, defaultOutPath, runRender, withSuffix, type RenderFormat } from "../pipeline/render";
 import { FORMATS, RENDER_FORMATS } from "../analysis/formats";
-import { renderStems, type StemProgress } from "../pipeline/stems";
-import { useDecisions } from "../store/decisions";
-import { roleLabel, rolesInUse } from "../analysis/roles";
+import { renderStems, stemsOf, type StemProgress } from "../pipeline/stems";
+import { useEdits } from "../store/edits";
 import {
+  LOUDNESS_TARGETS,
   allPresets,
   matchPreset,
   parseUserPresets,
@@ -22,24 +26,34 @@ import {
   saveUserPreset,
   type ExportPreset,
 } from "../analysis/exportPresets";
-import { hasBlocker, preflight, summarize } from "../analysis/preflight";
+import { hasBlocker, preflight } from "../analysis/preflight";
 import { qcFor } from "../pipeline/audioQc";
 import { alreadyRepaired, repairsForQc, type RepairPlan } from "../analysis/fx/repairs";
-import type { Overlay } from "../analysis/overlays";
-import type { Candidate, DecisionMap, Marker } from "../analysis/types";
-import { useTranscript } from "../store/transcript";
-import { useProject } from "../store/project";
-import { useVerify } from "../store/verify";
-import { useSettings } from "../store/settings";
-import { checkCompliance, explainMiss } from "../analysis/loudness/compliance";
+import type { AudioEffect } from "../analysis/effects";
 import { usePlayback } from "../store/playback";
+import { useProject } from "../store/project";
+import { NotesOption, NotesResult } from "../journal/NotesShare";
+import { readKeep, rememberKeep, saveNotes, type SavedNotes } from "../journal/save";
+import { useShare } from "../journal/share";
+import { usePublish } from "../store/shownotes";
+import { useSettings } from "../store/settings";
+import { useSound } from "../store/sound";
+import { outlook } from "../sound/spec";
+import { checkCompliance, explainMiss, TRUE_PEAK_DBTP } from "../analysis/loudness/compliance";
 import { formatMs } from "../time";
+import { useDerived } from "../tracks/current";
+import { toOut } from "../tracks/derive";
+import { endOf, type Timeline } from "../tracks/model";
 
-// 空陣列常數：selector 每次回傳新的 [] 會讓 zustand 每次都判定變了
-const EMPTY_OVERLAYS: Overlay[] = [];
-const EMPTY_DECISIONS: DecisionMap = {};
-const EMPTY_CANDIDATES: Candidate[] = [];
-const EMPTY_MARKERS: Marker[] = [];
+const NO_EFFECTS: AudioEffect[] = [];
+/** 比這短的是音效，不用變小聲。 */
+const MUSIC_MS = 10_000;
+
+/** 有幾條配樂軌跟人聲疊在一起、又沒開「說話時變小聲」。 */
+function loudMusic(tl: Timeline, mediaId: string): number {
+  const main = tl.tracks[0].clips;
+  return tl.tracks.slice(1).filter((x) => !x.muted && !x.duck && x.clips.some((c) => c.mediaId !== mediaId && !c.muted && c.outMs - c.inMs >= MUSIC_MS && main.some((m) => m.startMs < endOf(c) && endOf(m) > c.startMs))).length;
+}
 
 /** 前端的形狀 → 設定檔的形狀（Rust 端是 snake_case）。 */
 function toStored(p: ExportPreset) {
@@ -49,24 +63,21 @@ function toStored(p: ExportPreset) {
 export default function RenderDialog({
   mediaId,
   onClose,
-  range,
-  reel,
-  reelBed,
+  range: marked = null,
 }: {
   mediaId: string;
   onClose: () => void;
-  /** 只輸出這一段（來源時間）。有值時預設檔名帶 _clip，而且不寫章節、不做分軌。 */
-  range?: { startMs: number; endMs: number } | null;
-  /** 精華合輯：把好幾段不相鄰的範圍串成一支預告（與 range 互斥）。 */
-  reel?: ReelRange[] | null;
-  /** 合輯的墊樂（媒體 id）。 */
-  reelBed?: string | null;
+  /** 入點、出點標出來的那一段（剪完之後的時間）。預設就輸出它，可以改回整集；檔名多加 _clip。 */
+  range?: CutRange | null;
 }) {
   const t = useT();
-  // 簡易模式：只剩路徑與一顆「輸出」；預設集 / 格式 / 響度 / 三個勾選都藏起來（用專案裡的值）
-  const simple = useUi((s) => s.mode === "simple");
+  const [part, setPart] = useState(!!marked);
+  const range = part ? marked : null;
+  const d = useDerived(mediaId);
   const media = useProject((s) => s.media.find((m) => m.id === mediaId) ?? null);
+  const ceiling = useEdits((s) => s.sounds[mediaId]?.ceilingDb) ?? TRUE_PEAK_DBTP;
   const projTarget = useProject((s) => s.targetLufs);
+  const projectName = useProject((s) => s.name);
   const settings = useSettings((s) => s.s);
   const [format, setFormat] = useState<RenderFormat>("mp3");
   const [outPath, setOutPath] = useState("");
@@ -76,11 +87,9 @@ export default function RenderDialog({
   const [leveling, setLeveling] = useState(useProject.getState().leveling);
   const [stems, setStems] = useState(false);
   const [stemStep, setStemStep] = useState<StemProgress | null>(null);
-  const overlays = useDecisions((s2) => s2.overlays[mediaId] ?? EMPTY_OVERLAYS);
-  const hasOverlays = overlays.length > 0;
-  // 分軌是依角色分的（Final Cut 的 Audio Roles）：用到哪些角色是從 overlays 推導的，
-  // 沒有另一份清單要同步
-  const roles = useMemo(() => rolesInUse(overlays), [overlays]);
+  // 只有一條軌有聲音的話沒有東西可以分
+  const stemNames = useMemo(() => stemsOf(d.tl).slice(1).map((x) => x.label), [d.tl]);
+  const canSplit = stemNames.length > 0 && !range;
   const [target, setTarget] = useState<number>(projTarget || settings.target_lufs || -16);
 
   // 輸出預設集（Premiere / Audition 的 Export Presets）：每一集都要重複做的
@@ -89,6 +98,7 @@ export default function RenderDialog({
   const presets = useMemo(() => allPresets(userPresets), [userPresets]);
   const shape = { format, targetLufs: target, leveling, stems };
   const active = matchPreset(shape, userPresets);
+  const suffix = active?.suffix ?? "";
 
   const applyPreset = (id: string) => {
     const p = presets.find((x) => x.id === id);
@@ -96,72 +106,47 @@ export default function RenderDialog({
     setFormat(p.format);
     setTarget(p.targetLufs);
     setLeveling(p.leveling);
-    // 沒有 overlay 時分軌本來就不生效，勾了只會讓人以為壞了
-    setStems(p.stems && hasOverlays);
+    setStems(p.stems && canSplit);
   };
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<RenderProgress | null>(null);
   const [done, setDone] = useState<RenderDone | null>(null);
+  // 剪輯經驗：要不要存（每台電腦記得上次的選擇）、這次存出來的那一份
+  const [keepNotes, setKeepNotes] = useState(readKeep);
+  const [notes, setNotes] = useState<SavedNotes | null>(null);
+  // 整集輸出好了、也有逐字稿：下一步就是上架（只輸出一段的不算）
+  const hasWords = useTranscript((s) => (s.byMedia[mediaId]?.sentences.length ?? 0) > 0);
+  const next = isWeb() && !!done?.ok && !range && hasWords;
 
   useEffect(() => {
     if (!media) return;
-    const base = defaultOutPath(media, format, settings.output_dir);
-    setOutPath(reel?.length ? clipPath(base, "_reel") : range ? clipPath(base) : base);
-  }, [media, format, settings.output_dir, range, reel]);
+    const base = defaultOutPath(media, format, settings.output_dir, projectName);
+    setOutPath(withSuffix(base, `${suffix}${range ? "_clip" : ""}`));
+  }, [media, format, settings.output_dir, range, suffix, projectName]);
 
   const built = useMemo(
-    () => (media ? buildRenderPlan(mediaId, { format, outPath, leveling, targetLufs: target, rangeMs: reel?.length ? null : (range ?? null), reelRanges: reel ?? null, reelBedMediaId: reelBed ?? null }) : null),
-    [media, mediaId, format, outPath, leveling, target, range, reel, reelBed],
+    () => (media ? buildRenderPlan(mediaId, { format, outPath, leveling, targetLufs: target, rangeMs: range }) : null),
+    [media, mediaId, format, outPath, leveling, target, range, d], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
-  const seek = usePlayback((st) => st.seek);
   // 輸出前檢查：驗收都在輸出之後，但有些問題按下輸出前就看得出來
   // 聲音體檢（削波 / 音量突變 / 直流偏移 / 長空白）也在這裡一起報 —— 那些逐字稿看不出來
-  const qc = useMemo(() => qcFor(mediaId), [mediaId, built]); // eslint-disable-line react-hooks/exhaustive-deps
-  const decisions = useDecisions((s2) => s2.decisions[mediaId] ?? EMPTY_DECISIONS);
-  const candidates = useDecisions((s2) => s2.candidates[mediaId] ?? EMPTY_CANDIDATES);
-  const markers = useDecisions((s2) => s2.markers[mediaId] ?? EMPTY_MARKERS);
-  const hasTranscript = useTranscript((s2) => !!s2.byMedia[mediaId]);
-  const findings = useMemo(
-    () =>
-      preflight({
-        pending: candidates.reduce((n, c) => n + ((decisions[c.id]?.state ?? "pending") === "pending" ? 1 : 0), 0),
-        conflicts: candidates.reduce((n, c) => n + (decisions[c.id]?.conflict ? 1 : 0), 0),
-        openTodos: markers.reduce((n, mk) => n + (mk.kind === "todo" && !mk.done ? 1 : 0), 0),
-        chapters: markers.reduce((n, mk) => n + (mk.kind === "chapter" ? 1 : 0), 0),
-        srcMs: built?.edl.stats.srcMs ?? 0,
-        outMs: built?.expectedOutMs ?? 0,
-        overlays: overlays.length,
-        musicWithoutDuck: overlays.filter((o) => o.lane === "music" && !(o.points?.length ?? 0)).length,
-        stems: stems && hasOverlays,
-        hasTranscript,
-        qc: qc?.summary,
-        qcAt: qc?.at,
-      }),
-    [candidates, decisions, markers, built, overlays, stems, hasOverlays, hasTranscript, qc],
-  );
+  const qc = useMemo(() => qcFor(mediaId), [mediaId, d]); // eslint-disable-line react-hooks/exhaustive-deps
+  const findings = useMemo(() => preflight({ srcMs: d.srcMs, outMs: d.outMs, loudMusic: loudMusic(d.tl, mediaId), qc: qc?.summary, qcAt: qc?.at }), [d, mediaId, qc]);
   const blocked = hasBlocker(findings);
-  const counts = summarize(findings);
   // 聲音體檢的一鍵修：削波 → 去削波效果、DC → 整檔 DC 修正（輸出時才套，可 undo）
-  const storedEffects = useDecisions((st) => st.effects[mediaId] ?? []);
+  const gainDb = useEdits((s) => s.sounds[mediaId]?.gainDb ?? null);
+  const manual = gainDb !== null;
+  const { lufs } = outlook(gainDb, useSound((s) => s.fits[mediaId]), target);
+  const storedEffects = useEdits((s) => s.effects[mediaId] ?? NO_EFFECTS);
   const repairPlans = useMemo(() => (qc ? repairsForQc(qc.findings, media?.probe?.duration_ms ?? 0) : []), [qc, media]);
   const repairFor = (id: string): RepairPlan | undefined => repairPlans.find((p) => (id === "qc-clipping" ? p.kind === "clipping" : id === "qc-dc" ? p.kind === "dc_offset" : false));
-  const applyRepair = (plan: RepairPlan) => {
-    const d = useDecisions.getState();
-    const before = d.past.length;
-    d.addEffects(mediaId, plan.effects, plan.label);
-    const after = useDecisions.getState().past.length;
-    toast.undo(t("已加修復：{label}（輸出時套用）", { label: plan.label }), () => {
-      const cur = useDecisions.getState();
-      if (cur.past.length === after && after > before) cur.undo();
-      else toast.info(t("後面還有別的修改，請用「復原」一步一步退回"));
-    });
-  };
+  const applyRepair = (plan: RepairPlan) =>
+    void withUndoToast(t("已加修復：{label}（輸出時套用）", { label: plan.label }), () => useEdits.getState().addEffects(mediaId, plan.effects, plan.label));
 
-  const stats = built?.edl.stats;
   const gainRange = useMemo(() => {
-    if (!built?.gains.length) return null;
-    const gs = built.gains.map((g) => g.gainDb);
+    if (!built?.levels.length) return null;
+    const gs = built.levels.map((g) => g.gainDb);
     return [Math.min(...gs), Math.max(...gs)] as const;
   }, [built]);
 
@@ -169,21 +154,32 @@ export default function RenderDialog({
     if (!media || !outPath.trim()) return;
     setBusy(true);
     setDone(null);
+    setNotes(null);
+    useShare.getState().reset();
+    pause();
     try {
-      const base = { format, outPath: outPath.trim(), leveling, targetLufs: target, rangeMs: reel?.length ? null : (range ?? null), reelRanges: reel ?? null, reelBedMediaId: reelBed ?? null, preserveDynamics };
-      if (stems && hasOverlays && !range && !reel?.length) {
-        const files = await renderStems(mediaId, base, roles, (p) => setStemStep(p));
-        setStemStep(null);
-        useVerify.getState().clear(mediaId);
-        toast.success(t("分軌輸出完成：{files}", { files: files.map((f) => t(f.label)).join("、") }));
-        setDone({ job_id: "", ok: true, out_path: files[0].path, error: null, input_lufs: null, output_lufs: null, output_tp: null, elapsed_ms: 0 });
-      } else {
-        const r = await runRender(mediaId, base, setProgress);
-        setDone(r);
-        useVerify.getState().clear(mediaId); // 換了成品，舊的驗收報告就不算數
-        if (r.ok) toast.success(t("輸出完成：{lufs} LUFS", { lufs: r.output_lufs?.toFixed(1) ?? "?" }));
-        else if (r.error !== "已取消") toast.error(r.error ?? t("輸出失敗"));
+      const base = { format, outPath: outPath.trim(), leveling, targetLufs: target, rangeMs: range, preserveDynamics };
+      const split = stems && canSplit ? await renderStems(mediaId, d.tl, base, setStemStep) : null;
+      const r = split?.done ?? (await runRender(mediaId, base, setProgress));
+      setDone(r);
+      // 整集的成品（不是只輸出一段、也不是分軌）：記下在哪裡，上架台可以直接帶人去找
+      if (r.ok && r.out_path && !range && !split) usePublish.getState().setOutput(mediaId, { path: r.out_path, at: new Date().toISOString(), outMs: d.outMs });
+      // 整集輸出好了才存剪輯經驗；存不成功不算輸出失敗
+      if (r.ok && r.out_path && !range && keepNotes) {
+        try {
+          const saved = await saveNotes(mediaId, r.out_path);
+          setNotes(saved);
+          // 不等它傳完：成品已經好了，傳得怎麼樣在下面自己顯示
+          const share = useShare.getState();
+          if (share.on) void share.send(saved.text);
+        } catch (e) {
+          toast.error(t("剪輯經驗沒有存成功：{why}", { why: errMessage(e) }));
+        }
       }
+      if (!r.ok) {
+        if (r.error !== "已取消") toast.error(r.error ?? t("輸出失敗"));
+      } else if (split) toast.success(t("分軌輸出完成：{files}", { files: split.labels.join("、") }));
+      else toast.success(t("輸出完成：{lufs} LUFS", { lufs: r.output_lufs?.toFixed(1) ?? "?" }));
     } catch (e) {
       toast.error(errMessage(e));
     } finally {
@@ -200,26 +196,27 @@ export default function RenderDialog({
             outputLufs: done.output_lufs,
             outputTp: done.output_tp,
             targetLufs: target,
-            // 我們送的是 linear=true，但那只是請求 —— ffmpeg 拉不動時會自己退回 dynamic
-            // （動態壓縮）。它只在 JSON 裡講一次，不帶進來就永遠不知道成品被壓過。
-            normalizationType: done.measured?.normalization_type ?? null,
+            truePeakDbtp: ceiling,
           })
         : null,
-    [done, target],
+    [done, target, ceiling],
   );
   const miss = useMemo(
-    () => (done?.ok ? explainMiss({ outputLufs: done.output_lufs, outputTp: done.output_tp, targetLufs: target }) : null),
-    [done, target],
+    () => (done?.ok ? explainMiss({ outputLufs: done.output_lufs, outputTp: done.output_tp, targetLufs: target, manual, truePeakDbtp: ceiling }) : null),
+    [done, target, manual, ceiling],
   );
 
-  const STAGE: Record<RenderProgress["stage"], string> = { cut: t("剪接"), fx: t("範圍濾波"), measure: t("量測響度"), encode: t("響度正規化 + 編碼") };
+  const STAGE: Record<RenderProgress["stage"], string> = { cut: t("混音"), fx: t("範圍濾波"), measure: t("量測響度"), encode: t("編碼") };
+
+  // 量測響度要把整集聽一遍，ffmpeg 不回報進度：畫成跑動的條，不要停在 0% 像當掉
+  const waiting = busy && (!progress || (progress.stage === "measure" && progress.pct <= 0));
 
   return (
     <Modal
       open
       onClose={busy ? () => {} : onClose}
-      title={simple ? t("輸出 mp3") : t("輸出")}
-      icon={FileMusic}
+      title={t("輸出")}
+      icon={ArrowDownToLine}
       size="md"
       footer={
         <>
@@ -231,73 +228,71 @@ export default function RenderDialog({
               <Button icon={FolderOpen} onClick={() => void api.openPath(done.out_path!)}>
                 {t("開啟資料夾")}
               </Button>
-              <Button
-                icon={BadgeCheck}
-                onClick={() => {
-                  startVerify(done.out_path!, built?.edl.stats.keptMs ?? null);
-                  onClose();
-                }}
-                title={t("把成品用本機辨識重新轉寫一次，檢查有沒有剪掉不該剪的字")}
-              >
-                {t("用 ASR 驗收")}
-              </Button>
             </>
           )}
-          <Button variant="primary" onClick={() => void start()} loading={busy} disabled={!built || !outPath.trim()} data-testid="render-go">
-            {simple ? t("輸出") : t("開始輸出")}
+          <Button variant={next ? "secondary" : "primary"} onClick={() => void start()} loading={busy} disabled={!built || blocked || !outPath.trim()} data-testid="render-go">
+            {t("輸出")}
           </Button>
+          {next && (
+            <Button
+              variant="primary"
+              icon={Send}
+              title={t("成品存好了。下一步：寫標題、簡介、章節和貼文")}
+              onClick={() => {
+                onClose();
+                void openPublish();
+              }}
+              data-testid="render-publish"
+            >
+              {t("去上架")}
+            </Button>
+          )}
         </>
       }
     >
       <div className="space-y-4 text-sm">
-        {stats && media && (
-          <div className="rounded-md border border-fg/10 p-3 text-xs text-fg/70 space-y-1">
-            <div>
-              {/*
-                成品長度用 `built.expectedOutMs` —— 那是**輸出真的會產出**的長度
-                （`outputDurationWithOverlays`：接點扣重疊、gap 加 room tone、
-                片尾音樂拉長的部分也算進去）。這裡本來是手算的 `keptMs + gap`，
-                那是第二份公式：漏掉 crossfade 的重疊、漏掉配樂、而且貼上時
-                `keptMs` 會把同一段來源算兩次。畫面上先講的必須跟拿到的一樣。
-              */}
-              {t("來源")} {formatMs(media.probe?.duration_ms ?? 0, { millis: false })} → {t("剪後")} <b className="text-fg/90">{formatMs(built!.expectedOutMs, { millis: false })}</b>
-              {" · "}
-              {t("剪掉 {s} 秒、{n} 刀", { s: (stats.removedMs / 1000).toFixed(1), n: stats.cutCount })}
-            </div>
-            <div className="flex flex-wrap gap-x-3">
-              {Object.entries(stats.byKind).map(([k, v]) => (
-                <span key={k}>
-                  {t(KIND_LABEL[k as CandidateKind] ?? k)} {v.count}（{(v.ms / 1000).toFixed(1)}s）
-                </span>
-              ))}
-            </div>
-            {built!.edl.downgrades.length > 0 && <div className="text-warning/90">{t("{n} 個候選因單句剪除比例過高被降為建議", { n: built!.edl.downgrades.length })}</div>}
-            {leveling && gainRange && (
-              <div>
-                {t("響度平衡：{n} 段，增益 {a} ~ {b} dB", { n: built!.units, a: gainRange[0].toFixed(1), b: gainRange[1].toFixed(1) })}
-              </div>
-            )}
+        {marked && (
+          <Segmented
+            full
+            ariaLabel={t("輸出範圍")}
+            value={part ? "marks" : "all"}
+            onChange={(v) => !busy && setPart(v === "marks")}
+            options={[
+              { value: "marks", label: `${t("入點到出點")}　${formatMs(marked.startMs, { millis: false })}–${formatMs(marked.endMs, { millis: false })}` },
+              { value: "all", label: t("整集") },
+            ]}
+          />
+        )}
+        {media && built && (
+          <div
+            className="flex items-center gap-2"
+            data-testid="render-summary"
+            title={[
+              t("剪掉 {s} 秒、{n} 刀", { s: (d.cuts.reduce((s, c) => s + c.endMs - c.startMs, 0) / 1000).toFixed(1), n: d.cuts.length }),
+              ...(gainRange ? [t("響度平衡：{n} 段，增益 {a} ~ {b} dB", { n: built.levels.length, a: gainRange[0].toFixed(1), b: gainRange[1].toFixed(1) })] : []),
+            ].join("\n")}
+          >
+            <span className="mono tabular-nums text-fg/50">{formatMs(media.probe?.duration_ms ?? 0, { millis: false })}</span>
+            <ArrowRight size={14} className="text-fg/40" aria-label={t("剪後")} />
+            <span className="mono text-base font-medium tabular-nums text-fg">{formatMs(built.outMs, { millis: false })}</span>
+            <span className="mono ml-auto flex items-center gap-1.5 text-xs tabular-nums text-fg/55">
+              <Scissors size={14} aria-hidden />
+              {d.cuts.length}
+            </span>
           </div>
         )}
-        {findings.length > 0 && (!simple || blocked || counts.warnings > 0) && (
-          <div className="rounded-md border border-fg/10 px-3 py-2 space-y-1.5">
-            <div className="flex items-center gap-1.5 text-[11px]">
-              <ClipboardCheck size={12} className={blocked ? "text-danger" : counts.warnings ? "text-warning" : "text-fg/45"} />
-              <span className="text-fg/70">{t("輸出前檢查")}</span>
-              <span className="text-fg/40">
-                {t("{w} 個警告 · {n} 個提醒", { w: counts.blockers + counts.warnings, n: counts.notes })}
-              </span>
-            </div>
-            {findings.filter((f) => !simple || f.severity !== "note").map((f) => (
-              <div key={f.id} className="flex items-start gap-1.5 text-[11px] leading-snug">
+        {findings.length > 0 && (
+          <div className="space-y-1.5" aria-label={t("輸出前檢查")}>
+            {findings.map((f) => (
+              <div key={f.id} className="flex items-start gap-2 text-xs leading-5">
                 <span
                   aria-hidden
-                  className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-full ${
+                  className={`mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full ${
                     f.severity === "blocker" ? "bg-danger" : f.severity === "warning" ? "bg-warning" : "bg-fg/25"
                   }`}
                 />
                 <span className="min-w-0">
-                  <span className={f.severity === "note" ? "text-fg/60" : "text-fg/85"}>{t(f.title)}</span>
+                  <span title={f.detail ? `${t(f.title)}\n${t(f.detail)}` : undefined} className={f.severity === "note" ? "text-fg/60" : "text-fg/85"}>{t(f.title)}</span>
                   {/*
                     聲音的問題光看文字沒有用 —— 「3 處波形打到滿刻度」要能直接跳過去聽，
                     不然使用者只能關掉對話框、自己在波形上找。
@@ -305,35 +300,37 @@ export default function RenderDialog({
                   {f.action === "listen" && f.atMs != null && (
                     <button
                       type="button"
-                      className="ml-1.5 mono text-[10px] text-accent hover:underline tabular-nums"
+                      title={t("去聽")}
+                      className="mono ml-2 inline-flex items-center gap-1 text-[11px] tabular-nums text-fg/60 hover:text-fg"
                       onClick={() => {
-                        seek(Math.max(0, f.atMs! - 500));
+                        seekSrc(Math.max(0, f.atMs! - 1500));
                         onClose();
+                        // 本來就在播的話，跳過去會自己接著播
+                        if (!usePlayback.getState().playing) togglePlayback();
                       }}
                     >
-                      {t("去聽 {at}", { at: formatMs(f.atMs, { millis: false }) })}
+                      <Play size={12} aria-hidden />
+                      {formatMs(toOut(d, f.atMs), { millis: false })}
                     </button>
                   )}
                   {(f.id === "qc-clipping" || f.id === "qc-dc") && repairFor(f.id) && (
                     alreadyRepaired(f.id === "qc-clipping" ? "clipping" : "dc_offset", repairFor(f.id), storedEffects) ? (
-                      <span className="ml-1.5 text-[10px] text-emerald-400">{t("已加修復")}</span>
+                      <span className="ml-1.5 text-[11px] text-success">{t("已加修復")}</span>
                     ) : (
-                      <button type="button" className="ml-1.5 text-[10px] text-accent hover:underline" onClick={() => applyRepair(repairFor(f.id)!)} data-testid={`repair-${f.id}`}>
+                      <button type="button" className="ml-1.5 text-[11px] text-accent hover:underline" onClick={() => applyRepair(repairFor(f.id)!)} data-testid={`repair-${f.id}`}>
                         {t("一鍵修")}
                       </button>
                     )
                   )}
-                  {f.detail && <span className="block text-fg/40">{t(f.detail)}</span>}
                 </span>
               </div>
             ))}
           </div>
         )}
-        {!simple && (
         <>
         <Field
           label={t("輸出預設")}
-          hint={active?.note ? t(active.note) : t("平台規範是別人訂的，不是每一集要重新想的東西。")}
+          hint={active?.note ? t(active.note) : undefined}
         >
           <div className="flex gap-2">
             <Select
@@ -392,16 +389,21 @@ export default function RenderDialog({
             </Select>
           </Field>
           <Field label={t("目標響度")}>
-            <Select value={String(target)} onChange={(e) => setTarget(Number(e.target.value))} disabled={busy}>
-              <option value="-14">-14 LUFS（Spotify / YouTube）</option>
-              <option value="-16">-16 LUFS（Podcast 立體聲）</option>
-              <option value="-19">-19 LUFS（Podcast 單聲道）</option>
-              <option value="-23">-23 LUFS（EBU R128）</option>
+            {/* 增益是手動的就照它輸出，選目標沒有用 */}
+            <Select value={manual ? "" : String(target)} onChange={(e) => setTarget(Number(e.target.value))} disabled={busy || manual}>
+              {manual ? (
+                <option value="">{Number.isFinite(lufs) ? `${t("手動增益")}　${lufs.toFixed(1).replace("-", "−")}` : t("手動增益")}</option>
+              ) : (
+                LOUDNESS_TARGETS.map((x) => (
+                  <option key={x.value} value={x.value}>
+                    {t(x.label)}
+                  </option>
+                ))
+              )}
             </Select>
           </Field>
         </FormGrid>
         </>
-        )}
         <Field label={t("輸出檔案")}>
           <div className="flex gap-2">
             <Input value={outPath} onChange={(e) => setOutPath(e.target.value)} className="flex-1" spellCheck={false} disabled={busy} />
@@ -417,68 +419,54 @@ export default function RenderDialog({
             </Button>
           </div>
         </Field>
-        {!!reel?.length && (
-          <div className="rounded-md border border-fg/10 px-3 py-2 text-xs text-fg/70">
-            {t("精華合輯：{n} 段、素材共 {len} 秒，段落之間自動交越，頭尾自動淡進淡出。不寫章節。")
-              .replace("{n}", String(normalizeRanges(reel).length))
-              .replace("{len}", (reelSourceMs(reel) / 1000).toFixed(1))}
-          </div>
-        )}
-        {range && !reel?.length && (
-          <div className="rounded border border-accent/30 bg-accent/5 px-2 py-1.5 text-[11px] leading-relaxed text-fg/70">
-            {t("只輸出 {a}–{b}（{len} 秒）。剪輯、配樂與閃避都照舊，專案不會被改到；章節與分軌只寫進完整成品。", {
-              a: formatMs(range.startMs, { millis: false }),
-              b: formatMs(range.endMs, { millis: false }),
-              len: ((range.endMs - range.startMs) / 1000).toFixed(1),
-            })}
-          </div>
-        )}
-        {!simple && (
         <>
-        <label className="flex items-center gap-2">
+        <label className="flex items-center gap-2" title={t("把忽大忽小的段落拉齊，再整體調到目標響度")}>
           <input type="checkbox" checked={leveling} onChange={(e) => setLeveling(e.target.checked)} disabled={busy} />
-          {t("逐段音量平衡（把忽大忽小的段落拉齊，再整體正規化到目標響度）")}
+          {t("逐段音量平衡")}
         </label>
-        <label className="flex items-center gap-2" title={t("目標拉不到時，ffmpeg 預設會改用動態壓縮把音量起伏壓平。勾這個就改成寧可小聲一點，但完全不壓。")}>
+        <label className="flex items-center gap-2" title={t("到不了目標時寧可小聲一點，也不把尖峰壓下來")}>
           <input type="checkbox" checked={preserveDynamics} onChange={(e) => setPreserveDynamics(e.target.checked)} disabled={busy} />
-          {t("保留動態（寧可小聲也不壓）")}
+          {t("不壓縮")}
         </label>
-        <label className={`flex items-center gap-2 ${hasOverlays && !range && !reel?.length ? "" : "opacity-45"}`} title={hasOverlays ? undefined : t("這一集沒有配樂 / 音效，沒有東西可以分軌")}>
-          <input type="checkbox" checked={stems && hasOverlays} onChange={(e) => setStems(e.target.checked)} disabled={busy || !hasOverlays || !!range || !!reel?.length} />
-          {roles.length > 1
-            ? t("同時輸出分軌（人聲一個檔，每個角色各一個檔：{list}）", { list: roles.map((r) => t(roleLabel(r))).join("、") })
-            : t("同時輸出分軌（人聲一個檔、配樂與音效一個檔）")}
+        <label className={`flex items-center gap-2 ${canSplit ? "" : "opacity-45"}`} title={stemNames.length ? stemNames.join("、") : t("只有一條軌有聲音，沒有東西可以分軌")}>
+          <input type="checkbox" checked={stems && canSplit} onChange={(e) => setStems(e.target.checked)} disabled={busy || !canSplit} />
+          {t("另存分軌")}
         </label>
+        {!range && (
+          <NotesOption
+            on={keepNotes}
+            setOn={(v) => {
+              setKeepNotes(v);
+              rememberKeep(v);
+            }}
+            disabled={busy}
+          />
+        )}
         </>
-        )}
-        {stems && hasOverlays && !range && !reel?.length && (
-          <p className="text-[11px] text-fg/40 leading-relaxed -mt-1">
-            {t("所有檔共用同一組響度量測，所以各軌之間的相對音量跟完整混音一致（每一軌各自正規化的話，配樂會被拉到跟人聲一樣大聲）。真實峰值限制器仍然是逐檔套用，所以把各軌相加不會逐樣本等於完整混音 —— 影片剪接端本來也會重新做一次混音。")}
-          </p>
-        )}
+        {notes && <NotesResult {...notes} />}
         {stemStep && (
           <div className="text-xs text-fg/60">
-            {t("分軌輸出 {i}/{n}：{label}", { i: stemStep.index + 1, n: stemStep.total, label: t(stemStep.label) })}
+            {t("分軌輸出 {i}/{n}：{label}", { i: stemStep.index + 1, n: stemStep.total, label: stemStep.label })}
           </div>
         )}
         {(busy || progress) && (
           <div className="space-y-1">
-            <div className="text-xs text-fg/60">{progress ? `${STAGE[progress.stage]} ${Math.round(progress.pct)}%` : t("準備中…")}</div>
+            <div className="text-xs text-fg/60">{progress ? `${STAGE[progress.stage]}${waiting ? "" : ` ${Math.round(progress.pct)}%`}` : t("準備中…")}</div>
             <div className="h-1.5 rounded-full bg-fg/10 overflow-hidden">
-              <div className="h-full bg-accent transition-[width]" style={{ width: `${progress ? progress.pct : 2}%` }} />
+              {waiting ? (
+                <div className="progress-track h-full">
+                  <div className="progress-thumb" />
+                </div>
+              ) : (
+                <div className="h-full bg-accent" style={{ width: `${progress ? progress.pct : 2}%` }} />
+              )}
             </div>
           </div>
         )}
         {done && (
-          <div className={`rounded-md border p-3 text-xs ${done.ok ? "border-success/40 text-fg/80" : "border-danger/40 text-danger"}`}>
+          <div title={done.ok ? done.out_path ?? undefined : undefined} className={`rounded-md border p-3 text-xs ${done.ok ? "border-fg/15 text-fg/80" : "border-danger/40 text-danger"}`}>
             {done.ok
-              ? t("完成：{path}；輸入 {i} LUFS → 輸出 {o} LUFS，真峰值 {tp} dBTP，耗時 {s} 秒", {
-                  path: done.out_path ?? "",
-                  i: done.input_lufs?.toFixed(1) ?? "?",
-                  o: done.output_lufs?.toFixed(1) ?? "?",
-                  tp: done.output_tp?.toFixed(1) ?? "?",
-                  s: (done.elapsed_ms / 1000).toFixed(1),
-                })
+              ? `${t("完成")}　${done.output_lufs?.toFixed(1) ?? "?"} LUFS · ${done.output_tp?.toFixed(1) ?? "?"} dBTP`
               : done.error}
           </div>
         )}
@@ -495,9 +483,9 @@ export default function RenderDialog({
           >
             <div className="font-medium">{t(compliance.summary)}</div>
             <ul className="mt-1 space-y-0.5 text-fg/55">
-              {compliance.checks.map((c) => (
+              {compliance.checks.filter((c) => c.level !== "ok").map((c) => (
                 <li key={c.label}>
-                  {c.level === "ok" ? "・" : c.level === "warn" ? "！" : "×"} {t(c.label)}：{c.detail}
+                  {t(c.label)}：{c.detail}
                 </li>
               ))}
             </ul>

@@ -1,3 +1,6 @@
+// 最後更新：2026-12-28 18:40（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：測試跟著改：右鍵沒有效果與修復
 import { beforeEach, describe, expect, it } from "vitest";
 import { collapseSeparators, commandsToMenu, selectionMenuItems } from "./menuModel";
 import { OK, commandsIn, registerCommands, resetCommands } from "./registry";
@@ -39,7 +42,7 @@ describe("commandsToMenu", () => {
   });
   it("hideWhy：那個原因的項目直接不畫", () => {
     registerCommands([cmd({ id: "a", enabled: () => ({ ok: false, why: "先在波形上拖一段" }) }), cmd({ id: "b" })]);
-    expect(commandsToMenu(commandsIn("effect"), { hideWhy: "先在波形上拖一段" }).map((i) => i.dataId)).toEqual(["b"]);
+    expect(commandsToMenu(commandsIn("effect"), { hideWhy: ["先在波形上拖一段"] }).map((i) => i.dataId)).toEqual(["b"]);
   });
   it("動態子指令變成子選單", () => {
     registerCommands([cmd({ id: "p", children: () => [cmd({ id: "p.1", title: "one" }), cmd({ id: "p.2", title: "two" })] })]);
@@ -56,7 +59,7 @@ function seedSelectionCommands() {
     cmd({ id: "edit.cut", title: "剪掉", simpleLabel: "剪掉選的這段", group: "edit", surfaces: ["context"], shortcuts: ["Delete"] }),
     cmd({ id: "edit.keepOnly", group: "edit", surfaces: ["context"] }),
     cmd({ id: "effect.mute", group: "effect", surfaces: ["context"] }),
-    cmd({ id: "effect.hidden", group: "effect", surfaces: ["context"], enabled: () => ({ ok: false, why: "先在波形上拖一段" }) }),
+    cmd({ id: "effect.hidden", group: "effect", surfaces: ["context"], enabled: () => ({ ok: false, why: "先選一段" }) }),
     cmd({ id: "effect.gain.preset.p6", group: "effect", surfaces: ["context"] }),
     cmd({ id: "repair.cleanup.quick", group: "repair", surfaces: ["context"], pairId: "c", variant: "quick", enabled: () => ({ ok: false, why: "還沒有波形分析，量不到底噪" }) }),
     cmd({ id: "repair.cleanup.dialog", group: "repair", surfaces: ["context"], pairId: "c", variant: "dialog" }),
@@ -64,34 +67,20 @@ function seedSelectionCommands() {
   ]);
 }
 
-describe("selectionMenuItems（專業）", () => {
-  it("效果 ▸ / 修復 ▸ 子選單來自註冊表；needsSelection 的原因直接隱藏、其他原因 muted", () => {
+describe("selectionMenuItems", () => {
+  it("只有剪接用的項目：效果與修復在右上角的面板，不在右鍵裡", () => {
     seedSelectionCommands();
-    const items = selectionMenuItems({ mode: "pro" });
+    const items = selectionMenuItems();
     const labels = items.map((i) => (i.separator ? "---" : String(i.label)));
-    const effect = items.find((i) => i.label === "效果")!;
-    expect(kids(effect).map((k) => k.dataId)).toEqual(["effect.mute", "effect.gain.preset.p6"]);
-    const repair = items.find((i) => i.label === "修復")!;
-    const rk = kids(repair);
-    expect(rk.map((k) => k.dataId)).toEqual(["repair.cleanup.quick", "repair.cleanup.dialog"]);
-    expect(rk[0].muted).toBe(true);
-    expect(rk[0].title).toBe("還沒有波形分析，量不到底噪");
+    expect(labels).not.toContain("效果");
+    expect(labels).not.toContain("修復");
+    expect(items.some((i) => String(i.dataId ?? "").startsWith("effect.") || String(i.dataId ?? "").startsWith("repair."))).toBe(false);
+    expect(items.map((i) => i.dataId)).toContain("edit.cut");
     expect(labels.some((l, i) => l === "---" && labels[i + 1] === "---")).toBe(false);
     expect(labels[labels.length - 1]).not.toBe("---");
-    // 沒登記的 id（edit.lift）不會留下空位：每個非分隔線項目都有標籤
+    // 沒登記的 id 不會留下空位：每個非分隔線項目都有標籤
     expect(items.every((i) => i.separator || (typeof i.label === "string" && i.label.length > 0))).toBe(true);
-    expect(items.map((i) => i.dataId)).not.toContain("edit.lift");
+    expect(items.map((i) => i.dataId)).not.toContain("edit.copy");
   });
 });
 
-describe("selectionMenuItems（簡易）", () => {
-  it("平的、用白話標籤、沒有快捷鍵、沒有子選單；候選退回第一個已註冊的 id", () => {
-    seedSelectionCommands();
-    const items = selectionMenuItems({ mode: "simple" });
-    expect(items.every((i) => !i.separator && !i.children)).toBe(true);
-    expect(items.map((i) => i.dataId)).toEqual(["playback.playSelection", "edit.cut", "edit.keepOnly", "repair.cleanup.quick", "effect.gain.preset.p6"]);
-    expect(items[0].label).toBe("播放這段");
-    expect(items[1].label).toBe("剪掉選的這段");
-    expect(items[1].shortcut).toBeUndefined();
-  });
-});

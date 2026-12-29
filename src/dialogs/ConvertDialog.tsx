@@ -1,3 +1,6 @@
+// 最後更新：2026-12-25 22:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
 import { useEffect, useMemo, useState } from "react";
 import { FileMusic, FolderOpen, Plus, X } from "lucide-react";
 import { api, type MediaProbe } from "../api";
@@ -8,7 +11,7 @@ import { useT } from "../i18n";
 import { planOutPaths, runConvertBatch, type ConvertResult } from "../pipeline/convert";
 import { useProject } from "../store/project";
 import { useUi } from "../store/ui";
-import { Button, Field, Modal, Select, Spinner } from "../ui/index";
+import { Button, Field, Modal, Select, Spinner, Hint } from "../ui/index";
 import { pickDirectory, pickOpenFiles, toast } from "../ui";
 
 /**
@@ -119,7 +122,7 @@ export default function ConvertDialog({ paths: initialPaths, onClose }: { paths?
                 </span>
                 <span className="mono text-fg/45 tabular-nums">{pr ? `${(pr.duration_ms / 1000).toFixed(0)}s · ${pr.audio?.codec ?? "?"}` : pr === null ? "…" : ""}</span>
                 {r ? (
-                  <span className={r.ok ? "text-emerald-400" : "text-rose-400"} title={r.error ?? r.outPath}>
+                  <span className={r.ok ? "text-success" : "text-rose-400"} title={r.error ?? r.outPath}>
                     {r.ok ? (r.done?.copied ? t("已複製") : t("已轉檔")) : t("失敗")}
                     {r.done?.dropped.length ? ` · ${t("沒帶到：{items}", { items: r.done.dropped.join("、") })}` : ""}
                   </span>
@@ -168,7 +171,7 @@ export default function ConvertDialog({ paths: initialPaths, onClose }: { paths?
           <input type="checkbox" className="mt-1" checked={normalize} onChange={(e) => setNormalize(e.target.checked)} />
           <span>
             {t("正規化到 −16 LUFS")}
-            <span className="block text-[11px] text-fg/45">{t("Podcast 平台的標準響度；勾了就一定重新編碼")}</span>
+            <Hint text={t("Podcast 平台的標準響度；勾了就一定重新編碼")} />
           </span>
         </label>
         {!simple && (
@@ -176,7 +179,7 @@ export default function ConvertDialog({ paths: initialPaths, onClose }: { paths?
             <input type="checkbox" className="mt-1" checked={opts.copyIfPossible} onChange={(e) => setOpts((o) => ({ ...o, copyIfPossible: e.target.checked }))} />
             <span>
               {t("能直接複製就不重新編碼")}
-              <span className="block text-[11px] text-fg/45">{t("mp4 裡的 aac → m4a 這種：零損失、幾百毫秒")}</span>
+              <Hint text={t("mp4 裡的 aac → m4a 這種：零損失、幾百毫秒")} />
             </span>
           </label>
         )}

@@ -1,4 +1,7 @@
-import { Circle, FileMusic, Mic, Music, Wand2 } from "lucide-react";
+// 最後更新：2026-12-25 22:44（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
+import { Circle, FileMusic, Mic, Music, AudioWaveform } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { WorkProfile } from "../store/ui";
 
@@ -26,7 +29,7 @@ export interface StartCard {
 
 export const START_CARDS: StartCard[] = [
   { id: "podcast", title: "剪 Podcast（自動去贅字）", line: "開檔後自動找出嗯、呃、重講並剪掉", icon: Mic, profile: "podcast", after: "ai.analyze" },
-  { id: "denoise", title: "把雜音去掉", line: "壓掉背景嘶聲、冷氣聲、低頻隆隆", icon: Wand2, profile: "repair" },
+  { id: "denoise", title: "把雜音去掉", line: "壓掉背景嘶聲、冷氣聲、低頻隆隆", icon: AudioWaveform, profile: "repair" },
   { id: "music", title: "剪音樂", line: "拖一段、剪掉或只留一段、加淡入淡出", icon: Music, profile: "music" },
   // 轉檔不用先把檔案開進專案：選檔後直接帶進轉檔對話框；合併走卡片下方的小連結
   { id: "convert", title: "轉檔・合併", line: "換成 mp3 / flac，把影片的聲音抽出來，或把幾個檔接成一個", icon: FileMusic, profile: "convert", requires: "file.convert", pickInto: "convert", secondary: { label: "把幾個檔接成一個（合併）…", command: "file.merge" } },

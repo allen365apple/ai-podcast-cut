@@ -1,3 +1,6 @@
+// 最後更新：2026-12-26 01:17（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：新增 probe：短指令加上逾時
 //! 子程序共用：不彈黑窗（Windows）、stdin 關閉、`where`/`which` 查找。
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -21,6 +24,15 @@ pub fn cmd(program: &str) -> Command {
     #[cfg(windows)]
     c.creation_flags(CREATE_NO_WINDOW);
     c
+}
+
+/// 問一句就走的指令（`--version`、登入狀態）：（成功與否, stdout）。10 秒沒回就當問不到。
+pub async fn probe(mut c: Command) -> Option<(bool, String)> {
+    c.stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    match tokio::time::timeout(std::time::Duration::from_secs(10), c.output()).await {
+        Ok(Ok(o)) => Some((o.status.success(), String::from_utf8_lossy(&o.stdout).into_owned())),
+        _ => None,
+    }
 }
 
 /// `where` / `which` 找可執行檔；回全部候選（依 PATH 順序）。找不到回空。

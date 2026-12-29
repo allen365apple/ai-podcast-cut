@@ -1,32 +1,46 @@
+// 最後更新：2026-12-26 05:45（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：測試改用多軌時間軸
 import { describe, expect, it } from "vitest";
-import { cutSpansOf, msFromX, overviewBars, scrollTargetMs, spansToRects, viewportOf, xFromMs } from "./overview";
+import { derive } from "../tracks/derive";
+import { newTimeline } from "../tracks/model";
+import { cutSource } from "../tracks/ops";
+import { editedBars, editedLine, msFromX, scrollTargetMs, viewportOf, xFromMs } from "./overview";
 
-describe("overviewBars", () => {
-  it("壓成指定根數", () => {
-    expect(overviewBars(new Uint8Array(1000), 200)).toHaveLength(200);
-  });
+/** 原始 10 秒，剪掉 2–8 秒：剩 0–2 與 8–10。 */
+const whole = (ms: number) => derive(newTimeline("m", ms), "m", ms);
+const CUT = derive(cutSource(newTimeline("m", 10_000), "m", [{ startMs: 2000, endMs: 8000 }], () => true), "m", 10_000);
 
+describe("editedBars", () => {
   it("每根取區間最大值，不是平均", () => {
-    // 平均會把這個爆音抹平；總覽要看的是「哪裡有聲音」
     const src = new Uint8Array(100);
     src[50] = 255;
-    const bars = overviewBars(src, 10);
+    const bars = editedBars(src, whole(10_000), 10);
     expect(bars[5]).toBe(255);
     expect(bars.filter((b) => b > 0)).toHaveLength(1);
   });
 
-  it("來源比目標短時每根都對得到（不會有空洞）", () => {
-    const bars = overviewBars([10, 20, 30], 9);
-    expect([...bars]).toEqual([10, 10, 10, 20, 20, 20, 30, 30, 30]);
+  it("剪掉的聲音不算，後面的往前靠", () => {
+    const src = new Uint8Array(100);
+    src[50] = 255; // 5 秒，剪掉了
+    src[85] = 200; // 8.5 秒 → 剪完是 2.5 秒
+    expect([...editedBars(src, CUT, 8)]).toEqual([0, 0, 0, 0, 0, 200, 0, 0]);
   });
 
-  it("空輸入回全零而不是炸掉", () => {
-    expect([...overviewBars(new Uint8Array(0), 4)]).toEqual([0, 0, 0, 0]);
+  it("資料比畫面粗時每根都有值，不會有空洞", () => {
+    expect([...editedBars([10, 20, 30], whole(9000), 9)]).toEqual([10, 10, 10, 20, 20, 20, 30, 30, 30]);
   });
 
-  it("寬度 0 或負數退回 1 根", () => {
-    expect(overviewBars([1, 2], 0)).toHaveLength(1);
-    expect(overviewBars([1, 2], -5)).toHaveLength(1);
+  it("沒有資料或沒有長度回全零", () => {
+    expect([...editedBars(new Uint8Array(0), CUT, 4)]).toEqual([0, 0, 0, 0]);
+    expect([...editedBars([1, 2], whole(0), 2)]).toEqual([0, 0]);
+  });
+});
+
+describe("editedLine", () => {
+  it("每個像素拿它對到的那一刻", () => {
+    const line = Float32Array.from({ length: 10 }, (_, i) => -i);
+    expect([...editedLine(line, CUT, 4)]).toEqual([-0, -1, -8, -9]);
   });
 });
 
@@ -98,58 +112,5 @@ describe("scrollTargetMs", () => {
   it("點最後面不會捲出結尾", () => {
     const target = scrollTargetMs({ ...base, x: 800 });
     expect(target).toBeCloseTo(3_420_000 - 20_000, -2);
-  });
-});
-
-describe("spansToRects", () => {
-  it("極短的剪除區間也畫得出來（至少 1px）", () => {
-    // 57 分鐘裡的 200ms 贅字換算不到 0.1px，沒有下限整條會是空的
-    const rects = spansToRects([{ startMs: 100_000, endMs: 100_200 }], 800, 3_420_000);
-    expect(rects[0].w).toBeGreaterThanOrEqual(1);
-  });
-
-  it("跳過長度不正的區間", () => {
-    expect(spansToRects([{ startMs: 500, endMs: 500 }, { startMs: 900, endMs: 100 }], 800, 100_000)).toEqual([]);
-  });
-
-  it("時長 0 回空陣列", () => {
-    expect(spansToRects([{ startMs: 0, endMs: 100 }], 800, 0)).toEqual([]);
-  });
-});
-
-describe("cutSpansOf", () => {
-  it("一般剪輯：保留段之間的空隙就是剪掉的", () => {
-    expect(cutSpansOf([{ srcStartMs: 0, srcEndMs: 1000 }, { srcStartMs: 2000, srcEndMs: 3000 }], 4000)).toEqual([
-      { startMs: 1000, endMs: 2000 },
-      { startMs: 3000, endMs: 4000 },
-    ]);
-  });
-
-  it("搬移：搬到後面的那一段還在成品裡，不能被畫成剪掉", () => {
-    // 成品順序＝來源 10–14 秒在前、0–4 秒在後
-    const keeps = [{ srcStartMs: 10_000, srcEndMs: 14_000 }, { srcStartMs: 0, srcEndMs: 4000 }];
-    // 舊寫法（照陣列順序推游標）會回 [0,10000]，把使用者剛搬走的那 4 秒也算進去
-    expect(cutSpansOf(keeps, 20_000)).toEqual([
-      { startMs: 4000, endMs: 10_000 },
-      { startMs: 14_000, endMs: 20_000 },
-    ]);
-  });
-
-  it("貼上：同一段來源出現兩次只算一次（問的是素材還在不在）", () => {
-    const keeps = [{ srcStartMs: 0, srcEndMs: 4000 }, { srcStartMs: 1000, srcEndMs: 3000 }];
-    expect(cutSpansOf(keeps, 6000)).toEqual([{ startMs: 4000, endMs: 6000 }]);
-  });
-
-  it("完整保留就沒有剪掉的地方", () => {
-    expect(cutSpansOf([{ srcStartMs: 0, srcEndMs: 5000 }], 5000)).toEqual([]);
-  });
-
-  it("空的 / 長度 0 不會爆", () => {
-    expect(cutSpansOf([], 0)).toEqual([]);
-    expect(cutSpansOf([], 1000)).toEqual([{ startMs: 0, endMs: 1000 }]);
-  });
-
-  it("超出檔案長度的保留段會被夾住（貼上可以拉到檔尾之外）", () => {
-    expect(cutSpansOf([{ srcStartMs: 0, srcEndMs: 9999 }], 3000)).toEqual([]);
   });
 });

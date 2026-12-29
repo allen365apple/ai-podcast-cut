@@ -1,13 +1,14 @@
+// 最後更新：2026-12-28 19:57（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：說明改成先講使用時機，整體更短
 import { Gauge, Maximize2 } from "lucide-react";
-import { effectId, type AudioEffect } from "../../analysis/effects";
 import { matchLoudnessGainDb, peakNormalizeGainDb } from "../../analysis/levels";
-import type { EffectSpec } from "../spec";
+import type { EffectApplication, EffectSpec } from "../spec";
 
-function gainEffect(startMs: number, endMs: number, db: number, origin: AudioEffect["origin"]): AudioEffect {
-  return { id: effectId("gain", startMs, endMs, db), kind: "gain", startMs, endMs, db, origin };
+function gain(name: string, exact: number | undefined): EffectApplication {
+  const db = Math.round((exact ?? 0) * 10) / 10;
+  return { kind: "gain", db, label: `${name} ${db >= 0 ? "+" : ""}${db} dB` };
 }
-
-const round1 = (x: number) => Math.round(x * 10) / 10;
 
 /** 峰值正規化（GoldWave 的 Maximize）：零 Rust —— 從 analysis.bin 的 i8 峰值算出一個 gain 效果。 */
 export const peakNormalizeSpec: EffectSpec = {
@@ -18,10 +19,12 @@ export const peakNormalizeSpec: EffectSpec = {
   icon: Maximize2,
   group: "effect",
   section: "音量",
-  blurb: "把這段最大聲的地方拉到目標峰值（預設 −1 dBFS），其他跟著等比例放大或縮小。",
+  when: "這段整體太小聲時用",
+  blurb: "放大到最大聲的地方剛好不破音",
   params: [{ id: "target", label: "目標峰值", kind: "slider", min: -12, max: 0, step: 1, unit: "dBFS", default: -1, primary: true }],
   presets: [],
   scope: "selection",
+  live: true,
   keywords: ["normalize", "maximize", "peak"],
   suggest: (ctx, range) => {
     const s = peakNormalizeGainDb(ctx.local, range.startMs, range.endMs, -1);
@@ -30,8 +33,7 @@ export const peakNormalizeSpec: EffectSpec = {
   validate: (_v, ctx) => (ctx.local ? null : "還沒有波形分析，量不到峰值"),
   build: (v, range, ctx) => {
     const s = peakNormalizeGainDb(ctx.local, range.startMs, range.endMs, Number(v.target));
-    const db = s ? round1(s.db) : 0;
-    return { kind: "effects", effects: [gainEffect(range.startMs, range.endMs, db, "peak_normalize")], label: `峰值正規化 ${db >= 0 ? "+" : ""}${db} dB` };
+    return gain("音量拉滿", s?.db);
   },
 };
 
@@ -61,6 +63,7 @@ export const matchLoudnessSpec: EffectSpec = {
   ],
   presets: [],
   scope: "selection",
+  live: true,
   keywords: ["match", "loudness", "lufs", "level"],
   suggest: (ctx, range) => {
     const s = matchLoudnessGainDb(ctx.local, range.startMs, range.endMs, "episode");
@@ -70,7 +73,6 @@ export const matchLoudnessSpec: EffectSpec = {
   build: (v, range, ctx) => {
     const ref = v.ref === "episode" ? "episode" : Number(v.ref);
     const s = matchLoudnessGainDb(ctx.local, range.startMs, range.endMs, ref);
-    const db = s ? round1(s.db) : 0;
-    return { kind: "effects", effects: [gainEffect(range.startMs, range.endMs, db, "match_loudness")], label: `響度對齊 ${db >= 0 ? "+" : ""}${db} dB` };
+    return gain("響度對齊", s?.db);
   },
 };

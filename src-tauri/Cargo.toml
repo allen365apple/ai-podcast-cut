@@ -1,6 +1,9 @@
+# 最後更新：2026-12-29 07:38（台北時間）
+# 誰幫忙的：Claude Code（Claude Fable 5.2）
+# 修改摘要：macOS 多開幾個系統介面：知道程式被切到前面、之前在用哪個程式
 [package]
 name = "ai-podcast-cut"
-version = "0.137.0"
+version = "0.136.1"
 description = "AI Podcast Cut — Smart podcast editing desktop tool"
 license = "MIT"
 edition = "2021"
@@ -37,13 +40,16 @@ dunce = "1"
 rand = "0.8"
 # 內建 MCP server（loopback + bearer token），供 claude CLI 以 --mcp-config 連入操作剪輯決策。
 axum = "0.8"
+# 瀏覽器版（web.rs）：SSE 串流與 HTTP 型別。
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 # EBU R128 響度（純 Rust）：本機分析 momentary/short-term LUFS 視窗。
 ebur128 = "0.1"
-# 串流剪接輸出 concat.wav。
+# 浮點 WAV：範圍濾波的暫存檔。
 hound = "3"
-# 自動更新：讀 GitHub Release 的 latest.json（tauri-action 產生）、驗簽後下載安裝；process 負責裝完重啟。
-tauri-plugin-updater = "2"
-tauri-plugin-process = "2"
+# DaVinci 的 .drt 時間軸檔是 zip：只用它的 deflate 解壓，zip 的目錄自己讀（interchange.rs）。
+flate2 = "1"
+# 聲音面板的運算，瀏覽器裡（WASM）跟輸出共用。
+sound-dsp = { path = "sound-dsp" }
 
 # API 金鑰存 OS 原生金鑰庫（Windows 認證管理員 / macOS Keychain / Linux Secret Service）：
 # 設定檔一律不得出現金鑰（store.rs 有測試把這條釘住）。三平台各自的原生後端分開宣告，
@@ -53,9 +59,19 @@ keyring = { version = "3", features = ["windows-native"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3", features = ["apple-native"] }
+# 瀏覽器版沒有視窗可以掛選檔面板，自己開 NSOpenPanel / NSSavePanel。
+objc2 = "0.6"
+block2 = "0.6"
+# NSRunningApplication / NSWorkspace / NSNotification：瀏覽器版要知道自己被切到前面、之前在用哪個程式（web_focus.rs）。
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "libc", "NSApplication", "NSEvent", "NSOpenPanel", "NSPanel", "NSResponder", "NSRunningApplication", "NSSavePanel", "NSScreen", "NSWindow", "NSWorkspace"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSArray", "NSGeometry", "NSNotification", "NSObject", "NSOperation", "NSProcessInfo", "NSString", "NSURL"] }
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 keyring = { version = "3", features = ["sync-secret-service"] }
+
+# 開發時也要全速，不然聲音運算慢幾十倍
+[profile.dev.package.sound-dsp]
+opt-level = 3
 
 [features]
 default = ["custom-protocol"]

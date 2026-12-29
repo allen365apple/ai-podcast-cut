@@ -1,3 +1,7 @@
+// 最後更新：2026-12-26 04:42（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：拿掉已經停用的功能
+import "./web/bridge"; // 必須是第一個 import：瀏覽器裡的 invoke 靠它
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
@@ -52,7 +56,7 @@ class ErrorBoundary extends React.Component<
               <button
                 type="button"
                 onClick={() => location.reload()}
-                className="px-3 py-1.5 text-sm rounded bg-accent text-white hover:bg-accent/90"
+                className="px-3 py-1.5 text-sm rounded bg-accent text-on-accent hover:bg-accent/90"
               >
                 {t("重新載入")}
               </button>
@@ -94,11 +98,6 @@ const render = () => {
 // 語言啟動：zh-TW 是原文，catalog 恆空 → 同步渲染，不多付一個 tick、也不會先閃一次中文。
 // 其餘語言必須先把譯文表載進來（vite dynamic import chunk）才首次繪製，否則會看到中文閃一下。
 // 載入失敗（chunk 壞掉 / 離線）就照 identity fallback 渲染中文，總比白屏好。
-// 開發時掛上 window.__aicut 自動化橋接（正式打包 tree-shake 掉）
-if (import.meta.env.DEV) {
-  void import("./devBridge").then((m) => m.installDevBridge());
-}
-
 // 介面密度：在首次繪製前套用，避免字級閃一下
 applyDensity(useUi.getState().density);
 

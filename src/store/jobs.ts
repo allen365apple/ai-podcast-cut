@@ -1,8 +1,11 @@
+// 最後更新：2026-12-29 04:17（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：工作多一個記號：這次是匯入現成的逐字稿（畫面上寫「對時間」，不寫「語音辨識」）
 import { create } from "zustand";
 
-export type JobKind = "prepare" | "waveform" | "analyze" | "judge" | "render" | "separate" | "verify" | "music" | "convert" | "merge" | "align" | "record";
-/** 分析 job 的穩定階段（UI 的 4 步小清單靠它，不比對 step 字串）。 */
-export type JobPhase = "prepare" | "transcribe" | "normalize" | "rules";
+export type JobKind = "prepare" | "waveform" | "analyze" | "render" | "separate" | "verify" | "convert" | "merge" | "align" | "outline" | "join" | "stems" | "proof" | "shownotes";
+/** 分析 job 的穩定階段（UI 的小清單靠它，不比對 step 字串）。 */
+export type JobPhase = "prepare" | "setup" | "transcribe" | "normalize";
 export type JobStatus = "queued" | "running" | "done" | "error" | "canceled";
 
 export interface Job {
@@ -15,6 +18,8 @@ export interface Job {
   pct: number | null;
   message: string;
   phase?: JobPhase;
+  /** 匯入現成的逐字稿：不辨識，只把字對到音檔上（小清單的字跟著換）。 */
+  imported?: boolean;
   status: JobStatus;
   error?: string;
   startedAt: number;

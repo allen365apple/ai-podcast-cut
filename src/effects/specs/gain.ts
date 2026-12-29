@@ -1,5 +1,7 @@
+// 最後更新：2026-12-28 19:57（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：說明改成先講使用時機，整體更短
 import { Volume2 } from "lucide-react";
-import { effectId, type AudioEffect } from "../../analysis/effects";
 import type { EffectSpec } from "../spec";
 
 const STEPS = [6, 3, -3, -6, -12];
@@ -13,7 +15,8 @@ export const gainSpec: EffectSpec = {
   icon: Volume2,
   group: "effect",
   section: "音量",
-  blurb: "把選的這一段變大聲或變小聲（dB）。超過 +6 dB 容易破音。",
+  when: "這段太小聲或太大聲時用",
+  blurb: "超過 +6 dB 容易破音",
   params: [
     {
       id: "db",
@@ -28,12 +31,10 @@ export const gainSpec: EffectSpec = {
       describe: (v) => (Number(v) > 6 ? "超過 +6 dB 容易破音" : Number(v) === 0 ? "0 dB＝沒有改變" : undefined),
     },
   ],
-  presets: STEPS.map((db) => ({ id: `${db > 0 ? "p" : "m"}${Math.abs(db)}`, label: "增益 {db} dB", labelParams: { db: db > 0 ? `+${db}` : String(db) }, values: { db } })),
+  presets: STEPS.map((db) => ({ id: `${db > 0 ? "p" : "m"}${Math.abs(db)}`, label: "增益 {db} dB", short: "{db} dB", labelParams: { db: db > 0 ? `+${db}` : String(db) }, values: { db } })),
   scope: "selection",
+  live: true,
   keywords: ["gain", "volume", "louder", "quieter"],
-  build: (v, range) => {
-    const db = Number(v.db);
-    const e: AudioEffect = { id: effectId("gain", range.startMs, range.endMs, db), kind: "gain", startMs: range.startMs, endMs: range.endMs, db };
-    return { kind: "effects", effects: [e], label: `${db >= 0 ? "+" : ""}${db} dB` };
-  },
+  anyClip: true,
+  build: (v) => ({ kind: "gain", db: Number(v.db), label: `${Number(v.db) >= 0 ? "+" : ""}${Number(v.db)} dB` }),
 };

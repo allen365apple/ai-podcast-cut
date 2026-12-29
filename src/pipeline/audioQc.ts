@@ -1,11 +1,14 @@
-// 把聲音體檢接到 App 的狀態上：拿本機分析與目前的 EDL，回一份摘要給 preflight 用。
+// 最後更新：2026-12-26 05:45（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：改用多軌時間軸的資料
+// 把聲音體檢接到 App 的狀態上：拿本機分析與目前的剪輯，回一份摘要給 preflight 用。
 //
 // 掃描本身是純函式（analysis/audioQc.ts）。這裡只負責「找到資料」與「快取結果」——
 // 一次掃描要走過 57 分鐘 × 200 個桶 = 68 萬個桶，開一次輸出對話框掃一次還行，
 // 但輸出對話框每改一個欄位就重算一次 preflight，那就會變成每次打字都掃一遍。
 import { scanAudio, summarizeQc, DEFAULT_QC, type QcFinding, type QcSummary } from "../analysis/audioQc";
 import { useTranscript } from "../store/transcript";
-import { edlFor } from "./rules";
+import { derivedOf } from "../tracks/current";
 
 export interface QcResult {
   findings: QcFinding[];
@@ -28,10 +31,10 @@ export function qcFor(mediaId: string | null | undefined): QcResult | null {
   if (!mediaId) return null;
   const local = useTranscript.getState().local[mediaId];
   if (!local) return null;
-  const edl = edlFor(mediaId);
-  const keeps = edl ? edl.keeps.map((k) => ({ startMs: k.srcStartMs, endMs: k.srcEndMs })) : null;
+  const d = derivedOf(mediaId);
+  const keeps = d.keeps.map((k) => ({ startMs: k.srcStartMs, endMs: k.srcEndMs }));
 
-  const key = [local, edl];
+  const key = [local, d];
   const hit = cache.get(mediaId);
   if (hit && sameKey(hit.key, key)) return hit.value;
 

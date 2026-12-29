@@ -1,7 +1,10 @@
+// 最後更新：2026-12-29 06:40（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：壓縮檔裡的授權全文（LICENSE.txt）一起帶出來，缺了就不過
 // 把 LGPL 版 ffmpeg / ffprobe 抓下來放進 src-tauri/resources/ffmpeg/，讓 Windows 安裝檔自帶。
 // CI 在 tauri-action 之前跑這支；本機開發不需要（沒有內建版就退回 PATH）。
 //
-// 三個硬性 gate，任何一個沒過就 exit 1（寧可 build 失敗，也不要出一個裝不起來或授權有問題的安裝檔）：
+// 三個硬性 gate（另外還要帶得出 LICENSE.txt），任何一個沒過就 exit 1（寧可 build 失敗，也不要出一個裝不起來或授權有問題的安裝檔）：
 //   1. sha256 必須完全吻合 manifest（供應鏈）。
 //   2. 解壓後必須同時有 ffmpeg.exe 與 ffprobe.exe（ffprobe 缺了 Rust 端是靜默丟棄那個候選）。
 //   3. `ffmpeg -version` 的 configuration 必須含 --enable-libmp3lame 與 --enable-shared。
@@ -113,6 +116,11 @@ const wantDir = `/${manifest.zipDir}/`;
 const skip = new Set(manifest.skip ?? []);
 let written = 0;
 for (const e of zipEntries(zip)) {
+  // 這份 build 自己的授權全文（LGPL v3）跟著執行檔一起放，不靠我們另外抄一份
+  if (/^[^/]+\/LICENSE\.txt$/.test(e.name)) {
+    writeFileSync(join(outDir, "LICENSE.txt"), e.read());
+    continue;
+  }
   if (!e.name.includes(wantDir)) continue;
   const base = e.name.slice(e.name.lastIndexOf("/") + 1);
   if (skip.has(base)) continue;
@@ -123,7 +131,7 @@ log(`解出 ${written} 個檔案到 src-tauri/resources/ffmpeg/`);
 
 // ffprobe 必須跟 ffmpeg 同一層 —— Rust 端的 sibling_probe 找不到 ffprobe 會靜默丟棄整個候選，
 // 症狀是「明明有內建 ffmpeg 卻還是說找不到」，非常難查。
-for (const need of ["ffmpeg.exe", "ffprobe.exe"]) {
+for (const need of ["ffmpeg.exe", "ffprobe.exe", "LICENSE.txt"]) {
   if (!existsSync(join(outDir, need))) die(`解壓後缺少 ${need}`);
 }
 
