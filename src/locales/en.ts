@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:30（台北時間）
+// 最後更新：2026-12-29 16:32（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：併入專案名稱的字串（另一邊）與自動調整、小聲拉大的提示（這一邊），兩邊都留
+// 修改摘要：補分軌高度（收起來、展開、一樣高）的字串
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2086,6 +2086,13 @@ const en: Catalog = {
   "鎖定": "Lock",
   "按兩下歸零": "Double-click to reset",
   "拉動改變高度": "Drag to resize",
+  "收起來": "Collapse",
+  "其他的都收起來": "Collapse the others",
+  "每一條一樣高": "Make all the same height",
+  "收起來了，聲音照舊": "Collapsed — still plays as before",
+  "點一下展開": "Click to expand",
+  "拉到最矮再往下拉：收起來": "Drag past the minimum to collapse",
+  "按兩下：每一條一樣高": "Double-click: all the same height",
   "主軌的空白收掉了": "Gaps on the main track were closed",
   "音軌 {n}": "Audio {n}",
   "主軌": "Main",

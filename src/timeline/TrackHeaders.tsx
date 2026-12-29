@@ -1,8 +1,8 @@
-// 最後更新：2026-12-29 06:59（台北時間）
+// 最後更新：2026-12-29 16:32（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：分軌的預設名字給選取列也用
-import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { ArrowDown, ArrowUp, AudioLines, Captions, Ellipsis, Eraser, FoldHorizontal, Headphones, Lock, LockOpen, Palette, Pencil, Plus, SquareDashed, Trash2, TrendingDown, TriangleAlert, Volume2, VolumeX, type LucideIcon } from "lucide-react";
+// 修改摘要：分軌每一條可以拉高拉矮、收起來：拉兩條中間的線，或在名字上按右鍵；收起來的點一下展開
+import { useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { ArrowDown, ArrowUp, AudioLines, Captions, ChevronRight, ChevronsDownUp, ChevronsUpDown, Ellipsis, Eraser, FoldHorizontal, FoldVertical, Headphones, Lock, LockOpen, Palette, Pencil, Plus, Rows3, SquareDashed, Trash2, TrendingDown, TriangleAlert, Volume2, VolumeX, type LucideIcon } from "lucide-react";
 import { addStems } from "../commands/appActions";
 import { useT } from "../i18n";
 import { useEdits } from "../store/edits";
@@ -17,7 +17,7 @@ import { uiConfirm } from "../ui";
 import { Button, Icon, IconButton, Slider } from "../ui/index";
 import * as T from "./actions";
 import { follow } from "./follow";
-import { CAPTION_H, DIVIDER_PX, rowAt, RULER_H, STRIP_H, type Row } from "./geometry";
+import { CAPTION_H, DIVIDER_PX, laneBands, laneSizes, pullLane, rowAt, RULER_H, STRIP_H, type Row } from "./geometry";
 import WaveContextMenu, { type MenuItem } from "./WaveContextMenu";
 
 /** 這麼高才放得下兩行。 */
@@ -36,6 +36,29 @@ export default function TrackHeaders({ mediaId, tl, rows, height, top, onDivider
   /** 主錄音的分軌：混音加每支麥克風。 */
   const lanes = useMemo(() => lanesOf(mediaId, stems), [mediaId, stems]);
   const heard = useMemo(() => new Set(audible(lanes, solo).map((l) => l.id)), [lanes, solo]);
+  /** 每條分軌想佔多高（0 = 收起來）。只是畫面的排法，跟聽不聽得到沒有關係。 */
+  const laneH = useTimeline((s) => s.laneH[mediaId]);
+  const sizes = useMemo(() => laneSizes(lanes.map((l) => l.id), laneH), [lanes, laneH]);
+  const saveSizes = (next: readonly number[]) => useTimeline.getState().setLaneH(mediaId, Object.fromEntries(lanes.map((l, i) => [l.id, next[i]])));
+  const opened = sizes.filter((v) => v > 0);
+  /** 收起來／展開一條。至少留一條開著；展開的拿開著那幾條的平均高度。 */
+  const foldLane = (id: string, fold: boolean) => {
+    const i = lanes.findIndex((l) => l.id === id);
+    if (i < 0 || (fold && opened.length <= 1 && sizes[i] > 0)) return;
+    saveSizes(sizes.map((v, k) => (k !== i ? v : fold ? 0 : opened.length ? opened.reduce((s, x) => s + x, 0) / opened.length : 1)));
+  };
+  /** 拉兩條分軌中間的線。 */
+  const laneDivider = (e: ReactPointerEvent, i: number) => {
+    const rowH = rows[0]?.h;
+    if (e.button !== 0 || !rowH) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const from = sizes;
+    follow(
+      e,
+      (ev) => saveSizes(pullLane(rowH, from, i, ev.clientY - e.clientY)),
+      () => {},
+    );
+  };
   const [laneMenu, setLaneMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [laneRenaming, setLaneRenaming] = useState<string | null>(null);
   /** 正在拖的軌道會放到第幾條。 */
@@ -115,9 +138,15 @@ export default function TrackHeaders({ mediaId, tl, rows, height, top, onDivider
   const laneItems = (id: string): MenuItem[] => {
     const l = lanes.find((x) => x.id === id);
     if (!l) return [];
+    const folded = !(sizes[lanes.indexOf(l)] > 0);
     return [
       { label: t("重新命名"), icon: Pencil, onClick: () => setLaneRenaming(id) },
       ...(id === MIX ? [] : [{ label: t("拿掉這一條"), icon: Trash2, danger: true, onClick: () => removeLanes(mediaId, [id], "拿掉分軌") } as MenuItem]),
+      { separator: true },
+      // 只是畫面上收起來，聲音照舊
+      folded ? { label: t("展開"), icon: ChevronsUpDown, onClick: () => foldLane(id, false) } : { label: t("收起來"), icon: ChevronsDownUp, disabled: opened.length <= 1, onClick: () => foldLane(id, true) },
+      { label: t("其他的都收起來"), icon: FoldVertical, disabled: lanes.length < 2 || (!folded && opened.length <= 1), onClick: () => saveSizes(lanes.map((x) => (x.id === id ? 1 : 0))) },
+      { label: t("每一條一樣高"), icon: Rows3, disabled: !laneH, onClick: () => useTimeline.getState().setLaneH(mediaId, null) },
       { separator: true },
       { label: t("拿掉空的聲道（{n}）", { n: empties }), icon: Eraser, disabled: !empties, onClick: () => dropEmptyLanes(mediaId) },
       { label: t("加入分軌錄音…"), icon: AudioLines, onClick: () => void addStems() },
@@ -136,6 +165,10 @@ export default function TrackHeaders({ mediaId, tl, rows, height, top, onDivider
               row={rows[0]}
               mediaId={mediaId}
               lanes={lanes}
+              sizes={sizes}
+              onUnfold={(id) => foldLane(id, false)}
+              onLaneDivider={laneDivider}
+              onLaneReset={() => useTimeline.getState().setLaneH(mediaId, null)}
               heard={heard}
               solo={solo}
               renaming={laneRenaming}
@@ -292,12 +325,16 @@ export function laneLabel(t: ReturnType<typeof useT>, lanes: readonly Lane[], l:
   return t("麥克風 {n}", { n: lanes.filter((x) => x.id !== MIX).indexOf(l) + 1 });
 }
 
-/** 主錄音有分軌時的左邊：一條一行，名字、獨聽、靜音、音量。跟右邊的波形一條對一條。 */
+/** 主錄音有分軌時的左邊：一條一行，名字、獨聽、靜音、音量。跟右邊的波形一條對一條（高度用同一份算法）。 */
 function LaneHeads({
   track: x,
   row,
   mediaId,
   lanes,
+  sizes,
+  onUnfold,
+  onLaneDivider,
+  onLaneReset,
   heard,
   solo = [],
   renaming,
@@ -311,6 +348,12 @@ function LaneHeads({
   row: Row | undefined;
   mediaId: string;
   lanes: readonly Lane[];
+  /** 每條想佔多高，0 = 收起來。 */
+  sizes: readonly number[];
+  onUnfold: (id: string) => void;
+  /** 拉第 i 條下面的線。 */
+  onLaneDivider: (e: ReactPointerEvent, i: number) => void;
+  onLaneReset: () => void;
   /** 現在聽得到的是哪幾條。 */
   heard: ReadonlySet<string>;
   solo?: readonly string[];
@@ -327,9 +370,11 @@ function LaneHeads({
   // 混音和麥克風一起開：同一個人的聲音會疊兩次
   const doubled = heard.has(MIX) && lanes.some((l) => l.id !== MIX && heard.has(l.id));
   const letter = "!h-5 !w-5 !px-0 !text-[10px] !font-semibold shrink-0";
+  const bands = laneBands(row.h, sizes);
+  const open = sizes.some((v) => v > 0);
   return (
     <div
-      className={`absolute inset-x-0 flex flex-col border-b border-fg/10 pb-0.5 pl-1.5 pr-1 pt-px ${x.muted ? "opacity-60" : ""}`}
+      className={`absolute inset-x-0 border-b border-fg/10 ${x.muted ? "opacity-60" : ""}`}
       style={{ top: row.top, height: row.h }}
       data-track={x.id}
       onContextMenu={(e) => {
@@ -341,17 +386,35 @@ function LaneHeads({
         const name = laneLabel(t, lanes, l);
         const empty = !l.mediaId;
         const soloed = solo.includes(l.id);
+        const place = { top: bands[i].y, height: bands[i].h };
+        const menu = (e: ReactMouseEvent) => {
+          e.preventDefault();
+          e.stopPropagation();
+          onLaneMenu(l.id, e.clientX, e.clientY);
+        };
+        // 收起來的：只剩一條細細的名字，點一下展開。靜音、獨聽、疊兩次的記號留著，收起來不代表沒在出聲
+        if (open && !(sizes[i] > 0))
+          return (
+            <div
+              key={l.id}
+              role="button"
+              data-lane={l.id}
+              data-lane-folded
+              title={`${name}\n${t("收起來了，聲音照舊")}\n${t("點一下展開")}`}
+              className={`absolute inset-x-0 flex cursor-pointer items-center gap-0.5 overflow-hidden pl-0.5 pr-1.5 text-[9px] leading-none hover:bg-fg/[0.08] ${i ? "border-t border-fg/[0.07]" : ""} ${heard.has(l.id) ? "text-fg/60" : "text-fg/35"}`}
+              style={place}
+              onClick={() => onUnfold(l.id)}
+              onContextMenu={menu}
+            >
+              <Icon icon={ChevronRight} size={10} />
+              <span className="min-w-0 flex-1 truncate">{name}</span>
+              {l.id === MIX && doubled && <Icon icon={TriangleAlert} size={9} className="shrink-0 text-warning" />}
+              {soloed && <span className="shrink-0 font-semibold text-warning">S</span>}
+              {l.muted && <span className="shrink-0 font-semibold text-danger">M</span>}
+            </div>
+          );
         return (
-          <div
-            key={l.id}
-            data-lane={l.id}
-            className={`flex min-h-0 flex-1 items-center gap-0.5 ${i ? "border-t border-fg/[0.07]" : ""}`}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              onLaneMenu(l.id, e.clientX, e.clientY);
-            }}
-          >
+          <div key={l.id} data-lane={l.id} className={`absolute inset-x-0 flex items-center gap-0.5 pl-1.5 pr-1 ${i ? "border-t border-fg/[0.07]" : ""}`} style={place} onContextMenu={menu}>
             {renaming === l.id ? (
               <input
                 autoFocus
@@ -425,6 +488,20 @@ function LaneHeads({
           </div>
         );
       })}
+      {/* 兩條中間的線：拉它，上面那條和下面那條一條變高一條變矮。兩邊都收著的不用線 */}
+      {lanes.slice(0, -1).map((l, i) =>
+        open && !(sizes[i] > 0) && !(sizes[i + 1] > 0) ? null : (
+          <div
+            key={l.id}
+            data-lane-divider={i}
+            title={`${t("拉動改變高度")}\n${t("拉到最矮再往下拉：收起來")}\n${t("按兩下：每一條一樣高")}`}
+            onPointerDown={(e) => onLaneDivider(e, i)}
+            onDoubleClick={onLaneReset}
+            className="absolute inset-x-0 z-[1] cursor-row-resize hover:bg-accent/50 active:bg-accent"
+            style={{ top: bands[i].y + bands[i].h - 2, height: 4 }}
+          />
+        ),
+      )}
       {onDivider && <div title={`${t("拉動改變高度")}\n${t("按兩下還原")}`} onPointerDown={onDivider} onDoubleClick={onDividerReset} data-divider={x.id} className="absolute inset-x-0 z-[1] cursor-row-resize hover:bg-accent/50 active:bg-accent" style={{ bottom: -DIVIDER_PX, height: DIVIDER_PX * 2 }} />}
     </div>
   );

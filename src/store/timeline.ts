@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 15:57（台北時間）
+// 最後更新：2026-12-29 16:29（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：時間軸可以放大到原本的四倍（一秒 2000 px）
+// 修改摘要：記住主錄音每條分軌的高度與有沒有收起來（只存在這台電腦的畫面設定）
 import { create } from "zustand";
 import type { CutRange } from "../analysis/cuts";
 import { derivedOf, timelineOf } from "../tracks/current";
@@ -82,6 +82,10 @@ interface TimelineStore extends Selection {
   setViewTop: (px: number) => void;
   /** px 給 null 就回到預設高度。 */
   setRowH: (track: string, px: number | null) => void;
+  /** 主錄音的分軌各自多高：哪個錄音 → 哪一條 → 多高（當比例用，0 = 收起來）。只是畫面的排法，不進復原、不進專案檔。 */
+  laneH: Record<string, Record<string, number>>;
+  /** null = 這個錄音的分軌回到平分。 */
+  setLaneH: (mediaId: string, sizes: Record<string, number> | null) => void;
   toggleSnap: () => void;
   toggleSkim: () => void;
   toggleLoudness: () => void;
@@ -182,6 +186,20 @@ function readHeights(): Record<string, number> {
   }
 }
 
+function readLaneH(): Record<string, Record<string, number>> {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem("aicut:laneH") ?? "{}");
+    if (!v || typeof v !== "object") return {};
+    return Object.fromEntries(
+      Object.entries(v)
+        .filter(([, m]) => m && typeof m === "object")
+        .map(([id, m]) => [id, Object.fromEntries(Object.entries(m as object).filter(([, h]) => typeof h === "number" && h >= 0))]),
+    );
+  } catch {
+    return {};
+  }
+}
+
 export const useTimeline = create<TimelineStore>((set, get) => ({
   ...NOTHING,
   pxPerSec: null,
@@ -212,6 +230,15 @@ export const useTimeline = create<TimelineStore>((set, get) => ({
       const rowH = px === null ? rest : Object.fromEntries([...Object.entries(rest).slice(-40), [track, Math.round(px)]]);
       save("aicut:rowH", JSON.stringify(rowH));
       return { rowH };
+    }),
+  laneH: readLaneH(),
+  setLaneH: (mediaId, sizes) =>
+    set((s) => {
+      // 只留最近動過的幾個錄音
+      const { [mediaId]: _old, ...rest } = s.laneH;
+      const laneH = sizes === null ? rest : Object.fromEntries([...Object.entries(rest).slice(-20), [mediaId, Object.fromEntries(Object.entries(sizes).map(([k, v]) => [k, Math.round(v * 10) / 10]))]]);
+      save("aicut:laneH", JSON.stringify(laneH));
+      return { laneH };
     }),
   toggleSnap: () => set((s) => ({ snap: keep("aicut:snapEnabled", !s.snap) })),
   toggleSkim: () => set((s) => ({ skim: keep("aicut:skim", !s.skim) })),

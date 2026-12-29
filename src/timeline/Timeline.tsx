@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:22（台北時間）
+// 最後更新：2026-12-29 16:29（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：交叉淡化：拖過來時在接點上直接預告、放開就加；兩段疊出來的也能選、拉長短、刪掉
+// 修改摘要：分軌每一條的高度照畫面設定排（可以不一樣高、可以收起來）
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { CutRange } from "../analysis/cuts";
 import type { AudioEffect } from "../analysis/effects";
@@ -27,7 +27,7 @@ import CutFlash from "./CutFlash";
 import { drawTimeline, lengthText, sentenceAt, type Scene } from "./draw";
 import ChapterStrip from "./ChapterStrip";
 import { follow } from "./follow";
-import { CAPTION_H, clipsIn, dividerAt, hitAt, joinNear, laneAt, layoutRows, mainMinH, pullDivider, rowAt, RULER_H, snapBy, snapPoints, STRIP_H, type Grip, type Hit, type SeamHit } from "./geometry";
+import { CAPTION_H, clipsIn, dividerAt, hitAt, joinNear, laneAt, laneSizes, layoutRows, mainMinH, pullDivider, rowAt, RULER_H, snapBy, snapPoints, STRIP_H, type Grip, type Hit, type SeamHit } from "./geometry";
 import MarkerOverlay from "./MarkerOverlay";
 import PlayheadOverlay from "./PlayheadOverlay";
 import TimelinePlaceholder from "./TimelinePlaceholder";
@@ -131,12 +131,16 @@ export default function Timeline(props: TimelineProps) {
   const stems = useEdits((s) => s.stems[mediaId]);
   const solo = useSolo((s) => s.ids[mediaId]);
   /** 主錄音的分軌（混音加每支麥克風），畫波形用。 */
+  const laneH = useTimeline((s) => s.laneH[mediaId]);
   const lanes = useMemo(() => {
     const all = lanesOf(mediaId, stems);
     const on = new Set(audible(all, solo).map((l) => l.id));
-    return all.map((l) => ({ id: l.id, mediaId: l.mediaId, gainDb: l.gainDb, on: on.has(l.id), patches: l.patches }));
-  }, [mediaId, stems, solo]);
-  const mainMin = mainMinH(lanes.length);
+    const sizes = laneSizes(all.map((l) => l.id), laneH);
+    return all.map((l, i) => ({ id: l.id, mediaId: l.mediaId, gainDb: l.gainDb, on: on.has(l.id), patches: l.patches, size: sizes[i] }));
+  }, [mediaId, stems, solo, laneH]);
+  /** 每條分軌想佔多高（0 = 收起來）；左邊的名字那一欄用同一份。 */
+  const sizes = useMemo(() => lanes.map((l) => l.size), [lanes]);
+  const mainMin = mainMinH(sizes);
   const { rows, height: rowsH } = useMemo(() => layoutRows(shown.tracks, stageH - top, heights, mainMin), [shown.tracks, stageH, top, heights, mainMin]);
   const maxTop = Math.max(0, rowsH - (stageH - top));
   useEffect(() => {
@@ -569,7 +573,7 @@ export default function Timeline(props: TimelineProps) {
   /** 分軌拆開來修的時候，滑鼠在主錄音片段的哪一條上（空的聲道、鎖住的軌不算）。 */
   const laneUnder = (h: Hit, p: { rowY: number }): string | null => {
     if (!useTimeline.getState().unlinked || !h.clip || !h.track || h.track.locked || h.clip.mediaId !== mediaId || !lanes.length) return null;
-    const i = laneAt(rows[h.row].h, lanes.length, p.rowY - rows[h.row].top);
+    const i = laneAt(rows[h.row].h, sizes, p.rowY - rows[h.row].top);
     return i !== null && lanes[i].mediaId ? lanes[i].id : null;
   };
 

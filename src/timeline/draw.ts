@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:22（台北時間）
+// 最後更新：2026-12-29 16:29（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：交叉淡化的記號重畫：蓋滿整個片段高度、每條分軌各一組淡化曲線，拖過來時直接預告放下去的樣子，兩段疊出來的也是同一個記號
+// 修改摘要：分軌每一條可以不一樣高、可以收起來（收起來的畫成暗暗細細的一條）；交叉淡化的曲線跟著每條的高度畫
 // 時間軸的畫面：時間尺、字幕、每條軌的片段與波形、接點、選取。只負責畫，不碰 store。
 import type { CutRange } from "../analysis/cuts";
 import { effectLabel, type AudioEffect } from "../analysis/effects";
@@ -12,7 +12,7 @@ import { colorOf } from "../tracks/colors";
 import { endOf, gainOf, lastStartingBy, lenOf, type Clip, type Timeline, type Track } from "../tracks/model";
 import type { Section } from "../tracks/sections";
 import type { Patch } from "../stems/model";
-import { CAPTION_H, DOT_Y, fadeDots, laneBand, RULER_H, seamBand, seamBox, seamSpan, type Grip, type Row } from "./geometry";
+import { CAPTION_H, DOT_Y, fadeDots, laneBands, RULER_H, seamBand, seamBox, seamSpan, type Grip, type Row } from "./geometry";
 import { levelFor, peakIn, scaleOf, type Wave } from "./wave";
 
 const STEPS_S = [0.01, 0.02, 0.05, 0.1, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
@@ -66,7 +66,8 @@ export interface Scene {
   /** 主錄音。 */
   mediaId: string;
   /** 主錄音的分軌，由上到下；沒有就是空的。on = 現在聽得到；patches = 只改這一條的段落（錄音的時間）。 */
-  lanes: readonly { id: string; mediaId: string | null; gainDb: number; on: boolean; patches: readonly Patch[] }[];
+  /** size：這一條想佔多高（當比例用），0 = 收起來。 */
+  lanes: readonly { id: string; mediaId: string | null; gainDb: number; on: boolean; patches: readonly Patch[]; size: number }[];
   /** 分軌拆開來修：每一條畫成分開的。 */
   unlinked: boolean;
   /** 選著其中一條上的一段。 */
@@ -126,7 +127,7 @@ export function drawTimeline(g: CanvasRenderingContext2D, s: Scene): void {
   const pickRow = pick ? s.rows[s.tl.tracks.findIndex((t) => t.id === pick.track)] : null;
   const pickLane = pick ? s.lanes.findIndex((l) => l.id === pick.lane) : -1;
   if (pick && pickRow && pickLane >= 0) {
-    const band = laneBand(pickRow.h, s.lanes.length, pickLane);
+    const band = laneBands(pickRow.h, s.lanes.map((l) => l.size))[pickLane];
     const [a, b] = [Math.max(-4, x(pick.startMs)), Math.min(w + 4, x(pick.endMs))];
     if (b > a) {
       const y = s.top + pickRow.top - s.viewTop + band.y;
@@ -283,11 +284,11 @@ function drawClip(g: CanvasRenderingContext2D, s: Scene, t: Track, c: Clip, top:
   g.fillStyle = !bed && s.sections.length ? "rgb(255 255 255 / 0.84)" : ink("--c-clip-wave", 0.92);
   const lanes = bed ? [] : s.lanes;
   if (lanes.length) {
-    // 分軌：同一個片段從上到下一條一條，跟左邊的名字對齊
-    const bh = h / lanes.length;
+    // 分軌：同一個片段從上到下一條一條，跟左邊的名字對齊（每條多高、有沒有收起來，兩邊用同一份算法）
+    const bands = laneBands(rowH, lanes.map((ln) => ln.size));
     const paint = g.fillStyle;
     lanes.forEach((ln, i) => {
-      const by = y + i * bh;
+      const [by, bh] = [top + bands[i].y, bands[i].h];
       if (i) {
         // 拆開來修的時候，每一條中間是一道看得見的縫
         g.fillStyle = s.unlinked ? ink("--c-well") : "rgb(0 0 0 / 0.3)";
@@ -321,6 +322,14 @@ function drawClip(g: CanvasRenderingContext2D, s: Scene, t: Track, c: Clip, top:
         g.fillStyle = paint;
       }
     });
+    // 收起來的那幾條蓋暗一點，看得出是收著的
+    if (lanes.some((ln) => ln.size > 0)) {
+      g.fillStyle = ink("--c-well", 0.45);
+      lanes.forEach((ln, i) => {
+        if (!(ln.size > 0)) g.fillRect(l, top + bands[i].y + (i ? 1 : 0), r - l, bands[i].h - (i ? 1 : 0));
+      });
+      g.fillStyle = paint;
+    }
   } else {
     const wave = s.waveOf(c.mediaId);
     if (wave) waveIn(g, s, wave, c, x0, l, r, y + head, h - head, gainOf(t, c), 2);
@@ -424,8 +433,7 @@ function seam(g: CanvasRenderingContext2D, s: Scene, a: Clip, b: Clip, top: numb
   // 有分軌的片段每一條都有淡：曲線一條畫一組。沒有分軌就是整塊一組
   const n = b.mediaId === s.mediaId ? s.lanes.length : 0;
   const cells = n
-    ? s.lanes.map((_, i) => {
-        const ln = laneBand(rowH, n, i);
+    ? laneBands(rowH, s.lanes.map((ln) => ln.size)).map((ln) => {
         const [a0, a1] = [Math.max(y, top + ln.y), Math.min(y + h, top + ln.y + ln.h)];
         return { y: a0, h: a1 - a0 };
       })

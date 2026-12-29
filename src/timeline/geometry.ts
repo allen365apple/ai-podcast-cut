@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:09（台北時間）
+// 最後更新：2026-12-29 16:28（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：交叉淡化的記號蓋滿片段的高度（上面留一條抓接縫）；疊出來的交叉淡化也有記號、點得到
+// 修改摘要：分軌每一條的高度可以不一樣、可以收起來：laneBands 是唯一的一份算法，pullLane 算拉分隔線的結果
 // 時間軸的版面：每條軌在哪裡、滑鼠指著什麼、磁吸貼到哪。純函式。
 import type { CutRange } from "../analysis/cuts";
 import { seamOf } from "../engine/mix";
@@ -16,8 +16,14 @@ const MAX_ROW_H = 260;
 const MAIN_MIN_H = 72;
 /** 主錄音有分軌時，每一條至少這麼高（放得下名字、S、M 和音量）。 */
 export const LANE_MIN_H = 26;
-/** 主軌最矮多矮：有分軌就照條數算。 */
-export const mainMinH = (lanes: number): number => Math.max(MAIN_MIN_H, lanes * LANE_MIN_H + 3);
+/** 收起來的分軌只剩這麼高：一條細細的，看得出還在、點得回來。 */
+export const LANE_FOLD_H = 12;
+/** 每條分軌想佔多高，數字當比例用（全部一樣 = 平分）；0 = 收起來。 */
+export type LaneSizes = readonly number[];
+/** 主軌最矮多矮：有分軌就照條數算，收起來的只算細細一條。 */
+export const mainMinH = (sizes: LaneSizes): number => Math.max(MAIN_MIN_H, laneOpen(sizes).reduce((s, v) => s + (v > 0 ? LANE_MIN_H : LANE_FOLD_H), 0) + 3);
+/** 不會全部都收起來：真的全是 0 就當成都開著。 */
+const laneOpen = (sizes: LaneSizes): LaneSizes => (sizes.some((v) => v > 0) ? sizes : sizes.map(() => 1));
 /** 最下面留一點空：從這裡拉出框選，片段拖過去就多一條軌。 */
 const FOOT_H = 18;
 
@@ -140,16 +146,77 @@ export function joinNear(track: Track, ms: number, tolMs: number, ok: (left: Cli
 const CLIP_TOP = 1;
 const CLIP_TRIM = 3;
 
-/** 有分軌的片段裡，第 i 條佔那一列的哪一段高度（y 從那一列的頂端算）。 */
-export function laneBand(rowH: number, n: number, i: number): { y: number; h: number } {
-  const h = (rowH - CLIP_TRIM) / Math.max(1, n);
-  return { y: CLIP_TOP + i * h, h };
+/**
+ * 有分軌的片段裡，每一條佔那一列的哪一段高度（y 從那一列的頂端算）。左邊的名字、右邊的波形、點擊判定都用這一份。
+ * 收起來的固定細細一條；開著的照比例分剩下的高度，分到比最矮還矮的補到最矮，其餘的再分剩下的。
+ * 那一列矮到連最矮都放不下（主錄音被拖到別條軌）就開著的平分。
+ */
+export function laneBands(rowH: number, sizes: LaneSizes): { y: number; h: number }[] {
+  const want = laneOpen(sizes);
+  const hs: number[] = want.map((v) => (v > 0 ? 0 : LANE_FOLD_H));
+  let free = want.flatMap((v, i) => (v > 0 ? [i] : []));
+  let rest = Math.max(0, rowH - CLIP_TRIM - (want.length - free.length) * LANE_FOLD_H);
+  if (rest < free.length * LANE_MIN_H) for (const i of free) hs[i] = rest / free.length;
+  else
+    for (;;) {
+      const sum = free.reduce((s, i) => s + want[i], 0);
+      const small = free.filter((i) => (rest * want[i]) / sum < LANE_MIN_H);
+      if (!small.length) {
+        for (const i of free) hs[i] = (rest * want[i]) / sum;
+        break;
+      }
+      for (const i of small) hs[i] = LANE_MIN_H;
+      rest -= small.length * LANE_MIN_H;
+      free = free.filter((i) => !small.includes(i));
+    }
+  let y = CLIP_TOP;
+  return hs.map((h) => {
+    const band = { y, h };
+    y += h;
+    return band;
+  });
 }
 
 /** 有分軌的片段裡，y（從那一列的頂端算）落在第幾條。貼著上下邊緣的算最近的那一條；沒有分軌回 null。 */
-export function laneAt(rowH: number, n: number, y: number): number | null {
-  if (n < 1 || rowH <= CLIP_TRIM) return null;
-  return Math.min(n - 1, Math.max(0, Math.floor(((y - CLIP_TOP) / (rowH - CLIP_TRIM)) * n)));
+export function laneAt(rowH: number, sizes: LaneSizes, y: number): number | null {
+  if (!sizes.length || rowH <= CLIP_TRIM) return null;
+  const i = laneBands(rowH, sizes).findIndex((b) => y < b.y + b.h);
+  return i < 0 ? sizes.length - 1 : i;
+}
+
+/**
+ * 記下來的高度（照分軌的編號）排成跟 ids 一樣的順序。沒記過的（新加的麥克風）拿開著那幾條的平均，不會一加進來就特別扁。
+ */
+export function laneSizes(ids: readonly string[], saved: Readonly<Record<string, number>> | undefined): number[] {
+  const known = ids.flatMap((id) => (saved && saved[id] > 0 ? [saved[id]] : []));
+  const mean = known.length ? known.reduce((s, v) => s + v, 0) / known.length : 1;
+  return ids.map((id) => (saved && typeof saved[id] === "number" ? Math.max(0, saved[id]) : mean));
+}
+
+/** 拉到比最矮還矮這麼多就收起來。 */
+const LANE_FOLD_PULL = 10;
+
+/**
+ * 第 i 條分軌下面那條線拉了 dy：線上面那條和下面那條一條變高、一條變矮，其他不動。
+ * sizes 是剛按下去時的樣子；回新的 sizes（開著的直接記現在幾 px，當比例用）。
+ * 拉到比最矮還矮一截，那一條就收起來。隔壁是收起來的就跳過它，找再過去開著的那一條；有一邊沒有開著的就不動。
+ */
+export function pullLane(rowH: number, sizes: LaneSizes, i: number, dy: number): number[] {
+  const want = laneOpen(sizes);
+  const now = laneBands(rowH, want).map((b, k) => (want[k] > 0 ? b.h : 0));
+  let [up, dn] = [i, i + 1];
+  while (up >= 0 && !(want[up] > 0)) up--;
+  while (dn < want.length && !(want[dn] > 0)) dn++;
+  if (up < 0 || dn >= want.length) return now;
+  const both = now[up] + now[dn];
+  const a = now[up] + dy;
+  if (a < LANE_MIN_H - LANE_FOLD_PULL) [now[up], now[dn]] = [0, both - LANE_FOLD_H];
+  else if (both - a < LANE_MIN_H - LANE_FOLD_PULL) [now[up], now[dn]] = [both - LANE_FOLD_H, 0];
+  else {
+    now[up] = Math.min(both - LANE_MIN_H, Math.max(LANE_MIN_H, a));
+    now[dn] = both - now[up];
+  }
+  return now;
 }
 
 const ROLL_PX = 3;
