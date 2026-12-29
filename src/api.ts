@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 19:09（台北時間）
+// 最後更新：2026-12-29 20:42（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：專案的舊版本；讓 AI 聽片段；剪輯經驗交給收件口
+// 修改摘要：輸出清單帶上成品長度
 import { invoke } from "@tauri-apps/api/core";
 import type { Heard as HeardTone } from "./sound/spec";
 import type { RenderFxRegion, RenderRangeFx } from "./analysis/fx/regions";
@@ -248,6 +248,8 @@ export interface RenderPlan {
   clips: MixClip[];
   target_lufs: number;
   true_peak_dbtp: number;
+  /** 成品多長。結尾那一段靜音時，光看 clips 會少算。 */
+  out_ms: number;
   format: RenderFormat;
   /** 無損格式的位元深度（0 / 省略 = 16）。 */
   bit_depth?: number;
@@ -498,6 +500,18 @@ export type TeamSync = "none" | "same" | "updated" | "failed";
 /** 傳剪輯經驗的結果（src-tauri/src/notes.rs 的 Outcome）。 */
 export type NotesOutcome = "ok" | "off" | "busy" | "closed" | "public" | "offline" | "failed";
 
+/** current = 手上這一版（null = 這一版不檢查更新）；newer = GitHub 上有比它新的。 */
+export interface UpdateStatus {
+  current: string | null;
+  latest: string | null;
+  newer: boolean;
+}
+/** 回報問題的結果；number = 開成第幾號 issue。full = 今天太多了。 */
+export interface Reported {
+  result: NotesOutcome | "full";
+  number: number | null;
+}
+
 export const api = {
   showMainWindow: () => invoke<void>("show_main_window"),
   clientLog: (msg: string) => invoke<void>("client_log", { msg }),
@@ -582,8 +596,16 @@ export const api = {
   /** 這台電腦能不能傳剪輯經驗。舊的主程式沒有這個指令。 */
   notesOn: () => invoke<boolean>("notes_on"),
   notesSend: (text: string) => invoke<NotesOutcome>("notes_send", { text }),
+  /** 回報問題：經團隊的收件口開成公開的 issue。舊的主程式沒有這個指令。 */
+  reportSend: (kind: "bug" | "idea", title: string, body: string) => invoke<Reported>("report_send", { kind, title, body }),
+  /** 那一則在 GitHub 上處理到哪了；問不到是 null。 */
+  reportState: (number: number) => invoke<"open" | "known" | "done" | null>("report_state", { number }),
   /** 剪輯守則。sync = 先去抓最新的，抓不到就回手上那一份。 */
   notesGuide: (sync: boolean) => invoke<string | null>("notes_guide", { sync }),
+  /** 有沒有比手上更新的一版（發給夥伴的版本才會真的去問）。 */
+  updateCheck: () => invoke<UpdateStatus>("update_check"),
+  /** 換上最新的一版：主程式會關掉再打開。 */
+  updateApply: () => invoke<void>("update_apply"),
   openPath: (path: string) => invoke<void>("open_path", { path }),
   openExternal: (url: string) => invoke<void>("open_external", { url }),
   claudeDetect: () => invoke<ClaudeStatus>("claude_detect"),

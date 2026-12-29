@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:28（台北時間）
+// 最後更新：2026-12-29 20:42（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：音效獨立：總音量只推錄音，外加的音樂音效照自己設的大小
+// 修改摘要：結尾靜音的片段也算進成品長度
 //! 輸出：混音 → 範圍濾波（有才做）→ 聲音面板 → 對齊目標響度 → 編碼。
 //!
 //! 聲音怎麼處理都在 `sound.rs`，跟播放時聽到的是同一份運算；ffmpeg 只負責編碼。
@@ -31,6 +31,9 @@ pub struct RenderPlan {
     #[serde(default)]
     pub sound: SoundPlan,
     pub target_lufs: f64,
+    /// 成品多長。結尾那一段靜音時不在 clips 裡，光看 clips 會少算。
+    #[serde(default)]
+    pub out_ms: f64,
     pub true_peak_dbtp: f64,
     /// 總音量開多少。沒給就算到剛好是目標響度；手動調的、分軌（沿用完整混音的）會給。
     #[serde(default)]
@@ -87,6 +90,14 @@ pub(crate) fn emit_progress(app: &AppHandle, job_id: &str, stage: &str, pct: f32
 
 pub(crate) fn ms_to_frames(ms: f64) -> u64 {
     ((ms.max(0.0) / 1000.0) * SR as f64).round() as u64
+}
+
+/// 成品幾格：照時間軸的長度，結尾靜音也留著。完全沒有聲音是 0（不能輸出）。
+fn length(plan: &RenderPlan) -> u64 {
+    match crate::timeline::total_frames(&plan.clips) {
+        0 => 0,
+        n => n.max(ms_to_frames(plan.out_ms)),
+    }
 }
 
 /// 整數百分比有變才回報，不然一秒會送幾千次。
@@ -184,7 +195,7 @@ pub async fn run(app: AppHandle, bins: FfmpegBins, plan: RenderPlan, work_dir: P
     let chapters = plan.chapters_meta.clone().filter(|t| !t.trim().is_empty() && !plan.preview);
     let can_chapter = crate::formats::supports_chapters(&plan.format);
     let result: AppResult<(Loud, f64)> = async {
-        let total = crate::timeline::total_frames(&plan.clips);
+        let total = length(&plan);
         if total == 0 {
             return Err(AppError::Invalid("沒有可輸出的保留段".into()));
         }
@@ -261,5 +272,21 @@ pub async fn run(app: AppHandle, bins: FfmpegBins, plan: RenderPlan, work_dir: P
             let _ = tokio::fs::remove_file(&out_part).await;
             RenderDone { job_id, error: Some(e.message()), elapsed_ms, ..Default::default() }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn length_keeps_trailing_silence() {
+        let plan = |clips: &str, rest: &str| -> RenderPlan {
+            serde_json::from_str(&format!(r#"{{"clips":[{clips}],"target_lufs":-14,"true_peak_dbtp":-1,"format":"wav","out_path":"/o.wav","channels":2{rest}}}"#)).unwrap()
+        };
+        let clip = r#"{"path":"/a","src":0,"out":0,"len":240000,"gain_db":0,"fade_in":0,"fade_out":0,"linear_in":true,"linear_out":true,"points":[],"bed":false}"#;
+        assert_eq!(length(&plan(clip, r#","out_ms":10000"#)), 480_000);
+        assert_eq!(length(&plan(clip, "")), 240_000);
+        assert_eq!(length(&plan("", r#","out_ms":10000"#)), 0);
     }
 }

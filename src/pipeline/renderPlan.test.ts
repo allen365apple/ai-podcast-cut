@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 05:01（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：剪接點不再自動加 0.2 秒交叉淡化，數字跟著改
+// 最後更新：2026-12-29 20:42（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：加一條：結尾靜音、分軌輸出的長度都跟時間軸一樣
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../api", () => ({ api: {}, errMessage: String }));
@@ -91,6 +91,18 @@ describe("輸出的混音清單", () => {
     const tl = timelineOf(M);
     expect(planOf({ timeline: ops.setClip(tl, ["c0"], { gainDb: -6 }) }).plan.clips[0].gain_db).toBe(-6);
     expect(planOf({ timeline: ops.setTrack(tl, "main", { muted: true }) }).plan.clips).toEqual([]);
+  });
+
+  it("結尾那一段靜音、或只輸出某幾條軌：成品長度還是整條時間軸", () => {
+    cutRanges(M, [{ startMs: 10_000, endMs: 15_000 }]);
+    const tl = timelineOf(M);
+    const last = tl.tracks.find((t) => t.kind === "main")!.clips.slice(-1)[0];
+    const muted = planOf({ timeline: ops.setClip(tl, [last.id], { muted: true }) });
+    expect(muted.plan.clips).toHaveLength(1);
+    expect([muted.plan.out_ms, muted.outMs]).toEqual([55_000, 55_000]);
+    expect(planOf({ rangeMs: { startMs: 5000, endMs: 20_000 } }).plan.out_ms).toBe(15_000);
+    placeMedia("bgm", 0, null);
+    expect(planOf({ only: (t) => t.kind !== "main" }).plan.out_ms).toBe(planOf().plan.out_ms);
   });
 
   it("隨機剪很多刀：片段依序、不超出來源、混完的長度等於時間軸", () => {

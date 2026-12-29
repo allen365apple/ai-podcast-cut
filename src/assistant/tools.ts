@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 19:22（台北時間）
+// 最後更新：2026-12-29 20:13（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補齊：替一段取名、單獨改一個章節、選單上的指令
+// 修改摘要：多一個工具：回報問題
 // AI 對話窗格裡，AI 能用的剪輯工具：看現在的狀態、讀逐字稿、找字、剪掉／放回幾句、改章節、下標記、跳過去聽。
 // 句子一律用編號（從 0 開始，跟「分析章節」給 AI 看的編號同一套）；時間一律是成品時間（時間軸上看到的）。
 // 每個會改東西的工具都是一筆復原。兩條路共用：Claude 走內建的工具橋接，ChatGPT／Gemini 由對話那邊直接呼叫。
@@ -28,6 +28,7 @@ import { HEAR_TOOL } from "./hear";
 import { clock, editsSince, given, lengthLine, locked, mergeSince, need, NUM, obj, open, pastNow, sentence, sentenceAt, spanText, text, timeOf, ToolError, type ToolOut, type ToolSpec, type Wait } from "./kit";
 import type { CutItem } from "./record";
 import { MORE_TOOLS, partLines } from "./moreTools";
+import { REPORT_TOOL } from "./reportTool";
 import { SOUND_TOOLS } from "./soundTools";
 
 export { editsSince, pastNow, sentenceAt, ToolError, type ToolOut };
@@ -472,7 +473,7 @@ function setChapters(mediaId: string, args: Record<string, unknown>): ToolOut {
 }
 
 /** AI 能用的每一個工具。 */
-export const TOOLS: ToolSpec[] = [...TEXT_TOOLS.slice(0, -1), ...EDIT_TOOLS, ...SOUND_TOOLS, ...MORE_TOOLS, HEAR_TOOL, ...TEXT_TOOLS.slice(-1), REDO];
+export const TOOLS: ToolSpec[] = [...TEXT_TOOLS.slice(0, -1), ...EDIT_TOOLS, ...SOUND_TOOLS, ...MORE_TOOLS, REPORT_TOOL, HEAR_TOOL, ...TEXT_TOOLS.slice(-1), REDO];
 /** Claude 那條路一開始就登記好、之後不換；它收不了聲音，所以不放「聽」。 */
 export const BRIDGE_TOOLS = TOOLS.filter((x) => x !== HEAR_TOOL);
 /** 這個錄音、這一家 AI 現在用得到的。 */

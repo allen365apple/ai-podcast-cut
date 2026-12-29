@@ -1,3 +1,6 @@
+// 最後更新：2026-12-29 20:30（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：錄音、逐字稿、專案檔也不准放進來
 // push 前的祕密掃描：只掃 git 追蹤的檔案，找 API key / token 樣式與不該入庫的檔名。
 // 有命中就 exit 1（npm run check 會擋）。
 import { execSync } from "node:child_process";
@@ -8,7 +11,8 @@ const files = execSync("git ls-files", { encoding: "utf-8" })
   .filter(Boolean);
 
 const badNames = files.filter((f) => /(^|\/)\.env(\..*)?$/.test(f) && !f.endsWith(".env.example"))
-  .concat(files.filter((f) => f.endsWith(".aicut.json")));
+  // 這個專案是公開的：錄音、逐字稿、字幕、專案檔、剪接檔都可能是還沒播的節目內容
+  .concat(files.filter((f) => /\.(aicut\.json|剪輯經驗\.json|wav|mp3|m4a|flac|aiff?|ogg|opus|srt|vtt|drt)$/i.test(f)));
 
 const patterns = [
   { name: "X-API-Key literal", re: /x-api-key\s*[:=]\s*["']?[A-Za-z0-9_\-]{12,}/i },
@@ -36,7 +40,7 @@ for (const f of files) {
 
 if (badNames.length || hits.length) {
   console.error("[check-secrets] 發現不該入庫的內容：");
-  for (const n of badNames) console.error("  tracked secret file:", n);
+  for (const n of badNames) console.error("  不該放進來的檔案：", n);
   for (const h of hits) console.error("  ", h);
   process.exit(1);
 }

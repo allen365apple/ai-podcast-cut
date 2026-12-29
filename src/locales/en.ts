@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 19:22（台北時間）
+// 最後更新：2026-12-29 20:52（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補「回到舊版本」、存檔、一段的名字、AI 助手新動作的字串
+// 修改摘要：AI 窗格的回覆與常用指令
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -1835,7 +1835,7 @@ const en: Catalog = {
   "改在這一頁剪": "Edit here instead",
   "同一時間只能在一個分頁剪輯，免得兩邊互相蓋掉。這一頁可以直接關掉。": "Only one tab can edit at a time, so the two don't overwrite each other. You can close this one.",
   "剪輯程式沒有在執行": "The editor isn't running",
-  "重新打開「AI Podcast Cut 網頁版」，這一頁就會自動接回來。請先不要關掉這個分頁。": "Open “AI Podcast Cut 網頁版” again and this page reconnects by itself. Please keep this tab open.",
+  "重新打開剪輯台的程式，這一頁就會自動接回來。請先不要關掉這個分頁。": "Open the editor app again and this page reconnects by itself. Please keep this tab open.",
   "找不到「{name}」在電腦裡的位置，請改用「開啟音檔」選它": "Couldn't find where “{name}” is on this computer. Use Open audio to pick it.",
   "AI 模型": "AI model",
   "Studio 剪輯室灰": "Studio Gray",
@@ -2417,9 +2417,40 @@ const en: Catalog = {
   "載入中…": "Loading…",
   "備份": "Backup",
   "還沒剪": "Not cut yet",
+  "回報問題…": "Report a problem…",
+  "送出了，編號 #{n}": "Sent as #{n}",
+  "送出了": "Sent",
+  "打開來看": "Open it",
+  "今天的回報太多了，明天再送": "Too many reports today. Try again tomorrow",
+  "沒有送出：{why}": "Not sent: {why}",
+  "哪裡壞了": "What's broken",
+  "例如：按分割沒有反應": "e.g. Split does nothing",
+  "怎麼發生的": "How it happened",
+  "你做了什麼、看到什麼、本來應該怎樣": "What you did, what you saw, what you expected",
+  "你的稱呼（可以不填）": "Your name (optional)",
+  "一起附上": "Also included",
+  "最近的錯誤訊息": "Recent error messages",
+  "其他": "Other",
+  "謝謝回報": "Thanks for the report",
+  "做剪輯台的人會看。修好了這裡會告訴你。": "The people who make this app will read it. This card tells you when it's fixed.",
+  "這件事有人回報過了": "Someone already reported this",
+  "已經併到先前那一則，一起處理。": "It's linked to the earlier report.",
+  "這件事處理好了": "This is done",
+  "更新剪輯台就有。": "Update the app to get it.",
+  "沒有送出回報": "Report not sent",
+  "有想法？送給做剪輯台的人": "Have an idea? Send it to the people who make this app",
+  "發現問題？送出去讓人修好它": "Found a problem? Send it so it gets fixed",
+  "會變成公開的 GitHub issue，附上版本和電腦系統。不會顯示你的名字。": "This becomes a public GitHub issue with the app version and your system. Your name is not shown.",
+  "會變成公開的 GitHub issue，附上版本、電腦系統和最近的錯誤訊息。不會顯示你的名字。": "This becomes a public GitHub issue with the app version, your system and recent error messages. Your name is not shown.",
+  "先不要": "Not now",
+  "在 GitHub 打開": "Open on GitHub",
+  "會公開在 GitHub，誰都看得到。不要寫還沒上架的內容。": "This will be public on GitHub. Leave out anything not yet released.",
   "先勾要剪掉的段落": "Tick the parts to cut first",
-  "這一集有哪裡可以更精簡？列勾選項目給我。": "Where could this episode be tighter? Give me a checklist.",
-  "請推薦我可以剪精華的部分，開勾選項目給我。": "Recommend parts to use as highlights. Give me a checklist.",
+  "找可以剪的": "Find cuts",
+  "找精華": "Find highlights",
+  "回報 Bug": "Report a bug",
+  "這一集有哪裡可以更精簡？列勾選項目給我。\n\n先把整集逐字稿讀完再挑，符合其中一項就可以：\n・重複：同一件事講了不只一次，留講得最好的那一次\n・離題：跟這一集的主題無關，拿掉也不影響後面\n・太拖：鋪陳太長、一直繞，重點很晚才出來\n・錄音狀況：試錄、找東西、講錯重來、被打斷\n\n笑點、有來有往的反應、後面會再提到的事先留著。每一段從完整的句子開始和結束，剪掉之後前後要接得起來。理由寫它符合哪一項；最建議剪的那一段，理由最前面寫「首選」。": "Where could this episode be tighter? Give me a checklist.\n\nRead the whole transcript first, then pick anything that fits one of these:\n・Repeated: the same thing said more than once; keep the best telling\n・Off topic: unrelated to this episode, and nothing later depends on it\n・Slow: a long build-up or going in circles before the point\n・Recording trouble: test takes, looking for things, retakes, interruptions\n\nKeep jokes, lively back-and-forth and anything mentioned again later. Start and end each part on a full sentence, so what is left still flows. In the reason, say which one it fits; start the reason of your strongest suggestion with “Top pick”.",
+  "我要回報剪輯台的 Bug。請幫我整理成回報卡片，我看過再送出；缺了重要的就先問我。\n\n發生什麼事：": "I want to report a bug in the editor. Please turn it into a report card for me to check before sending; ask me first if something important is missing.\n\nWhat happened: ",
   "請推薦我可以剪精華的部分，開勾選項目給我。\n\n先把整集逐字稿讀完再挑，符合其中一項就可以：\n・有笑點：有鋪陳、有反應，沒聽過前面也會笑\n・有趣：故事、比喻或反應出乎意料，讓人想聽下去\n・有意義：講出一個觀點或體悟，聽完有收穫\n・金句：最能代表這一集的一兩句話\n\n每一段最好在一分鐘以內，從話題開頭開始，在笑點或重點講完的地方結束，單獨拿出來聽也聽得懂。挑 5 到 8 段，理由寫它符合哪一項、好在哪裡；最推薦的那一段，理由最前面寫「首選」。": "Recommend parts to use as highlights. Give me a checklist.\n\nRead the whole transcript first. A part qualifies if it is any one of these:\n・Funny: it has a setup and a reaction, and lands without hearing what came before\n・Interesting: an unexpected story, comparison or reaction that makes you want to keep listening\n・Meaningful: it makes a point or shares an insight worth taking away\n・Quotable: the one or two lines that best represent this episode\n\nKeep each part under a minute if possible. Start where the topic starts, end once the punchline or point has landed, and make sure it stands on its own. Pick 5 to 8 parts. In the reason, say which one it matches and why it works; start the reason of your favourite with “Top pick”.",
   "列了 {n} 段精華": "Listed {n} highlights",
   "先勾要當精華的段落": "Tick the parts to use as highlights first",
@@ -2437,6 +2468,10 @@ const en: Catalog = {
   "問 AI": "Ask AI",
   "把選的這段交給 AI 助手，接著打字問它": "Hand the selection to the AI assistant, then type your question",
   "不引用這段": "Remove this quote",
+  "回覆這一則": "Reply to this answer",
+  "不回覆這一則": "Don't reply to this one",
+  "常用指令": "Common commands",
+  "回覆 AI": "Replying to AI",
   "現在 {len}": "{len} now",
   "（少 {len}）": " ({len} shorter)",
   "離目標 {len} 還多 {more}": "{more} over the {len} target",
@@ -2811,6 +2846,10 @@ const en: Catalog = {
   "名字": "Name",
   "這一段的名字": "Name of this part",
   "在 {at} 下標記「{title}」": "Marked {at} “{title}”",
+  "更新沒有完成，等一下再試一次": "The update did not finish. Try again in a moment.",
+  "更新": "Update",
+  "正在換上新版": "Installing the new version",
+  "大約一分鐘。換好之後這一頁會自己接回來，請先不要關掉。": "About a minute. This page reconnects by itself when it is done. Please keep it open.",
 };
 
 

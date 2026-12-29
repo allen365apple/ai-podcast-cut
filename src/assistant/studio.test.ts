@@ -1,14 +1,16 @@
-// 最後更新：2026-12-29 19:22（台北時間）
+// 最後更新：2026-12-29 20:31（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補測試：取名字、單一章節、軌道順序、單一空白、標記、麥克風、選單指令
+// 修改摘要：回報問題只放卡片、不會自己送
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const played = vi.fn();
 vi.mock("../engine/player", () => ({ heardMs: () => 0, seek: vi.fn(), seekSrc: vi.fn(), pause: vi.fn(), playRange: (...a: unknown[]) => played(...a) }));
 
 import type { Transcript } from "../analysis/types";
+import { api } from "../api";
 import { chapterHints } from "../analysis/shownotes";
 import { installCommands } from "../commands";
+import { noteTrouble } from "../report/log";
 import { useEdits } from "../store/edits";
 import { outlineOf, useOutline } from "../store/outline";
 import { useProject } from "../store/project";
@@ -478,7 +480,21 @@ describe("AI 用整個剪輯台", () => {
 
   it("換到別的錄音：每個會動手的工具都不動", () => {
     useProject.setState({ activeMediaId: "song" } as never);
-    for (const x of TOOLS.filter((x) => !x.later)) expect(() => run(x.name, { from: 1, to: 2, at: "start", track: 1, action: "delete", clip: "c0", mic: "s1", wrong: "a", right: "b", window: "export", effect: "echo", change_db: 1, items: [{ from: 1, to: 2, title: "a" }], ranges: [{ from: 1, to: 2 }], chapters: [{ from: 0, title: "a" }], sentence: 1, text: "a", title: "a", query: "a", marker: 1, effect_id: "all", name: "a", command: "list" })).toThrow(/換到別的錄音/);
+    // 回報問題跟哪個錄音無關
+    for (const x of TOOLS.filter((x) => !x.later && x.name !== "report_bug")) expect(() => run(x.name, { from: 1, to: 2, at: "start", track: 1, action: "delete", clip: "c0", mic: "s1", wrong: "a", right: "b", window: "export", effect: "echo", change_db: 1, items: [{ from: 1, to: 2, title: "a" }], ranges: [{ from: 1, to: 2 }], chapters: [{ from: 0, title: "a" }], sentence: 1, text: "a", title: "a", query: "a", marker: 1, effect_id: "all", name: "a", command: "list" })).toThrow(/換到別的錄音/);
+  });
+
+  it("回報問題：只放一張卡片，不會自己送出；想法不附錯誤訊息", () => {
+    const send = vi.spyOn(api, "reportSend");
+    noteTrouble("open /Users/ming/a.wav failed");
+    const bug = { kind: "bug", title: "按分割沒有反應", text: "拖 /Users/ming/EP1.wav 進來後按分割，沒有切開。" };
+    const r = run("report_bug", bug);
+    expect(r.report).toMatchObject({ kind: "report", status: "pending", type: "bug", title: bug.title, text: "拖 〈路徑〉/EP1.wav 進來後按分割，沒有切開。" });
+    expect(r.report?.extra).toContain("open 〈路徑〉/a.wav failed");
+    expect(run("report_bug", { ...bug, kind: "idea" }).report?.extra).not.toContain("failed");
+    expect(r.text).toContain("還沒有送出");
+    expect(send).not.toHaveBeenCalled();
+    expect(() => run("report_bug", { ...bug, text: " " })).toThrow();
   });
 
   it("復原紀錄滿了（200 筆）還是認得哪一筆是自己做的", () => {

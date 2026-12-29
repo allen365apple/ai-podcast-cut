@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:27（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：建資料夾的函式開放給剪輯經驗上傳用
+// 最後更新：2026-12-29 20:30（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：試用版可以把設定和快取放到別的資料夾（AICUT_DATA_DIR）
 //! App 設定持久化 + OS keychain。
 //!
 //! - `settings.json` 放 `<app_config_dir>`（原子寫入：tmp + rename）。
@@ -199,7 +199,15 @@ impl Default for AppSettings {
     }
 }
 
+/// 試用版（`npm run try`）把設定、草稿、快取放在別的地方，不碰到平常用的那一份。
+fn data_dir(sub: &str) -> Option<PathBuf> {
+    std::env::var_os("AICUT_DATA_DIR").filter(|d| !d.is_empty()).map(|d| PathBuf::from(d).join(sub))
+}
+
 pub fn app_config_dir(app: &AppHandle) -> AppResult<PathBuf> {
+    if let Some(d) = data_dir("config") {
+        return Ok(d);
+    }
     app.path()
         .app_config_dir()
         .map_err(|e| AppError::Storage(format!("無法取得設定目錄：{e}")))
@@ -207,6 +215,9 @@ pub fn app_config_dir(app: &AppHandle) -> AppResult<PathBuf> {
 
 /// 媒體快取（抽出的 wav / 上傳用 opus / 波形 / 逐字稿）放 cache dir，可隨時清。
 pub fn app_cache_dir(app: &AppHandle) -> AppResult<PathBuf> {
+    if let Some(d) = data_dir("cache") {
+        return Ok(d);
+    }
     app.path()
         .app_cache_dir()
         .map_err(|e| AppError::Storage(format!("無法取得快取目錄：{e}")))

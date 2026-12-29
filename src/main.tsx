@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 04:42（台北時間）
+// 最後更新：2026-12-29 20:13（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拿掉已經停用的功能
+// 修改摘要：沒接住的錯誤記下來，回報問題時可以附上
 import "./web/bridge"; // 必須是第一個 import：瀏覽器裡的 invoke 靠它
 import React from "react";
 import ReactDOM from "react-dom/client";
@@ -8,9 +8,11 @@ import App from "./App";
 import { applyDocLang, readStoredLang, t, useLang } from "./i18n";
 import { applyDensity, useUi } from "./store/ui";
 import { invoke } from "@tauri-apps/api/core";
+import { noteTrouble } from "./report/log";
 
 // 前端錯誤回報到 Rust stderr（tauri dev 終端看得到；非 Tauri 環境靜默）。
 const report = (msg: string) => {
+  noteTrouble(msg);
   try {
     void invoke("client_log", { msg }).catch(() => {});
   } catch {
@@ -35,6 +37,9 @@ class ErrorBoundary extends React.Component<
   }
   static getDerivedStateFromError(error: Error) {
     return { error };
+  }
+  componentDidCatch(error: Error) {
+    noteTrouble(`[render] ${error.message}`);
   }
   render() {
     if (this.state.error) {

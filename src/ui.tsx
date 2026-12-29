@@ -1,6 +1,7 @@
-// 最後更新：2026-12-29 07:15（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：確認視窗可以多一個「下次不用再提醒」
+// 最後更新：2026-12-29 20:13（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：錯誤提示順手記下來，回報問題時可以附上
+import { noteTrouble } from "./report/log";
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { open, save } from "@tauri-apps/plugin-dialog";
@@ -104,6 +105,7 @@ export const useUi = create<UiStore>((set, get) => ({
   promptReq: null,
   pushToast: (kind, text, opts) => {
     const id = toastSeq++;
+    if (kind === "error") noteTrouble(text);
     set((s) => ({ toasts: [...s.toasts, { id, kind, text, action: opts?.action }] }));
     const ttl = opts?.ttlMs ?? (kind === "error" ? 6000 : 3200);
     setTimeout(() => get().dismissToast(id), ttl);

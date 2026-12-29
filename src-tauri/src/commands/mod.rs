@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 19:18（台北時間）
+// 最後更新：2026-12-29 20:28（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：存檔前每十分鐘留一份舊版本，可以回到某一版
+// 修改摘要：併入發給夥伴的安裝與更新
 //! Tauri command 薄層：`AppState` + 設定 / ffmpeg / 媒體 / 專案 / 開啟路徑。
 use std::path::PathBuf;
 use std::collections::HashMap;
@@ -741,11 +741,35 @@ pub async fn notes_send(app: AppHandle, text: String) -> AppResult<crate::notes:
     crate::notes::send(&crate::team::dir(&app)?, &text).await
 }
 
+/// 回報問題：經團隊的收件口開成公開的 issue。
+#[tauri::command]
+pub async fn report_send(app: AppHandle, kind: String, title: String, body: String) -> AppResult<crate::notes::Reply> {
+    crate::notes::report(&crate::team::dir(&app)?, &kind, &title, &body).await
+}
+
+/// 回報的那一則在 GitHub 上處理到哪了；問不到就是 None。
+#[tauri::command]
+pub async fn report_state(number: u64) -> AppResult<Option<crate::notes::Progress>> {
+    Ok(crate::notes::report_state(number).await)
+}
+
 /// 剪輯守則。sync = 先去抓最新的。
 #[tauri::command]
 pub async fn notes_guide(app: AppHandle, sync: bool) -> AppResult<Option<String>> {
     let dir = crate::team::dir(&app)?;
     Ok(if sync { crate::notes::sync_guide(&dir).await } else { crate::notes::guide(&dir).await })
+}
+
+/// 有沒有比手上更新的一版。自己編的版本沒有版本編號，一律回「不檢查」。
+#[tauri::command]
+pub async fn update_check() -> AppResult<crate::update::Status> {
+    Ok(crate::update::check().await)
+}
+
+/// 換上最新的一版：跑安裝程式，它會關掉這個程式再打開新的。
+#[tauri::command]
+pub fn update_apply(app: AppHandle) -> AppResult<()> {
+    crate::update::apply(&crate::store::app_config_dir(&app)?)
 }
 
 /// 一批路徑存不存在（轉檔輸出 / 錄音 take / 對齊檔撞名用）。前端在決定檔名前先問一次，

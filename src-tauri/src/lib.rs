@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 19:09（台北時間）
+// 最後更新：2026-12-29 20:28（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：專案的舊版本：列出來、回到某一版
+// 修改摘要：併入發給夥伴的安裝與更新
 mod agent;
 mod agy;
 mod ai_setup;
@@ -32,6 +32,7 @@ mod stems;
 mod store;
 mod notes;
 mod team;
+mod update;
 mod timeline;
 mod versions;
 mod web;
@@ -43,11 +44,11 @@ use tauri::Manager;
 use commands::AppState;
 
 /// 從 Dock / Finder 開的 App 只有系統預設的 PATH，找不到 Homebrew 的 ffmpeg、python 與 claude。
-#[cfg(target_os = "macos")]
+/// Windows 上各家 AI 的官方安裝程式也把東西放在使用者資料夾的 `.local\bin`，不一定有加進 PATH。
 fn extend_path() {
-    let cur = std::env::var("PATH").unwrap_or_default();
+    let cur = std::env::var_os("PATH").unwrap_or_default();
     let mut dirs: Vec<std::path::PathBuf> = std::env::split_paths(&cur).collect();
-    let mut extra = vec!["/opt/homebrew/bin".into(), "/usr/local/bin".into()];
+    let mut extra: Vec<std::path::PathBuf> = if cfg!(target_os = "macos") { vec!["/opt/homebrew/bin".into(), "/usr/local/bin".into()] } else { Vec::new() };
     if let Some(h) = proc::home_dir() {
         extra.push(h.join(".local/bin"));
     }
@@ -61,7 +62,6 @@ fn extend_path() {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    #[cfg(target_os = "macos")]
     extend_path();
     let web_mode = web::enabled();
     if web_mode && web::handoff() {
@@ -100,10 +100,12 @@ pub fn run() {
             if web_mode {
                 let port = web::start(&handle)?;
                 eprintln!("[web] http://localhost:{port}/");
-                // 那一頁還開著就回到它，瀏覽器裡沒有才開新的
                 #[cfg(target_os = "macos")]
                 web_focus::watch();
-                web::focus(web_focus::Trigger::Startup);
+                // 那一頁還開著就回到它，瀏覽器裡沒有才開新的。更新完重開的那一次不用：原本那一頁會自己接回來
+                if std::env::var_os("AICUT_UPDATE").is_none() {
+                    web::focus(web_focus::Trigger::Startup);
+                }
                 return Ok(());
             }
             // 保險絲：視窗以 visible:false 啟動，正常由前端骨架屏呼叫 show_main_window；
@@ -128,6 +130,10 @@ pub fn run() {
             commands::notes_on,
             commands::notes_send,
             commands::notes_guide,
+            commands::update_check,
+            commands::update_apply,
+            commands::report_send,
+            commands::report_state,
             commands::settings_get,
             commands::settings_set,
             commands::app_paths,

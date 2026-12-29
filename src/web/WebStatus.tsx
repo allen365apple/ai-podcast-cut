@@ -1,8 +1,8 @@
-// 最後更新：2026-12-29 17:09（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：有新版時在畫面中間上方出現粉紅色的「點此更新」
+// 最後更新：2026-12-29 20:42（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：「請對方先存好」改從 handoff.ts 拿
 import { useEffect, useState } from "react";
-import { MonitorOff, PlugZap, RefreshCw, Send } from "lucide-react";
+import { Download, MonitorOff, PlugZap, RefreshCw, Send } from "lucide-react";
 import { flushProject } from "../commands/appActions";
 import { needsIdle } from "../commands/guards";
 import { useT } from "../i18n";
@@ -11,25 +11,27 @@ import { toast } from "../ui";
 import { Button, Modal } from "../ui/index";
 import { useWebLink } from "./env";
 import { isPublishPage } from "./publish";
-import { askSaved } from "./tabs";
+import { askSaved } from "./handoff";
+import { applyUpdate } from "./update";
 import { reloadForUpdate } from "./window";
 
 /** 後端沒開、另一個分頁接手、介面有新版 —— 這三件事只有瀏覽器版會發生。 */
 export default function WebStatus() {
   const t = useT();
-  const { state, updated, taker } = useWebLink();
+  const { state, updated, newer, taker, updating } = useWebLink();
   const [asking, setAsking] = useState(false);
   const publish = isPublishPage();
   /** 剪輯台接回去了：上架台這一頁的事做完了。 */
   const handedBack = publish && state === "replaced" && taker === "editor";
 
-  const [updating, setUpdating] = useState(false);
+  const [reloading, setReloading] = useState(false);
   const update = async () => {
+    if (newer) return applyUpdate(flushProject);
     // 輸出、辨識跑到一半重新整理，結果就沒有地方收了
     if (!needsIdle().ok) return void toast.error(t("還有工作在跑，做完再更新"));
-    setUpdating(true);
+    setReloading(true);
     if (await reloadForUpdate(flushProject).catch(() => false)) return;
-    setUpdating(false);
+    setReloading(false);
     toast.error(t("還沒存好，請再按一次"));
   };
 
@@ -79,17 +81,26 @@ export default function WebStatus() {
       </Modal>
     );
   }
+  // 換版時主程式會關掉一下，那不是「沒有在執行」
+  if (updating)
+    return (
+      <Modal onClose={() => {}} dismissOnBackdrop={false} size="sm" zClass="z-[120]" icon={Download} title={t("正在換上新版")}>
+        <p className="text-sm text-fg/70" data-testid="web-updating">
+          {t("大約一分鐘。換好之後這一頁會自己接回來，請先不要關掉。")}
+        </p>
+      </Modal>
+    );
   if (state === "offline")
     return (
       <Modal onClose={() => {}} dismissOnBackdrop={false} size="sm" zClass="z-[120]" icon={PlugZap} title={t("剪輯程式沒有在執行")}>
-        <p className="text-sm text-fg/70">{t("重新打開「AI Podcast Cut 網頁版」，這一頁就會自動接回來。請先不要關掉這個分頁。")}</p>
+        <p className="text-sm text-fg/70">{t("重新打開剪輯台的程式，這一頁就會自動接回來。請先不要關掉這個分頁。")}</p>
       </Modal>
     );
-  if (updated)
+  if (updated || newer)
     return (
       // 在頂列正中間的空位，不蓋到逐字稿；對話框開著時在它後面
       <div className="toast-in fixed left-1/2 top-1.5 z-[90] -translate-x-1/2" role="status">
-        <Button variant="primary" size="md" icon={RefreshCw} loading={updating} className="rounded-full shadow-e3" title={t("會先存好，更新完回到現在剪的地方")} onClick={() => void update()} data-testid="web-update">
+        <Button variant="primary" size="md" icon={RefreshCw} loading={reloading} className="rounded-full shadow-e3" title={t("會先存好，更新完回到現在剪的地方")} onClick={() => void update()} data-testid="web-update">
           {t("有新版本，點此更新")}
         </Button>
       </div>

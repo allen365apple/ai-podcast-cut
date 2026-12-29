@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 07:38（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：切到這個程式、點圖示、再開一次時回到原本那一頁，不多開分頁
+// 最後更新：2026-12-29 20:30（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：試用版跟平常用的開在同一個瀏覽器時，登入記號不再互相蓋掉
 
 //! 瀏覽器版：同一個後端，介面改在使用者自己的瀏覽器裡開（`http://localhost:5480`）。
 //!
@@ -69,7 +69,8 @@ const EVENTS: [&str; 8] = [
 ];
 
 pub fn enabled() -> bool {
-    std::env::args().any(|a| a == "--web") || std::env::var("AICUT_WEB").is_ok_and(|v| v == "1")
+    // 發給夥伴的版本在編譯時就定成瀏覽器版，不用靠啟動參數或環境變數
+    option_env!("AICUT_WEB_DEFAULT") == Some("1") || std::env::args().any(|a| a == "--web") || std::env::var("AICUT_WEB").is_ok_and(|v| v == "1")
 }
 
 fn base_port() -> u16 {
@@ -157,15 +158,33 @@ fn app_browser(id: &str) -> Option<&'static str> {
     })
 }
 
+/// Windows 上同樣那幾個瀏覽器的程式名（`start` 找得到）。
+fn win_browser(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "edge" => "msedge",
+        "chrome" => "chrome",
+        "brave" => "brave",
+        _ => return None,
+    })
+}
+
 /// 在同一個瀏覽器裡換成獨立視窗（沒有分頁列與網址列）或一般分頁。
 async fn switch_window(v: &Value, port: u16) -> bool {
+    let id = v.get("browser").and_then(Value::as_str).unwrap_or_default();
+    let as_app = v.get("app").and_then(Value::as_bool) == Some(true);
+    let url = page_url(port);
+    if cfg!(windows) {
+        let Some(exe) = win_browser(id) else { return false };
+        let mut start = crate::proc::cmd("cmd");
+        start.args(["/C", "start", "", exe]).arg(if as_app { format!("--app={url}{WINDOW_QUERY}") } else { url });
+        return start.status().await.is_ok_and(|s| s.success());
+    }
     if !cfg!(target_os = "macos") {
         return false;
     }
-    let Some(bundle) = v.get("browser").and_then(Value::as_str).and_then(app_browser) else { return false };
-    let url = page_url(port);
+    let Some(bundle) = app_browser(id) else { return false };
     let mut open = crate::proc::cmd("open");
-    if v.get("app").and_then(Value::as_bool) == Some(true) {
+    if as_app {
         // 瀏覽器已經開著時，參數要靠 -n 才送得進去；它會轉給原本那一個，不會多開一份
         open.args(["-n", "-b", bundle, "--args", &format!("--app={url}{WINDOW_QUERY}")]);
     } else {
@@ -522,13 +541,19 @@ fn host_ok(headers: &HeaderMap, port: u16) -> bool {
     host == format!("localhost:{port}") || host == format!("127.0.0.1:{port}")
 }
 
-fn cookie_ok(headers: &HeaderMap, secret: &str) -> bool {
+/// cookie 不分連接埠：同一個瀏覽器同時開兩份（平常用的、試用的）會互相蓋掉，所以不是預設的埠就帶上號碼。
+fn cookie_name(port: u16) -> String {
+    if port == DEFAULT_PORT { COOKIE.into() } else { format!("{COOKIE}-{port}") }
+}
+
+fn cookie_ok(headers: &HeaderMap, port: u16, secret: &str) -> bool {
+    let name = cookie_name(port);
     headers
         .get_all(header::COOKIE)
         .iter()
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(';'))
-        .any(|kv| kv.trim().strip_prefix(COOKIE).and_then(|r| r.strip_prefix('=')) == Some(secret))
+        .any(|kv| kv.trim().strip_prefix(name.as_str()).and_then(|r| r.strip_prefix('=')) == Some(secret))
 }
 
 /// 除了網頁本身以外的每一個請求都要過。
@@ -536,7 +561,7 @@ fn guard(headers: &HeaderMap, port: u16, secret: &str) -> Result<(), StatusCode>
     // localhost 的其他 port 在 cookie 眼中是同一個網站，所以要求 same-origin，不能只靠 SameSite
     let site_ok = headers.get("sec-fetch-site").is_none_or(|v| v == "same-origin");
     let origin_ok = headers.get(header::ORIGIN).is_none_or(|v| v == format!("http://localhost:{port}").as_str());
-    if host_ok(headers, port) && site_ok && origin_ok && cookie_ok(headers, secret) {
+    if host_ok(headers, port) && site_ok && origin_ok && cookie_ok(headers, port, secret) {
         Ok(())
     } else {
         Err(StatusCode::FORBIDDEN)
@@ -869,7 +894,7 @@ fn index(web: &Web, html: &str) -> Response {
         "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'nonce-{nonce}'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; \
          img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
     );
-    let cookie = format!("{COOKIE}={}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000", web.secret);
+    let cookie = format!("{}={}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000", cookie_name(web.port), web.secret);
     let mut r = ([(header::CONTENT_TYPE, "text/html; charset=utf-8"), (header::CACHE_CONTROL, "no-store")], html).into_response();
     for (k, v) in [(header::CONTENT_SECURITY_POLICY, csp), (header::SET_COOKIE, cookie)] {
         if let Ok(v) = HeaderValue::from_str(&v) {
@@ -910,6 +935,11 @@ mod tests {
         assert!(!with(("cookie", "aicut=wrong")));
         assert!(!with(("cookie", "xaicut=s3cret")));
         assert!(guard(&h(&[("host", "localhost:5480")]), 5480, "s3cret").is_err());
+        // 同一個瀏覽器另外開著試用版：兩個記號都在，各認各的
+        let two = "aicut=s3cret; aicut-5490=trial";
+        assert!(guard(&h(&[("host", "localhost:5480"), ("cookie", two)]), 5480, "s3cret").is_ok());
+        assert!(guard(&h(&[("host", "localhost:5490"), ("cookie", two)]), 5490, "trial").is_ok());
+        assert!(guard(&h(&[("host", "localhost:5490"), ("cookie", two)]), 5490, "s3cret").is_err());
     }
 
     #[test]

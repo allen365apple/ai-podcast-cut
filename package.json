@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && eslint src && vite build",
+    "try": "node scripts/try.mjs",
     "sound:build": "node scripts/build-sound.mjs",
     "web:build": "tsc && vite build --outDir dist-web --emptyOutDir=false && node scripts/web-publish.mjs",
     "lint": "eslint src",
