@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:31（台北時間）
+// 最後更新：2026-12-29 19:30（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：把幾段複製到最前面當精華；在逐字稿上選的字，複製時也放進系統剪貼簿
+// 修改摘要：複製到最前面的那一份自動取名「開頭精華」，時間軸上的一段可以取名字
 // 在時間軸上做的每一件事：剪、切、修、搬、貼、音量、接點、標記。
 // 直接操作 store，滑鼠、快捷鍵、選單、逐字稿、章節共用。鎖住的軌道動不了時講一聲。
 import { baseOf, coverage, cutWordIds, wordCut, wordRestore, type Cut, type CutRange } from "../analysis/cuts";
@@ -21,6 +21,7 @@ import { teaserAtStart } from "../analysis/shownotes";
 import { derive, srcRanges, toSrc } from "../tracks/derive";
 import { clipAtMs, clipId, durationOf, endOf, findClip, lenOf, MIN_CLIP_MS, type Clip, type Timeline, type Track } from "../tracks/model";
 import * as ops from "../tracks/ops";
+import { namedParts } from "../tracks/parts";
 import { erase, heardIn, moveEdge, nextColor, paint, sectionRuns, SLIVER_MS, upTo, type Heard, type Section } from "../tracks/sections";
 import { copyToClipboard, toast } from "../ui";
 import { withOrigin } from "../journal/store";
@@ -69,10 +70,12 @@ export const outAfterCut = (mediaId: string, ranges: readonly CutRange[]): numbe
 /**
  * 把主軌上的幾段複製到最前面當精華；正片裡的原位不動，後面整個往後推。
  * 前面已經有精華就接在它後面。段落裡剪掉過的地方不會帶過去。
+ * 複製出來的那一份取名「開頭精華」（前面的精華取過別的名字就跟它一樣）。
  */
-export function copyToFront(mediaId: string, ranges: readonly CutRange[]): boolean {
+export function copyToFront(mediaId: string, ranges: readonly CutRange[], title = ""): boolean {
   const tl = timelineOf(mediaId);
   const at = teaserAtStart(derivedOf(mediaId).keeps)?.endMs ?? 0;
+  const name = title || (at ? namedParts(tl).find((p) => p.startMs < at && p.endMs >= at - 1)?.name : undefined) || t("開頭精華");
   const hasWord = hasWordIn(mediaId);
   const put = ranges.flatMap((r) =>
     tl.tracks[0].clips.flatMap((c) => {
@@ -82,7 +85,7 @@ export function copyToFront(mediaId: string, ranges: readonly CutRange[]): boole
       // 前後的字都剪掉了、只剩一點停頓的碎片不帶
       if (!hasWord({ startMs: inMs, endMs: outMs })) return [];
       const { fadeInMs: _in, fadeOutMs: _out, xfade: _x, join: _j, ...rest } = c;
-      return [{ ...rest, inMs, outMs }];
+      return [{ ...rest, name, inMs, outMs }];
     }),
   );
   if (tl.tracks[0].locked) toast.info(t(LOCKED));
@@ -766,6 +769,11 @@ export function paintSelected(color?: number | null): void {
 
 export function setSection(mediaId: string, ids: readonly string[], patch: Partial<Pick<Section, "title" | "color">>): void {
   useEdits.getState().commit(mediaId, "調整章節", { sections: sectionsOf(mediaId).map((s) => (ids.includes(s.id) ? { ...s, ...patch } : s)) });
+}
+
+/** 時間軸上的一段取名字；空的就是拿掉名字。 */
+export function namePart(mediaId: string, ids: readonly string[], name: string): boolean {
+  return editTimeline(mediaId, name ? "取名字" : "拿掉名字", (tl) => ops.setClip(tl, ids, { name }), false);
 }
 
 export function removeSection(mediaId: string, id: string): void {

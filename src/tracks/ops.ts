@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:48（台北時間）
+// 最後更新：2026-12-29 19:30（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：把主軌的一段搬到別處，底下的配樂音效跟著各自的內容走
+// 修改摘要：剪開頭精華時播放頭留在精華，不跳到正片那一份；片段可以取名字
 // 時間軸能做的事，一律是「舊的進、新的出」：不碰 store、不改原本的物件，沒有變化就回同一個物件。
 // 鎖住的軌道在這一層就動不了，介面只負責講原因。
 import type { CutRange } from "../analysis/cuts";
@@ -82,29 +82,40 @@ export function remap(before: readonly Clip[], after: readonly Clip[], ms: numbe
   if (at < 0) {
     // 在空白裡或結尾之後：跟前一段的結尾保持距離
     const c = before[i];
-    const end = contentAt(after, c, c.outMs, true) ?? remap(before, after, Math.max(c.startMs, endOf(c) - 1));
+    const end = contentAt(before, after, c, c.outMs, true) ?? remap(before, after, Math.max(c.startMs, endOf(c) - 1));
     return end + ms - endOf(c);
   }
   for (let j = at; j < before.length; j++) {
     const c = before[j];
     const src = j === at ? c.inMs + ms - c.startMs : c.inMs;
-    const hit = contentAt(after, c, src, false);
+    const hit = contentAt(before, after, c, src, false);
     if (hit !== null) return j > at && hit === c.startMs ? ms : hit;
     // 這一格被剪掉了：同一段裡後面還有沒有留下來的
     let next: Clip | null = null;
-    for (const x of after) if (x.mediaId === c.mediaId && x.inMs > src && x.inMs < c.outMs && (!next || x.inMs < next.inMs)) next = x;
+    for (const x of after) if (x.mediaId === c.mediaId && x.inMs > src && x.inMs < c.outMs && (!next || x.inMs < next.inMs) && !elsewhere(before, c, x, x.inMs)) next = x;
     if (next) return next.startMs === c.startMs + next.inMs - c.inMs ? ms : next.startMs;
   }
   return after.reduce((e, c) => Math.max(e, endOf(c)), 0);
 }
 
+/**
+ * x 本來就是另一份：同一段錄音複製過（開頭精華），改之前 x 就已經有 src 這裡的聲音。
+ * 剪的是 from 那一份，不能因為另一份還在就跳過去。切開、接回去之後換了片段的不算。
+ */
+function elsewhere(before: readonly Clip[], from: Clip, x: Clip, src: number, atEnd = false): boolean {
+  if (x.id === from.id) return false;
+  const was = before.find((c) => c.id === x.id);
+  return !!was && (atEnd ? src > was.inMs && src <= was.outMs : src >= was.inMs && src < was.outMs);
+}
+
 /** 來源時間 src 在哪裡。先找同一個片段，再找蓋得到這段來源的。atEnd：src 是片段的結尾。 */
-function contentAt(after: readonly Clip[], from: Clip, src: number, atEnd: boolean): number | null {
+function contentAt(before: readonly Clip[], after: readonly Clip[], from: Clip, src: number, atEnd: boolean): number | null {
   const has = (c: Clip) => c.mediaId === from.mediaId && (atEnd ? src > c.inMs && src <= c.outMs : src >= c.inMs && src < c.outMs);
   let best: Clip | null = null;
   for (const c of after) {
     if (!has(c)) continue;
     if (c.id === from.id) return c.startMs + src - c.inMs;
+    if (elsewhere(before, from, c, src, atEnd)) continue;
     if (!best || Math.abs(c.startMs - from.startMs) < Math.abs(best.startMs - from.startMs)) best = c;
   }
   return best && best.startMs + src - best.inMs;
@@ -777,7 +788,7 @@ export function moveOnMain(tl: Timeline, ids: readonly string[], atMs: number): 
   return tidy({ ...tl, tracks });
 }
 
-export function setClip(tl: Timeline, ids: readonly string[], p: Partial<Pick<Clip, "gainDb" | "muted" | "fadeInMs" | "fadeOutMs">>): Timeline {
+export function setClip(tl: Timeline, ids: readonly string[], p: Partial<Pick<Clip, "name" | "gainDb" | "muted" | "fadeInMs" | "fadeOutMs">>): Timeline {
   return mapClips(tl, new Set(ids), (c) => patch(c, p));
 }
 

@@ -1,8 +1,8 @@
-// 最後更新：2026-12-28 21:27（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：章節名條改成中性底加一個色點，拿掉淡色框和左邊的亮條
+// 最後更新：2026-12-29 19:30（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：另外取過名字的一段（開頭精華）在名條上顯示自己的名字，點一下可以改
 // 章節的名條：在字幕下面、片段上面。滑鼠指著看名字與剪完的長度，點一下改名換色，拉兩端改邊界。
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { SquareDashed } from "lucide-react";
 import type { ShownPart } from "../analysis/outline";
 import { useT } from "../i18n";
@@ -11,9 +11,10 @@ import { pxPerSecOf, useTimeline } from "../store/timeline";
 import { formatDuration } from "../time";
 import { colorOf } from "../tracks/colors";
 import { toSrc, type Derived } from "../tracks/derive";
+import { namedParts, withoutParts } from "../tracks/parts";
 import { heardIn, sectionRuns, type Run, type Section } from "../tracks/sections";
 import { IconButton } from "../ui/index";
-import { dragSectionEdge, removeSection, selectSection, setSection } from "./actions";
+import { dragSectionEdge, namePart, removeSection, selectSection, setSection } from "./actions";
 import { snapBy, snapPoints, STRIP_H } from "./geometry";
 import TagPanel, { TAG_PANEL_W } from "./TagPanel";
 
@@ -33,7 +34,12 @@ export default function ChapterStrip({ mediaId, d, sections, parts, top }: { med
   const setNaming = useTimeline((s) => s.setNaming);
   const stop = useRef<(() => void) | null>(null);
   useEffect(() => () => stop.current?.(), []);
-  const runs = useMemo(() => sectionRuns(d, sections), [d, sections]);
+  // 另外取過名字的一段（開頭精華）蓋過章節：它跟正片是同一段來源，照章節顯示會變成同一個名字
+  const own = useMemo(() => namedParts(d.tl), [d.tl]);
+  const all = useMemo(() => sectionRuns(d, sections), [d, sections]);
+  const runs = useMemo(() => withoutParts(all, own), [all, own]);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const mineOwn = own.find((p) => p.ids[0] === renaming);
   const info = useMemo(() => new Map(sections.map((s) => [s.id, { s, ai: s.title ? "" : (parts.find((p) => p.section?.id === s.id)?.title ?? ""), len: formatDuration(heardIn(d, s)) }])), [d, sections, parts]);
 
   const xOf = (ms: number) => ((ms - viewStartMs) / 1000) * px;
@@ -97,6 +103,46 @@ export default function ChapterStrip({ mediaId, d, sections, parts, top }: { med
           </div>
         );
       })}
+      {own.map((p) => {
+        const [x0, x1] = [xOf(p.startMs), xOf(p.endMs)];
+        if (x1 < 0 || x0 > width) return null;
+        const left = Math.max(-4, x0);
+        const w = Math.max(1, Math.min(width + 4, x1) - left - 1);
+        const len = formatDuration(p.endMs - p.startMs);
+        const color = all.find((r) => r.startMs < p.endMs && r.endMs > p.startMs)?.color;
+        return (
+          <button
+            key={p.ids[0]}
+            type="button"
+            data-part={p.ids[0]}
+            title={`${p.name}\n${len}`}
+            onClick={() => {
+              setNaming(null);
+              setRenaming(p.ids[0]);
+            }}
+            className="pointer-events-auto absolute inset-y-px flex cursor-pointer items-center gap-1.5 overflow-hidden rounded-[3px] bg-fg/[0.07] px-1.5 text-left text-[11px] leading-none text-fg/85 hover:bg-fg/[0.13]"
+            style={{ left, width: w }}
+          >
+            {color !== undefined && <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: colorOf(color) }} />}
+            {w > TEXT_PX && <span className="min-w-0 truncate">{p.name}</span>}
+            {w > LENGTH_PX && <span className="mono ml-auto shrink-0 text-[10px] text-fg/60">{len}</span>}
+          </button>
+        );
+      })}
+      {mineOwn && (
+        <TagPanel
+          key={mineOwn.ids[0]}
+          label={t("這一段的名字")}
+          title={mineOwn.name}
+          placeholder={t("名字")}
+          left={Math.min(Math.max(4, xOf(mineOwn.startMs)), Math.max(4, width - TAG_PANEL_W - 4))}
+          top={STRIP_H + 2}
+          removeLabel={t("拿掉名字")}
+          onTitle={(name) => void namePart(mediaId, mineOwn.ids, name)}
+          onRemove={() => void namePart(mediaId, mineOwn.ids, "")}
+          onClose={() => setRenaming(null)}
+        />
+      )}
       {open && anchor && (
         <TagPanel
           key={open.s.id}

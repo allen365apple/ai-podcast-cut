@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:48（台北時間）
+// 最後更新：2026-12-29 19:16（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：AI 用時間軸、音量、效果、整集聲音、軌道、麥克風的功能
+// 修改摘要：補測試：取名字、單一章節、軌道順序、單一空白、標記、麥克風、選單指令
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const played = vi.fn();
@@ -16,6 +16,7 @@ import { useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { derivedOf, timelineOf } from "../tracks/current";
 import { endOf, type Timeline } from "../tracks/model";
+import { COLORS } from "../tracks/colors";
 import { clock, timeOf } from "./kit";
 import { runTool, ToolError, TOOLS, toolsFor } from "./tools";
 
@@ -357,9 +358,121 @@ describe("AI 用整個剪輯台", () => {
     fails("fix_words", { wrong: "沒有這個", right: "a" }, /找不到/);
   });
 
+  it("複製到開頭的叫「開頭精華」，改得了名、拿得掉，正片和章節不動", () => {
+    run("set_chapters", { chapters: [{ from: 0, title: "甲" }, { from: 6, title: "乙" }] });
+    const chapters = JSON.stringify(useEdits.getState().sections[M] ?? []);
+    run("copy_to_front", { ranges: [{ from: 6, to: 7 }] });
+    const names = () => main().map((c) => c.name ?? "");
+    expect(names()).toEqual(["開頭精華", ...names().slice(1).map(() => "")]);
+    expect(run("get_state").text).toContain("「開頭精華」");
+    // 用時間講
+    once("name_part", { start: "0:00", end: "0:02", name: "先聽這段" });
+    expect(names()[0]).toBe("先聽這段");
+    // 用句子講：指的是複製出來的那一份
+    once("name_part", { from: 6, to: 7, name: "預告" });
+    expect(names()).toEqual(["預告", ...names().slice(1).map(() => "")]);
+    once("name_part", { clip: main()[0].id, name: "片段名" });
+    expect(run("get_timeline").text).toContain("名字「片段名」");
+    fails("name_part", { clip: main()[0].id, name: "片段名" }, /本來就叫/);
+    fails("name_part", { start: "0:00", end: "0:02" }, /要給 name/);
+    once("name_part", { from: 6, to: 7, clear: true });
+    expect(names().every((x) => !x)).toBe(true);
+    expect(JSON.stringify(useEdits.getState().sections[M] ?? [])).toBe(chapters);
+  });
+
+  it("copy_part 放到開頭也取名；再複製不沿用原名；搬移不能順便取名", () => {
+    run("copy_part", { from: 3, to: 4, at: "start" });
+    expect(main()[0].name).toBe("開頭精華");
+    run("copy_part", { start: "0:00", end: "0:01", at: "end" });
+    expect(main()[main().length - 1].name).toBeUndefined();
+    fails("copy_part", { from: 1, to: 1, at: "end", move: true, name: "a" }, /name_part/);
+  });
+
+  it("單獨一個章節：塗、改名、換顏色、拿掉，其他的不動", () => {
+    fails("edit_chapter", { chapter: 1, title: "a" }, /還沒有塗顏色/);
+    run("edit_chapter", { from: 0, to: 3, title: "開場", color: COLORS[2].name });
+    run("edit_chapter", { from: 5, to: 8, title: "正題" });
+    const list = () => useEdits.getState().sections[M];
+    expect(list().map((x) => x.title)).toEqual(["開場", "正題"]);
+    expect(list()[0].color).toBe(2);
+    const other = JSON.stringify(list()[0]);
+    const n = past();
+    expect(run("edit_chapter", { chapter: 2, title: "主題", color: `${COLORS[4].name}色` }).edit).toBe(true);
+    expect(past()).toBe(n + 1);
+    expect(list()[1]).toMatchObject({ title: "主題", color: 4 });
+    expect(JSON.stringify(list()[0])).toBe(other);
+    undo();
+    expect(list()[1].title).toBe("正題");
+    run("edit_chapter", { chapter: 2, remove: true });
+    expect(list()).toHaveLength(1);
+    fails("edit_chapter", { chapter: 5, title: "a" }, /1 到 1/);
+    fails("edit_chapter", { chapter: 1, color: "彩虹" }, /color 只有/);
+    fails("edit_chapter", { chapter: 1, title: "開場" }, /沒有變化/);
+  });
+
+  it("軌道換順序、只收一處空白", () => {
+    run("timeline_option", { action: "add_track", name: "甲" });
+    run("timeline_option", { action: "add_track", name: "乙" });
+    const names = () => timelineOf(M).tracks.map((x) => x.name);
+    const [a, b] = [names().indexOf("甲") + 1, names().indexOf("乙") + 1];
+    once("set_track", { track: b, position: a });
+    expect([names()[a - 1], names()[b - 1]]).toEqual(["乙", "甲"]);
+    fails("set_track", { track: 1, position: 2 }, /主軌固定/);
+    fails("set_track", { track: 2, position: 1 }, /position 要是/);
+    run("timeline_option", { action: "auto_join_off" });
+    for (const at of ["0:01", "0:02", "0:05", "0:06"]) run("split_at", { at });
+    const [, x, , y] = main().map((c) => c.id);
+    for (const clip of [x, y]) run("edit_clip", { clip, action: "delete" });
+    expect(main().map((c) => c.startMs)).toEqual([0, 2000, 6000]);
+    once("timeline_option", { action: "close_gaps", at: "0:05.5" });
+    expect(main().map((c) => c.startMs)).toEqual([0, 2000, 5000]);
+    fails("timeline_option", { action: "close_gaps", at: "0:03" }, /沒有空白/);
+  });
+
+  it("標記：換顏色、移到別的時間", () => {
+    run("add_marker", { sentence: 4, title: "預告" });
+    const m = () => useEdits.getState().markers[M][0];
+    once("edit_marker", { marker: 1, color: COLORS[3].name });
+    expect(m()).toMatchObject({ title: "預告", color: 3 });
+    once("edit_marker", { marker: 1, at: "0:07" });
+    expect(m()).toMatchObject({ title: "預告", color: 3, ms: 7000 });
+    fails("edit_marker", { marker: 1, at: "0:07" }, /沒有變化/);
+  });
+
+  it("麥克風：獨聽不算剪輯，拿掉一條可以復原", () => {
+    useEdits.getState().load(M, { stems: { list: [{ id: "s1", mediaId: "song", name: "阿明", muted: true }, { id: "s2", mediaId: "ding", muted: true }] } });
+    const n = past();
+    expect(run("set_mic", { mic: "阿明", solo: true }).edit).toBeUndefined();
+    expect(past()).toBe(n);
+    fails("set_mic", { mic: "阿明", solo: true }, /沒有變化/);
+    run("set_mic", { mic: "阿明", solo: false });
+    once("set_mic", { mic: "s2", remove: true });
+    expect(useEdits.getState().stems[M].list.map((x) => x.id)).toEqual(["s1"]);
+    fails("set_mic", { mic: "mix", remove: true }, /混音不能拿掉/);
+  });
+
+  it("選單上的指令：列得出來、按得動，改到剪輯才算；不該按的按不到", () => {
+    const list = run("menu_command", { command: "list" }).text;
+    for (const x of ["view.snap", "select.markIn", "file.publish", "tool.settings", "view.lang.en"]) expect(list).toContain(`${x}：`);
+    for (const x of ["edit.undo", "edit.redo", "file.new", "file.open", "file.save", "file.saveAs", "file.recent", "view.webWindow", "view.ai"]) {
+      expect(list).not.toContain(`${x}：`);
+      fails("menu_command", { command: x }, /使用者自己按|沒有「view.webWindow」/);
+    }
+    fails("menu_command", { command: "沒有" }, /沒有「沒有」/);
+    const snap = useTimeline.getState().snap;
+    expect(run("menu_command", { command: "view.snap" }).edit).toBeUndefined();
+    expect(useTimeline.getState().snap).not.toEqual(snap);
+    run("show_part", { from: 2, to: 3 });
+    const n = past();
+    expect(run("menu_command", { command: "edit.cut" }).edit).toBe(true);
+    expect(past()).toBe(n + 1);
+    run("undo_last");
+    expect(past()).toBe(n);
+  });
+
   it("換到別的錄音：每個會動手的工具都不動", () => {
     useProject.setState({ activeMediaId: "song" } as never);
-    for (const x of TOOLS.filter((x) => !x.later)) expect(() => run(x.name, { from: 1, to: 2, at: "start", track: 1, action: "delete", clip: "c0", mic: "s1", wrong: "a", right: "b", window: "export", effect: "echo", change_db: 1, items: [{ from: 1, to: 2, title: "a" }], ranges: [{ from: 1, to: 2 }], chapters: [{ from: 0, title: "a" }], sentence: 1, text: "a", title: "a", query: "a", marker: 1, effect_id: "all" })).toThrow(/換到別的錄音/);
+    for (const x of TOOLS.filter((x) => !x.later)) expect(() => run(x.name, { from: 1, to: 2, at: "start", track: 1, action: "delete", clip: "c0", mic: "s1", wrong: "a", right: "b", window: "export", effect: "echo", change_db: 1, items: [{ from: 1, to: 2, title: "a" }], ranges: [{ from: 1, to: 2 }], chapters: [{ from: 0, title: "a" }], sentence: 1, text: "a", title: "a", query: "a", marker: 1, effect_id: "all", name: "a", command: "list" })).toThrow(/換到別的錄音/);
   });
 
   it("復原紀錄滿了（200 筆）還是認得哪一筆是自己做的", () => {

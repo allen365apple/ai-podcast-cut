@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:25（台北時間）
+// 最後更新：2026-12-29 19:16（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：AI 工具共用的東西（看懂參數、把「這幾句」「1:30 到 1:59」換成時間軸上的位置）
+// 修改摘要：看得懂顏色的名字（章節、標記）
 // 給 AI 用的工具共用的零件。工具本身在 tools.ts（逐字稿）、editTools.ts（時間軸）、soundTools.ts（聲音）、hear.ts（聽）。
 import { cutRangeOf } from "../analysis/outline";
 import type { CutRange } from "../analysis/cuts";
@@ -11,6 +11,7 @@ import { useProject } from "../store/project";
 import { activeRange } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { formatDuration, formatMs } from "../time";
+import { COLORS } from "../tracks/colors";
 import { derivedOf, timelineOf } from "../tracks/current";
 import { srcRanges, type Derived } from "../tracks/derive";
 import { endOf, type Timeline } from "../tracks/model";
@@ -209,4 +210,13 @@ export function mergeSince(before: Past, label: string): void {
   const made = past.filter((p) => !had.has(p));
   if (made.length < 2) return;
   useEdits.setState({ past: [...past.filter((p) => had.has(p)), { ...made[made.length - 1], label, before: made[0].before }] });
+}
+
+/** 顏色用名字講（章節、標記）。 */
+export function colorIn(v: unknown): number | undefined {
+  if (!given(v)) return undefined;
+  const q = String(v).trim().replace(/色$/, "");
+  const i = COLORS.findIndex((c) => c.name === q);
+  if (i < 0) throw new ToolError(`color 只有：${COLORS.map((c) => c.name).join("、")}。`);
+  return i;
 }

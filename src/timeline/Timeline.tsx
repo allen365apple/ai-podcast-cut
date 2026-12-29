@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:15（台北時間）
+// 最後更新：2026-12-29 19:30（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：交叉淡化拖得上去的接點變多，真的加不了才講原因
+// 修改摘要：沒有章節、但有取過名字的一段時，也顯示名條
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { CutRange } from "../analysis/cuts";
 import type { AudioEffect } from "../analysis/effects";
@@ -123,7 +123,8 @@ export default function Timeline(props: TimelineProps) {
   const stageH = height - 16;
   const { sections, byColor: parts } = useChapters(mediaId);
   const stripTop = RULER_H + CAPTION_H;
-  const top = stripTop + (sections.length ? STRIP_H : 0);
+  const strip = sections.length > 0 || tl.tracks[0].clips.some((c) => c.name);
+  const top = stripTop + (strip ? STRIP_H : 0);
 
   /** 拖出一條新軌道時，畫面要先長出那一列。 */
   const [extra, setExtra] = useState<Tracks | null>(null);
@@ -778,7 +779,7 @@ export default function Timeline(props: TimelineProps) {
             onDragLeave={onDragLeave}
             onDrop={onDrop}
           />
-          {sections.length > 0 && <ChapterStrip mediaId={mediaId} d={d} sections={sections} parts={parts} top={stripTop} />}
+          {strip && <ChapterStrip mediaId={mediaId} d={d} sections={sections} parts={parts} top={stripTop} />}
           <MarkerOverlay mediaId={mediaId} markers={props.markers} d={d} />
           <PlayheadOverlay height={stageH} dragging={() => live.current.dragging} />
           <CutFlash top={top} height={stageH - top} />

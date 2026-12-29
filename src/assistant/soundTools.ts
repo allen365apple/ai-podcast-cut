@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:48（台北時間）
+// 最後更新：2026-12-29 19:16（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：AI 可以調聲音（某一段的音量、效果、整集的降噪／壓縮器／EQ、分軌麥克風、聲音體檢）
+// 修改摘要：分軌麥克風可以獨聽、拿掉
 // 聲音做得到的事，做成 AI 能用的工具。數字的範圍跟面板上的拉桿同一張表，超過就夾住並照實講。
 import { EFFECT_LABEL } from "../analysis/effects";
 import { allEffectSpecs, buildFor, effectContext, longest } from "../effects/registry";
@@ -10,7 +10,7 @@ import { qcFor } from "../pipeline/audioQc";
 import { aimFor, restSpread, spreadOf, targetOf } from "../sound/live";
 import { EQ_PRESETS, eqPresetOf, liftMax, liftOf, LIMITS, outlook, ownComp, rangeOfLift, readSound, START, withAim, withRange, type SoundSpec } from "../sound/spec";
 import { autoSound, clearSound, regrab, stopAuto, tune } from "../sound/tune";
-import { listening } from "../stems/actions";
+import { dropEmptyLanes, listening, removeLanes } from "../stems/actions";
 import { GAIN, lanesOf, MIX, patchLane, setPatches, writePatch, type Patch } from "../stems/model";
 import { useEdits } from "../store/edits";
 import { useProject } from "../store/project";
@@ -275,10 +275,26 @@ function setMic(mediaId: string, args: Args): ToolOut {
     useSolo.getState().clear(mediaId);
     return { edit: true, label: hear === "mix" ? tr("改聽混音") : tr("改聽各支麥克風"), text: "換好了。" };
   }
+  if (bool(args.remove_empty)) {
+    const n = dropEmptyLanes(mediaId);
+    if (!n) throw new ToolError("沒有空的聲道。");
+    return { edit: true, label: tr("拿掉空的聲道（{n}）", { n }), text: `拿掉了 ${n} 條空的聲道。` };
+  }
   const q = text(args.mic, 60);
   const lane = lanes.find((l) => l.id === q) ?? lanes.find((l) => l.name && l.name === q);
   if (!lane) throw new ToolError(`mic 要是其中一條：${lanes.map((l) => `${l.id}${l.name ? `（${l.name}）` : ""}`).join("、")}。`);
   const name = lane.name || (lane.id === MIX ? tr("混音") : tr("聲道 {n}", { n: lane.channel ?? "?" }));
+  if (bool(args.remove)) {
+    if (lane.id === MIX) throw new ToolError("混音不能拿掉。");
+    removeLanes(mediaId, [lane.id], "拿掉分軌");
+    return { edit: true, label: tr("拿掉分軌「{name}」", { name }), text: `拿掉了「${name}」，音檔還在專案裡。` };
+  }
+  const solo = bool(args.solo);
+  if (solo !== undefined) {
+    if ((useSolo.getState().ids[mediaId] ?? []).includes(lane.id) === solo) throw new ToolError("沒有變化：本來就是這樣。");
+    useSolo.getState().toggle(mediaId, lane.id);
+    return { label: solo ? tr("只聽「{name}」", { name }) : tr("不再只聽「{name}」", { name }), text: `${solo ? "現在播放只聽得到" : "不再獨聽"}「${name}」。只影響播放，不影響輸出。` };
+  }
   const [gain, muted] = [num(args.gain_db, "gain_db"), bool(args.muted)];
   const part = given(args.from) || given(args.start) || given(args.end) || bool(args.selection);
   if (part) {
@@ -371,8 +387,8 @@ export const SOUND_TOOLS: ToolSpec[] = [
   autoTool,
   {
     name: "set_mic",
-    description: "分軌的麥克風（一人一支）：mic 是 get_timeline 列的代號，改 name、gain_db、muted。只改某一段：再給 from、to 或 start、end（或 selection: true 用選取的），muted 靜音那一段，clear 回到沒改過。listen：mix 聽混音、mics 聽各支麥克風。",
-    inputSchema: S({ mic: { type: "string" }, name: { type: "string" }, gain_db: lim([GAIN.min, GAIN.max, GAIN.step]), muted: FLAG, clear: FLAG, selection: FLAG, ...WHERE, listen: { type: "string", enum: ["mix", "mics"] } }),
+    description: "分軌的麥克風（一人一支）：mic 是 get_timeline 列的代號，改 name、gain_db、muted。只改某一段：再給 from、to 或 start、end（或 selection: true 用選取的），muted 靜音那一段，clear 回到沒改過。listen：mix 聽混音、mics 聽各支麥克風。solo 播放時只聽這一支；remove 拿掉這一條；remove_empty 拿掉所有空的聲道。",
+    inputSchema: S({ mic: { type: "string" }, name: { type: "string" }, gain_db: lim([GAIN.min, GAIN.max, GAIN.step]), muted: FLAG, clear: FLAG, selection: FLAG, solo: FLAG, remove: FLAG, remove_empty: FLAG, ...WHERE, listen: { type: "string", enum: ["mix", "mics"] } }),
     run: setMic,
     when: (id) => !!useEdits.getState().stems[id]?.list.length,
   },

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 19:18（台北時間）
+// 最後更新：2026-12-29 19:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補「回到舊版本」、存檔的字串
+// 修改摘要：補「回到舊版本」、存檔、一段的名字、AI 助手新動作的字串
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2786,6 +2786,30 @@ const en: Catalog = {
   "看整集的聲音設定": "Looked at the episode's sound settings",
   "在聽 {span}…": "Listening to {span}…",
   "聽了 {span}": "Listened to {span}",
+  "把「{track}」移到第 {n} 條": "Moved “{track}” to position {n}",
+  "搬移一段": "Move a part",
+  "複製一段": "Copy a part",
+  "收掉 {at} 的空白": "Closed the gap at {at}",
+  "標記「{title}」換顏色": "Recolored marker “{title}”",
+  "標記「{title}」移到{to}": "Moved marker “{title}” to {to}",
+  "調整音軌": "Adjust track",
+  "調整麥克風": "Adjust microphone",
+  "只改這一條的這一段": "Change this part of this lane only",
+  "改章節名字": "Rename chapter",
+  "開頭精華": "Opening highlights",
+  "{part}變成一個章節「{title}」": "{part} is now chapter “{title}”",
+  "{span} 取名「{name}」": "Named {span} “{name}”",
+  "取名字": "Name part",
+  "拿掉 {span} 的名字": "Removed the name of {span}",
+  "拿掉名字": "Remove name",
+  "拿掉章節「{title}」的顏色": "Removed the color of chapter “{title}”",
+  "看有哪些指令": "Checked available commands",
+  "第 {n} 章": "Chapter {n}",
+  "只聽「{name}」": "Solo “{name}”",
+  "不再只聽「{name}」": "Unsolo “{name}”",
+  "拿掉分軌「{name}」": "Removed lane “{name}”",
+  "名字": "Name",
+  "這一段的名字": "Name of this part",
 };
 
 
