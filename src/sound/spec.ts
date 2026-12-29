@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 15:49（台北時間）
+// 最後更新：2026-12-29 15:57（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：「小聲拉大」跟存著的大小聲差距怎麼換算
+// 修改摘要：EQ 現成設定的名字改成「問題 → 選了會變怎樣」
 // 聲音面板的設定：降噪、壓縮器、EQ、總音量。運算在 src-tauri/sound-dsp，這裡只決定數字。
 import { LEVEL_RANGE } from "../analysis/loudness/plan";
 
@@ -89,13 +89,13 @@ export const START: SoundSpec = {
 
 const shape = (db: readonly number[]): Band[] => BANDS.map((b, i) => ({ ...b, db: db[i] }));
 
-/** EQ 的現成設定：名字講的是「聽起來哪裡不對」，不用懂頻率。第一個就是打開 EQ 時的起點。 */
+/** EQ 的現成設定：名字是「聽起來哪裡不對 → 選了會變怎樣」，不用懂頻率，也不會搞不清楚是症狀還是效果。第一個（下面註解裡說的「人聲清楚」）就是打開 EQ 時的起點。 */
 export const EQ_PRESETS: readonly { id: string; label: string; bands: readonly Band[] }[] = [
-  { id: "voice", label: "人聲清楚", bands: shape(VOICE_DB) },
-  { id: "muddy", label: "聲音太悶", bands: shape([-2, -4, 3, 2]) },
-  { id: "harsh", label: "聲音太尖", bands: [BANDS[0], BANDS[1], { hz: 4000, db: -3, q: 1 }, { hz: 10_000, db: -2, q: 0.7 }] },
-  { id: "thin", label: "聲音太薄", bands: shape([3, 1.5, 0, 0]) },
-  { id: "phone", label: "電話、線上來賓", bands: [{ hz: 120, db: 2, q: 0.7 }, { hz: 500, db: -3, q: 1.2 }, { hz: 3000, db: 2.5, q: 0.8 }, { hz: 10_000, db: 3, q: 0.7 }] },
+  { id: "voice", label: "一般 → 更清楚", bands: shape(VOICE_DB) },
+  { id: "muddy", label: "太悶 → 調亮", bands: shape([-2, -4, 3, 2]) },
+  { id: "harsh", label: "太尖 → 調柔", bands: [BANDS[0], BANDS[1], { hz: 4000, db: -3, q: 1 }, { hz: 10_000, db: -2, q: 0.7 }] },
+  { id: "thin", label: "太薄 → 補厚", bands: shape([3, 1.5, 0, 0]) },
+  { id: "phone", label: "電話、線上 → 修自然", bands: [{ hz: 120, db: 2, q: 0.7 }, { hz: 500, db: -3, q: 1.2 }, { hz: 3000, db: 2.5, q: 0.8 }, { hz: 10_000, db: 3, q: 0.7 }] },
   { id: "flat", label: "不調", bands: shape([0, 0, 0, 0]) },
 ];
 

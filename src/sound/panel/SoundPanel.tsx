@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 15:49（台北時間）
+// 最後更新：2026-12-29 15:57（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：自動調整的提示：逐段平衡和小聲拉大也一起設
+// 修改摘要：EQ 現成設定的選單放寬，提示講清楚箭頭兩邊的意思
 import { Ear, RotateCcw, WandSparkles } from "lucide-react";
 import EffectPanel from "../../effects/panel/EffectPanel";
 import { useT } from "../../i18n";
@@ -67,7 +67,7 @@ function EqPreset({ bands, heard }: { bands: readonly Band[]; heard: boolean }) 
   const t = useT();
   const now = eqPresetOf(bands);
   return (
-    <span className="w-[8.5rem]" title={t("照聽起來的問題挑一個\n挑完四個點還可以自己拉")}>
+    <span className="w-[10rem]" title={t("箭頭左邊：聽起來的問題\n箭頭右邊：選了之後會變怎樣\n挑完四個點還可以自己拉")}>
       <Select
         aria-label={t("EQ 的現成設定")}
         data-testid="eq-preset"

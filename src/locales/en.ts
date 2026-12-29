@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 15:49（台北時間）
+// 最後更新：2026-12-29 15:57（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：大小聲差距改叫「小聲拉大」
+// 修改摘要：EQ 現成設定的名字改成「問題 → 選了會變怎樣」
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2607,10 +2607,10 @@ const en: Catalog = {
   "小聲拉大": "Lift quiet parts",
   "原本差 {a} dB，調完約差 {b} dB": "Was {a} dB, now about {b} dB",
   "原本差 {a} dB": "Was {a} dB",
-  "照聽起來的問題挑一個\n挑完四個點還可以自己拉": "Pick by what sounds wrong\nYou can still drag the four points afterwards",
+  "箭頭左邊：聽起來的問題\n箭頭右邊：選了之後會變怎樣\n挑完四個點還可以自己拉": "Left of the arrow: what sounds wrong\nRight of the arrow: what choosing it does\nYou can still drag the four points afterwards",
   "EQ 的現成設定": "EQ presets",
-  "人聲清楚": "Clear voice",
-  "聲音太悶": "Too muddy",
+  "一般 → 更清楚": "Normal → clearer",
+  "太悶 → 調亮": "Too muddy → brighter",
   "低音偏多": "Too much bass",
   "低音偏少": "Light on bass",
   "偏悶": "Muddy",
@@ -2626,9 +2626,9 @@ const en: Catalog = {
   "{hz}：比一般人聲多 {n} dB": "{hz}: {n} dB more than a typical voice",
   "{hz}：比一般人聲少 {n} dB": "{hz}: {n} dB less than a typical voice",
   "、": ", ",
-  "聲音太尖": "Too harsh",
-  "聲音太薄": "Too thin",
-  "電話、線上來賓": "Phone / remote guest",
+  "太尖 → 調柔": "Too harsh → softer",
+  "太薄 → 補厚": "Too thin → fuller",
+  "電話、線上 → 修自然": "Phone / remote → natural",
   "不調": "Flat",
   "這一段沒有改過": "Nothing has been changed here",
   "分軌拆開來修": "Edit stems separately",
