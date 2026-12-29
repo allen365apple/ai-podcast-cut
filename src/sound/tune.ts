@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 15:46（台北時間）
+// 最後更新：2026-12-29 15:49（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：自動調整也管逐段平衡和大小聲差距：先打開逐段平衡，再照整集量到的挑一個差距
+// 修改摘要：大小聲差距在畫面上改叫「小聲拉大」，復原紀錄的名字跟著改
 // 聲音面板的動作：改設定、自動調整。每一次拖曳是一筆復原。
 import { api, errMessage } from "../api";
 import { withUndoToast } from "../commands/undoToast";
@@ -40,13 +40,13 @@ let aiming: ReturnType<typeof setTimeout> | undefined;
 export function setRange(db: number): void {
   const id = useProject.getState().activeMediaId;
   if (!id) return;
-  tune("大小聲差距", (s) => withRange(s, db));
+  tune("小聲拉大", (s) => withRange(s, db));
   clearTimeout(aiming);
   aiming = setTimeout(() => {
     if (useProject.getState().activeMediaId !== id) return;
     const s = useEdits.getState().sounds[id] ?? START;
     const next = withAim(s, aimFor(id));
-    if (next !== s) tune("大小聲差距", () => next);
+    if (next !== s) tune("小聲拉大", () => next);
   }, 300);
 }
 

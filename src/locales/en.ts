@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 15:43（台北時間）
+// 最後更新：2026-12-29 15:49（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：大小聲差距的提示改寫，補拉桿兩頭與「不指定」的字
+// 修改摘要：大小聲差距改叫「小聲拉大」
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2279,7 +2279,7 @@ const en: Catalog = {
   "補償（增益）\n壓縮後變小聲時用\n把音量補回來；自動＝補到目標響度": "Makeup (gain)\nUse when compression made it quieter\nBrings the level back; Auto = up to the loudness target",
   "限制器（一直開著）\n防破音，不用自己開\n突然大聲的地方壓在這條線下；平台建議 −1 到 −2": "Limiter (always on)\nPrevents clipping; nothing to switch on\nSudden loud spots stay under this line; platforms suggest −1 to −2",
   "各段音量差很多時開\n先拉齊各段，再調到目標": "Turn on when parts differ a lot in volume\nEvens out the parts, then moves to the target",
-  "不知道怎麼調就先按\n聽完整集，自動設好下面四項\n逐段平衡和大小聲差距也一起設": "Not sure how to set things? Press this first\nListens to the whole episode and sets the four items below\nSection leveling and the loudness range are set too",
+  "不知道怎麼調就先按\n聽完整集，自動設好下面四項\n逐段平衡和小聲拉大也一起設": "Not sure how to set things? Press this first\nListens to the whole episode and sets the four items below\nSection leveling and lifting quiet parts are set too",
   "背景一直有冷氣、電扇聲時開\n壓低底噪，人聲更乾淨": "Turn on for constant air-con or fan noise\nLowers the noise floor for a cleaner voice",
   "聲音忽大忽小時開\n太大聲的壓小，音量才穩；變小聲的由「補償」補回": "Turn on when the volume jumps up and down\nTames loud spots for a steady level; Makeup brings the level back",
   "聲音悶、不夠清楚時開\n悶就降低音，不清楚就加高音": "Turn on when the voice is muddy or unclear\nMuddy: cut lows. Unclear: add highs",
@@ -2603,14 +2603,8 @@ const en: Catalog = {
   "這個接點前後沒有多的聲音可以疊，加不了交叉淡化": "There's no spare audio on either side of this edit point, so a crossfade can't be added",
   "先點一下接點再按這顆，或直接把它拖到接點上": "Click an edit point, then press this — or drag it onto an edit point",
   "播放線旁邊沒有剪接點": "No edit point near the playhead",
-  "大小聲差距\n調完之後，說話最小聲和最大聲最多差幾 dB（上限）\n數字越小越平：小聲的拉大、大聲的壓小\n數字越大留越多起伏：這一項管得少，壓縮器照原本設的\n先靠逐段平衡，不夠的由壓縮器補上（會改壓縮器的設定）\n不指定：只把每一段拉齊，壓縮器回到原本的樣子\n（每 3 秒量一次；特別大、特別小的頭尾各 5% 不算）": "Loudness range\nAfter processing, the most the quietest and loudest speech may differ, in dB (a cap)\nSmaller = more even: quiet parts are raised, loud parts are brought down\nLarger = more ups and downs are left in: this setting does less, and the compressor stays as you set it\nSection leveling does what it can; the compressor covers the rest (this changes the compressor settings)\nNot set: sections are only evened out, and the compressor goes back to how it was\n(measured every 3 seconds; the top and bottom 5% are ignored)",
-  "越平\n小聲的拉大、大聲的壓小": "More even\nQuiet parts are raised, loud parts are brought down",
-  "留越多起伏\n這一項管得少，壓縮器照原本設的": "More ups and downs\nThis setting does less; the compressor stays as you set it",
-  "不指定差距\n只把每一段拉齊，壓縮器照原本設的\n動一下拉桿就改成指定幾 dB": "No range set\nSections are only evened out; the compressor stays as you set it\nMove the slider to set a number of dB",
-  "平": "Even",
-  "起伏": "Varied",
-  "不指定": "Not set",
-  "大小聲差距": "Loudness range",
+  "小聲拉大\n把說話小聲的地方再拉大幾 dB（大小聲的差距就少幾 dB）\n0＝不另外拉，只做逐段平衡\n先靠逐段平衡，不夠的由壓縮器補上（會改壓縮器的設定）\n拉太多，換氣聲和底噪也會跟著變大\n（下面那行每 3 秒量一次；特別大、特別小的頭尾各 5% 不算）": "Lift quiet parts\nHow many more dB to raise the quiet speech (the gap between quiet and loud shrinks by that much)\n0 = no extra lift, section leveling only\nSection leveling does what it can; the compressor covers the rest (this changes the compressor settings)\nLift too far and breaths and background noise come up with it\n(the line below is measured every 3 seconds; the top and bottom 5% are ignored)",
+  "小聲拉大": "Lift quiet parts",
   "原本差 {a} dB，調完約差 {b} dB": "Was {a} dB, now about {b} dB",
   "原本差 {a} dB": "Was {a} dB",
   "照聽起來的問題挑一個\n挑完四個點還可以自己拉": "Pick by what sounds wrong\nYou can still drag the four points afterwards",

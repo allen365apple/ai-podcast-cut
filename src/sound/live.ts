@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 15:46（台北時間）
+// 最後更新：2026-12-29 15:49（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：自動調整用的：照整集量到的大小聲挑一個差距
+// 修改摘要：新增：不另外拉時調完差多少（「小聲拉大」的起點）
 // 聲音設定 → 播放器與後端要的數字。設定變了就重量一次響度，總音量才會一直對著目標。
 import { api, errMessage, type SoundFit, type SoundJob, type SoundPlan } from "../api";
 import { levelCurve, levelPlan, type LevelPlan } from "../analysis/loudness/plan";
@@ -80,6 +80,30 @@ export function spreadOf(mediaId: string): Spread | null {
     squeeze = { of: l, key, after: spreadDb(points.map((p, i) => p.lufs + l.db[p.unit] + cut[i])) };
   }
   return { before, after: squeeze.after };
+}
+
+let rest: { d: Derived; local: LocalAnalysis; vad: unknown; key: string; db: number } | null = null;
+/**
+ * 不指定差距時（只有逐段平衡，加上壓縮器原本的樣子）調完差多少：「小聲拉大」從這裡起算。還沒分析完、沒人說話回 null。
+ * 自己留一份，不跟 leveled 搶位置：拖拉桿時兩邊輪流問，會每一格都重算。
+ */
+export function restSpread(mediaId: string): number | null {
+  const { byMedia, local: all } = useTranscript.getState();
+  const local = all[mediaId];
+  if (!local) return null;
+  const d = derivedOf(mediaId);
+  const vad = byMedia[mediaId]?.vad;
+  const s = specOf(mediaId);
+  const c = s.compWas ? { ...s.comp, ...s.compWas } : s.comp;
+  const key = `${c.on}|${c.threshold}|${c.ratio}|${c.attackMs}|${c.releaseMs}`;
+  if (rest?.d !== d || rest.local !== local || rest.vad !== vad || rest.key !== key) {
+    const { units, gains, points, after } = levelPlan(d.keeps, vad ?? [], local, 0);
+    if (points.length < 2) return null;
+    const db = gains.map((g) => g.gainDb);
+    const cut = c.on && c.ratio > 1 ? squeezed(units, db, local, c, points) : null;
+    rest = { d, local, vad, key, db: cut ? spreadDb(points.map((p, i) => p.lufs + db[p.unit] + cut[i])) : after };
+  }
+  return rest.db;
 }
 
 /**

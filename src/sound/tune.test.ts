@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 15:46（台北時間）
+// 最後更新：2026-12-29 15:49（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補：自動調整會打開逐段平衡、重新挑大小聲差距
+// 修改摘要：復原紀錄的名字改成「小聲拉大」
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api";
 import { useEdits } from "../store/edits";
@@ -39,7 +39,7 @@ describe("自動調整", () => {
   });
 
   it("原本自己設的大小聲差距不留：由它重新挑（還沒分析完就不指定）", async () => {
-    useEdits.getState().commit(M, "大小聲差距", { sound: { ...START, rangeDb: 12, compWas: { on: START.comp.on, threshold: START.comp.threshold, ratio: START.comp.ratio } } });
+    useEdits.getState().commit(M, "小聲拉大", { sound: { ...START, rangeDb: 12, compWas: { on: START.comp.on, threshold: START.comp.threshold, ratio: START.comp.ratio } } });
     await autoSound();
     expect([spec()?.rangeDb, spec()?.compWas]).toEqual([0, null]);
   });

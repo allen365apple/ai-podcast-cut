@@ -1,8 +1,8 @@
-// 最後更新：2026-12-29 07:45（台北時間）
+// 最後更新：2026-12-29 15:50（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補「聽過再調 EQ」的測試
+// 修改摘要：補「小聲拉大」換算的測試
 import { describe, expect, it } from "vitest";
-import { EQ_PRESETS, eqPresetOf, LIMITS, outlook, ownComp, packSound, PARAM_LEN, readSound, sameBands, savedSound, START, suggest, TONE_MAX_DB, TONE_NORMAL, toneAdvice, toneOff, withAim, withRange } from "./spec";
+import { EQ_PRESETS, eqPresetOf, FLATTEST_DB, liftMax, liftOf, LIMITS, outlook, ownComp, packSound, PARAM_LEN, rangeOfLift, readSound, sameBands, savedSound, START, suggest, TONE_MAX_DB, TONE_NORMAL, toneAdvice, toneOff, withAim, withRange } from "./spec";
 
 describe("聲音設定", () => {
   it("給運算核心的順序固定，關掉的歸零", () => {
@@ -60,6 +60,34 @@ describe("聲音設定", () => {
     }
     expect(eqPresetOf(START.eq.bands.map((b, i) => (i ? b : { ...b, db: 1 })))).toBeNull();
     expect(eqPresetOf([])).toBeNull();
+  });
+});
+
+describe("小聲拉大（畫面上的講法）跟存著的大小聲差距", () => {
+  it("不另外拉時差 8.4：拉 2 就是存 6，反過來也一樣", () => {
+    expect(rangeOfLift(2, 8.4)).toBe(6);
+    expect(liftOf(6, 8.4)).toBe(2);
+  });
+
+  it("0 就是不指定", () => {
+    expect(rangeOfLift(0, 8.4)).toBe(0);
+    expect(liftOf(0, 8.4)).toBe(0);
+  });
+
+  it("最多拉到只差 3 dB，再拉也停在那", () => {
+    expect(FLATTEST_DB).toBe(3);
+    expect(liftMax(8.4)).toBe(5);
+    expect(rangeOfLift(99, 8.4)).toBe(3);
+    expect(liftOf(1, 8.4)).toBe(5);
+  });
+
+  it("本來就很平：沒得拉", () => {
+    expect(liftMax(2.2)).toBe(0);
+    expect(liftOf(6, 2.2)).toBe(0);
+  });
+
+  it("舊草稿設得比不另外拉時還寬：畫面上是 0", () => {
+    expect(liftOf(12, 8.4)).toBe(0);
   });
 });
 

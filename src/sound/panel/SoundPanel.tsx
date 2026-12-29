@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 15:46（台北時間）
+// 最後更新：2026-12-29 15:49（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：自動調整的提示補上：逐段平衡和大小聲差距也一起設
+// 修改摘要：自動調整的提示：逐段平衡和小聲拉大也一起設
 import { Ear, RotateCcw, WandSparkles } from "lucide-react";
 import EffectPanel from "../../effects/panel/EffectPanel";
 import { useT } from "../../i18n";
@@ -112,7 +112,7 @@ function Panel({ mediaId }: { mediaId: string }) {
         <IconButton icon={RotateCcw} label={t("全部關掉，增益回到自動")} iconSize={14} disabled={!saved} onClick={clearSound} />
       </DockHeader>
       <div className="flex shrink-0 items-center gap-2 px-3 py-2.5">
-        <Button variant={saved ? "secondary" : "primary"} icon={WandSparkles} loading={listening} onClick={() => void autoSound()} title={t("不知道怎麼調就先按\n聽完整集，自動設好下面四項\n逐段平衡和大小聲差距也一起設")} className="flex-1" data-testid="sound-auto">
+        <Button variant={saved ? "secondary" : "primary"} icon={WandSparkles} loading={listening} onClick={() => void autoSound()} title={t("不知道怎麼調就先按\n聽完整集，自動設好下面四項\n逐段平衡和小聲拉大也一起設")} className="flex-1" data-testid="sound-auto">
           {t("自動調整")}
         </Button>
         {saved && (

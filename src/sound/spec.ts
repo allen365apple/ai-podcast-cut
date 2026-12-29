@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 07:43（台北時間）
+// 最後更新：2026-12-29 15:49（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：自動調整的 EQ 照量到的音色調，並說得出它聽到什麼
+// 修改摘要：新增：「小聲拉大」跟存著的大小聲差距怎麼換算
 // 聲音面板的設定：降噪、壓縮器、EQ、總音量。運算在 src-tauri/sound-dsp，這裡只決定數字。
 import { LEVEL_RANGE } from "../analysis/loudness/plan";
 
@@ -212,6 +212,18 @@ export function withAim(s: SoundSpec, want: Pick<CompKey, "threshold" | "ratio">
   const comp = want ? { ...s.comp, on: true, ...want } : { ...s.comp, ...s.compWas };
   return comp.on === s.comp.on && comp.threshold === s.comp.threshold && comp.ratio === s.comp.ratio ? s : { ...s, comp };
 }
+
+/** 最平只收到這裡（dB）：再小就死板，換氣聲和底噪也被拉上來。 */
+export const FLATTEST_DB = 3;
+
+/** 「小聲拉大」最多能拉幾 dB。restDb：不另外拉（不指定差距）時調完差多少。 */
+export const liftMax = (restDb: number): number => Math.max(0, Math.round(restDb) - FLATTEST_DB);
+
+/** 存著的大小聲差距 → 畫面上的「小聲拉大」幾 dB：比不另外拉時再收緊多少。 */
+export const liftOf = (rangeDb: number, restDb: number): number => (rangeDb > 0 ? Math.max(0, Math.min(liftMax(restDb), Math.round(restDb) - rangeDb)) : 0);
+
+/** 反過來：拉大幾 dB → 要存的大小聲差距。0 = 不指定。 */
+export const rangeOfLift = (liftDb: number, restDb: number): number => (liftDb > 0 ? Math.max(FLATTEST_DB, Math.round(restDb) - Math.round(liftDb)) : 0);
 
 /** 人自己改了壓縮器（開關、臨界值、比率）：大小聲差距不再管它，也沒有東西要還原了。 */
 export const ownComp = (s: SoundSpec, p: Partial<SoundSpec["comp"]>): SoundSpec => ({ ...s, comp: { ...s.comp, ...p }, compWas: "on" in p || "threshold" in p || "ratio" in p ? null : s.compWas });
