@@ -1,11 +1,14 @@
-// 最後更新：2026-12-29 17:06（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：把一集的剪輯經驗傳到團隊的私人 GitHub repo，並從同一個 repo 抓剪輯守則
+// 最後更新：2026-12-29 18:03（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：上傳時附上是誰、哪台電腦傳的（全組共用一把金鑰）；檔名帶上傳的人
 //! 剪輯經驗上傳。去哪個 repo 寫在 `team/source.json` 的 `notes`（`帳號/repo`），
 //! 或是編譯時就寫好的 `AICUT_TEAM_NOTES`（發給夥伴的版本用）；都沒有就沒有這個功能。
 //!
 //! 裡面有被剪掉的話，所以每次傳之前都先問 GitHub 這個 repo 是不是私人的，不是就不傳。
 //! 主機寫死 api.github.com、不跟轉址：帶著金鑰的連線不能被帶去別的地方。
+//!
+//! 全組共用一把金鑰，GitHub 上看到的都是同一個帳號，所以是誰、哪台電腦傳的要自己寫進去。
+//! 只新增檔案：不帶 `sha`，GitHub 遇到已經有的檔名會拒絕，不會蓋掉。
 //!
 //! 金鑰只在鑰匙圈。頁面拿不到它，只知道「有沒有」；有沒有是看旁邊的記號檔，不去讀鑰匙圈：
 //! macOS 對沒有正式簽章的程式，每換一版第一次讀鑰匙圈都會跳出來要密碼，只有真的要傳的時候才該跳。
@@ -216,6 +219,59 @@ fn verdict(s: StatusCode) -> Outcome {
     }
 }
 
+/// 是誰、哪台電腦傳的。自己報的，不是驗過的身分。
+#[derive(Serialize, Clone, Debug, PartialEq)]
+struct Sender {
+    /// 電腦帳號的全名；問不到就用登入名稱。
+    user: String,
+    login: String,
+    computer: String,
+    os: &'static str,
+}
+
+impl Sender {
+    fn new(full: Option<String>, login: Option<String>, computer: Option<String>) -> Sender {
+        let tidy = |s: Option<String>| {
+            let s = s.unwrap_or_default();
+            let s: String = s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+            s.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(60).collect::<String>()
+        };
+        let or = |s: String, other: &str| if s.is_empty() { other.to_string() } else { s };
+        let login = or(tidy(login), "不明");
+        Sender { user: or(tidy(full), &login), computer: or(tidy(computer), "不明"), login, os: std::env::consts::OS }
+    }
+
+    /// 問不到不擋上傳。
+    async fn here() -> Sender {
+        let env = |k: &str| std::env::var(k).ok();
+        if cfg!(windows) {
+            return Sender::new(None, env("USERNAME"), env("COMPUTERNAME"));
+        }
+        let ask = |prog: &'static str, args: &'static [&'static str]| async move {
+            let mut c = crate::proc::cmd(prog);
+            c.args(args);
+            crate::proc::probe(c).await.filter(|(ok, _)| *ok).map(|(_, s)| s).filter(|s| !s.trim().is_empty())
+        };
+        let mac = cfg!(target_os = "macos");
+        let (full, login, name, host) = tokio::join!(
+            async { if mac { ask("/usr/bin/id", &["-F"]).await } else { None } },
+            ask("id", &["-un"]),
+            async { if mac { ask("/usr/sbin/scutil", &["--get", "ComputerName"]).await } else { None } },
+            ask("hostname", &[]),
+        );
+        Sender::new(full, login.or_else(|| env("USER")), name.or(host))
+    }
+}
+
+/// 放在最前面，打開檔案第一眼就看得到。頁面自己帶的 `from` 不算數。
+fn signed(text: &str, from: &Sender) -> Option<String> {
+    let Value::Object(notes) = serde_json::from_str(text).ok()? else { return None };
+    let mut out = serde_json::Map::new();
+    out.insert("from".into(), serde_json::to_value(from).ok()?);
+    out.extend(notes.into_iter().filter(|(k, _)| k != "from"));
+    serde_json::to_string_pretty(&out).ok()
+}
+
 /// 集名當資料夾名字：拿掉會變成路徑的字，太長就截短。
 fn folder(name: &str) -> String {
     let s: String = name.chars().map(|c| if c.is_control() || "/\\:*?\"<>|#%".contains(c) { ' ' } else { c }).collect();
@@ -261,24 +317,29 @@ pub async fn send(dir: &Path, name: &str, text: &str) -> AppResult<Outcome> {
     if text.len() > MAX_NOTES || !serde_json::from_str::<Value>(text).is_ok_and(|v| v.is_object()) {
         return Err(AppError::Invalid("剪輯經驗的內容不對".into()));
     }
+    let from = Sender::here().await;
     let Some(repo) = repo(dir).await else { return Ok(Outcome::NoRepo) };
     let Some(t) = token().await else { return Ok(Outcome::NoToken) };
     write_mark(dir).await;
     let Some(hub) = Hub::new(&base(), &repo, &t) else { return Ok(Outcome::Failed) };
-    let r = send_to(&hub, name, text, &chrono::Local::now().format("%Y%m%d-%H%M%S").to_string()).await;
+    let r = send_to(&hub, name, text, &from, &chrono::Local::now().format("%Y%m%d-%H%M%S").to_string()).await;
     if r == Outcome::Ok {
         pull_guide(dir, &hub).await;
     }
     Ok(r)
 }
 
-async fn send_to(hub: &Hub, name: &str, text: &str, stamp: &str) -> Outcome {
+async fn send_to(hub: &Hub, name: &str, text: &str, from: &Sender, stamp: &str) -> Outcome {
+    let Some(text) = signed(text, from) else { return Outcome::Failed };
     match hub.check().await {
         Outcome::Ok => {}
         other => return other,
     }
     let episode = folder(name);
-    hub.put(&["notes", &episode, &format!("{stamp}.json")], &format!("剪輯經驗：{episode}"), text.as_bytes()).await
+    // 時間在前面，照檔名排就是照時間排；帶上人和電腦，兩個人同一秒傳也不會撞名
+    let file = format!("{stamp} {}.json", folder(&format!("{} {}", from.user, from.computer)));
+    let message = format!("剪輯經驗：{episode}（{}，{}）", from.user, from.computer);
+    hub.put(&["notes", &episode, &file], &message, text.as_bytes()).await
 }
 
 /// 剪輯守則：手上那一份。
@@ -336,37 +397,44 @@ mod tests {
     }
 
     const KEY: &str = "github_pat_made_up_for_tests_0123456789";
+    fn who() -> Sender {
+        Sender::new(Some("測試 小明\n".into()), Some("ming".into()), Some("小明的/筆電".into()))
+    }
     const PRIVATE: (u16, &str) = (200, r#"{"private":true}"#);
 
     #[tokio::test]
     async fn 先確認是私人的才傳_標頭路徑內容都對() {
         let (base, seen) = fake(&[PRIVATE, (201, "{}")]).await;
         let hub = Hub::new(&base, "someone/show-notes", KEY).unwrap();
-        assert_eq!(send_to(&hub, "EP1 測試/集名", r#"{"a":"字"}"#, "20260102-030405").await, Outcome::Ok);
+        assert_eq!(send_to(&hub, "EP1 測試/集名", r#"{"a":"字"}"#, &who(), "20260102-030405").await, Outcome::Ok);
         let seen = seen.lock().unwrap();
         assert_eq!(seen.len(), 2);
         assert_eq!((seen[0].0.as_str(), seen[0].1.as_str()), ("GET", "/repos/someone/show-notes"));
         let (m, path, h, body) = &seen[1];
         assert_eq!(m, "PUT");
-        assert_eq!(path, "/repos/someone/show-notes/contents/notes/EP1%20%E6%B8%AC%E8%A9%A6%20%E9%9B%86%E5%90%8D/20260102-030405.json");
+        assert_eq!(path, "/repos/someone/show-notes/contents/notes/EP1%20%E6%B8%AC%E8%A9%A6%20%E9%9B%86%E5%90%8D/20260102-030405%20%E6%B8%AC%E8%A9%A6%20%E5%B0%8F%E6%98%8E%20%E5%B0%8F%E6%98%8E%E7%9A%84%20%E7%AD%86%E9%9B%BB.json");
         assert_eq!(h["authorization"], format!("Bearer {KEY}"));
         assert!(h["user-agent"].to_str().unwrap().starts_with("ai-podcast-cut/"));
         let v: Value = serde_json::from_str(body).unwrap();
         let raw = base64::engine::general_purpose::STANDARD.decode(v["content"].as_str().unwrap()).unwrap();
-        assert_eq!(String::from_utf8(raw).unwrap(), r#"{"a":"字"}"#);
-        assert!(v["message"].as_str().unwrap().contains("EP1"));
+        let file: Value = serde_json::from_slice(&raw).unwrap();
+        assert_eq!(file["a"], "字");
+        assert_eq!((file["from"]["user"].as_str(), file["from"]["login"].as_str(), file["from"]["computer"].as_str()), (Some("測試 小明"), Some("ming"), Some("小明的/筆電")));
+        assert_eq!(v["message"], "剪輯經驗：EP1 測試 集名（測試 小明，小明的/筆電）");
+        // 沒有 sha：GitHub 只准新增，不會蓋掉已經有的
+        assert!(v.get("sha").is_none());
     }
 
     #[tokio::test]
     async fn 公開的不傳() {
         let (base, seen) = fake(&[(200, r#"{"private":false}"#)]).await;
         let hub = Hub::new(&base, "a/b", KEY).unwrap();
-        assert_eq!(send_to(&hub, "x", "{}", "s").await, Outcome::Public);
+        assert_eq!(send_to(&hub, "x", "{}", &who(), "s").await, Outcome::Public);
         assert_eq!(seen.lock().unwrap().len(), 1);
         // 看不出是不是私人的也不傳
         let (base, seen) = fake(&[(200, "{}")]).await;
         let hub = Hub::new(&base, "a/b", KEY).unwrap();
-        assert_eq!(send_to(&hub, "x", "{}", "s").await, Outcome::Failed);
+        assert_eq!(send_to(&hub, "x", "{}", &who(), "s").await, Outcome::Failed);
         assert_eq!(seen.lock().unwrap().len(), 1);
     }
 
@@ -378,15 +446,37 @@ mod tests {
         }
         // 看得到但只能讀的金鑰：要到真的寫才會被擋
         let (base, _) = fake(&[PRIVATE, (403, "{}")]).await;
-        assert_eq!(send_to(&Hub::new(&base, "a/b", KEY).unwrap(), "x", "{}", "s").await, Outcome::NoAccess);
+        assert_eq!(send_to(&Hub::new(&base, "a/b", KEY).unwrap(), "x", "{}", &who(), "s").await, Outcome::NoAccess);
         assert_eq!(Hub::new("http://127.0.0.1:1", "a/b", KEY).unwrap().check().await, Outcome::Offline);
     }
 
     #[tokio::test]
     async fn 兩個人同時傳撞到會再試一次() {
         let (base, seen) = fake(&[PRIVATE, (409, "{}"), (201, "{}")]).await;
-        assert_eq!(send_to(&Hub::new(&base, "a/b", KEY).unwrap(), "x", "{}", "s").await, Outcome::Ok);
+        assert_eq!(send_to(&Hub::new(&base, "a/b", KEY).unwrap(), "x", "{}", &who(), "s").await, Outcome::Ok);
         assert_eq!(seen.lock().unwrap().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn 已經有同名的檔案就不傳_不會蓋掉() {
+        let (base, seen) = fake(&[PRIVATE, (422, "{}")]).await;
+        assert_eq!(send_to(&Hub::new(&base, "a/b", KEY).unwrap(), "x", "{}", &who(), "s").await, Outcome::Failed);
+        assert_eq!(seen.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn 是誰傳的_問不到也有東西() {
+        let s = Sender::new(None, Some("ming".into()), None);
+        assert_eq!((s.user.as_str(), s.computer.as_str()), ("ming", "不明"));
+        let s = Sender::new(Some("  ".into()), None, Some("字".repeat(200)));
+        assert_eq!((s.user.as_str(), s.computer.chars().count()), ("不明", 60));
+        // 頁面自己帶的不算數，而且放在最前面
+        let t = signed(r#"{"a":1,"from":{"user":"別人"}}"#, &who()).unwrap();
+        assert!(!t.contains("別人") && t.find("from") < t.find("\"a\""));
+        assert!(signed("[]", &who()).is_none());
+        // 這台電腦真的問得到（不寫死是誰）
+        let here = Sender::here().await;
+        assert!(here.login != "不明" && here.computer != "不明", "{here:?}");
     }
 
     #[tokio::test]

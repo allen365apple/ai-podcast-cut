@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:15（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：輸出視窗裡傳送剪輯經驗的勾選、貼金鑰、傳送結果
+// 最後更新：2026-12-29 18:03（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：說明裡寫清楚會附上使用者名稱和電腦名稱
 import { useEffect, useState } from "react";
 import { Check, KeyRound, Loader2, RotateCw } from "lucide-react";
 import { api } from "../api";
@@ -73,7 +73,7 @@ export function NotesOption({ on, setOn, disabled }: { on: boolean; setOn: (v: b
         className="flex items-center gap-2"
         title={
           repo
-            ? t("輸出完，把這一集每一刀剪了什麼、怎麼剪的傳到團隊的私人 GitHub，成品旁邊也留一份\n裡面有被剪掉的話，不要公開")
+            ? t("輸出完，把這一集每一刀剪了什麼、怎麼剪的傳到團隊的私人 GitHub，成品旁邊也留一份\n會附上你電腦的使用者名稱和電腦名稱，讓人知道是誰剪的\n裡面有被剪掉的話，不要公開")
             : t("把這一集每一刀剪了什麼、怎麼剪的整理成一個檔案，放在成品旁邊\n裡面有被剪掉的話，不要公開")
         }
       >

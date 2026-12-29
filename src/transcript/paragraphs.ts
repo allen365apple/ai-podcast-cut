@@ -1,8 +1,8 @@
-// 最後更新：2026-12-28 17:28（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：預設只亮現在這句、加行距、每一列前面有播放鈕、縮放以播放線為中心
+// 最後更新：2026-12-29 18:11（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：選到的字可以變成文字複製出去
 // 逐字稿的排版資料。純函式，不碰 DOM。
-import type { Sentence, Word } from "../analysis/types";
+import type { Sentence, Transcript, Word } from "../analysis/types";
 
 export interface Para {
   /** 第一句的 id。 */
@@ -142,4 +142,20 @@ const LATIN_START = /^[A-Za-z0-9]/;
 export function spaced(text: string, next: string | undefined): string {
   const a = text.trim();
   return next && LATIN_END.test(a) && LATIN_START.test(next.trim()) ? `${a} ` : a;
+}
+
+/**
+ * 選到的字變成可以貼到別處的文字：跟畫面上一樣分行（byPara＝併成段落，否則一句一行），段落裡句子之間空一格（有標點就不用）。
+ * 剪掉的字不帶；選的全部都是剪掉的，就照樣給那些字。
+ */
+export function textOfSelection(t: Pick<Transcript, "words" | "sentences">, sel: { startMs: number; endMs: number }, cut: ReadonlySet<number>, byPara: boolean): string {
+  const chosen = t.words.filter((w) => picked(w, sel));
+  const kept = chosen.filter((w) => !cut.has(w.id));
+  const ids = new Set((kept.length ? kept : chosen).map((w) => w.id));
+  const said = (s: Sentence) => {
+    const list = s.wordIds.filter((id) => ids.has(id)).map((id) => t.words[id]);
+    return list.map((w, i) => spaced(w.text, list[i + 1]?.text)).join("").trim();
+  };
+  const blocks = paragraphs(t.sentences);
+  return (byPara ? blocks : lines(blocks)).map((p) => p.sentences.map(said).filter(Boolean).join(" ").replace(/([，。、？！；：…]) /g, "$1")).filter(Boolean).join("\n");
 }

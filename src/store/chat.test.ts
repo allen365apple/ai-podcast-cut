@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 23:48（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補：ChatGPT 模型清單沒載入時只講哪一家
+// 最後更新：2026-12-29 18:05（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：補：勾選清單
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const claudeSend = vi.fn(async (..._a: unknown[]) => {});
@@ -160,6 +160,45 @@ describe("AI 對話", () => {
     expect(canUndo(id, useEdits.getState().past)).toBe(false);
     chat().send(M, "嗯");
     expect(sent()[1]).toContain("使用者把你上一次做的修改復原了");
+  });
+
+  it("勾選清單：列出來不動手，勾好按下去才剪，一筆復原；下一句告訴它勾了哪些", () => {
+    chat().send(M, "縮到五秒");
+    ev({ kind: "system", session_id: "s1" });
+    tool("suggest_cuts", { items: [{ from: 0, to: 0, title: "舊的" }] }, "a");
+    tool("suggest_cuts", { items: [{ from: 1, to: 2, title: "開場" }, { from: 5, to: 5, title: "離題" }, { from: 7, to: 7, title: "重複" }] }, "b");
+    ev({ kind: "text", text: "列好了" });
+    const id = msgs()[1].id;
+    const card = () => msgs()[1].parts.filter((p) => p.kind === "pick");
+    expect(card()).toHaveLength(1);
+    chat().pick(M, id, [0, 2]);
+    chat().cutPicked(M, id); // 還在回：不剪
+    expect(derivedOf(M).outMs).toBe(10_000);
+    ev({ kind: "done", code: 0 });
+
+    chat().send(M, "嗯");
+    expect(sent()[1]).toContain("目前勾著、還沒剪的：第 1–2 句、第 7–7 句");
+    answer("好");
+    const past = useEdits.getState().past.length;
+    chat().cutPicked(M, id);
+    expect(useEdits.getState().past.length).toBe(past + 1);
+    expect(derivedOf(M).outMs).toBeLessThan(8_000);
+    expect(canUndo(id, useEdits.getState().past)).toBe(true);
+    chat().cutPicked(M, id); // 都剪了：再按沒事
+    expect(useEdits.getState().past.length).toBe(past + 1);
+    // 重新整理還在
+    expect(localStorage.getItem("aicut:chat")).toContain("\"picked\":[0,2]");
+    chat().send(M, "然後呢");
+    expect(sent()[1]).toMatch(/勾了：第 1–2 句「開場」、第 7–7 句「重複」；沒勾：第 5–5 句「離題」。勾的已經剪掉了/);
+    expect(sent()[1]).not.toContain("還沒剪的");
+    answer("好");
+    // 剪完又自己 ⌘Z：不能跟它說已經剪掉了
+    useEdits.getState().undo();
+    chat().cutPicked(M, id);
+    useEdits.getState().undo();
+    chat().send(M, "再來");
+    expect(sent()[1]).not.toContain("已經剪掉了");
+    expect(sent()[1]).toContain("還沒剪的");
   });
 
   it("使用者自己又改了東西之後，不能整則復原（會動到他做的）", () => {

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:22（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：AI 對話也參考剪輯守則
+// 最後更新：2026-12-29 18:05（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：勾選清單：記住勾了哪些、按下去就剪、告訴 AI
 // AI 對話窗格的對話：一個錄音一串，窗格自己記（存在這台電腦的瀏覽器裡），不靠哪一家 AI 記。
 //
 // 兩種送法，畫面看起來一樣：
@@ -13,13 +13,16 @@ import { habits } from "../journal/guide";
 import { listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
 import { api, errMessage, type ClaudeStreamEvent, type McpToolCall } from "../api";
-import { fitNotes, parseRound, recordOf, roundPrompt, ROUND_SCHEMA, systemPrompt, textOf, turnPrompt, type Done, type Msg, type Part } from "../assistant/record";
+import { pickRows } from "../assistant/pick";
+import { fitNotes, parseRound, pickLine, recordOf, roundPrompt, ROUND_SCHEMA, systemPrompt, textOf, turnPrompt, type Done, type Msg, type Part } from "../assistant/record";
 import { editsSince, runTool, screenLine, ToolError, TOOLS } from "../assistant/tools";
 import { t, uiLanguageLine } from "../i18n";
 import { aiLabel, choiceOf } from "../llm/models";
+import { derivedOf } from "../tracks/current";
 import { useWebLink } from "../web/env";
 import { useEdits } from "./edits";
 import { agentBackend, aiName, isApiBackend, primaryModel, useSettings } from "./settings";
+import { useTranscript } from "./transcript";
 
 /** 這個 AI 自己記得到第幾則。epoch 對不上 = 它的記憶已經不在了（後端重開過）。 */
 interface Session {
@@ -108,12 +111,18 @@ interface ChatStore {
   unqueue: (mediaId: string, index: number) => void;
   /** 把這一則 AI 做的修改全部復原。 */
   undo: (mediaId: string, msgId: string) => void;
+  /** 勾選清單：現在勾了哪幾項。 */
+  pick: (mediaId: string, msgId: string, picked: number[]) => void;
+  /** 把清單上勾的段落剪掉（一筆復原）。 */
+  cutPicked: (mediaId: string, msgId: string) => void;
 }
 
 /** 每一則 AI 的回覆在復原紀錄裡留下的那幾筆（只在記憶體裡）。 */
 const made = new Map<string, object[]>();
 /** 下一次送出時順便告訴 AI 的事（例如使用者把它的修改復原了）。 */
 const tell = new Map<string, string[]>();
+/** 使用者剛從哪幾則的清單剪了東西，下一次送出時告訴 AI。 */
+const cutFrom = new Map<string, Set<string>>();
 /** ChatGPT／Gemini 之前查到的資料，下一輪還看得到。 */
 const notes = new Map<string, Done[]>();
 
@@ -146,16 +155,19 @@ export const useChat = create<ChatStore>((set, get) => {
       const last = m.parts[m.parts.length - 1];
       return { ...m, parts: last?.kind === "text" ? [...m.parts.slice(0, -1), { kind: "text", text: last.text + text }] : [...m.parts, { kind: "text", text }] };
     });
-  const step = (r: Running, part: Part) => patch(r.mediaId, r.msgId, (m) => ({ ...m, parts: [...m.parts, part] }));
+  const step = (r: Pick<Running, "mediaId" | "msgId">, part: Part) => patch(r.mediaId, r.msgId, (m) => ({ ...m, parts: [...m.parts, part] }));
 
   /** 替 AI 跑一個工具，對話裡多一行。回給 AI 看的文字。 */
-  const call = (r: Running, name: string, args: unknown): { text: string; ok: boolean } => {
+  const call = (r: Pick<Running, "mediaId" | "msgId">, name: string, args: unknown): { text: string; ok: boolean } => {
     const before = useEdits.getState().past.length;
     try {
       const out = runTool(r.mediaId, name, args);
       const edits = editsSince(before);
       if (edits.length) made.set(r.msgId, [...(made.get(r.msgId) ?? []), ...edits]);
-      step(r, { kind: "step", label: out.label, ok: true, ...(out.edit ? { edit: true } : {}) });
+      const { pick } = out;
+      // 同一則裡重列一次：換掉前一份，不要疊兩份清單
+      if (pick) patch(r.mediaId, r.msgId, (m) => ({ ...m, parts: [...m.parts.filter((p) => p.kind !== "pick"), pick] }));
+      else step(r, { kind: "step", label: out.label, ok: true, ...(out.edit ? { edit: true } : {}) });
       return { text: out.text, ok: true };
     } catch (e) {
       const why = e instanceof ToolError ? e.message : errMessage(e);
@@ -223,10 +235,35 @@ export const useChat = create<ChatStore>((set, get) => {
     }
   };
 
+  /** 最近那份清單裡勾著、還沒剪的：他可能直接打字說「把我勾的剪掉」。 */
+  const tickedLine = (mediaId: string): string => {
+    const part = [...thread(mediaId).messages].reverse().flatMap((m) => m.parts.filter((p) => p.kind === "pick"))[0];
+    if (part?.kind !== "pick" || !part.picked.length) return "";
+    const rows = pickRows(part.items, useTranscript.getState().byMedia[mediaId], derivedOf(mediaId));
+    const list = part.items.filter((_, i) => part.picked.includes(i) && rows[i].state === "open");
+    return list.length ? `〔清單上他目前勾著、還沒剪的：${list.map((x) => `第 ${x.from}–${x.to} 句`).join("、")}〕` : "";
+  };
+
+  /** 剛從清單剪了哪些。送出時才看：剪完又自己按 ⌘Z 的就不講。 */
+  const cutLines = (mediaId: string): string[] => {
+    const ids = cutFrom.get(mediaId);
+    cutFrom.delete(mediaId);
+    return thread(mediaId).messages.flatMap((m) =>
+      !ids?.has(m.id)
+        ? []
+        : m.parts.flatMap((p) => {
+            if (p.kind !== "pick") return [];
+            const rows = pickRows(p.items, useTranscript.getState().byMedia[mediaId], derivedOf(mediaId));
+            const gone = p.picked.filter((i) => rows[i]?.state === "cut");
+            return gone.length ? [`〔使用者在你列的清單上${pickLine(p.items, gone)}。勾的已經剪掉了〕`] : [];
+          }),
+    );
+  };
+
   const extra = (mediaId: string): string => {
-    const told = tell.get(mediaId) ?? [];
+    const told = [...(tell.get(mediaId) ?? []), ...cutLines(mediaId)];
     tell.delete(mediaId);
-    return [...told, screenLine(mediaId)].filter(Boolean).join("\n");
+    return [...told, tickedLine(mediaId), screenLine(mediaId)].filter(Boolean).join("\n");
   };
 
   const start = (mediaId: string, ask: string, retry = false) => {
@@ -329,6 +366,7 @@ export const useChat = create<ChatStore>((set, get) => {
       if (get().running?.mediaId === mediaId) get().stop();
       for (const m of thread(mediaId).messages) made.delete(m.id);
       tell.delete(mediaId);
+      cutFrom.delete(mediaId);
       notes.delete(mediaId);
       set((s) => {
         const { [mediaId]: _th, ...threads } = s.threads;
@@ -338,6 +376,20 @@ export const useChat = create<ChatStore>((set, get) => {
       save(get().threads);
     },
     unqueue: (mediaId, index) => set((s) => ({ queue: { ...s.queue, [mediaId]: (s.queue[mediaId] ?? []).filter((_, i) => i !== index) } })),
+    pick: (mediaId, msgId, picked) => {
+      patch(mediaId, msgId, (m) => ({ ...m, parts: m.parts.map((p) => (p.kind === "pick" ? { ...p, picked } : p)) }));
+      save(get().threads);
+    },
+    cutPicked: (mediaId, msgId) => {
+      const part = thread(mediaId).messages.find((m) => m.id === msgId)?.parts.find((p) => p.kind === "pick");
+      if (part?.kind !== "pick" || get().running) return;
+      // 送出當下再對一次：列清單之後他可能自己剪過
+      const rows = pickRows(part.items, useTranscript.getState().byMedia[mediaId], derivedOf(mediaId));
+      const list = rows.filter((r, i) => part.picked.includes(i) && r.state === "open");
+      if (!list.length) return;
+      if (call({ mediaId, msgId }, "cut_sentences", { ranges: list.map(({ from, to }) => ({ from, to })) }).ok) cutFrom.set(mediaId, (cutFrom.get(mediaId) ?? new Set()).add(msgId));
+      save(get().threads);
+    },
     undo: (mediaId, msgId) => {
       const list = made.get(msgId);
       if (!list || !canUndo(msgId, useEdits.getState().past)) return;

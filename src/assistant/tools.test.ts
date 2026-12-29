@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 00:04（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：從沒有章節開始分、再復原，章節清單回到空的；重做拿得回來
+// 最後更新：2026-12-29 18:01（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：補：列勾選清單、剪完多長要跟真的剪一樣
 import { beforeEach, describe, expect, it } from "vitest";
 import { normalizeOutline } from "../analysis/outline";
 import type { Transcript } from "../analysis/types";
@@ -11,6 +11,7 @@ import { freeOutlineOf, outlineOf, useOutline } from "../store/outline";
 import { useProject } from "../store/project";
 import { useTranscript } from "../store/transcript";
 import { derivedOf, timelineOf } from "../tracks/current";
+import { outAfter, pickRows } from "./pick";
 import { runTool, sentenceAt, ToolError, TOOLS } from "./tools";
 
 const M = "m1";
@@ -41,7 +42,7 @@ describe("AI 的剪輯工具", () => {
   });
 
   it("每個工具的名字、說明、參數格式都有", () => {
-    expect(TOOLS.map((x) => x.name)).toEqual(["get_state", "read_transcript", "find_text", "seek", "cut_sentences", "restore_sentences", "cut_text", "set_chapters", "add_marker", "undo_last"]);
+    expect(TOOLS.map((x) => x.name)).toEqual(["get_state", "read_transcript", "find_text", "seek", "suggest_cuts", "cut_sentences", "restore_sentences", "cut_text", "set_chapters", "add_marker", "undo_last"]);
     for (const x of TOOLS) expect(x.description.length > 10 && (x.inputSchema as { type: string }).type === "object").toBe(true);
   });
 
@@ -55,6 +56,47 @@ describe("AI 的剪輯工具", () => {
     const r = run("read_transcript");
     expect(r.text).toContain("9 再見");
     expect(r.label).toContain("0");
+  });
+
+  it("列清單給人勾：不動時間軸，照順序排，剪掉的不列", () => {
+    run("cut_sentences", { ranges: [{ from: 8, to: 8 }] });
+    const past = useEdits.getState().past.length;
+    const r = run("suggest_cuts", { items: [{ from: 5, to: 6, title: "講狗", why: "離題" }, { from: 1, to: 2, title: "開場" }, { from: 8, to: 8, title: "結尾" }], target_minutes: 0.05 });
+    expect(useEdits.getState().past.length).toBe(past);
+    expect(r.edit).toBeUndefined();
+    expect(r.pick).toEqual({ kind: "pick", picked: [], targetMs: 3000, items: [{ from: 1, to: 2, title: "開場", at: 1000 }, { from: 5, to: 6, title: "講狗", why: "離題", at: 5000 }] });
+    expect(r.text).toMatch(/本來就剪掉了/);
+    expect(r.text).toMatch(/離目標 0:03 還多/);
+    fails("suggest_cuts", { items: [] }, /items/);
+    fails("suggest_cuts", { items: [{ from: 1, to: 3, title: "a" }, { from: 3, to: 4, title: "b" }] }, /重疊/);
+    fails("suggest_cuts", { items: [{ from: 1, to: 3 }] }, /title/);
+    fails("suggest_cuts", { items: [{ from: 1, to: 99, title: "a" }] }, /句子編號/);
+    fails("suggest_cuts", { items: [{ from: 8, to: 8, title: "a" }] }, /都剪掉了/);
+  });
+
+  it.each([true, false])("清單上寫的「剪完多長」跟真的剪下去一樣（自動接合 %s）", (autoJoin) => {
+    const tl = timelineOf(M);
+    useEdits.getState().commit(M, "x", { timeline: { ...tl, autoJoin } });
+    run("cut_sentences", { ranges: [{ from: 2, to: 2 }] });
+    const { items } = run("suggest_cuts", { items: [{ from: 1, to: 3, title: "a" }, { from: 4, to: 4, title: "b" }, { from: 9, to: 9, title: "c" }] }).pick!;
+    const rows = pickRows(items, tr(), derivedOf(M));
+    const guess = outAfter(M, rows, derivedOf(M));
+    const each = rows.reduce((s, r) => s + r.leftMs, 0);
+    const before = derivedOf(M).outMs;
+    run("cut_sentences", { ranges: items });
+    expect(derivedOf(M).outMs).toBe(guess);
+    expect(before - guess).toBeCloseTo(each, 0);
+    expect(pickRows(items, tr(), derivedOf(M)).every((r) => r.state === "cut")).toBe(true);
+    useEdits.getState().undo();
+    expect(pickRows(items, tr(), derivedOf(M)).every((r) => r.state === "open")).toBe(true);
+  });
+
+  it("逐字稿重新辨識過：清單上的段落對不上就不能剪", () => {
+    const { items } = run("suggest_cuts", { items: [{ from: 1, to: 3, title: "a" }] }).pick!;
+    const other = tr();
+    other.sentences[1] = { ...other.sentences[1], startMs: 1200 };
+    expect(pickRows(items, other, derivedOf(M))[0].state).toBe("stale");
+    expect(pickRows(items, undefined, derivedOf(M))[0].state).toBe("stale");
   });
 
   it("剪掉幾段是一筆復原，成品變短", () => {

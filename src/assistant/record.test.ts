@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:50（台北時間）
+// 最後更新：2026-12-29 18:01（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：排版的測試搬到 Rich.test.tsx
+// 修改摘要：補：勾選清單的交接
 import { describe, expect, it } from "vitest";
 import { fitNotes, handovers, parseRound, pieces, recordOf, roundPrompt, systemPrompt, turnPrompt, type Msg } from "./record";
 
@@ -16,6 +16,11 @@ describe("交接對話紀錄", () => {
     expect(r).toContain("AI（Claude）：記下了");
     expect(r).toContain("〔已經做了〕剪掉第 3–5 句（少了 0:12）");
     expect(r).not.toContain("讀逐字稿");
+  });
+
+  it("勾選清單：列了什麼、勾了哪些都交接", () => {
+    const m = { id: "a", role: "assistant" as const, ts: 0, parts: [{ kind: "pick" as const, picked: [1], items: [{ from: 1, to: 2, title: "開場", at: 0 }, { from: 5, to: 6, title: "離題", at: 0 }] }] };
+    expect(recordOf([m])).toContain("〔列了可以剪的清單讓使用者勾：第 1–2 句「開場」、第 5–6 句「離題」。勾了：第 5–6 句「離題」；沒勾：第 1–2 句「開場」〕");
   });
 
   it("復原過的修改講明已經復原", () => {

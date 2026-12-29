@@ -1,13 +1,14 @@
-// 最後更新：2026-12-29 17:00（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：併入入點出點跟選取分開記；逐字稿上放回來標上是從逐字稿下手的
+// 最後更新：2026-12-29 18:10（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：字的右鍵可以複製文字
 import { useCallback, useMemo, useRef, useState } from "react";
-import { ArchiveRestore, Pencil, Scissors } from "lucide-react";
+import { ArchiveRestore, Copy, Pencil, Scissors } from "lucide-react";
 import { coverage } from "../analysis/cuts";
 import { correctAll, correctWord, occurrences } from "../analysis/correct";
 import { addHotword, parseHotwords, serializeHotwords } from "../analysis/hotwords";
 import type { TextHit } from "../analysis/textSearch";
 import { analyzeWithPreflight, importTranscript } from "../commands/appActions";
+import { formatShortcut } from "../commands/shortcut";
 import { seekSrc } from "../engine/player";
 import { useT } from "../i18n";
 import { usePlayback } from "../store/playback";
@@ -17,7 +18,7 @@ import { useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { useUi } from "../store/ui";
 import WaveContextMenu, { type MenuItem } from "../timeline/WaveContextMenu";
-import { deleteSelected, nudgeCut, restoreRange, restoreSelected, selectedSource } from "../timeline/actions";
+import { copyWithText, deleteSelected, nudgeCut, restoreRange, restoreSelected, selectedSource } from "../timeline/actions";
 import { useDerived } from "../tracks/current";
 import type { CutRun } from "../transcript/paragraphs";
 import TextViewBar from "../transcript/TextViewBar";
@@ -150,6 +151,7 @@ export default function TranscriptArea() {
     const n = transcript ? occurrences(transcript, wordId) : 0;
     const cut = selection ? coverage(d.cuts, selection) : 0;
     return [
+      { label: t("複製"), icon: Copy, shortcut: formatShortcut("Ctrl+C"), onClick: copyWithText },
       ...(cut < 0.999 ? [{ label: t("剪掉"), icon: Scissors, shortcut: "Delete", onClick: () => void deleteSelected() } as MenuItem] : []),
       ...(cut > 0 ? [{ label: t("放回來"), icon: ArchiveRestore, shortcut: "R", onClick: () => void restoreSelected() } as MenuItem] : []),
       { separator: true },
