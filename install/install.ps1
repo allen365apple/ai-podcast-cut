@@ -1,6 +1,6 @@
 # Windows installer for the partner build. First install and later updates use this same script.
 #
-#   irm https://github.com/allen365apple/ai-podcast-cut/releases/latest/download/install.ps1 | iex
+#   irm https://github.com/allen365apple/new-era-boysss-cut/releases/latest/download/install.ps1 | iex
 #
 # KEEP THIS FILE PURE ASCII. Windows PowerShell 5.1 decodes a script piped through
 # "irm | iex" as Latin-1, so any non-ASCII byte (even in a comment) can break it.
@@ -44,7 +44,7 @@
         # Older Windows 10 defaults to TLS 1.0, which GitHub refuses
         [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
-        $repo = if ($env:AICUT_REPO) { $env:AICUT_REPO } else { 'allen365apple/ai-podcast-cut' }
+        $repo = if ($env:AICUT_REPO) { $env:AICUT_REPO } else { 'allen365apple/new-era-boysss-cut' }
         $base = if ($env:AICUT_BASE) { $env:AICUT_BASE } else { "https://github.com/$repo/releases/latest/download" }
         $asset = 'cut-windows-x64.zip'
         $tmp = Join-Path ([IO.Path]::GetTempPath()) ('aicut-' + [Guid]::NewGuid().ToString('N'))

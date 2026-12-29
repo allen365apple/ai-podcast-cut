@@ -1,7 +1,7 @@
 <!--
-最後更新：2026-12-29 06:48（台北時間）
+最後更新：2026-12-29 17:04（台北時間）
 誰幫忙的：Claude Code（Claude Fable 5.2）
-修改摘要：補上不能放註解的檔案的修改紀錄（Windows 內建的 ffmpeg 換成還下載得到的版本）
+修改摘要：repo 改名成 new-era-boysss-cut，下載網址跟著換
 -->
 
 # 安裝程式
@@ -13,7 +13,7 @@
 打開「終端機」，貼上這一行，按 Enter：
 
 ```
-curl -fsSL https://github.com/allen365apple/ai-podcast-cut/releases/latest/download/install.sh | bash
+curl -fsSL https://github.com/allen365apple/new-era-boysss-cut/releases/latest/download/install.sh | bash
 ```
 
 ## Windows
@@ -21,7 +21,7 @@ curl -fsSL https://github.com/allen365apple/ai-podcast-cut/releases/latest/downl
 打開「PowerShell」，貼上這一行，按 Enter：
 
 ```
-irm https://github.com/allen365apple/ai-podcast-cut/releases/latest/download/install.ps1 | iex
+irm https://github.com/allen365apple/new-era-boysss-cut/releases/latest/download/install.ps1 | iex
 ```
 
 ## 它做了什麼
@@ -43,9 +43,9 @@ irm https://github.com/allen365apple/ai-podcast-cut/releases/latest/download/ins
 
 `install.ps1` 整個檔只能有英數字（原因寫在檔頭），所以它的修改紀錄記在這裡。
 
-- 最後更新：2026-12-29 06:48（台北時間）
+- 最後更新：2026-12-29 17:04（台北時間）
 - 誰幫忙的：Claude Code（Claude Fable 5.2）
-- 修改摘要：新增：Windows 的安裝程式，第一次安裝和之後更新都是同一支
+- 修改摘要：repo 改名成 new-era-boysss-cut，下載網址跟著換
 
 ## 修改紀錄：scripts/ffmpeg-manifest.json、THIRD-PARTY-NOTICES.txt
 

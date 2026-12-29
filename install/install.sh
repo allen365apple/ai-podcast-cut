@@ -1,10 +1,10 @@
 #!/bin/bash
-# 最後更新：2026-12-29 05:36（台北時間）
+# 最後更新：2026-12-29 17:04（台北時間）
 # 誰幫忙的：Claude Code（Claude Fable 5.2）
-# 修改摘要：新增：Mac 的安裝程式，第一次安裝和之後更新都是同一支
+# 修改摘要：repo 改名成 new-era-boysss-cut，下載網址跟著換
 #
 # 用法（貼進「終端機」按 Enter）：
-#   curl -fsSL https://github.com/allen365apple/ai-podcast-cut/releases/latest/download/install.sh | bash
+#   curl -fsSL https://github.com/allen365apple/new-era-boysss-cut/releases/latest/download/install.sh | bash
 #
 # 它做的事：下載最新一版 → 核對檔案完整 → 放進「應用程式」→ 打開。
 # 舊的那一份會先搬到暫存資料夾（系統會自己清掉），換到一半失敗會搬回來。
@@ -16,7 +16,7 @@
 set -euo pipefail
 
 main() {
-  local repo="${AICUT_REPO:-allen365apple/ai-podcast-cut}"
+  local repo="${AICUT_REPO:-allen365apple/new-era-boysss-cut}"
   local base="${AICUT_BASE:-https://github.com/$repo/releases/latest/download}"
   local name="${AICUT_APP_NAME:-直男戰士剪輯台}"
   local asset tmp want got dir app pid comm exe
