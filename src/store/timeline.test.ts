@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 08:15（台北時間）
+// 最後更新：2026-12-29 15:57（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：加：結尾後面留半條長度可以捲過去
+// 修改摘要：放大上限調高，測試跟著改
 import { describe, expect, it } from "vitest";
 import { usePlayback } from "./playback";
 import { clampZoom, MAX_PX_PER_SEC, maxStartMs, nextZoom, pxPerSecOf, TAIL_RATIO, useTimeline } from "./timeline";
@@ -15,7 +15,7 @@ describe("timeline zoom", () => {
     expect(nextZoom(null, 2, 1.25)).toBeCloseTo(2.5);
     expect(nextZoom(2.5, 2, 0.8)).toBeNull();
     expect(nextZoom(null, 2, 0.8)).toBeNull();
-    expect(nextZoom(400, 2, 2)).toBe(MAX_PX_PER_SEC);
+    expect(nextZoom(MAX_PX_PER_SEC * 0.8, 2, 2)).toBe(MAX_PX_PER_SEC);
   });
   it("放大時播放線不會卡在邊上，看得到它前面的東西；游標縮放照游標的位置", () => {
     const x = () => ((usePlayback.getState().outMs - useTimeline.getState().viewStartMs) / 1000) * pxPerSecOf(useTimeline.getState());

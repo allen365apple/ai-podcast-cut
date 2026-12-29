@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 07:06（台北時間）
+// 最後更新：2026-12-29 15:58（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：分軌：只改其中一條的段落畫出來（靜音蓋掉、加減音量上色並標 dB），選著的那一段框起來
+// 修改摘要：時間尺補上 0.01、0.02、0.05 秒的刻度，放到很大時才有東西可看
 // 時間軸的畫面：時間尺、字幕、每條軌的片段與波形、接點、選取。只負責畫，不碰 store。
 import type { CutRange } from "../analysis/cuts";
 import { effectLabel, type AudioEffect } from "../analysis/effects";
@@ -15,7 +15,7 @@ import type { Patch } from "../stems/model";
 import { CAPTION_H, DOT_Y, fadeDots, laneBand, RULER_H, seamBand, seamBox, type Grip, type Row } from "./geometry";
 import { levelFor, peakIn, scaleOf, type Wave } from "./wave";
 
-const STEPS_S = [0.1, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
+const STEPS_S = [0.01, 0.02, 0.05, 0.1, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
 const MIN_LABEL_PX = 76;
 const MONO = "10px 'JetBrains Mono Variable', ui-monospace, monospace";
 const SANS = "11px 'Inter Variable', system-ui, sans-serif";

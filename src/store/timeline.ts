@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 07:54（台北時間）
+// 最後更新：2026-12-29 15:57（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：時間軸結尾後面留半條長度的空白可以捲過去，放暫時用的片段
+// 修改摘要：時間軸可以放大到原本的四倍（一秒 2000 px）
 import { create } from "zustand";
 import type { CutRange } from "../analysis/cuts";
 import { derivedOf, timelineOf } from "../tracks/current";
@@ -10,7 +10,8 @@ import { usePlayback } from "./playback";
 import { useProject } from "./project";
 
 // 縮放、捲動、選取都用剪完之後的時間。只有逐字稿選的字例外：字是釘在錄音上的。
-export const MAX_PX_PER_SEC = 500;
+/** 最多放大到一秒這麼寬（一毫秒 2 px）。波形是 5 毫秒一格，再大只是把同樣的格子拉寬。 */
+export const MAX_PX_PER_SEC = 2000;
 /** 按一次放大、縮小差幾倍。 */
 export const ZOOM_STEP = 1.5;
 /** 選取的範圍最短這麼長，比這短當作沒選。 */
