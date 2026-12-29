@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 17:18（台北時間）
+// 最後更新：2026-12-29 17:26（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：測試：沒有多的聲音時往前疊
 import { describe, expect, it } from "vitest";
@@ -186,6 +186,21 @@ describe("其他軌跟著內容走", () => {
     expect(O.remap(a, b, 1500)).toBe(1000);
     expect(O.remap(a, b, 2500)).toBe(1500);
     expect(O.remap(a, b, 3000)).toBe(2000);
+  });
+});
+
+describe("留著空白時，播放線留在原地", () => {
+  const row = (...clips: Clip[]) => clips;
+  const a = row(c("a", 0, 1000, 0), c("b", 5000, 6000, 3000));
+  it("剪短前一段的尾巴，播放線剛好在剪掉的那一截、後面隔著空白：不跳到下一段的頭", () => {
+    expect(O.remap(a, row(c("a", 0, 600, 0), a[1]), 800)).toBe(800);
+  });
+  it("剪短開頭、整段刪掉也一樣", () => {
+    expect(O.remap(a, row(a[0], c("b", 5400, 6000, 3400)), 3100)).toBe(3100);
+    expect(O.remap(a, row(a[1]), 800)).toBe(800);
+  });
+  it("後面有補上來的，照舊到接起來的地方", () => {
+    expect(O.remap(row(c("a", 0, 1000, 0), c("b", 5000, 6000, 1000)), row(c("a", 0, 600, 0), c("b", 5000, 6000, 600)), 800)).toBe(600);
   });
 });
 

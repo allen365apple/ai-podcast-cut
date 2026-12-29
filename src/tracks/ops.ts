@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:18（台北時間）
+// 最後更新：2026-12-29 17:25（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：多一個 setLap：重疊出來的交叉淡化也能定長度、拿掉（兩邊一起伸縮，中間那一點不動）；沒有多的聲音可以借時，後面那段往前疊
+// 修改摘要：剪短、刪掉之後留著空白時，播放線、入出點、別條軌的片段留在原地，不跳到下一段；沒有多的聲音可以借時，後面那段往前疊
 // 時間軸能做的事，一律是「舊的進、新的出」：不碰 store、不改原本的物件，沒有變化就回同一個物件。
 // 鎖住的軌道在這一層就動不了，介面只負責講原因。
 import type { CutRange } from "../analysis/cuts";
@@ -71,7 +71,8 @@ const mapClips = (tl: Timeline, ids: ReadonlySet<string>, fn: (c: Clip) => Clip)
 // ---- 內容移到哪裡去了 ----
 
 /**
- * 主軌改過之後，原本在 ms 的內容現在在哪。內容被剪掉了就是它後面第一段還在的內容。
+ * 主軌改過之後，原本在 ms 的內容現在在哪。內容被剪掉了就是它後面第一段還在的內容；
+ * 但後面的都沒動（剪掉的地方留著空白）就留在原地，不要跳過那塊空白。
  * 播放線、其他軌道、都靠這個跟著內容走。
  */
 export function remap(before: readonly Clip[], after: readonly Clip[], ms: number): number {
@@ -88,11 +89,11 @@ export function remap(before: readonly Clip[], after: readonly Clip[], ms: numbe
     const c = before[j];
     const src = j === at ? c.inMs + ms - c.startMs : c.inMs;
     const hit = contentAt(after, c, src, false);
-    if (hit !== null) return hit;
+    if (hit !== null) return j > at && hit === c.startMs ? ms : hit;
     // 這一格被剪掉了：同一段裡後面還有沒有留下來的
     let next: Clip | null = null;
     for (const x of after) if (x.mediaId === c.mediaId && x.inMs > src && x.inMs < c.outMs && (!next || x.inMs < next.inMs)) next = x;
-    if (next) return next.startMs;
+    if (next) return next.startMs === c.startMs + next.inMs - c.inMs ? ms : next.startMs;
   }
   return after.reduce((e, c) => Math.max(e, endOf(c)), 0);
 }
