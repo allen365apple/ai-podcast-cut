@@ -1,9 +1,9 @@
-// 最後更新：2026-12-29 16:30（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補分軌不等高、收起來、拉分隔線的測試
+// 最後更新：2026-12-29 16:50（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：分軌高度的測試：麥克風整組收起來、拉一條線下面的一起讓；寬的交叉淡化記號讓位給分軌
 import { describe, expect, it } from "vitest";
 import type { Clip, Timeline } from "../tracks/model";
-import { clipsIn, dividerAt, fadeDots, hitAt, joinNear, LANE_MIN_H, layoutRows, mainMinH, MIN_ROW_H, pullDivider, rowAt, seamBand, seamBox, snapBy, snapPoints, laneAt, laneBands, laneSizes, pullLane, LANE_FOLD_H } from "./geometry";
+import { clipsIn, dividerAt, fadeDots, hitAt, joinNear, LANE_MIN_H, layoutRows, mainMinH, MIN_ROW_H, pullDivider, rowAt, seamBand, seamBox, snapBy, snapPoints, laneAt, laneBands, laneSizes, pullLane, seamYields } from "./geometry";
 
 const c = (id: string, inMs: number, outMs: number, startMs: number): Clip => ({ id, mediaId: "m", inMs, outMs, startMs });
 /** 主軌 a 0–1000、b 1000–2000（相連）、d 3000–4000；第二軌 x 500–1500。0.1 px / ms → 每段 100 px。 */
@@ -217,59 +217,58 @@ describe("分軌的片段裡滑鼠在第幾條", () => {
   });
 });
 
-describe("分軌每一條的高度可以不一樣、可以收起來", () => {
+describe("分軌每一條的高度可以不一樣、麥克風可以整組收起來", () => {
   // 列高 203 → 片段高 200
   const hs = (sizes: number[], rowH = 203) => laneBands(rowH, sizes).map((b) => b.h);
   it("照比例分；加起來剛好是片段的高度，一條接一條沒有縫", () => {
     expect(hs([3, 1])).toEqual([150, 50]);
-    const bands = laneBands(203, [5, 2, 0, 1, 1]);
+    const bands = laneBands(203, [5, 2, 2, 1, 1]);
     expect(bands.reduce((s, b) => s + b.h, 0)).toBeCloseTo(200);
     bands.slice(1).forEach((b, i) => expect(b.y).toBeCloseTo(bands[i].y + bands[i].h));
     expect(bands[0].y).toBe(1);
   });
-  it("收起來的只剩細細一條，省下來的高度分給開著的", () => {
-    expect(hs([1, 0, 0, 1])).toEqual([88, LANE_FOLD_H, LANE_FOLD_H, 88]);
-  });
-  it("分到比最矮還矮的補到最矮，其餘的分剩下的", () => {
-    // 100:1:1 → 兩條小的各 26，大的拿剩下的 148
+  it("分到比最矮還矮的補到最矮，其餘的分剩下的；列太矮就平分", () => {
     expect(hs([100, 1, 1])).toEqual([148, LANE_MIN_H, LANE_MIN_H]);
+    expect(hs([100, 1, 1, 1], 43)).toEqual([10, 10, 10, 10]);
   });
-  it("全部都是 0 當成都開著（不會整個片段沒有波形）", () => {
-    expect(hs([0, 0])).toEqual([100, 100]);
-    expect(mainMinH([0, 0])).toBe(mainMinH(even(2)));
+  it("收起來：只剩混音一條，佔滿整個高度；滑鼠在哪裡都是混音", () => {
+    const folded = laneSizes(["mix", "a", "b"], { mix: 90, a: 30, b: 40 }, true);
+    expect(folded).toEqual([90, 0, 0]);
+    expect(hs(folded)).toEqual([200, 0, 0]);
+    expect([0, 100, 202].map((y) => laneAt(203, folded, y))).toEqual([0, 0, 0]);
+    expect(mainMinH([1, ...Array.from({ length: 12 }, () => 0)])).toBe(mainMinH([]));
   });
   it("滑鼠在每一條的正中間，就是那一條", () => {
-    for (const sizes of [[5, 2, 0, 1, 1], [1, 0, 0, 0, 3], [0, 4, 1]]) {
-      laneBands(203, sizes).forEach((b, i) => expect(laneAt(203, sizes, b.y + b.h / 2)).toBe(i));
-    }
+    for (const sizes of [[5, 2, 2, 1, 1], [1, 1, 3], [1, 4]]) laneBands(203, sizes).forEach((b, i) => expect(laneAt(203, sizes, b.y + b.h / 2)).toBe(i));
   });
-  it("主軌最矮：收起來的只算細細一條", () => {
-    expect(mainMinH([1, 0, 0, 0, 0, 0, 0, 0])).toBe(LANE_MIN_H + 7 * LANE_FOLD_H + 3);
-    expect(mainMinH([1, 0, 0, 0, 0, 0, 0, 0])).toBeLessThan(mainMinH(even(8)));
+  it("拉混音下面的線：混音變高，麥克風一起變矮；拉到大家都最矮就停", () => {
+    expect(pullLane(203, even(4), 0, 30)).toEqual([80, 40, 40, 40]);
+    expect(pullLane(203, even(4), 0, 500)).toEqual([200 - 3 * LANE_MIN_H, LANE_MIN_H, LANE_MIN_H, LANE_MIN_H]);
+    const small = pullLane(203, even(4), 0, -500);
+    expect(small[0]).toBe(LANE_MIN_H);
+    expect(small[1]).toBeCloseTo(58);
+    expect(hs(small).reduce((s, v) => s + v, 0)).toBeCloseTo(200);
   });
-  it("拉兩條中間的線：一條變高一條變矮，別條不動", () => {
-    const next = pullLane(203, even(4), 0, 20);
-    expect(next).toEqual([70, 30, 50, 50]);
-    expect(hs(next)).toEqual([70, 30, 50, 50]);
-    // 往上拉
-    expect(pullLane(203, even(4), 1, -10)).toEqual([50, 40, 60, 50]);
+  it("拉中間的線：上面的不動，下面的照原本的比例讓", () => {
+    expect(pullLane(203, even(4), 1, 20)).toEqual([50, 70, 40, 40]);
+    expect(pullLane(203, even(4), 2, -10)).toEqual([50, 50, 40, 60]);
   });
-  it("拉到最矮就停；再多拉一截才收起來，收起來的高度給另一條", () => {
-    expect(pullLane(203, even(4), 0, 30)).toEqual([74, LANE_MIN_H, 50, 50]);
-    expect(pullLane(203, even(4), 0, 45)).toEqual([100 - LANE_FOLD_H, 0, 50, 50]);
-    expect(pullLane(203, even(4), 0, -45)).toEqual([0, 100 - LANE_FOLD_H, 50, 50]);
-    expect(hs(pullLane(203, even(4), 0, 45)).reduce((s, v) => s + v, 0)).toBeCloseTo(200);
+  it("最後一條下面沒有線可以拉；放不下時不動", () => {
+    expect(pullLane(203, even(4), 3, 20)).toEqual([50, 50, 50, 50]);
+    expect(pullLane(43, even(4), 0, 20)).toEqual([10, 10, 10, 10]);
   });
-  it("隔壁是收起來的就跳過，找再過去開著的；有一邊沒有開著的就不動", () => {
-    // 第 0 條下面的線：下面那條收著，動的是第 0 條和第 2 條
-    const from = [1, 0, 1];
-    expect(hs(from)).toEqual([94, LANE_FOLD_H, 94]);
-    expect(pullLane(203, from, 0, 10)).toEqual([104, 0, 84]);
-    expect(pullLane(203, [1, 0], 0, 10)).toEqual([200 - LANE_FOLD_H, 0]);
-  });
-  it("記下來的高度照編號對回去；新加進來的拿開著那幾條的平均", () => {
+  it("記下來的高度照編號對回去；新加進來的拿其他條的平均", () => {
     expect(laneSizes(["mix", "a", "b"], undefined)).toEqual([1, 1, 1]);
-    expect(laneSizes(["mix", "a", "b"], { mix: 120, a: 0 })).toEqual([120, 0, 120]);
     expect(laneSizes(["mix", "a", "b"], { mix: 90, a: 30, gone: 50 })).toEqual([90, 30, 60]);
+  });
+});
+
+describe("拆開來修分軌時，寬的交叉淡化記號讓出位置", () => {
+  const [a, b] = [c("p", 0, 3000, 0), c("q", 1000, 5000, 2000)];
+  const yields = (ms: number, edge: "l" | "r" | null = null) => seamYields({ left: a, right: b, edge }, ms, 0.5, () => 9000);
+  it("疊 1 秒、500px 寬：正中間和兩邊的把手是記號，其他讓給分軌", () => {
+    expect(yields(2500)).toBe(false);
+    expect(yields(2200)).toBe(true);
+    expect(yields(2002, "l")).toBe(false);
   });
 });

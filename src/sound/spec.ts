@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 15:57（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：EQ 現成設定的名字改成「問題 → 選了會變怎樣」
+// 最後更新：2026-12-29 16:59（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：自動調整照專業建議收斂：高音少加、夠乾淨就不降噪；電話那組不加 3 kHz
 // 聲音面板的設定：降噪、壓縮器、EQ、總音量。運算在 src-tauri/sound-dsp，這裡只決定數字。
 import { LEVEL_RANGE } from "../analysis/loudness/plan";
 
@@ -67,14 +67,14 @@ export const LIMITS = {
   q: [0.3, 4, 0.1],
 } as const;
 
-/** 人聲 EQ 的起點：清掉一點悶、加一點清楚。 */
+/** 人聲 EQ 的起點：清掉一點悶、加一點清楚。10 kHz 不加：純說話加那裡多半只是把嘶聲和齒音帶出來。 */
 export const BANDS: readonly Band[] = [
   { hz: 120, db: 0, q: 0.7 },
   { hz: 300, db: 0, q: 1 },
   { hz: 3500, db: 0, q: 0.8 },
   { hz: 10_000, db: 0, q: 0.7 },
 ];
-const VOICE_DB = [0, -2, 2, 1.5];
+const VOICE_DB = [0, -2, 2, 0];
 
 /** 全部關著；打開哪一塊就從這些數字開始。 */
 export const START: SoundSpec = {
@@ -95,7 +95,7 @@ export const EQ_PRESETS: readonly { id: string; label: string; bands: readonly B
   { id: "muddy", label: "太悶 → 調亮", bands: shape([-2, -4, 3, 2]) },
   { id: "harsh", label: "太尖 → 調柔", bands: [BANDS[0], BANDS[1], { hz: 4000, db: -3, q: 1 }, { hz: 10_000, db: -2, q: 0.7 }] },
   { id: "thin", label: "太薄 → 補厚", bands: shape([3, 1.5, 0, 0]) },
-  { id: "phone", label: "電話、線上 → 修自然", bands: [{ hz: 120, db: 2, q: 0.7 }, { hz: 500, db: -3, q: 1.2 }, { hz: 3000, db: 2.5, q: 0.8 }, { hz: 10_000, db: 3, q: 0.7 }] },
+  { id: "phone", label: "電話、線上 → 修自然", bands: [{ hz: 120, db: 2, q: 0.7 }, { hz: 500, db: -3, q: 1.2 }, { hz: 3000, db: 0, q: 0.8 }, { hz: 10_000, db: 3, q: 0.7 }] },
   { id: "flat", label: "不調", bands: shape([0, 0, 0, 0]) },
 ];
 
@@ -127,6 +127,8 @@ const TONE_SLACK = [3, 2, 2, 2.5];
 const TONE_PULL = [0.4, 0.6, 0.5, 0.5];
 /** 每個點最多比「人聲清楚」多動這麼多。 */
 export const TONE_MAX_DB = 4;
+/** 聽過之後每個點總共最多加到這裡：中高音 4、高音 2，再多就刺。減的不受這個限制。 */
+const TONE_TOP_DB = [12, 12, 4, 2];
 /** 跟一般人聲差超過這麼多就不像在說話（音樂、音效、測試音）：不照它調。 */
 const TONE_SANE_DB = 18;
 /** 每一段太多、太少時怎麼講。 */
@@ -158,7 +160,7 @@ export function toneAdvice(off: readonly number[]): ToneAdvice {
     const over = Math.sign(off[i]) * Math.max(0, Math.abs(off[i]) - TONE_SLACK[i]);
     const move = clamp(round(-over * TONE_PULL[i], 0.5), [-TONE_MAX_DB, TONE_MAX_DB, 0.5]);
     if (move !== 0) words.push(TONE_WORDS[i][move < 0 ? 0 : 1]);
-    return { ...b, db: clamp(b.db + move, LIMITS.db) };
+    return { ...b, db: Math.min(TONE_TOP_DB[i], clamp(b.db + move, LIMITS.db)) };
   });
   return { bands, words };
 }
@@ -179,7 +181,8 @@ export function suggest(h: Heard): SoundSpec {
   const short = CLEAN_DB - (h.voice_db - h.floor_db);
   const off = toneOff(h);
   return {
-    denoise: { on: true, db: clamp(Math.round(short), [6, 18, 1]), rumbleHz: 80, deess: 0.3 },
+    // 已經夠乾淨就是 0，只留低頻和齒音
+    denoise: { on: true, db: clamp(Math.round(short), [0, 18, 1]), rumbleHz: 80, deess: 0.3 },
     // 臨界值比平穩的段落低 2 dB；忽大忽小 4:1，平穩 2:1
     comp: { on: true, threshold: clamp(round(h.steady_db - 2, 0.5), LIMITS.threshold), ratio: h.spread_db > UNEVEN_DB ? 4 : 2, attackMs: 10, releaseMs: 300 },
     // 有量到音色就照它調；舊的主程式沒量，照舊用「人聲清楚」

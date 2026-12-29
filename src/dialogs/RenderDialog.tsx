@@ -1,12 +1,12 @@
-// 最後更新：2026-12-29 16:47（台北時間）
+// 最後更新：2026-12-29 17:00（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：輸出時可以勾「存下這一集的剪輯經驗」，存好後顯示幾行摘要
+// 修改摘要：併入入點出點預設輸出那一段；輸出整集時可以存下剪輯經驗並顯示摘要
 import { useEffect, useMemo, useState } from "react";
 import { useTranscript } from "../store/transcript";
 import { ArrowDownToLine, ArrowRight, FolderOpen, Play, Scissors, Send } from "lucide-react";
 import { api, errMessage, type RenderDone, type RenderProgress } from "../api";
 import type { CutRange } from "../analysis/cuts";
-import { Button, Field, FormGrid, Input, Modal, Select } from "../ui/index";
+import { Button, Field, FormGrid, Input, Modal, Segmented, Select } from "../ui/index";
 import { pickSaveFile, toast, uiPrompt } from "../ui";
 import { useT } from "../i18n";
 import { openPublish } from "../commands/appActions";
@@ -62,14 +62,16 @@ function toStored(p: ExportPreset) {
 export default function RenderDialog({
   mediaId,
   onClose,
-  range = null,
+  range: marked = null,
 }: {
   mediaId: string;
   onClose: () => void;
-  /** 只輸出剪完之後的這一段；檔名多加 _clip。 */
+  /** 入點、出點標出來的那一段（剪完之後的時間）。預設就輸出它，可以改回整集；檔名多加 _clip。 */
   range?: CutRange | null;
 }) {
   const t = useT();
+  const [part, setPart] = useState(!!marked);
+  const range = part ? marked : null;
   const d = useDerived(mediaId);
   const media = useProject((s) => s.media.find((m) => m.id === mediaId) ?? null);
   const ceiling = useEdits((s) => s.sounds[mediaId]?.ceilingDb) ?? TRUE_PEAK_DBTP;
@@ -243,6 +245,18 @@ export default function RenderDialog({
       }
     >
       <div className="space-y-4 text-sm">
+        {marked && (
+          <Segmented
+            full
+            ariaLabel={t("輸出範圍")}
+            value={part ? "marks" : "all"}
+            onChange={(v) => !busy && setPart(v === "marks")}
+            options={[
+              { value: "marks", label: `${t("入點到出點")}　${formatMs(marked.startMs, { millis: false })}–${formatMs(marked.endMs, { millis: false })}` },
+              { value: "all", label: t("整集") },
+            ]}
+          />
+        )}
         {media && built && (
           <div
             className="flex items-center gap-2"
@@ -399,15 +413,6 @@ export default function RenderDialog({
             </Button>
           </div>
         </Field>
-        {range && (
-          <div className="rounded border border-accent/30 bg-accent/5 px-2 py-1.5 text-[11px] leading-relaxed text-fg/70">
-            {t("只輸出 {a}–{b}（{len} 秒）", {
-              a: formatMs(range.startMs, { millis: false }),
-              b: formatMs(range.endMs, { millis: false }),
-              len: ((range.endMs - range.startMs) / 1000).toFixed(1),
-            })}
-          </div>
-        )}
         <>
         <label className="flex items-center gap-2" title={t("把忽大忽小的段落拉齊，再整體調到目標響度")}>
           <input type="checkbox" checked={leveling} onChange={(e) => setLeveling(e.target.checked)} disabled={busy} />

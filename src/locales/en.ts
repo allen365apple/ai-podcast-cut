@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:47（台北時間）
+// 最後更新：2026-12-29 17:00（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補剪輯經驗的字串
+// 修改摘要：併入入點出點與混音箭頭的字串；補剪輯經驗的字串
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -1342,7 +1342,6 @@ const en: Catalog = {
   "剪貼簿": "Clipboard",
   "另存專案…": "Save project as…",
   "只留選的這段": "Keep only the selected part",
-  "只輸出選取範圍…": "Export selection only…",
   "吸附": "Snap",
   "噪音": "Noise",
   "在播放線下待辦": "Add to-do at playhead",
@@ -1704,8 +1703,6 @@ const en: Catalog = {
   "播原句給你聽…": "Playing the original line…",
   "新錄的比原句長很多（{take}s vs {slot}s）：不會硬拉伸。直接放上去會蓋到下一句，或者再錄一次。": "The new take is much longer than the original ({take}s vs {slot}s): it won't be stretched. Placing it as is will cover the next line, or record again.",
   "還原重錄": "Undo re-record",
-  "只輸出這一段": "Export just this part",
-  "把選的這段單獨存成一個檔（原檔不動）": "Save the selected part as its own file (source untouched)",
   "已加修復：{label}（輸出時套用）": "Repair added: {label} (applied on export)",
   "已加修復": "Repair added",
   "一鍵修": "Fix it",
@@ -1857,7 +1854,6 @@ const en: Catalog = {
   "另存分軌": "Save stems",
   "只留有命中的句子（做精華用）": "Keep only matching lines (for a highlight reel)",
   "只看這個人說的話": "Show only this speaker",
-  "只輸出 {a}–{b}（{len} 秒）": "Exporting {a}–{b} only ({len} s)",
   "吸附（N）": "Snap (N)",
   "命中的全部剪掉": "Cut every match",
   "啟用": "On",
@@ -2086,12 +2082,14 @@ const en: Catalog = {
   "鎖定": "Lock",
   "按兩下歸零": "Double-click to reset",
   "拉動改變高度": "Drag to resize",
-  "收起來": "Collapse",
-  "其他的都收起來": "Collapse the others",
+  "清除入點和出點": "Clear in and out points",
+  "還沒有標入點或出點": "No in or out point set",
+  "輸出範圍": "Export range",
+  "入點到出點": "In to out",
+  "展開麥克風": "Expand microphones",
+  "收起麥克風，只看混音": "Collapse microphones, show only the mix",
+  "聲音照舊": "Playback unchanged",
   "每一條一樣高": "Make all the same height",
-  "收起來了，聲音照舊": "Collapsed — still plays as before",
-  "點一下展開": "Click to expand",
-  "拉到最矮再往下拉：收起來": "Drag past the minimum to collapse",
   "按兩下：每一條一樣高": "Double-click: all the same height",
   "主軌的空白收掉了": "Gaps on the main track were closed",
   "音軌 {n}": "Audio {n}",
@@ -2355,6 +2353,7 @@ const en: Catalog = {
   "逐字稿上剪 {a} 刀、時間軸上剪 {b} 刀、整塊章節或 AI 剪 {c} 刀": "{a} made in the transcript, {b} on the timeline, {c} by whole chapters or AI",
   "接起來之後，中間通常留 {ms} 毫秒": "After joining, you usually leave {ms} ms between words",
   "AI 接順 {n} 次，其中 {k} 次你又自己調過": "AI smoothed {n} joins; you adjusted {k} of them afterwards",
+  "開始記錄之前就剪好的有 {n} 刀，不知道是怎麼剪的": "{n} were made before recording started, so how they were made is unknown",
   "剪了又放回來 {n} 處": "{n} cuts were put back",
   "專案名稱": "Project name",
   "點一下改專案名稱\n輸出的檔名也會用這個名字": "Click to rename the project\nExported files use this name too",
@@ -2660,7 +2659,6 @@ const en: Catalog = {
   "這一條現在是靜音的，改了也聽不到": "This stem is muted, so the change won't be heard",
   "只改這一條，其他條和片段本身不動": "Only this stem changes; the other stems and the clip stay as they are",
   "只有這一條的這一段音量": "Volume of this part on this stem only",
-  "開著的時候，在混音或某支麥克風上拖，選到的只有那一條；Delete 只讓那一條在那裡沒聲音。再按一次連回去，改過的留著": "While on, dragging on the mix or a mic selects only that stem; Delete silences just that stem there. Press again to link them back; your changes stay",
   "靜音這一條的這一段": "Mute part of one stem",
   "還原這一條的這一段": "Reset part of one stem",
   "這一條這一段的音量": "Volume of part of one stem",

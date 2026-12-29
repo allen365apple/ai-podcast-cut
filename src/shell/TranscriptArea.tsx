@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:47（台北時間）
+// 最後更新：2026-12-29 17:00（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：逐字稿上放回來標上是從逐字稿下手的（給剪輯紀錄用）
+// 修改摘要：併入入點出點跟選取分開記；逐字稿上放回來標上是從逐字稿下手的
 import { useCallback, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, Pencil, Scissors } from "lucide-react";
 import { coverage } from "../analysis/cuts";
@@ -94,9 +94,7 @@ export default function TranscriptArea() {
       }
       anchorWord.current = at;
       seekSrc((w[at] ?? w[w.length - 1]).startMs);
-      // 已經按了 I 在等 O：點字只是移動播放線，不能把標好的那一端洗掉
-      const tl = useTimeline.getState();
-      if (tl.pendingIn == null && tl.pendingOut == null) tl.clearSelection();
+      useTimeline.getState().clearSelection();
     },
     [selectWords, toStart],
   );

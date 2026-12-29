@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:47（台北時間）
+// 最後更新：2026-12-29 17:00（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：開別的專案時把上一個的剪輯紀錄一起清掉
+// 修改摘要：併入入點出點輸出範圍；開別的專案時把上一個的剪輯紀錄一起清掉
 import { api, errMessage } from "../api";
 import { MEDIA_EXTENSIONS } from "../brand";
 import { t } from "../i18n";
@@ -17,7 +17,8 @@ import { useSettings } from "../store/settings";
 import { useSolo } from "../store/solo";
 import { outlineOf } from "../store/outline";
 import { activeModel, useSpeech } from "../store/speech";
-import { activeRange, useTimeline } from "../store/timeline";
+import { derivedOf } from "../tracks/current";
+import { activeRange, markedRange, useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { onSeam, restoreSelected, splitAtPlayhead, trimToPlayhead } from "../timeline/actions";
 import { attachStems, byName, MULTI, openMulti, outPaths } from "../stems/import";
@@ -247,12 +248,12 @@ export async function importTranscript(): Promise<void> {
   analyzeWithPreflight(media.id, { subtitlePath: p });
 }
 
-/** range：只輸出剪完之後的這一段。 */
-export function openRender(range?: { startMs: number; endMs: number } | null): void {
+/** 標了入點、出點就只輸出那一段（視窗裡可以改回整集），沒標就是整集。 */
+export function openRender(): void {
   // 獨聽只是用來聽的；輸出看的是靜音。開著獨聽按輸出的人多半以為會照現在聽到的出
   const id = useProject.getState().activeMediaId;
   if (id && useSolo.getState().ids[id]?.length) toast.info(t("獨聽（S）不影響輸出：輸出照的是靜音（M）的設定"));
-  openDialog("render", { range: range ?? null });
+  openDialog("render", { range: id ? markedRange(derivedOf(id).outMs) : null });
 }
 
 export function restoreWithToast(): void {
@@ -295,13 +296,13 @@ export const markIn = (): void => void useTimeline.getState().markIn(heardMs());
 export const markOut = (): void => void useTimeline.getState().markOut(heardMs());
 
 export function gotoIn(): void {
-  const r = activeRange();
-  if (r) seek(r.startMs);
+  const ms = useTimeline.getState().markInMs ?? activeRange()?.startMs;
+  if (ms !== undefined) seek(ms);
 }
 
 export function gotoOut(): void {
-  const r = activeRange();
-  if (r) seek(r.endMs);
+  const ms = useTimeline.getState().markOutMs ?? activeRange()?.endMs;
+  if (ms !== undefined) seek(ms);
 }
 
 /** 切在播放線正下方，不吸附：線畫在哪裡就切在哪裡。 */

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 15:50（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補「小聲拉大」換算的測試
+// 最後更新：2026-12-29 16:58（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：跟著自動調整的新數值改
 import { describe, expect, it } from "vitest";
 import { EQ_PRESETS, eqPresetOf, FLATTEST_DB, liftMax, liftOf, LIMITS, outlook, ownComp, packSound, PARAM_LEN, rangeOfLift, readSound, sameBands, savedSound, START, suggest, TONE_MAX_DB, TONE_NORMAL, toneAdvice, toneOff, withAim, withRange } from "./spec";
 
@@ -9,16 +9,17 @@ describe("聲音設定", () => {
     expect(packSound(START)).toHaveLength(PARAM_LEN);
     expect(packSound(START).slice(0, 4)).toEqual([0, 0, 0, 0]);
     const on = { ...START, denoise: { on: true, db: 12, rumbleHz: 80, deess: 0.3 }, comp: { ...START.comp, on: true }, eq: { ...START.eq, on: true } };
-    expect(packSound(on)).toEqual([80, 12, 0.3, 1, -18, 3, 10, 300, 1, 120, 0, 0.7, 300, -2, 1, 3500, 2, 0.8, 10_000, 1.5, 0.7]);
+    expect(packSound(on)).toEqual([80, 12, 0.3, 1, -18, 3, 10, 300, 1, 120, 0, 0.7, 300, -2, 1, 3500, 2, 0.8, 10_000, 0, 0.7]);
   });
 
-  it("自動：臨界值比平穩的段落低 2 dB；忽大忽小 4:1、平穩 2:1；越吵降噪越多", () => {
+  it("自動：臨界值比平穩的段落低 2 dB；忽大忽小 4:1、平穩 2:1；越吵降噪越多，夠乾淨就不降", () => {
     const s = suggest({ floor_db: -70, voice_db: -28, steady_db: -16, spread_db: 12 });
     expect(s.comp).toEqual({ on: true, threshold: -18, ratio: 4, attackMs: 10, releaseMs: 300 });
     expect(s.denoise.db).toBe(8);
     const steady = suggest({ floor_db: -50, voice_db: -28, steady_db: -14, spread_db: 3 });
     expect([steady.comp.ratio, steady.comp.threshold, steady.denoise.db]).toEqual([2, -16, 18]);
-    expect(suggest({ floor_db: -90, voice_db: -20, steady_db: -16, spread_db: 3 }).denoise.db).toBe(6);
+    expect(suggest({ floor_db: -90, voice_db: -20, steady_db: -16, spread_db: 3 }).denoise).toEqual({ on: true, db: 0, rumbleHz: 80, deess: 0.3 });
+    expect(suggest({ floor_db: -75, voice_db: -28, steady_db: -16, spread_db: 3 }).denoise.db).toBe(3);
   });
 
   it("還沒量完先推算：動增益整集跟著差一樣多，按回自動就是目標", () => {
@@ -168,30 +169,30 @@ describe("聽過再調 EQ", () => {
     expect(eqPresetOf(suggest(h).eq.bands)).toBe("voice");
     expect(toneAdvice(toneOff(h)!).words).toEqual([]);
     // 人跟人差一點點不算
-    expect(dbs(heard([-5, 3.5, -13.5, -13]))).toEqual([0, -2, 2, 1.5]);
+    expect(dbs(heard([-5, 3.5, -13.5, -13]))).toEqual([0, -2, 2, 0]);
   });
 
   it("中低那段太多：偏悶，300 Hz 多減", () => {
     const h = heard([-2.5, 9, -12, -15]);
-    expect(dbs(h)).toEqual([0, -5, 2, 1.5]);
+    expect(dbs(h)).toEqual([0, -5, 2, 0]);
     expect(toneAdvice(toneOff(h)!).words).toEqual(["偏悶"]);
   });
 
   it("高音本來就亮：少補一點，不是照樣加", () => {
     const h = heard([-2.5, 1.9, -7.5, -10.7]);
-    expect(dbs(h)).toEqual([0, -2, 1, 0.5]);
+    expect(dbs(h)).toEqual([0, -2, 1, -1]);
     expect(toneAdvice(toneOff(h)!).words).toEqual(["中高音偏亮", "高音偏亮"]);
   });
 
   it("太薄、不清楚、沒高音：往回補", () => {
     const a = toneAdvice([-9, -8, -8, -8.5]);
-    expect(a.bands.map((b) => b.db)).toEqual([2.5, 1.5, 5, 4.5]);
+    expect(a.bands.map((b) => b.db)).toEqual([2.5, 1.5, 4, 2]);
     expect(a.words).toEqual(["低音偏少", "偏薄", "不夠清楚", "高音不足"]);
   });
 
-  it("差再多，每個點也只比「人聲清楚」多動 4 dB", () => {
-    expect(toneAdvice([40, 40, 40, 40]).bands.map((b) => b.db)).toEqual([-4, -6, -2, -2.5]);
-    expect(toneAdvice([-40, -40, -40, -40]).bands.map((b) => b.db)).toEqual([4, 2, 6, 5.5]);
+  it("差再多，每個點也只比「人聲清楚」多動 4 dB；中高音總共最多加 4、高音最多加 2", () => {
+    expect(toneAdvice([40, 40, 40, 40]).bands.map((b) => b.db)).toEqual([-4, -6, -2, -4]);
+    expect(toneAdvice([-40, -40, -40, -40]).bands.map((b) => b.db)).toEqual([4, 2, 4, 2]);
     expect(TONE_MAX_DB).toBe(4);
   });
 

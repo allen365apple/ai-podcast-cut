@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:55（台北時間）
+// 最後更新：2026-12-29 17:00（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：把一集的剪輯整理成「剪輯經驗」——每一刀剪了什麼、怎麼剪的、刀口離字多遠，加上整集的習慣數字
+// 修改摘要：摘要補一句：開始記錄之前就剪好的有幾刀
 // 剪輯經驗檔。以「最後留在時間軸上的每一刀」為準（紀錄漏記也不會漏刀），再用剪輯紀錄補上是怎麼剪的。純函式。
 import type { Cut, CutRange } from "../analysis/cuts";
 import type { Word } from "../analysis/types";
@@ -382,6 +382,7 @@ export function summaryLines(n: CutNotes): { key: string; vars: Record<string, s
   const line = (h.timeline?.count ?? 0) + (h.trim?.count ?? 0);
   const ai = (h.ai?.count ?? 0) + (h.chapter?.count ?? 0);
   if (n.episode.recorded) out.push({ key: "逐字稿上剪 {a} 刀、時間軸上剪 {b} 刀、整塊章節或 AI 剪 {c} 刀", vars: { a: text, b: line, c: ai } });
+  if (h.unknown?.count) out.push({ key: "開始記錄之前就剪好的有 {n} 刀，不知道是怎麼剪的", vars: { n: h.unknown.count } });
   const lp = n.habits.wordCuts.leftPauseMs;
   if (lp) out.push({ key: "接起來之後，中間通常留 {ms} 毫秒", vars: { ms: lp.median } });
   const j = n.habits.joins;

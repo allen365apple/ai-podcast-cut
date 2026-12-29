@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:55（台北時間）
+// 最後更新：2026-12-29 17:00（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：剪輯經驗整理的測試（每一刀的字、前後文、刀口距離、怎麼剪的、AI 的提議、反悔、習慣數字）
+// 修改摘要：補測試：開始記錄之前就剪好的幾刀另外講
 import { describe, expect, it } from "vitest";
 import type { Cut } from "../analysis/cuts";
 import { cutWordIds } from "../analysis/cuts";
@@ -160,5 +160,11 @@ describe("給人看的摘要", () => {
     expect(lines[0]).toEqual({ key: "這一集剪了 {n} 刀，共 {m} 分鐘", vars: { n: 1, m: "0.0" } });
     expect(lines[1].vars).toEqual({ a: 1, b: 0, c: 0 });
     expect(lines[2].vars).toEqual({ ms: 100 });
+  });
+  it("開始記錄之前就剪好的另外講，不混進別的裡面", () => {
+    const j = journal({ events: [{ n: 1, at: 10, origin: "words", removed: [r(860, 1460)], restored: [] }] });
+    const lines = summaryLines(buildNotes(base({ cuts: [cut(860, 1460), cut(2060, 2360)], journal: j })));
+    expect(lines.find((l) => l.key.startsWith("開始記錄之前"))?.vars).toEqual({ n: 1 });
+    expect(summaryLines(buildNotes(base({ cuts: [cut(860, 1460)], journal: j }))).some((l) => l.key.startsWith("開始記錄之前"))).toBe(false);
   });
 });

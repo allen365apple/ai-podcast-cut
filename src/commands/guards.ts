@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 07:42（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：換分頁之後右上角的開關跟著更新
+// 最後更新：2026-12-29 16:50（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：標入點、出點之後，清除的指令跟著更新
 import { useDock } from "../store/dock";
 import { useEdits } from "../store/edits";
 import { useJobs } from "../store/jobs";
@@ -116,7 +116,7 @@ export function installCommandReactivity(): () => void {
       if (s.timelines !== p.timelines || s.stems !== p.stems || s.effects !== p.effects || s.past !== p.past || s.future !== p.future) bumpCommandTick();
     }),
     useTimeline.subscribe((s, p) => {
-      if (s.clips !== p.clips || s.gap !== p.gap || s.range !== p.range || s.words !== p.words || s.snap !== p.snap || s.skim !== p.skim || s.showLoudness !== p.showLoudness || s.seam !== p.seam || s.lane !== p.lane || s.unlinked !== p.unlinked || s.showOverview !== p.showOverview || (s.pxPerSec === null) !== (p.pxPerSec === null)) bumpCommandTick();
+      if (s.clips !== p.clips || s.gap !== p.gap || s.range !== p.range || s.markInMs !== p.markInMs || s.markOutMs !== p.markOutMs || s.words !== p.words || s.snap !== p.snap || s.skim !== p.skim || s.showLoudness !== p.showLoudness || s.seam !== p.seam || s.lane !== p.lane || s.unlinked !== p.unlinked || s.showOverview !== p.showOverview || (s.pxPerSec === null) !== (p.pxPerSec === null)) bumpCommandTick();
     }),
     useSettings.subscribe((s, p) => {
       if (s.ffmpeg !== p.ffmpeg || s.claude !== p.claude || s.s !== p.s) bumpCommandTick();

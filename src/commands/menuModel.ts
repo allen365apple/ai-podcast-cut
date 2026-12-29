@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 18:40（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：右鍵選單拿掉效果與修復（右上角的效果面板就有）
+// 最後更新：2026-12-29 16:50（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：單一指令也拿得到選單項目，給別的右鍵選單用
 import { t } from "../i18n";
 import type { MenuItem } from "../ui/MenuPanel";
 import { command, commandsIn, runCommandObject } from "./registry";
@@ -109,6 +109,9 @@ function byIds(ids: string[], opts: ToMenuOpts = {}): MenuItem[] {
   return out;
 }
 
+/** 一個指令的選單項目，塞進別的右鍵選單用；指令不在就是空的。 */
+export const menuOf = (id: string): MenuItem[] => byIds([id]);
+
 /** 選取選單裡「先選一段」是廢話 —— 選單本身就隱含有選取，這些原因的項目直接不畫。 */
 const SELECTION_WHY = ["先選一段", "先選一段剪掉的", "只能用在主要的錄音上"] as const;
 
@@ -122,8 +125,6 @@ export function selectionMenuItems(): MenuItem[] {
     ...byIds(["edit.cut", "edit.copy", "edit.paste", "edit.duplicate"], opts),
     { separator: true },
     ...byIds(["edit.restore", "edit.keepOnly"], opts),
-    { separator: true },
-    ...byIds(["file.exportRange"], opts),
     { separator: true },
     ...byIds(["select.zoom", "select.clear"], opts),
   ]);
