@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 19:30（台北時間）
+// 最後更新：2026-12-29 19:19（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：另外取過名字的一段（開頭精華）列在章節最上面
 import { Fragment, useEffect, useMemo, useRef } from "react";
@@ -72,6 +72,23 @@ export default function ChaptersPanel() {
   const run = () => useDialogs.getState().open("aiPick", { free: view === "free" });
   const foldable = parts.filter((p) => p.points.length > 0).map((p) => p.id);
   const anyOpen = foldable.some((id) => opened.has(id));
+  // 另外取過名字的段落（例如開頭精華），還沒分章節也列得出來
+  const named = namedParts(d.tl).map((p) => (
+    <button
+      key={p.ids[0]}
+      type="button"
+      data-named={p.ids[0]}
+      className="flex w-full items-baseline gap-2 py-1.5 pl-[29px] pr-[34px] text-left hover:bg-fg/5 focus-visible:outline-2 focus-visible:outline-accent/60"
+      onClick={() => {
+        seek(p.startMs);
+        useTimeline.getState().setRange({ startMs: p.startMs, endMs: p.endMs });
+      }}
+    >
+      <span className="mono w-[46px] shrink-0 text-right text-[11px] text-fg/40">{formatDuration(p.startMs)}</span>
+      <span className="min-w-0 flex-1 text-[13px] font-medium leading-snug">{p.name}</span>
+      <span className="mono shrink-0 text-[11px] text-fg/35">{formatDuration(p.endMs - p.startMs)}</span>
+    </button>
+  ));
 
   return (
     <DockFrame {...frame}>
@@ -127,49 +144,37 @@ export default function ChaptersPanel() {
             </div>
           )}
           {/* 開頭精華這類另外取過名字的段落，跟正片的章節是同一段錄音，所以自己一行 */}
-          {namedParts(d.tl).map((p) => (
-            <button
-              key={p.ids[0]}
-              type="button"
-              data-named={p.ids[0]}
-              className="flex w-full items-baseline gap-2 py-1.5 pl-[29px] pr-[34px] text-left hover:bg-fg/5 focus-visible:outline-2 focus-visible:outline-accent/60"
-              onClick={() => {
-                seek(p.startMs);
-                useTimeline.getState().setRange({ startMs: p.startMs, endMs: p.endMs });
-              }}
-            >
-              <span className="mono w-[46px] shrink-0 text-right text-[11px] text-fg/40">{formatDuration(p.startMs)}</span>
-              <span className="min-w-0 flex-1 text-[13px] font-medium leading-snug">{p.name}</span>
-              <span className="mono shrink-0 text-[11px] text-fg/35">{formatDuration(p.endMs - p.startMs)}</span>
-            </button>
-          ))}
+          {named}
           {parts.map((p) => (
             <Part key={p.id} part={p} mediaId={mediaId} transcript={transcript} d={d} joins={joins} open={opened.has(p.id)} onToggle={() => useChapterFold.getState().toggle(mediaId, p.id)} />
           ))}
         </div>
       ) : (
-        <EmptyState
-          compact
-          className="flex-1"
-          icon={noAi ? Bot : ListOrdered}
-          title={busy ? t("AI 正在讀逐字稿") : noAi ? t("分析章節要先接上 AI") : job?.status === "error" ? <span className="break-words text-danger">{job.error}</span> : t("還沒有章節")}
-          hint={busy ? t("一集大約一分鐘，推理越強越久") : undefined}
-          action={
-            busy ? undefined : noAi ? (
-              // 選單是「點外面就關」，等這一下放開再打開
-              <Button variant="accent" onClick={() => setTimeout(() => useUi.getState().setAiMenu(true))}>
-                {t("接上 AI")}
-              </Button>
-            ) : (
-              <span className="flex gap-2">
-                <Button variant="accent" onClick={run}>
-                  {t("分析章節")}
+        <>
+          {named}
+          <EmptyState
+            compact
+            className="flex-1"
+            icon={noAi ? Bot : ListOrdered}
+            title={busy ? t("AI 正在讀逐字稿") : noAi ? t("分析章節要先接上 AI") : job?.status === "error" ? <span className="break-words text-danger">{job.error}</span> : t("還沒有章節")}
+            hint={busy ? t("一集大約一分鐘，推理越強越久") : undefined}
+            action={
+              busy ? undefined : noAi ? (
+                // 選單是「點外面就關」，等這一下放開再打開
+                <Button variant="accent" onClick={() => setTimeout(() => useUi.getState().setAiMenu(true))}>
+                  {t("接上 AI")}
                 </Button>
-                {job?.status === "error" && <Button onClick={() => setTimeout(() => useUi.getState().setAiMenu(true))}>{t("換 AI")}</Button>}
-              </span>
-            )
-          }
-        />
+              ) : (
+                <span className="flex gap-2">
+                  <Button variant="accent" onClick={run}>
+                    {t("分析章節")}
+                  </Button>
+                  {job?.status === "error" && <Button onClick={() => setTimeout(() => useUi.getState().setAiMenu(true))}>{t("換 AI")}</Button>}
+                </span>
+              )
+            }
+          />
+        </>
       )}
     </DockFrame>
   );
