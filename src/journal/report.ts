@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 16:42（台北時間）
+// 最後更新：2026-12-29 16:55（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
 // 修改摘要：新增：把一集的剪輯整理成「剪輯經驗」——每一刀剪了什麼、怎麼剪的、刀口離字多遠，加上整集的習慣數字
 // 剪輯經驗檔。以「最後留在時間軸上的每一刀」為準（紀錄漏記也不會漏刀），再用剪輯紀錄補上是怎麼剪的。純函式。
@@ -59,8 +59,8 @@ export interface NoteCut {
   chapter?: string;
   /** 刀口離字多遠：lead 第一個被剪的字之前多剪多少、tail 最後一個被剪的字之後多剪多少；gap 是離留下的字多遠（負的 = 切進字裡）。 */
   edges?: { leadMs: number; tailMs: number; gapBeforeMs: number | null; gapAfterMs: number | null };
-  /** 前後留下的字之間：原本停多久、接起來之後停多久。 */
-  pause?: { wasMs: number; leftMs: number };
+  /** 接起來之後，前後留下的字之間停多久（left）。只剪停頓的那種另外有原本停多久（was）。 */
+  pause?: { wasMs?: number; leftMs: number };
   /** 接點調過：base 是調之前剪的範圍，shift 是最後比 base 多（正）或少（負）多少。 */
   join?: { baseStartMs: number; baseEndMs: number; shiftStartMs: number; shiftEndMs: number; aiReason?: string; aiStartMs?: number; aiEndMs?: number; hand?: true };
   /** 第一次剪下去的範圍（跟最後不一樣才有）。 */
@@ -243,7 +243,7 @@ export function buildNotes(input: NotesInput): CutNotes {
     const gapBeforeMs = p ? c.startMs - p.endMs : null;
     const gapAfterMs = n ? n.startMs - c.endMs : null;
     if (ids.length) out.edges = { leadMs: words[first].startMs - c.startMs, tailMs: c.endMs - words[last].endMs, gapBeforeMs, gapAfterMs };
-    if (p && n) out.pause = { wasMs: ids.length ? Math.max(0, words[first].startMs - p.endMs) : n.startMs - p.endMs, leftMs: (gapBeforeMs ?? 0) + (gapAfterMs ?? 0) };
+    if (p && n) out.pause = { ...(ids.length ? {} : { wasMs: n.startMs - p.endMs }), leftMs: (gapBeforeMs ?? 0) + (gapAfterMs ?? 0) };
     if (c.join) {
       const { base, reason, hand } = c.join;
       // AI 當下建議的範圍：找最近一次、原本剪的就是 base 的那一筆

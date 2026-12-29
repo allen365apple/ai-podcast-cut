@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 16:49（台北時間）
+// 最後更新：2026-12-29 16:55（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
 // 修改摘要：新增：剪輯經驗整理的測試（每一刀的字、前後文、刀口距離、怎麼剪的、AI 的提議、反悔、習慣數字）
 import { describe, expect, it } from "vitest";
@@ -39,7 +39,7 @@ describe("每一刀", () => {
     expect(n.cuts[0]).toMatchObject({ kind: "words", text: "嗯那個", wordCount: 2, before: "今天天氣很好", after: "我們開始吧OK go好結束", lenMs: 600 });
     // 第一個被剪的字 900 開始、刀從 860 下：多剪 40；最後一個字 1400 結束、剪到 1460：多剪 60
     expect(n.cuts[0].edges).toEqual({ leadMs: 40, tailMs: 60, gapBeforeMs: 60, gapAfterMs: 40 });
-    expect(n.cuts[0].pause).toEqual({ wasMs: 100, leftMs: 100 });
+    expect(n.cuts[0].pause).toEqual({ leftMs: 100 });
     expect(n.episode).toMatchObject({ name: "第 1 集", cutCount: 1, cutMs: 600, recorded: false });
   });
 
