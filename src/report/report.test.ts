@@ -1,8 +1,8 @@
-// 最後更新：2026-12-29 20:39（台北時間）
+// 最後更新：2026-12-29 20:52（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：遮蔽改成留檔名、遮資料夾；回報內容的測試
+// 修改摘要：加測寫到最長也過得了主程式和收件口的上限
 import { describe, expect, it } from "vitest";
-import { bodyOf, extras, machine, plain } from "./compose";
+import { bodyOf, extras, machine, plain, TEXT_MAX, TITLE_MAX } from "./compose";
 import { scrub } from "./scrub";
 
 describe("公開之前先遮", () => {
@@ -34,6 +34,12 @@ describe("回報的內容", () => {
   it("沒填稱呼、沒有錯誤就不寫", () => {
     expect(bodyOf(" 按了沒反應 \n", extras(base))).toBe("按了沒反應\n\n---\n\n- 版本：1.0（abc1234）\n- 電腦：macOS・Edge 143");
     expect(extras({ ...base, name: " 小明 " })).toContain("- 回報的人：小明");
+  });
+  it("寫到最長、錯誤附滿，還過得了收件口（12000 字）和主程式（48 KB）", () => {
+    const troubles = Array.from({ length: 8 }, (_, i) => ({ at: i, text: `${i}${"錯".repeat(399)}` }));
+    const body = bodyOf("字".repeat(TEXT_MAX), extras({ ...base, name: "名".repeat(40), troubles }));
+    expect(body.length).toBeLessThanOrEqual(12_000);
+    expect(new TextEncoder().encode("題".repeat(TITLE_MAX) + body).length).toBeLessThanOrEqual(48 * 1024);
   });
   it("錯誤新的在前，遮過，不會跳出程式碼框；畫面上不顯示那兩行記號", () => {
     const s = extras({ ...base, troubles: [{ at: 0, text: "舊的" }, { at: 9.5 * 60_000, text: "/Users/ming/a.wav: ```\n壞了" }] });
