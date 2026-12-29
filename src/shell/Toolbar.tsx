@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 07:47（台北時間）
+// 最後更新：2026-12-29 15:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：頂列：左邊放這一集的名字與存檔狀態；開面板的四顆包成一組；輸出是唯一的實心按鈕，放最右邊
+// 修改摘要：頂列左邊改成：選單在最左、接著 logo 和「直男戰士剪輯台」，這一集的名字與存檔狀態接在後面
 import { commandLabel } from "../commands/menuModel";
 import { command, runCommand, useCommandTick } from "../commands/registry";
 import { formatShortcut } from "../commands/shortcut";
@@ -83,12 +83,17 @@ export default function Toolbar() {
 
   return (
     <div className="flex h-11 shrink-0 items-center gap-1 border-b border-fg/10 bg-bar px-1.5">
-      {/* 左邊：這是哪一集、存了沒。還沒開音檔的時候放剪輯台的名字；開檔在媒體那一塊的「＋」和選單裡，這裡不重複 */}
-      <span className="flex min-w-0 shrink items-center gap-2 pl-1" data-testid="brand">
-        <img src={STUDIO_LOGO} alt={STUDIO_NAME} title={STUDIO_NAME} draggable={false} className="h-7 w-7 shrink-0 rounded-md" />
-        {episode && save ? (
+      {/* 左邊照順序：選單、logo、剪輯台的名字；開了音檔才在後面接這一集的名字與存檔狀態（按它＝存檔）。開檔在媒體那一塊的「＋」和選單裡，這裡不重複 */}
+      <MenuBar />
+      <span className="flex shrink-0 items-center gap-2 pl-0.5 pr-1" data-testid="brand">
+        <img src={STUDIO_LOGO} alt="" draggable={false} className="h-7 w-7 shrink-0 rounded-md" />
+        <span className="whitespace-nowrap text-[13px] font-semibold text-fg">{STUDIO_NAME}</span>
+      </span>
+      {episode && save && (
+        <>
+          {LINE}
           <button type="button" title={tipOf(save)} aria-label={`${bare(episode)} · ${commandLabel(save)}`} data-cmd="file.save" data-testid="episode" onClick={() => void runCommand("file.save", "toolbar")} className="flex min-w-0 items-baseline gap-2 rounded-md px-1.5 py-1 text-left transition-colors duration-150 hover:bg-fg/10 active:bg-fg/[0.14] focus-visible:outline-2 focus-visible:outline-accent/60">
-            <span className="min-w-0 max-w-[22rem] truncate text-[13px] font-semibold text-fg">{bare(episode)}</span>
+            <span className="min-w-0 max-w-[22rem] truncate text-[13px] text-fg/85">{bare(episode)}</span>
             {state && (
               <span className={`flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] ${dirty ? "text-warning" : "text-fg/55"}`}>
                 {dirty && <span className="h-1.5 w-1.5 rounded-full bg-warning" aria-hidden />}
@@ -96,12 +101,8 @@ export default function Toolbar() {
               </span>
             )}
           </button>
-        ) : (
-          <span className="hidden whitespace-nowrap text-[13px] font-medium text-fg/85 md:inline">{STUDIO_NAME}</span>
-        )}
-      </span>
-      {LINE}
-      <MenuBar />
+        </>
+      )}
       <span className="ml-auto flex shrink-0 items-center gap-1">
         {/* 開面板的一組包在一起；小視窗、上架台是另一組；輸出是唯一的主要動作，放最右邊 */}
         <span className="flex items-center gap-0.5 rounded-md bg-inset p-0.5" data-testid="panel-switches">
