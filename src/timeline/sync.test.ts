@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:50（台北時間）
+// 最後更新：2026-12-29 16:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：剪掉、復原、搬動之後，入點和出點在哪裡
+// 修改摘要：剪掉、復原、搬動之後，入點、出點和選取在哪裡
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 let at = 0;
@@ -13,6 +13,8 @@ import { useEdits } from "../store/edits";
 import { useProject } from "../store/project";
 import { hasMarks, markedRange, useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
+import { editTimeline } from "../tracks/current";
+import { cutRange } from "../tracks/ops";
 import * as T from "./actions";
 import { installTimelineSync } from "./sync";
 
@@ -55,6 +57,14 @@ describe("入點、出點跟著剪輯走", () => {
     s().markOut(60_000);
     cut(5000, 10_000);
     expect(markedRange(55_000)).toEqual({ startMs: 15_000, endMs: 55_000 });
+  });
+
+  it("選著入點到出點時從別的地方剪：選取跟標記還是同一段", () => {
+    s().clearMarks();
+    s().markIn(20_000);
+    s().markOut(60_000);
+    editTimeline("m", "剪掉", (tl) => cutRange(tl, 5000, 10_000));
+    expect([markedRange(55_000), s().range]).toEqual([{ startMs: 15_000, endMs: 55_000 }, { startMs: 15_000, endMs: 55_000 }]);
   });
 
   it("換一個檔案就清掉", () => {

@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 16:50（台北時間）
+// 最後更新：2026-12-29 16:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：剪輯改了之後，入點、出點跟著內容走
 // 剪輯改了之後，時間軸的長度與選取跟著更新。
@@ -38,7 +38,9 @@ export function installTimelineSync(): () => void {
       if (!s.clips.every((c) => has.has(c))) s.setClips(s.clips.filter((c) => has.has(c)));
     }
     if (s.gap) s.clearSelection();
-    if (s.range && s.range.endMs > ms) s.setRange(s.range.startMs < ms ? { startMs: s.range.startMs, endMs: ms } : null);
+    // 上面可能已經跟著標記移過了，要看現在的
+    const { range } = useTimeline.getState();
+    if (range && range.endMs > ms) s.setRange(range.startMs < ms ? { startMs: range.startMs, endMs: ms } : null);
   };
   sync();
   const uns = [
