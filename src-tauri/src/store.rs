@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 01:09（台北時間）
+// 最後更新：2026-12-29 17:27（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：設定多一欄：詞表的錯字寫法
+// 修改摘要：建資料夾的函式開放給剪輯經驗上傳用
 //! App 設定持久化 + OS keychain。
 //!
 //! - `settings.json` 放 `<app_config_dir>`（原子寫入：tmp + rename）。
@@ -212,7 +212,7 @@ pub fn app_cache_dir(app: &AppHandle) -> AppResult<PathBuf> {
         .map_err(|e| AppError::Storage(format!("無法取得快取目錄：{e}")))
 }
 
-async fn ensure_dir_at(dir: &Path) -> AppResult<()> {
+pub async fn ensure_dir_at(dir: &Path) -> AppResult<()> {
     tokio::fs::create_dir_all(dir)
         .await
         .map_err(|e| AppError::Storage(format!("建立目錄失敗：{e}")))

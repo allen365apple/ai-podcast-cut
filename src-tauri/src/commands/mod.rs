@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 04:14（台北時間）
+// 最後更新：2026-12-29 17:06（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：團隊共用的詞表與規則包從 GitHub 抓最新的：註冊兩個指令
+// 修改摘要：新增剪輯經驗上傳的四個指令
 //! Tauri command 薄層：`AppState` + 設定 / ffmpeg / 媒體 / 專案 / 開啟路徑。
 use std::path::PathBuf;
 use std::collections::HashMap;
@@ -703,6 +703,33 @@ pub async fn team_read(app: AppHandle) -> AppResult<crate::team::Files> {
 #[tauri::command]
 pub async fn team_sync(app: AppHandle) -> AppResult<crate::team::Synced> {
     Ok(crate::team::sync(&crate::team::dir(&app)?).await)
+}
+
+/// 剪輯經驗要傳去哪、有沒有金鑰（只回有沒有，不回內容）。
+#[tauri::command]
+pub async fn notes_status(app: AppHandle) -> AppResult<crate::notes::Status> {
+    Ok(crate::notes::status(&crate::team::dir(&app)?).await)
+}
+
+/// 存上傳用的金鑰（進鑰匙圈）。先問過 GitHub 能用才存；空的 = 拿掉。
+#[tauri::command]
+pub async fn notes_set_token(app: AppHandle, token: String) -> AppResult<crate::notes::Outcome> {
+    let dir = crate::team::dir(&app)?;
+    crate::store::ensure_dir_at(&dir).await?;
+    crate::notes::set_token(&dir, &token).await
+}
+
+/// 把一集的剪輯經驗傳到團隊的私人 repo。
+#[tauri::command]
+pub async fn notes_send(app: AppHandle, name: String, text: String) -> AppResult<crate::notes::Outcome> {
+    crate::notes::send(&crate::team::dir(&app)?, &name, &text).await
+}
+
+/// 剪輯守則。sync = 先去抓最新的。
+#[tauri::command]
+pub async fn notes_guide(app: AppHandle, sync: bool) -> AppResult<Option<String>> {
+    let dir = crate::team::dir(&app)?;
+    Ok(if sync { crate::notes::sync_guide(&dir).await } else { crate::notes::guide(&dir).await })
 }
 
 /// 一批路徑存不存在（轉檔輸出 / 錄音 take / 對齊檔撞名用）。前端在決定檔名前先問一次，

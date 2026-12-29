@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:47（台北時間）
+// 最後更新：2026-12-29 17:15（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：輸出時把這一集的剪輯經驗存成檔案，放在成品旁邊
+// 修改摘要：存檔時把內容一起回傳，上傳用同一份
 // 從各個 store 湊齊資料、整理成剪輯經驗、寫檔。整理本身是 report.ts 的純函式。
 import { api } from "../api";
 import { useEdits } from "../store/edits";
@@ -52,11 +52,19 @@ export function notesOf(mediaId: string, at: Date = new Date()): CutNotes | null
 /** 成品旁邊、同一個名字：a.mp3 → a.剪輯經驗.json。 */
 export const notesPath = (outPath: string): string => `${outPath.replace(/\.[^./\\]+$/, "")}.剪輯經驗.json`;
 
+export interface SavedNotes {
+  notes: CutNotes;
+  path: string;
+  /** 檔案的內容；上傳的就是同一份。 */
+  text: string;
+}
+
 /** 整理並存檔。回傳內容與存在哪裡。 */
-export async function saveNotes(mediaId: string, outPath: string): Promise<{ notes: CutNotes; path: string }> {
+export async function saveNotes(mediaId: string, outPath: string): Promise<SavedNotes> {
   const notes = notesOf(mediaId);
   if (!notes) throw new Error("找不到這個錄音");
   const path = notesPath(outPath);
-  await api.writeTextFile(path, `${JSON.stringify(notes, null, 1)}\n`);
-  return { notes, path };
+  const text = `${JSON.stringify(notes, null, 1)}\n`;
+  await api.writeTextFile(path, text);
+  return { notes, path, text };
 }

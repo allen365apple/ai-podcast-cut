@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:47（台北時間）
+// 最後更新：2026-12-29 17:22（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：AI 接順回來時把它的提議記進剪輯紀錄
+// 修改摘要：接順時讓 AI 參考剪輯守則
 // 接順：問 AI 這個接點前面停在哪、後面從哪接，直接套用（一筆 undo，按 ⌘Z 或再按一次就回去）。
 import { api, errMessage } from "../api";
 import { JOIN_SCHEMA, JOIN_SYSTEM, joinPrompt, joinSpot, normalizeJoin } from "../analysis/join";
@@ -11,6 +11,7 @@ import { useOutline } from "../store/outline";
 import { agentBackend, primaryModel } from "../store/settings";
 import { useTranscript } from "../store/transcript";
 import { applyJoin } from "../timeline/actions";
+import { habits } from "../journal/guide";
 import { noteJoin } from "../journal/store";
 import { derivedOf } from "../tracks/current";
 import { toast } from "../ui";
@@ -31,7 +32,7 @@ export async function runJoin(mediaId: string, cutId: string): Promise<void> {
   let canceled = false;
   upsert({ id, kind: "join", mediaId, step: t("AI 在找接點"), pct: null, status: "running", cancel: () => void ((canceled = true), setJoining(cutId, false)) });
   try {
-    const raw = await api.claudeStructured(joinPrompt(tr, spot, outputLanguageLine(aiOutputLanguage(tr.language))), JOIN_SCHEMA, primaryModel(), JOIN_SYSTEM, TIMEOUT_MS, agentBackend());
+    const raw = await api.claudeStructured(joinPrompt(tr, spot, outputLanguageLine(aiOutputLanguage(tr.language)) + habits()), JOIN_SCHEMA, primaryModel(), JOIN_SYSTEM, TIMEOUT_MS, agentBackend());
     if (canceled) return;
     upsert({ id, status: "done", step: t("完成"), pct: 100, endedAt: Date.now() });
     const plan = normalizeJoin(raw, tr, spot);

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:47（台北時間）
+// 最後更新：2026-12-29 17:22（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：AI 分好章節時把結果記進剪輯紀錄
+// 修改摘要：分析章節時讓 AI 參考剪輯守則
 // 分析章節：把整份逐字稿交給 AI，要回大段與小重點。
 import { api, errMessage } from "../api";
 import { outputLanguageLine } from "../analysis/lang";
@@ -13,6 +13,7 @@ import { freeOutlineOf, outlineOf, useOutline } from "../store/outline";
 import { agentBackend, aiState, primaryModel, useSettings } from "../store/settings";
 import { useTranscript } from "../store/transcript";
 import { toast } from "../ui";
+import { habits } from "../journal/guide";
 import { noteOutline } from "../journal/store";
 import { chapterize } from "./chapterize";
 
@@ -57,7 +58,7 @@ export async function runOutline(mediaId: string, opts: { auto?: boolean; free?:
     const shown = note ? shownChapters(main, freeOutlineOf(mediaId), painted, free ? "free" : "color", applySections(main, painted, tr)).parts : [];
     const revise = shown.length > 0;
     const sections = free || revise ? [] : painted;
-    const raw = await api.claudeStructured(outlinePrompt(tr, lang, sections, { note, parts: shown }), OUTLINE_SCHEMA, primaryModel(), OUTLINE_SYSTEM, TIMEOUT_MS, agentBackend());
+    const raw = await api.claudeStructured(outlinePrompt(tr, lang + habits(), sections, { note, parts: shown }), OUTLINE_SCHEMA, primaryModel(), OUTLINE_SYSTEM, TIMEOUT_MS, agentBackend());
     if (canceled) return;
     const now = useTranscript.getState().byMedia[mediaId];
     // 等的時候逐字稿被換掉了：句子編號對不上，這份不能用

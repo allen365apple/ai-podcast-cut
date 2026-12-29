@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:25（台北時間）
+// 最後更新：2026-12-29 18:35（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：自動調整的進度視窗
+// 修改摘要：併入剪輯經驗上傳與更新提示
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -1823,8 +1823,9 @@ const en: Catalog = {
   "剪掉播放線前面（到上一刀）": "Trim start to playhead (back to the last blade)",
   "剪掉播放線後面（到下一刀）": "Trim end to playhead (up to the next blade)",
   "已自動暫存（按 Ctrl+S 存成專案檔）": "Auto-kept (Ctrl+S to save as a project file)",
-  "介面更新了": "The interface was updated",
-  "重新整理": "Reload",
+  "有新版本，點此更新": "A new version is ready. Click to update",
+  "會先存好，更新完回到現在剪的地方": "Saves first, then brings you back to where you were",
+  "還有工作在跑，做完再更新": "Something is still running. Update when it finishes",
   "改用獨立視窗": "Switch to standalone window",
   "改回瀏覽器分頁": "Back to browser tab",
   "視窗": "Window",
@@ -2358,6 +2359,22 @@ const en: Catalog = {
   "接起來之後，中間通常留 {ms} 毫秒": "After joining, you usually leave {ms} ms between words",
   "AI 接順 {n} 次，其中 {k} 次你又自己調過": "AI smoothed {n} joins; you adjusted {k} of them afterwards",
   "開始記錄之前就剪好的有 {n} 刀，不知道是怎麼剪的": "{n} were made before recording started, so how they were made is unknown",
+  "傳送本集剪輯經驗供 AI 學習": "Send this episode's editing notes for AI to learn from",
+  "輸出完，把這一集每一刀剪了什麼、怎麼剪的傳到團隊的私人 GitHub，成品旁邊也留一份\n裡面有被剪掉的話，不要公開": "After exporting, sends what was cut and how to the team's private GitHub, and keeps a copy next to the export\nIt contains what was cut out, so keep it private",
+  "貼上金鑰，只要一次": "Paste the key (only once)",
+  "GitHub 上 {repo} 的寫入金鑰，跟管理節目的人拿\n存在這台電腦的鑰匙圈，不會寫進檔案": "The write key for {repo} on GitHub; ask whoever runs the show\nKept in this computer's keychain, never written to a file",
+  "存金鑰": "Save key",
+  "傳送中…": "Sending…",
+  "已經傳到 GitHub": "Sent to GitHub",
+  "沒有傳成：{why}": "Not sent: {why}",
+  "再傳一次": "Send again",
+  "這台電腦沒有設定要傳去哪裡": "this computer has no destination set",
+  "還沒貼金鑰": "no key yet",
+  "金鑰不對，或是過期了": "the key is wrong or has expired",
+  "這把金鑰不能寫入這個 repo": "this key can't write to the repo",
+  "這個 repo 是公開的，所以沒有傳：裡面有被剪掉的話": "the repo is public, and the notes contain what was cut out",
+  "連不上 GitHub": "can't reach GitHub",
+  "GitHub 沒有收下": "GitHub didn't accept it",
   "剪了又放回來 {n} 處": "{n} cuts were put back",
   "專案名稱": "Project name",
   "點一下改專案名稱\n輸出的檔名也會用這個名字": "Click to rename the project\nExported files use this name too",

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 13:12（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：記下手動調過的接點
+// 最後更新：2026-12-29 17:22（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：剪字前後多剪多少可以由剪輯守則調整
 // 剪掉的範圍（來源時間）：某一段剪掉多少、剪字的時候前後要多剪多少、放回來要放多少。純函式。
 import type { Transcript, Word } from "./types";
 
@@ -71,10 +71,17 @@ export function cutWordIds(words: readonly Word[], range: CutRange): number[] {
   return out;
 }
 
-/** 剪字時字的前後多剪這麼多，離留著的字至少這麼遠。 */
+/** 剪字時字的前後多剪這麼多，離留著的字至少 CLEAR_MS。團隊的剪輯守則可以改前兩個（setCutPads）。 */
 const PAD_BEFORE_MS = 40;
 const PAD_AFTER_MS = 60;
 const CLEAR_MS = 20;
+const pads = { before: PAD_BEFORE_MS, after: PAD_AFTER_MS };
+
+/** 從剪輯守則來的預設；null = 照原本的。只影響之後剪的，已經剪好的不動。 */
+export function setCutPads(before: number | null, after: number | null): void {
+  pads.before = before ?? PAD_BEFORE_MS;
+  pads.after = after ?? PAD_AFTER_MS;
+}
 /** 隔壁的字已經剪掉時，中間的停頓一起剪；太長的不剪，那裡可能是沒寫出來的笑聲。 */
 const PAUSE_MS = 2000;
 
@@ -95,9 +102,9 @@ export function wordCut(tr: Transcript | null | undefined, cuts: readonly Cut[],
   const nc = cutOf(n);
   let { startMs, endMs } = range;
   if (Math.abs(startMs - first.startMs) <= 1)
-    startMs = pc && startMs - pc.endMs <= PAUSE_MS ? Math.min(startMs, pc.endMs) : Math.min(first.startMs, Math.max(first.startMs - PAD_BEFORE_MS, p && !pc ? p.endMs + CLEAR_MS : 0));
+    startMs = pc && startMs - pc.endMs <= PAUSE_MS ? Math.min(startMs, pc.endMs) : Math.min(first.startMs, Math.max(first.startMs - pads.before, p && !pc ? p.endMs + CLEAR_MS : 0));
   if (Math.abs(endMs - last.endMs) <= 1)
-    endMs = nc && nc.startMs - endMs <= PAUSE_MS ? Math.max(endMs, nc.startMs) : Math.max(last.endMs, Math.min(last.endMs + PAD_AFTER_MS, n && !nc ? n.startMs - CLEAR_MS : Infinity));
+    endMs = nc && nc.startMs - endMs <= PAUSE_MS ? Math.max(endMs, nc.startMs) : Math.max(last.endMs, Math.min(last.endMs + pads.after, n && !nc ? n.startMs - CLEAR_MS : Infinity));
   return { startMs, endMs };
 }
 
@@ -114,8 +121,8 @@ export function wordRestore(tr: Transcript | null | undefined, cuts: readonly Cu
       if (w.endMs <= range.startMs + 1) before = w;
       else if (!after && w.startMs >= range.endMs - 1) after = w;
     }
-    startMs = Math.min(startMs, before ? Math.max(before.endMs, Math.min(before.endMs + PAD_AFTER_MS, range.startMs - CLEAR_MS)) : c.startMs);
-    endMs = Math.max(endMs, after ? Math.min(after.startMs, Math.max(after.startMs - PAD_BEFORE_MS, range.endMs + CLEAR_MS)) : c.endMs);
+    startMs = Math.min(startMs, before ? Math.max(before.endMs, Math.min(before.endMs + pads.after, range.startMs - CLEAR_MS)) : c.startMs);
+    endMs = Math.max(endMs, after ? Math.min(after.startMs, Math.max(after.startMs - pads.before, range.endMs + CLEAR_MS)) : c.endMs);
   }
   return { startMs, endMs };
 }

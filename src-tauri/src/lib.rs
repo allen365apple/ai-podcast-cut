@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 07:38（台北時間）
+// 最後更新：2026-12-29 17:06（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：瀏覽器版：開程式、點 Dock 圖示、被切到前面時回到原本那一頁
+// 修改摘要：接上剪輯經驗上傳的指令
 mod agent;
 mod agy;
 mod ai_setup;
@@ -29,6 +29,7 @@ mod sound;
 mod spectrum;
 mod stems;
 mod store;
+mod notes;
 mod team;
 mod timeline;
 mod web;
@@ -122,6 +123,10 @@ pub fn run() {
             commands::paths_exist,
             commands::team_read,
             commands::team_sync,
+            commands::notes_status,
+            commands::notes_set_token,
+            commands::notes_send,
+            commands::notes_guide,
             commands::settings_get,
             commands::settings_set,
             commands::app_paths,

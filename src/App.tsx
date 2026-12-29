@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:25（台北時間）
+// 最後更新：2026-12-29 18:35（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：掛上自動調整的進度視窗
+// 修改摘要：併入剪輯經驗上傳與更新提示
 import { useEffect } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { errMessage } from "./api";
@@ -27,8 +27,9 @@ import { isPublishPage } from "./web/publish";
 import { installWebSession, lastSession } from "./web/session";
 import { installTabs } from "./web/tabs";
 import { loadTeamDefaults } from "./web/team";
-import { restorePlayhead, settled } from "./web/window";
+import { installPlace, restorePlayhead, settled } from "./web/window";
 import AutoSteps from "./sound/panel/AutoSteps";
+import { loadGuide } from "./journal/guide";
 import WebStatus from "./web/WebStatus";
 
 let webSessionResumed = false;
@@ -55,6 +56,7 @@ function Editor() {
     applyAppTheme(useTheme.getState().themeId);
     void useSettings.getState().load().then(async () => {
       void loadTeamDefaults();
+      void loadGuide();
       if (!isWeb() || webSessionResumed) return;
       webSessionResumed = true;
       // 分頁重新整理之後回到剛才剪的地方
@@ -71,6 +73,8 @@ function Editor() {
   useEffect(() => installAutosave(), []);
 
   useEffect(() => installWebSession(), []);
+  // 更新、重新整理之後從同一個地方接著剪
+  useEffect(() => installPlace(), []);
   // 上架台那一頁要接手、或請這一頁接回去的時候，靠這個講話
   useEffect(() => installTabs("editor", () => settled(A.flushProject)), []);
 

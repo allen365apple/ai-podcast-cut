@@ -1,17 +1,18 @@
-// 最後更新：2026-12-29 03:20（台北時間）
+// 最後更新：2026-12-29 17:09（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：另一頁接手時分清楚是上架台還是剪輯台；接回來之前先請對方存好
+// 修改摘要：有新版時在畫面中間上方出現粉紅色的「點此更新」
 import { useEffect, useState } from "react";
-import { MonitorOff, PlugZap, Send } from "lucide-react";
+import { MonitorOff, PlugZap, RefreshCw, Send } from "lucide-react";
+import { flushProject } from "../commands/appActions";
+import { needsIdle } from "../commands/guards";
 import { useT } from "../i18n";
 import { useJobs } from "../store/jobs";
-import { toast, useUi as useToasts } from "../ui";
+import { toast } from "../ui";
 import { Button, Modal } from "../ui/index";
 import { useWebLink } from "./env";
 import { isPublishPage } from "./publish";
 import { askSaved } from "./tabs";
-
-const UPDATE_TOAST_MS = 10 * 60 * 1000;
+import { reloadForUpdate } from "./window";
 
 /** 後端沒開、另一個分頁接手、介面有新版 —— 這三件事只有瀏覽器版會發生。 */
 export default function WebStatus() {
@@ -22,11 +23,15 @@ export default function WebStatus() {
   /** 剪輯台接回去了：上架台這一頁的事做完了。 */
   const handedBack = publish && state === "replaced" && taker === "editor";
 
-  useEffect(() => {
-    if (!updated) return;
-    useWebLink.setState({ updated: false });
-    useToasts.getState().pushToast("info", t("介面更新了"), { action: { label: t("重新整理"), onClick: () => location.reload() }, ttlMs: UPDATE_TOAST_MS });
-  }, [updated, t]);
+  const [updating, setUpdating] = useState(false);
+  const update = async () => {
+    // 輸出、辨識跑到一半重新整理，結果就沒有地方收了
+    if (!needsIdle().ok) return void toast.error(t("還有工作在跑，做完再更新"));
+    setUpdating(true);
+    if (await reloadForUpdate(flushProject).catch(() => false)) return;
+    setUpdating(false);
+    toast.error(t("還沒存好，請再按一次"));
+  };
 
   // 從剪輯台開出來的那一頁可以自己關；瀏覽器不准關的話，留在下面的說明
   useEffect(() => {
@@ -79,6 +84,15 @@ export default function WebStatus() {
       <Modal onClose={() => {}} dismissOnBackdrop={false} size="sm" zClass="z-[120]" icon={PlugZap} title={t("剪輯程式沒有在執行")}>
         <p className="text-sm text-fg/70">{t("重新打開「AI Podcast Cut 網頁版」，這一頁就會自動接回來。請先不要關掉這個分頁。")}</p>
       </Modal>
+    );
+  if (updated)
+    return (
+      // 在頂列正中間的空位，不蓋到逐字稿；對話框開著時在它後面
+      <div className="toast-in fixed left-1/2 top-1.5 z-[90] -translate-x-1/2" role="status">
+        <Button variant="primary" size="md" icon={RefreshCw} loading={updating} className="rounded-full shadow-e3" title={t("會先存好，更新完回到現在剪的地方")} onClick={() => void update()} data-testid="web-update">
+          {t("有新版本，點此更新")}
+        </Button>
+      </div>
     );
   return null;
 }

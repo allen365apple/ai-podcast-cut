@@ -1,14 +1,16 @@
-// 最後更新：2026-12-29 03:13（台北時間）
+// 最後更新：2026-12-29 17:09（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：存好才交棒、記住播放線這兩步開放給上架台那一頁共用
+// 修改摘要：更新、重新整理之後回到原本的播放線、時間軸大小與位置、入點出點
 import { invoke } from "@tauri-apps/api/core";
 import { heardMs, pause, seek } from "../engine/player";
+import { usePlayback } from "../store/playback";
 import { isSaving, useProject } from "../store/project";
+import { useTimeline } from "../store/timeline";
 import { isWeb, useWebLink } from "./env";
 
 /** 開獨立視窗時網址帶的記號（src-tauri/src/web.rs 的 WINDOW_QUERY）。 */
 const WINDOW_QUERY = "?window";
-/** 切換時記下播放線，新的那一頁接著用。 */
+/** 離開時記下剪到哪裡，新的那一頁接著用。 */
 const AT_KEY = "aicut:web:at";
 const SAVE_WAIT_MS = 8000;
 
@@ -47,14 +49,67 @@ export async function settled(flush: () => Promise<void>): Promise<boolean> {
   return false;
 }
 
-/** 停下來，記住播放線；之後接回來的剪輯頁從這裡繼續。 */
+/** 換頁前剪到哪裡：播放線、時間軸放多大與捲到哪、入點出點。 */
+export interface Place {
+  path: string;
+  ms: number;
+  view?: Pick<ReturnType<typeof useTimeline.getState>, "pxPerSec" | "zoomed" | "viewStartMs" | "viewTop" | "markInMs" | "markOutMs">;
+}
+
+const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
+const numOr = (v: unknown) => (num(v) ? v : null);
+
+/** 讀回來的紀錄；是別的專案的、壞掉的就不用。 */
+export function readPlace(raw: string | null, path: string): Place | null {
+  try {
+    const p = JSON.parse(raw ?? "null") as Partial<Place> | null;
+    if (!p || p.path !== path || !num(p.ms)) return null;
+    const v = p.view;
+    if (!v || typeof v !== "object") return { path, ms: p.ms };
+    const px = numOr(v.pxPerSec);
+    return {
+      path,
+      ms: p.ms,
+      view: { pxPerSec: px || null, zoomed: numOr(v.zoomed) || null, viewStartMs: numOr(v.viewStartMs) ?? 0, viewTop: numOr(v.viewTop) ?? 0, markInMs: numOr(v.markInMs), markOutMs: numOr(v.markOutMs) },
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** 記住剪到哪裡；之後接回來的剪輯頁從這裡繼續。 */
+function keepPlace(): void {
+  const { path } = useProject.getState();
+  if (!path) return; // 專案還沒讀進來：不要用空的蓋掉上一次記的
+  const { pxPerSec, zoomed, viewStartMs, viewTop, markInMs, markOutMs } = useTimeline.getState();
+  const place: Place = { path, ms: Math.round(heardMs()), view: { pxPerSec, zoomed, viewStartMs, viewTop, markInMs, markOutMs } };
+  try {
+    localStorage.setItem(AT_KEY, JSON.stringify(place));
+  } catch {
+    /* 停用儲存：只是回到開頭 */
+  }
+}
+
+/** 停下來，記住剪到哪裡。 */
 export function keepPlayhead(): void {
   pause();
-  try {
-    localStorage.setItem(AT_KEY, JSON.stringify({ path: useProject.getState().path, ms: Math.round(heardMs()) }));
-  } catch {
-    /* 停用儲存：只是播放線回到開頭 */
-  }
+  keepPlace();
+}
+
+/** 剪輯台這一頁不管怎麼離開（更新、重新整理、關掉）都記住剪到哪裡。回傳拆除函式。 */
+export function installPlace(): () => void {
+  if (!isWeb()) return () => {};
+  // 已經交棒給別頁的不記：那一頁可能已經剪到別的地方了
+  const onHide = () => useWebLink.getState().state !== "replaced" && keepPlace();
+  window.addEventListener("pagehide", onHide);
+  return () => window.removeEventListener("pagehide", onHide);
+}
+
+/** 換上新版的介面。先存好才換；沒存好就不換，回 false。 */
+export async function reloadForUpdate(flush: () => Promise<void>): Promise<boolean> {
+  if (!(await settled(flush))) return false;
+  location.reload();
+  return true;
 }
 
 /** 換成另一種視窗，這一頁交棒之後自己關掉。沒存好就不換，回 false。 */
@@ -76,12 +131,19 @@ export async function switchWindow(flush: () => Promise<void>): Promise<boolean>
   return true;
 }
 
-/** 切換過來的那一頁：回到剛才的播放線。 */
+/** 接回來的那一頁：播放線、時間軸大小與位置、入點出點都回到剛才的樣子。 */
 export function restorePlayhead(path: string): void {
-  const raw = localStorage.getItem(AT_KEY);
-  if (!raw) return;
+  const p = readPlace(localStorage.getItem(AT_KEY), path);
+  if (!p) return;
   localStorage.removeItem(AT_KEY);
-  const at = JSON.parse(raw) as { path: string | null; ms: number };
-  if (at.path !== path || !(at.ms > 0)) return;
-  if (heardMs() === 0) seek(at.ms);
+  // 讀檔的時候人已經自己動過了就不搶。不能看播放線是不是 0：開頭剪掉的專案一讀進來就不在 0
+  const { jumps, playing } = usePlayback.getState();
+  if (jumps > 0 || playing) return;
+  if (p.ms > 0) seek(p.ms);
+  if (!p.view) return;
+  const { viewStartMs, viewTop, ...rest } = p.view;
+  useTimeline.setState(rest);
+  // 走原本的入口：視窗變小、內容變短時會夾在捲得到的範圍裡
+  useTimeline.getState().setViewStart(viewStartMs);
+  useTimeline.getState().setViewTop(viewTop);
 }
