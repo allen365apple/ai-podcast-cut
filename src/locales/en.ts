@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 21:34（台北時間）
+// 最後更新：2026-12-29 21:40（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補上整群拖的字
+// 修改摘要：拿掉用不到的「放回來（R）」
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -1948,7 +1948,6 @@ const en: Catalog = {
   "改名…": "Rename…",
   "標記名稱": "Marker name",
   "播放選取（Alt+/）": "Play selection (Alt+/)",
-  "放回來（R）": "Put back (R)",
   "選這一段": "Select this paragraph",
   "剪掉了 {len}：{text}": "Cut {len}: {text}",
   "辨識中…": "Transcribing…",

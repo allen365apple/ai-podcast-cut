@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 21:38（台北時間）
+// 最後更新：2026-12-29 21:40（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：說明更新：剪掉在右鍵選單
+// 修改摘要：拿掉「放回來」，按 R 或右鍵選單
 import { useMemo, useRef } from "react";
 import { ArchiveRestore, VolumeX, X } from "lucide-react";
 import { useT } from "../i18n";
@@ -13,13 +13,13 @@ import { useEdits } from "../store/edits";
 import { clearSelectedLane, laneState, patchSelectedLane } from "../stems/actions";
 import { GAIN, lanesOf } from "../stems/model";
 import { IconButton, Slider } from "../ui/index";
-import { muteSelected, restoreSelected, selectionHasCut } from "./actions";
+import { muteSelected } from "./actions";
 import { laneLabel } from "./TrackHeaders";
 
 export const Line = () => <span className="mx-1.5 h-4 w-px shrink-0 bg-fg/10" aria-hidden />;
 
 /**
- * 接在工具列左邊那排後面，選了東西才出現。上色、播放旁邊本來就有，剪掉按 Delete 或右鍵選單，這裡不重複
+ * 接在工具列左邊那排後面，選了東西才出現。上色、播放旁邊本來就有，剪掉（Delete）、放回來（R）在右鍵選單，這裡不重複
  * （只播選的這段：右鍵選單或 ⌥/）。淡入淡出拉片段角落的圓點、縮放到選取按 Z，也不放在這裡。
  * 長度放最後面：它的寬度會變，放前面會把按鈕推來推去。
  * `compact`：位置不夠寬的時候先把字收掉（名字、起訖時間），按鈕和長度留著。
@@ -36,9 +36,9 @@ export default function SelectionBar({ compact = false }: { compact?: boolean })
   const sel = useMemo(() => {
     const picked = selectedClips(clips);
     const r = activeRange({ clips, range, words, gap: null, seam: null, lane: null });
-    return { r, picked, cut: selectionHasCut(), muted: picked.length > 0 && picked.every((c) => c.muted), len: picked.length ? picked.reduce((sum, c) => sum + lenOf(c), 0) : r ? r.endMs - r.startMs : 0 };
+    return { r, picked, muted: picked.length > 0 && picked.every((c) => c.muted), len: picked.length ? picked.reduce((sum, c) => sum + lenOf(c), 0) : r ? r.endMs - r.startMs : 0 };
   }, [clips, range, words, d]); // eslint-disable-line react-hooks/exhaustive-deps
-  const { r, picked, cut, len } = sel;
+  const { r, picked, len } = sel;
   const lane = useTimeline((s) => s.lane);
   const stems = useEdits((s) => (mediaId ? s.stems[mediaId] : undefined));
   const pull = useRef(0);
@@ -79,7 +79,6 @@ export default function SelectionBar({ compact = false }: { compact?: boolean })
       {r && (
         <IconButton icon={VolumeX} label={sel.muted ? t("取消靜音") : t("靜音這段")} active={sel.muted} onClick={() => void muteSelected()} />
       )}
-      {cut && <IconButton icon={ArchiveRestore} label={t("放回來（R）")} onClick={() => void restoreSelected()} data-cmd="edit.restore" />}
       <span className="mono ml-2 text-fg/70 tabular-nums" title={t("選取範圍 · 長度")}>
         {picked.length ? t("{n} 段", { n: picked.length }) : r ? (compact ? "" : `${formatMs(r.startMs, { millis: false })}–${formatMs(r.endMs, { millis: false })}`) : t("已剪掉")}
         {len > 0 && <span className="ml-1.5 text-accent">{len < 60_000 ? `${(len / 1000).toFixed(2)}s` : formatMs(len, { millis: false })}</span>}
