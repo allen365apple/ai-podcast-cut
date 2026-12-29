@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:05（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：輸出的預設檔名：有取專案名稱就用它
+// 最後更新：2026-12-29 18:36（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：給 AI 聽的小片段不列在輸出清單、不跳提示
 // 輸出：時間軸 → 混音清單 → Rust（混音、聲音處理、響度、編碼）；進度與完成由事件回報。
 import { listen } from "@tauri-apps/api/event";
 import type { CutRange } from "../analysis/cuts";
@@ -36,6 +36,8 @@ export interface RenderOptions {
   targetLufs: number;
   /** 試聽用：總音量照現在播放的，不重新對齊。 */
   preview?: boolean;
+  /** 不是使用者自己按的（做給 AI 聽的小片段）：不列在工作清單，也不跳提示。 */
+  quiet?: boolean;
   /** 只要這幾條軌（分軌輸出）。 */
   only?: (t: Track) => boolean;
   /** 總音量直接用這個。分軌要沿用完整混音的，各軌之間的大小聲才不會變。 */
@@ -148,7 +150,7 @@ export async function runRender(mediaId: string, opts: RenderOptions, onProgress
   if (!media) throw new Error(t("找不到媒體"));
   const built = buildRenderPlan(mediaId, opts);
   if (!built?.plan.clips.length) throw new Error(t("沒有可以輸出的聲音"));
-  const jobs = useJobs.getState();
+  const jobs = opts.quiet ? { upsert: () => {} } : useJobs.getState();
   const jobId = newJobId();
   jobs.upsert({ id: jobId, kind: "render", mediaId, step: t("剪接"), pct: 0, status: "running", message: opts.outPath, cancel: () => void api.renderCancel(jobId) });
   const STAGE: Record<RenderProgress["stage"], string> = { cut: t("混音"), fx: t("範圍濾波"), measure: t("量測響度"), encode: t("編碼") };
@@ -179,8 +181,8 @@ export async function runRender(mediaId: string, opts: RenderOptions, onProgress
   unDone();
   void api.clientLog(`[render] done ok=${r.ok} err=${r.error ?? ""} lufs=${r.output_lufs ?? ""}`).catch(() => {});
   if (r.ok) {
-    if (r.dropped?.length) toast.info(t("這個格式寫不進：{items}（成品裡沒有）", { items: r.dropped.join("、") }));
-    if (built.droppedFx.length) toast.info(t("有 {n} 段效果太短（不到 20 ms）沒有套用", { n: built.droppedFx.length }));
+    if (r.dropped?.length && !opts.quiet) toast.info(t("這個格式寫不進：{items}（成品裡沒有）", { items: r.dropped.join("、") }));
+    if (built.droppedFx.length && !opts.quiet) toast.info(t("有 {n} 段效果太短（不到 20 ms）沒有套用", { n: built.droppedFx.length }));
     jobs.upsert({ id: jobId, status: "done", step: t("完成"), pct: 100, message: `${r.out_path ?? ""} · ${r.output_lufs?.toFixed(1) ?? "?"} LUFS`, endedAt: Date.now() });
   } else if (r.error === "已取消") {
     jobs.upsert({ id: jobId, status: "canceled", step: t("已取消"), endedAt: Date.now() });

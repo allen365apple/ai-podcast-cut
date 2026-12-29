@@ -1,12 +1,13 @@
-// 最後更新：2026-12-29 18:25（台北時間）
+// 最後更新：2026-12-29 18:36（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：AI 可以聽剪好的一小段聲音
+// 修改摘要：聽一段：多附每一句量到的音量，忽大忽小照數字補
 // 聽一段：把剪好的那一小段做成跟播放一樣的聲音，交給使用者選的那一家 AI 聽，再把它聽到的寫成文字放回對話。
 //
 // 實測（2026-12-29）：聽得到的只有 ChatGPT 的 GPT-6.3 Astra 和 Gemini Neon；Claude 收不了聲音。
 // 兩家都聽不出音量差多少、也聽不出很短的切字，所以那兩樣由程式量，跟它聽到的分開寫。
 import { api, type Heard } from "../api";
 import type { CutRange } from "../analysis/cuts";
+import type { Transcript } from "../analysis/types";
 import { heardMs } from "../engine/player";
 import { t as tr } from "../i18n";
 import { choiceOf } from "../llm/models";
@@ -17,7 +18,7 @@ import { useSettings } from "../store/settings";
 import { activeRange } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { formatDuration } from "../time";
-import { srcRanges, toSrc } from "../tracks/derive";
+import { srcRanges, toSrc, type Derived } from "../tracks/derive";
 import { continuous, type Timeline } from "../tracks/model";
 import { sentenceText } from "../analysis/outline";
 import { clock, given, open, sentenceAt, text, timeOf, ToolError, where, WHERE, type Args, type ToolOut, type ToolSpec, type Wait } from "./kit";
@@ -122,17 +123,41 @@ export function overlap(words: string, script: string): number | null {
 }
 const TRUST = 0.25;
 
-async function hearOnce(mediaId: string, span: CutRange, joins: number[], question: string, who: Hearer, wait: Wait): Promise<Heard> {
+/** 這一段裡聽得到的每一句：第幾句、在片段的第幾秒到第幾秒。複製過的句子每一份各算一次。 */
+export function linesIn(t: Transcript, d: Derived, span: CutRange): { i: number; sec: [number, number] }[] {
+  return d.keeps.flatMap((k) =>
+    t.sentences.flatMap((s, i) => {
+      const a = Math.max(k.outStartMs + Math.max(0, s.startMs - k.srcStartMs), span.startMs);
+      const b = Math.min(k.outStartMs + Math.min(s.endMs, k.srcEndMs) - k.srcStartMs, span.endMs);
+      return b - a >= LINE_MIN_MS ? [{ i, sec: [(a - span.startMs) / 1000, (b - span.startMs) / 1000] as [number, number] }] : [];
+    }),
+  );
+}
+const LINE_MIN_MS = 300;
+/** 跟中間值差這麼多才算忽大忽小。 */
+const OFF_DB = 3;
+
+/** 哪幾句特別大聲、小聲，要補多少才跟其他句一樣。 */
+export function levelNote(lines: readonly { i: number }[], levels: readonly (number | null)[]): string {
+  const got = lines.flatMap((x, n) => (typeof levels[n] === "number" ? [{ i: x.i, db: levels[n] }] : []));
+  if (got.length < 3) return "";
+  const mid = got.map((x) => x.db).sort((a, b) => a - b)[got.length >> 1];
+  const off = got.filter((x) => Math.abs(x.db - mid) >= OFF_DB);
+  if (!off.length) return `每一句的音量（程式量的）：${got.length} 句都差不多，差不到 ${OFF_DB} dB。`;
+  return `音量跟其他句差比較多的（程式量的；要調就用 set_volume 照句子編號，change_db 直接用這個數字）：\n${off.map((x) => `- 第 ${x.i} 句：${x.db < mid ? "比較小聲" : "比較大聲"}，change_db ${x.db < mid ? "+" : "-"}${Math.abs(mid - x.db).toFixed(1)} 就跟其他句一樣`).join("\n")}`;
+}
+
+async function hearOnce(mediaId: string, span: CutRange, joins: number[], lines: [number, number][], question: string, who: Hearer, wait: Wait): Promise<Heard> {
   const { cache_dir } = await api.appPaths();
   const sep = cache_dir.includes("\\") ? "\\" : "/";
   const outPath = [cache_dir, "hear", `${crypto.randomUUID()}.mp3`].join(sep);
   // 跟播放同一條路做出來的，所以它聽到的就是使用者聽到的
-  const made = await runRender(mediaId, { format: "mp3", leveling: useProject.getState().leveling, targetLufs: targetOf(), preview: true, rangeMs: span, outPath });
+  const made = await runRender(mediaId, { format: "mp3", leveling: useProject.getState().leveling, targetLufs: targetOf(), preview: true, rangeMs: span, outPath, quiet: true });
   if (!made.ok) throw new ToolError(`這一段聲音做不出來：${made.error ?? "不知道原因"}`);
   const job = `hear-${crypto.randomUUID()}`;
   wait.onStop(() => void api.renderCancel(job).catch(() => {}));
   if (!wait.live()) throw new ToolError("使用者按停了。");
-  return api.aiHear(job, who.backend, who.model, outPath, promptOf(question, joins), SCHEMA, joins);
+  return api.aiHear(job, who.backend, who.model, outPath, promptOf(question, joins), SCHEMA, joins, lines);
 }
 
 async function listenTo(mediaId: string, args: Args, wait: Wait): Promise<ToolOut> {
@@ -149,15 +174,17 @@ async function listenTo(mediaId: string, args: Args, wait: Wait): Promise<ToolOu
   wait.busy(tr("在聽 {span}…", { span: say }));
   const question = text(args.question, 500) || "這一段聽起來順不順？有沒有切到字、突兀的停頓、雜音或爆音？";
   const secs = joins.map((ms) => (ms - span.startMs) / 1000);
-  let got = await hearOnce(mediaId, span, secs, question, who, wait);
+  const t = useTranscript.getState().byMedia[mediaId];
+  const lines = t ? linesIn(t, d, span) : [];
+  const spans = lines.map((x) => x.sec);
+  let got = await hearOnce(mediaId, span, secs, spans, question, who, wait);
   let r = readReply(got.reply);
   // 偶爾沒打開聲音就回答：再給一次機會
   if (!r.heard && wait.live()) {
-    got = await hearOnce(mediaId, span, secs, question, who, wait);
+    got = await hearOnce(mediaId, span, secs, spans, question, who, wait);
     r = readReply(got.reply);
   }
   if (!r.heard) throw new ToolError(`這次沒聽成（${say}），AI 說它沒有收到聲音。照實跟使用者說，不要假裝聽過。`);
-  const t = useTranscript.getState().byMedia[mediaId];
   const script = t ? srcRanges(d, span).map((s) => t.words.filter((w) => w.endMs > s.startMs && w.startMs < s.endMs).map((w) => w.text).join("")).join("") : "";
   const match = overlap(r.words, script);
   const near = (ms: number) => {
@@ -179,6 +206,7 @@ async function listenTo(mediaId: string, args: Args, wait: Wait): Promise<ToolOu
       `聽到的：${r.answer || "（沒有特別的）"}`,
       r.spots.length ? `它指的地方（時間是它估的，大約）：\n${r.spots.map((s) => `- ${near(at(s.sec))}：${s.what}`).join("\n")}` : "它沒有指出有問題的地方。",
       measured.length ? `這一段裡剪過的地方，程式量到的（不是聽的）：\n${measured.join("\n")}` : "這一段裡沒有剪過的地方。",
+      levelNote(lines, got.levels),
       "音量差多少、很短的切字它聽不準，以程式量的為準。修改後要確認就再聽一次。",
     ]
       .filter(Boolean)
@@ -191,7 +219,7 @@ export const CANNOT_HEAR = "你現在用的這個 AI 聽不到聲音。直接跟
 export const HEAR_TOOL: ToolSpec = {
   name: "listen",
   description:
-    '真的去聽成品的一小段（一次最多 3 分鐘），聽接得順不順、有沒有切到字、雜音、爆音、語氣。哪一段：start、end（m:ss）；或句子 from、to；或 around 給一個時間，聽前後 5 秒（旁邊有剪過的地方會自動對準）；都不給就是使用者選取的那一段。question 寫你要聽什麼，越具體越好。結果會附上剪過的地方量到的停頓和音量差。',
+    '真的去聽成品的一小段（一次最多 3 分鐘），聽接得順不順、有沒有切到字、雜音、爆音、語氣。哪一段：start、end（m:ss）；或句子 from、to；或 around 給一個時間，聽前後 5 秒（旁邊有剪過的地方會自動對準）；都不給就是使用者選取的那一段。question 寫你要聽什麼，越具體越好。結果會附上程式量的：剪過的地方的停頓和音量差、哪幾句特別大聲或小聲、要補多少。',
   inputSchema: { type: "object", properties: { ...WHERE, around: { type: "string", description: "成品時間 m:ss" }, question: { type: "string" } }, additionalProperties: false },
   run: () => {
     throw new ToolError(CANNOT_HEAR);

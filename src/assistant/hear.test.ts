@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:30（台北時間）
+// 最後更新：2026-12-29 18:36（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：聽一段的範圍、同意、停止、聽不到時的測試
+// 修改摘要：補：每一句的音量、複製過的句子
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const render = vi.fn();
@@ -36,7 +36,7 @@ import { DEFAULT_SETTINGS, useSettings } from "../store/settings";
 import { useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { derivedOf, timelineOf } from "../tracks/current";
-import { hearerOf, hearSpan, joinsIn, overlap } from "./hear";
+import { hearerOf, hearSpan, joinsIn, levelNote, linesIn, overlap } from "./hear";
 import { runTool, toolsFor } from "./tools";
 
 const M = "m1";
@@ -64,7 +64,7 @@ describe("AI 聽一段", () => {
     kept.clear();
     for (const f of [render, aiHear, cancel, structured]) f.mockReset();
     render.mockResolvedValue({ ok: true });
-    aiHear.mockResolvedValue({ reply: REPLY, joins: [] });
+    aiHear.mockResolvedValue({ reply: REPLY, joins: [], levels: [] });
     useHear.setState({ ok: {}, asking: null });
     useChat.setState({ threads: {}, running: null, queue: {}, quotes: {}, doing: null });
     useEdits.setState({ past: [], future: [] });
@@ -101,6 +101,19 @@ describe("AI 聽一段", () => {
     expect(() => hearSpan(M, { start: "0:01", end: "0:01.5" })).toThrow(/太短/);
   });
 
+  it("每一句的音量：剪掉的不算、複製的各算一次；只講差比較多的，數字直接能用", () => {
+    runTool(M, "cut_time", { start: "0:01", end: "0:02" });
+    runTool(M, "copy_part", { from: 5, to: 5, at: "start" });
+    const all = linesIn(tr(), derivedOf(M), { startMs: 0, endMs: 6000 });
+    expect(all.map((x) => x.i)).toEqual([5, 0, 2, 3, 4, 5]);
+    expect(all[2].sec[0]).toBeCloseTo(2, 1);
+    const L = [0, 1, 2, 3, 4].map((i) => ({ i }));
+    expect(levelNote(L, [-20, -34, -20.5, -19, null])).toContain("第 1 句：比較小聲，change_db +14.0");
+    expect(levelNote(L, [-20, -34, -20.5, -19, null])).not.toContain("第 2 句");
+    expect(levelNote(L, [-20, -21, -20.5, -19, -20])).toContain("都差不多");
+    expect(levelNote(L, [-20, null, null, null, null])).toBe("");
+  });
+
   it("跟逐字稿對不對得上", () => {
     expect(overlap("春天早上我們一起去山上看花", TEXT)).toBe(1);
     expect(overlap("完全無關係的別種東西被寫在這邊", TEXT)).toBeLessThan(0.25);
@@ -109,7 +122,7 @@ describe("AI 聽一段", () => {
 
   it("第一次先問；按可以才做聲音、才傳，只傳那一段；之後不再問", async () => {
     runTool(M, "cut_time", { start: "1:35", end: "1:40" });
-    aiHear.mockResolvedValue({ reply: REPLY, joins: [{ sec: 5, gap_ms: 320, before_db: -20, after_db: -14 }] });
+    aiHear.mockResolvedValue({ reply: REPLY, joins: [{ sec: 5, gap_ms: 320, before_db: -20, after_db: -14 }], levels: [] });
     ask([listen({ start: "1:30", end: "1:59", question: "順不順" })]);
     await vi.waitFor(() => expect(useHear.getState().asking).toBe("codex"));
     expect(render).not.toHaveBeenCalled();
@@ -163,20 +176,20 @@ describe("AI 聽一段", () => {
     chat().stop();
     expect(cancel).toHaveBeenCalledWith(aiHear.mock.calls[0][0]);
     expect(chat().doing).toBeNull();
-    end({ reply: REPLY, joins: [] });
+    end({ reply: REPLY, joins: [], levels: [] });
     await new Promise((r) => setTimeout(r, 5));
     expect(steps()).toEqual([]);
   });
 
   it("說沒聽到：再試一次；還是沒有就照實說。內容對不上：標明不可靠", async () => {
     useHear.setState({ ok: { codex: true } });
-    aiHear.mockResolvedValue({ reply: { ...REPLY, heard: false }, joins: [] });
+    aiHear.mockResolvedValue({ reply: { ...REPLY, heard: false }, joins: [], levels: [] });
     ask([listen({ start: "0:10", end: "0:20" })]);
     await idle();
     expect(aiHear).toHaveBeenCalledTimes(2);
     expect(told(1)).toContain("沒聽成");
     expect(steps()).toMatchObject([{ ok: false }]);
-    aiHear.mockResolvedValue({ reply: { ...REPLY, words: "完全無關係的別種東西被寫在這邊" }, joins: [] });
+    aiHear.mockResolvedValue({ reply: { ...REPLY, words: "完全無關係的別種東西被寫在這邊" }, joins: [], levels: [] });
     ask([listen({ start: "0:10", end: "0:30" })]);
     await idle();
     expect(told(3)).toContain("不可靠");
@@ -186,7 +199,7 @@ describe("AI 聽一段", () => {
     useHear.setState({ ok: { codex: true } });
     aiHear.mockImplementation(async () => {
       if (aiHear.mock.calls.length === 1) useEdits.getState().addMarker(M, 1000, "我自己下的");
-      return { reply: REPLY, joins: [] };
+      return { reply: REPLY, joins: [], levels: [] };
     });
     ask([1, 2, 3, 4, 5].map((i) => listen({ start: `0:${i}0`, end: `0:${i}5` })));
     await idle();

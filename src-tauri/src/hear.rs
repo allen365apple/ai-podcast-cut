@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:11（台北時間）
+// 最後更新：2026-12-29 18:36（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：把剪好的一小段聲音交給會聽的 AI，同時在本機量接點的音量差與停頓
+// 修改摘要：讓 AI 聽片段：多量每一句的音量
 //! 讓 AI 聽一小段剪好的聲音。
 //!
 //! 前端先把那一段照播放的樣子做成小檔（`<快取>/hear/`），這裡只收那個資料夾裡的檔，
@@ -51,6 +51,8 @@ pub struct Heard {
     /// AI 照 schema 回的那一包。
     pub reply: serde_json::Value,
     pub joins: Vec<Measured>,
+    /// 每一句說話的音量（dBFS），順序同傳進來的 `spans`；沒有聲音就是 null。
+    pub levels: Vec<Option<f64>>,
 }
 
 fn db(power: f64) -> f64 {
@@ -92,6 +94,13 @@ pub fn measure(pcm: &[f32], secs: &[f64]) -> Vec<Measured> {
         .collect()
 }
 
+/// 每一句說話時的音量。spans 是片段的第幾秒到第幾秒。
+pub fn levels(pcm: &[f32], spans: &[(f64, f64)]) -> Vec<Option<f64>> {
+    let w = windows(pcm);
+    let at = |s: f64| ((s.max(0.0) * 100.0).round() as usize).min(w.len());
+    spans.iter().map(|&(a, b)| w.get(at(a)..at(b)).and_then(speech).map(|x| (x * 10.0).round() / 10.0)).collect()
+}
+
 async fn decode(bins: &FfmpegBins, path: &Path) -> AppResult<Vec<f32>> {
     let mut c = proc::cmd(&bins.ffmpeg);
     c.args(["-hide_banner", "-nostats", "-loglevel", "error", "-i"]).arg(path).args(["-ac", "1", "-ar", &RATE.to_string(), "-f", "f32le", "pipe:1"]);
@@ -124,20 +133,21 @@ async fn canceled(flag: &AtomicBool) {
 /// 聽一段。`joins` 是接點在片段的第幾秒。取消用 `render_cancel(job_id)`。
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-pub async fn ai_hear(app: AppHandle, state: State<'_, AppState>, job_id: String, backend: String, model: String, path: String, prompt: String, schema: serde_json::Value, joins: Vec<f64>) -> AppResult<Heard> {
+pub async fn ai_hear(app: AppHandle, state: State<'_, AppState>, job_id: String, backend: String, model: String, path: String, prompt: String, schema: serde_json::Value, joins: Vec<f64>, spans: Vec<(f64, f64)>) -> AppResult<Heard> {
     let clip = own_clip(&store::app_cache_dir(&app)?.join(DIR), &path)?;
     let bins = state.ffmpeg_bins().await?;
     let effort = state.settings.read().codex_effort.clone();
     let flag = state.cancel_flag(&job_id);
     let work = async {
-        let joins = measure(&decode(&bins, &clip).await?, &joins);
+        let pcm = decode(&bins, &clip).await?;
+        let (joins, levels) = (measure(&pcm, &joins), levels(&pcm, &spans));
         let reply = match backend.as_str() {
             "codex" => crate::codex::hear(&clip, &prompt, &schema, &model, &effort, TIMEOUT).await?,
             "antigravity" => crate::agy::hear(&clip, &prompt, &schema, &model, TIMEOUT).await?,
             // 不替他轉給別家：額度和同意都是各家分開的
             _ => return Err(AppError::Agent("這個 AI 聽不到聲音".into())),
         };
-        Ok(Heard { reply, joins })
+        Ok(Heard { reply, joins, levels })
     };
     let out = tokio::select! {
         r = work => r,
@@ -179,6 +189,15 @@ mod tests {
         assert_eq!(m.len(), 2);
         assert_eq!((m[0].before_db, m[0].after_db), (None, None));
         assert!(measure(&[], &[1.0])[0].before_db.is_none());
+    }
+
+    #[test]
+    fn levels_per_sentence() {
+        let mut pcm = tone(1.0, 0.5);
+        pcm.extend(tone(1.0, 0.1)); // -14 dB
+        let l = levels(&pcm, &[(0.0, 1.0), (1.0, 2.0), (5.0, 9.0), (1.0, 0.5), (f64::NAN, 1.0)]);
+        assert!((l[0].unwrap() - l[1].unwrap() - 14.0).abs() < 0.3, "{l:?}");
+        assert_eq!((l.len(), l[2], l[3]), (5, None, None));
     }
 
     #[test]

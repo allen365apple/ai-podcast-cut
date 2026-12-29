@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:29（台北時間）
+// 最後更新：2026-12-29 18:36（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：AI 要聽聲音時先問一次、選單裡可以開關；標題與示範按鈕照「AI 助手」
+// 修改摘要：AI 要聽聲音時先問一次（等他按的時候不顯示「想一下」）；選單裡可以開關
 // AI 對話窗格：跟自己接的 AI（Claude、ChatGPT、Gemini、API 金鑰）聊這一集，也能請它動手剪。
 // 預設開在最右邊，跟其他面板一樣可以拖走或浮著。右上角的機器人就是它的開關。
 //
@@ -400,11 +400,14 @@ function Handoff({ h, pending = false }: { h: Handover; pending?: boolean }) {
 function Thinking({ since, quiet }: { since: number; quiet: boolean }) {
   const t = useT();
   const doing = useChat((s) => s.doing);
+  const asking = useHear((s) => !!s.asking);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
+  // 在等他按「可以／不要」，不是在想
+  if (asking) return null;
   return (
     <p className="flex items-center gap-1.5 text-xs text-fg/50" data-testid="ai-thinking">
       <Spinner size={12} />

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:29（台北時間）
+// 最後更新：2026-12-29 18:36（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：接上讓 AI 聽片段；剪輯經驗改成交給收件口
+// 修改摘要：接上讓 AI 聽片段（含每一句量到的音量）；剪輯經驗改成交給收件口
 import { invoke } from "@tauri-apps/api/core";
 import type { Heard as HeardTone } from "./sound/spec";
 import type { RenderFxRegion, RenderRangeFx } from "./analysis/fx/regions";
@@ -23,6 +23,8 @@ export interface AiModel {
 export interface Heard {
   reply: unknown;
   joins: { sec: number; before_db: number | null; after_db: number | null; gap_ms: number }[];
+  /** 每一句說話的音量，順序同傳進去的 spans。 */
+  levels: (number | null)[];
 }
 
 /** 帳號能用的模型，以及官方程式自己現在的設定。 */
@@ -606,7 +608,7 @@ export const api = {
   claudeStructured: (prompt: string, schema: unknown, model: string | null, systemPrompt: string | null, timeoutMs?: number, backend?: string | null) =>
     invoke<unknown>("claude_structured", { prompt, schema, model, systemPrompt, timeoutMs: timeoutMs ?? null, backend: backend ?? null }),
   /** 把快取裡做好的一小段聲音交給會聽的 AI。取消用 renderCancel(jobId)；聽完那個小檔會拿掉。 */
-  aiHear: (jobId: string, backend: string, model: string, path: string, prompt: string, schema: unknown, joins: readonly number[]) => invoke<Heard>("ai_hear", { jobId, backend, model, path, prompt, schema, joins }),
+  aiHear: (jobId: string, backend: string, model: string, path: string, prompt: string, schema: unknown, joins: readonly number[], spans: readonly (readonly [number, number])[]) => invoke<Heard>("ai_hear", { jobId, backend, model, path, prompt, schema, joins, spans }),
   // HTTP AI 後端（Anthropic / OpenAI 相容）：金鑰只進 OS keychain，前端只能寫入與查詢「有沒有」。
   llmKeySet: (kind: string, key: string) => invoke<void>("llm_key_set", { kind, key }),
   llmKeyStatus: (kind: string) => invoke<boolean>("llm_key_status", { kind }),
