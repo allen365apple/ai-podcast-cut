@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 20:28（台北時間）
+// 最後更新：2026-12-29 20:42（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：多記一件事：網路上有沒有更新的一版
+// 修改摘要：多記一件事：這一頁接上過後端沒有
 import { create } from "zustand";
 
 declare global {
@@ -22,6 +22,8 @@ export type LinkState = "ok" | "offline" | "replaced";
 
 interface WebLink {
   state: LinkState;
+  /** 接上過後端。剛打開、還在等別頁存好的時候是 false。 */
+  linked: boolean;
   /** 介面有新版本，重新整理就會換上。 */
   updated: boolean;
   /** 後端重開過幾次。只存在它記憶體裡的東西（對話的記憶）重開就沒了，靠這個知道要重新交接。 */
@@ -34,4 +36,4 @@ interface WebLink {
   updating: boolean;
 }
 
-export const useWebLink = create<WebLink>(() => ({ state: "ok", updated: false, boots: 0, taker: null, newer: false, updating: false }));
+export const useWebLink = create<WebLink>(() => ({ state: "ok", linked: false, updated: false, boots: 0, taker: null, newer: false, updating: false }));

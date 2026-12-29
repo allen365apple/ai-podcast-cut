@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 20:28（台北時間）
+// 最後更新：2026-12-29 20:42（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：併入發給夥伴的安裝與更新
+// 修改摘要：「請對方先存好」改從 handoff.ts 拿
 import { useEffect, useState } from "react";
 import { Download, MonitorOff, PlugZap, RefreshCw, Send } from "lucide-react";
 import { flushProject } from "../commands/appActions";
@@ -11,7 +11,7 @@ import { toast } from "../ui";
 import { Button, Modal } from "../ui/index";
 import { useWebLink } from "./env";
 import { isPublishPage } from "./publish";
-import { askSaved } from "./tabs";
+import { askSaved } from "./handoff";
 import { applyUpdate } from "./update";
 import { reloadForUpdate } from "./window";
 

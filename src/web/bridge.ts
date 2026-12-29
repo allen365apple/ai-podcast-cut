@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:11（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：通知有新版之前先確認首頁真的換了
+// 最後更新：2026-12-29 20:42（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：剛打開的頁面先請正在用的那一頁存好，才接手
 
 // 瀏覽器版的 Tauri 替身：`@tauri-apps/api` 的 invoke / listen / convertFileSrc 與 dialog 外掛
 // 全部都走 `window.__TAURI_INTERNALS__`，所以在這裡補上這個物件，其他程式碼一行都不用改。
@@ -9,6 +9,7 @@
 // **必須是 main.tsx 的第一個 import**：後面的模組在載入時就可能呼叫 invoke。
 // 後端那一半在 src-tauri/src/web.rs。
 import { useWebLink } from "./env";
+import { askSaved, holdLive } from "./handoff";
 
 type Args = Record<string, unknown> | Uint8Array | ArrayBuffer | number[];
 type Callback = (payload: unknown) => void;
@@ -111,6 +112,7 @@ export function installWebBridge(): void {
   function replaced() {
     source?.close();
     source = null;
+    holdLive(false);
     // 重新整理（接回來）時標題會回到原樣
     if (!document.title.startsWith(PAUSED_MARK)) document.title = `${PAUSED_MARK} ${document.title}`;
     useWebLink.setState({ state: "replaced" });
@@ -128,7 +130,8 @@ export function installWebBridge(): void {
         const again = boot !== null && boot !== b;
         if (again && toolDefs) void call("mcp_set_tools", toolDefs).catch(() => {});
         boot = b;
-        useWebLink.setState((x) => ({ state: "ok", boots: x.boots + (again ? 1 : 0) }));
+        useWebLink.setState((x) => ({ state: "ok", linked: true, boots: x.boots + (again ? 1 : 0) }));
+        holdLive(true);
         markOpen();
         for (const ask of [...waiting.values()]) ask();
         return;
@@ -206,7 +209,8 @@ export function installWebBridge(): void {
     unregisterListener: (event: string, id: number) => listeners.get(event)?.delete(id),
   };
   window.__AICUT_WEB__ = true;
-  connect();
+  // 一接上後端，原本那一頁就不能再存檔了：先請它存好。它還有工作在跑、或沒存好，這一頁就先不接手
+  void askSaved().then((a) => (a === "busy" || a === "timeout" ? replaced() : connect()));
   // 這一頁有沒有焦點。後端靠它分辨「從這一頁按 ⌘Tab 切到剪輯程式」（放人去上一個程式）
   // 和「從別處切過去」（帶回這一頁）。舊的後端不認得這個指令，錯誤不用理。
   const seen = (focused: boolean) => {

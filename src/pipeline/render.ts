@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:48（台北時間）
+// 最後更新：2026-12-29 20:42（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：給 AI 聽的小片段不列在輸出清單、不跳提示
+// 修改摘要：結尾靜音的片段也算進成品長度
 // 輸出：時間軸 → 混音清單 → Rust（混音、聲音處理、響度、編碼）；進度與完成由事件回報。
 import { listen } from "@tauri-apps/api/event";
 import type { CutRange } from "../analysis/cuts";
@@ -127,6 +127,7 @@ export function buildRenderPlan(mediaId: string, opts: RenderOptions): BuiltPlan
       clips,
       ...(opts.preview ? { preview: true } : {}),
       target_lufs: opts.targetLufs,
+      out_ms: to - from,
       true_peak_dbtp: (voice && spec?.ceilingDb) || TRUE_PEAK_DBTP,
       format: opts.format,
       ...(opts.bitDepth && opts.bitDepth !== 16 ? { bit_depth: opts.bitDepth } : {}),

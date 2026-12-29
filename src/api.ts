@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 20:28（台北時間）
+// 最後更新：2026-12-29 20:42（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：併入發給夥伴的安裝與更新
+// 修改摘要：輸出清單帶上成品長度
 import { invoke } from "@tauri-apps/api/core";
 import type { Heard as HeardTone } from "./sound/spec";
 import type { RenderFxRegion, RenderRangeFx } from "./analysis/fx/regions";
@@ -248,6 +248,8 @@ export interface RenderPlan {
   clips: MixClip[];
   target_lufs: number;
   true_peak_dbtp: number;
+  /** 成品多長。結尾那一段靜音時，光看 clips 會少算。 */
+  out_ms: number;
   format: RenderFormat;
   /** 無損格式的位元深度（0 / 省略 = 16）。 */
   bit_depth?: number;
