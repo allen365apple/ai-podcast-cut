@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:10（台北時間）
+// 最後更新：2026-12-29 18:13（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：字的右鍵可以複製文字
+// 修改摘要：選字之後可以按「問 AI」引用到對話；字的右鍵可以複製文字
 import { useCallback, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, Copy, Pencil, Scissors } from "lucide-react";
 import { coverage } from "../analysis/cuts";
@@ -11,6 +11,9 @@ import { analyzeWithPreflight, importTranscript } from "../commands/appActions";
 import { formatShortcut } from "../commands/shortcut";
 import { seekSrc } from "../engine/player";
 import { useT } from "../i18n";
+import { quoteOf } from "../assistant/quote";
+import { useChat } from "../store/chat";
+import { flipPanel, inFront } from "../store/dock";
 import { usePlayback } from "../store/playback";
 import { selectActiveMedia, useProject } from "../store/project";
 import { useSettings } from "../store/settings";
@@ -19,7 +22,7 @@ import { useTranscript } from "../store/transcript";
 import { useUi } from "../store/ui";
 import WaveContextMenu, { type MenuItem } from "../timeline/WaveContextMenu";
 import { copyWithText, deleteSelected, nudgeCut, restoreRange, restoreSelected, selectedSource } from "../timeline/actions";
-import { useDerived } from "../tracks/current";
+import { derivedOf, useDerived } from "../tracks/current";
 import type { CutRun } from "../transcript/paragraphs";
 import TextViewBar from "../transcript/TextViewBar";
 import TranscriptEditor from "../transcript/TranscriptEditor";
@@ -121,6 +124,15 @@ export default function TranscriptArea() {
     },
     [selectWords],
   );
+  const onAsk = useCallback(() => {
+    const id = mediaIdRef.current;
+    const sel = useTimeline.getState().words;
+    const q = id && sel && transcriptRef.current ? quoteOf(transcriptRef.current, derivedOf(id), sel) : null;
+    if (!id || !q) return;
+    useChat.getState().quote(id, q);
+    // 窗格關著就打開，疊在別的分頁後面就翻到前面
+    if (!inFront("ai", useUi.getState().aiOpen)) flipPanel("ai", useUi.getState().aiOpen, useUi.getState().setAiOpen);
+  }, []);
   const onSearchHits = useCallback((hits: TextHit[], at: number, show: number) => setSearchHits({ hits, at, show }), []);
 
   /**
@@ -183,6 +195,7 @@ export default function TranscriptArea() {
           hitWordIds={hitWordIds}
           activeHitWordIds={activeHitWordIds}
           showHit={searchHits.show}
+          onAsk={words ? onAsk : undefined}
         />
       ) : (
         <TranscriptPlaceholder mediaId={mediaId} onAnalyze={() => analyzeWithPreflight()} onImport={() => void importTranscript()} />

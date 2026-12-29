@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:10（台北時間）
+// 最後更新：2026-12-29 18:13（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：併入剪輯經驗附上使用者與電腦名稱
+// 修改摘要：補「問 AI」的字串
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2417,6 +2417,9 @@ const en: Catalog = {
   "逐字稿換過，這一段對不上了": "The transcript changed, so this part no longer matches",
   "這一段的長度": "Length of this part",
   "剪完 {len}": "{len} after cutting",
+  "問 AI": "Ask AI",
+  "把選的這段放進 AI 對話，接著打字問它": "Quote the selection in the AI chat, then type your question",
+  "不引用這段": "Remove this quote",
   "現在 {len}": "{len} now",
   "（少 {len}）": " ({len} shorter)",
   "離目標 {len} 還多 {more}": "{more} over the {len} target",

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:05（台北時間）
+// 最後更新：2026-12-29 18:13（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：勾選清單：記住勾了哪些、按下去就剪、告訴 AI
+// 修改摘要：逐字稿引用；勾選清單：記住勾了哪些、按下去就剪、告訴 AI
 // AI 對話窗格的對話：一個錄音一串，窗格自己記（存在這台電腦的瀏覽器裡），不靠哪一家 AI 記。
 //
 // 兩種送法，畫面看起來一樣：
@@ -14,6 +14,7 @@ import { listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
 import { api, errMessage, type ClaudeStreamEvent, type McpToolCall } from "../api";
 import { pickRows } from "../assistant/pick";
+import type { Quote } from "../assistant/quote";
 import { fitNotes, parseRound, pickLine, recordOf, roundPrompt, ROUND_SCHEMA, systemPrompt, textOf, turnPrompt, type Done, type Msg, type Part } from "../assistant/record";
 import { editsSince, runTool, screenLine, ToolError, TOOLS } from "../assistant/tools";
 import { t, uiLanguageLine } from "../i18n";
@@ -105,6 +106,10 @@ interface ChatStore {
   running: Running | null;
   /** 還在回的時候又送出的，排著等。 */
   queue: Record<string, string[]>;
+  /** 從逐字稿引用、還沒送出的段落。 */
+  quotes: Record<string, Quote[]>;
+  quote: (mediaId: string, q: Quote) => void;
+  unquote: (mediaId: string, index: number) => void;
   send: (mediaId: string, text: string) => void;
   stop: () => void;
   clear: (mediaId: string) => void;
@@ -349,6 +354,14 @@ export const useChat = create<ChatStore>((set, get) => {
     threads: load(),
     running: null,
     queue: {},
+    quotes: {},
+    quote: (mediaId, q) =>
+      set((s) => {
+        const had = s.quotes[mediaId] ?? [];
+        // 同一段按兩次：不重複，換個新的陣列讓輸入框再拿到游標
+        return { quotes: { ...s.quotes, [mediaId]: [...had.filter((x) => x.from !== q.from || x.to !== q.to || x.text !== q.text), q] } };
+      }),
+    unquote: (mediaId, index) => set((s) => ({ quotes: { ...s.quotes, [mediaId]: (s.quotes[mediaId] ?? []).filter((_, i) => i !== index) } })),
     send: (mediaId, text) => {
       const ask = text.trim();
       if (!ask) return;
