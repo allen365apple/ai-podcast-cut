@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 01:35（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：ChatGPT 失敗時顯示真正的原因（例如額度用完），不再顯示無關的警告
+// 最後更新：2026-12-29 18:11（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：ChatGPT 能聽片段：走 codex app-server 附音檔；模型清單記下哪個會聽
 //! Codex CLI 後端：結構化產出（判讀 / 審核 / 節目筆記）的第二個選擇。
 //!
 //! 為什麼只做結構化這一段：`codex exec --output-schema` 正好對得上 App 既有的
@@ -117,6 +117,8 @@ pub struct AiModel {
     pub name: String,
     pub efforts: Vec<String>,
     pub default_effort: Option<String>,
+    /// 這個模型會不會聽聲音（不是看哪一家，同一家也有不會聽的）。
+    pub hears: bool,
 }
 
 /// 這個帳號能用的模型，以及 codex 自己現在的設定（模型、推理強度）。
@@ -138,7 +140,8 @@ pub fn parse_models(json: &str) -> Vec<AiModel> {
             let id = text(m, "slug")?;
             let has: Vec<String> = m.get("supported_reasoning_levels")?.as_array()?.iter().filter_map(|l| text(l, "effort")).collect();
             let efforts = EFFORTS.iter().filter(|e| has.iter().any(|h| h == *e)).map(|e| e.to_string()).collect();
-            Some(AiModel { name: text(m, "display_name").unwrap_or_else(|| id.clone()), id, efforts, default_effort: text(m, "default_reasoning_level") })
+            let hears = m.get("input_modalities").and_then(|x| x.as_array()).is_some_and(|a| a.iter().any(|x| x.as_str() == Some("audio")));
+            Some(AiModel { hears, name: text(m, "display_name").unwrap_or_else(|| id.clone()), id, efforts, default_effort: text(m, "default_reasoning_level") })
         })
         .collect()
 }
@@ -290,6 +293,81 @@ pub async fn structured(
     Err(AppError::Agent("codex 沒有回出符合 schema 的 JSON".into()))
 }
 
+// ---------------- 聽一段聲音 ----------------
+
+/// `codex exec` 只能附圖片；附音檔要走 `codex app-server`（stdin / stdout 一行一個 JSON）。
+/// `localAudio` 在官方的協定檔裡有，說明頁還沒寫，所以舊版不認得時要講得出原因。
+fn hear_steps(clip: &Path, prompt: &str, schema: &serde_json::Value, model: &str, effort: &str, cwd: &Path) -> [serde_json::Value; 3] {
+    use serde_json::json;
+    let mut turn = json!({
+        "threadId": "",
+        "outputSchema": schema,
+        "input": [{ "type": "text", "text": prompt, "text_elements": [] }, { "type": "localAudio", "path": clip }],
+    });
+    if EFFORTS.contains(&effort) {
+        turn["effort"] = json!(effort);
+    }
+    [
+        json!({ "id": 1, "method": "initialize", "params": { "clientInfo": { "name": "ai-podcast-cut", "title": "AI Podcast Cut", "version": env!("CARGO_PKG_VERSION") } } }),
+        // ephemeral：這段對話不留在 codex 的紀錄裡
+        json!({ "id": 2, "method": "thread/start", "params": { "model": model, "cwd": cwd, "sandbox": "read-only", "approvalPolicy": "never", "ephemeral": true } }),
+        json!({ "id": 3, "method": "turn/start", "params": turn }),
+    ]
+}
+
+fn hear_error(v: &serde_json::Value) -> String {
+    let msg = v.get("message").and_then(|m| m.as_str()).unwrap_or("").trim();
+    if msg.contains("localAudio") || msg.contains("unknown variant") {
+        return "這一版的 codex 還不能送聲音，更新之後再試".into();
+    }
+    if msg.is_empty() { "ChatGPT 沒有回答".into() } else { msg.chars().take(400).collect() }
+}
+
+/// 讓 ChatGPT 聽一個小檔，照 schema 回答。
+pub async fn hear(clip: &Path, prompt: &str, schema: &serde_json::Value, model: &str, effort: &str, timeout: std::time::Duration) -> AppResult<serde_json::Value> {
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    let bin = resolve_codex_bin().await.ok_or_else(|| AppError::Agent("還沒安裝 Codex，到「設定」看安裝指令".into()))?;
+    let cwd = clip.parent().unwrap_or(Path::new("."));
+    let [hello, thread, mut turn] = hear_steps(clip, prompt, schema, model, effort, cwd);
+    let mut cmd = make_cmd(&bin);
+    cmd.arg("app-server").current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
+    let mut child = cmd.spawn().map_err(|e| AppError::Agent(format!("啟動 codex 失敗：{e}")))?;
+    let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+        return Err(AppError::Agent("啟動 codex 失敗".into()));
+    };
+    let talk = async {
+        let mut lines = BufReader::new(stdout).lines();
+        let mut said: Option<String> = None;
+        stdin.write_all(format!("{hello}\n").as_bytes()).await?;
+        while let Some(line) = lines.next_line().await? {
+            let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) else { continue };
+            let method = v.get("method").and_then(|m| m.as_str()).unwrap_or("");
+            if method.is_empty() {
+                if let Some(e) = v.get("error") {
+                    return Err(AppError::Agent(hear_error(e)));
+                }
+                match v.get("id").and_then(|i| i.as_i64()) {
+                    Some(1) => stdin.write_all(format!("{}\n{thread}\n", serde_json::json!({ "method": "initialized" })).as_bytes()).await?,
+                    Some(2) => {
+                        turn["params"]["threadId"] = v.pointer("/result/thread/id").cloned().unwrap_or_default();
+                        stdin.write_all(format!("{turn}\n").as_bytes()).await?;
+                    }
+                    _ => {}
+                }
+            } else if method == "item/completed" && v.pointer("/params/item/type").and_then(|t| t.as_str()) == Some("agentMessage") {
+                said = v.pointer("/params/item/text").and_then(|t| t.as_str()).map(str::to_string);
+            } else if method == "turn/completed" {
+                if let Some(e) = v.pointer("/params/turn/error").filter(|e| !e.is_null()) {
+                    return Err(AppError::Agent(hear_error(e)));
+                }
+                return said.as_deref().and_then(parse_last_message).ok_or_else(|| AppError::Agent("ChatGPT 沒有照格式回答，再試一次".into()));
+            }
+        }
+        Err(AppError::Agent("codex 中途停了，再試一次".into()))
+    };
+    tokio::time::timeout(timeout, talk).await.unwrap_or(Err(AppError::Timeout(timeout.as_millis() as u64)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -375,8 +453,30 @@ mod tests {
         let m = parse_models(j);
         assert_eq!(m.len(), 1);
         assert_eq!(m[0].efforts, ["low", "high"]);
+        assert!(!m[0].hears);
+        assert!(parse_models(r#"{"models":[{"slug":"a","visibility":"list","input_modalities":["text","audio"],"supported_reasoning_levels":[]}]}"#)[0].hears);
         assert_eq!(m[0].default_effort.as_deref(), Some("low"));
         assert!(parse_models("壞掉").is_empty());
+    }
+
+    #[test]
+    fn hearing_is_read_only_and_leaves_no_history() {
+        let s = serde_json::json!({ "type": "object" });
+        let [_, thread, turn] = hear_steps(Path::new("/c/hear/a.mp3"), "聽", &s, "m", "low", Path::new("/c/hear"));
+        assert_eq!(thread["params"]["sandbox"], "read-only");
+        assert_eq!(thread["params"]["approvalPolicy"], "never");
+        assert_eq!(thread["params"]["ephemeral"], true);
+        assert_eq!(turn["params"]["input"][1], serde_json::json!({ "type": "localAudio", "path": "/c/hear/a.mp3" }));
+        assert_eq!(turn["params"]["effort"], "low");
+        let [_, _, plain] = hear_steps(Path::new("a"), "聽", &s, "m", "", Path::new("."));
+        assert!(plain["params"].get("effort").is_none());
+    }
+
+    #[test]
+    fn an_old_codex_says_to_update() {
+        assert!(hear_error(&serde_json::json!({ "message": "Invalid request: unknown variant `localAudio`" })).contains("更新"));
+        assert_eq!(hear_error(&serde_json::json!({ "message": "out of credits" })), "out of credits");
+        assert!(!hear_error(&serde_json::json!({})).is_empty());
     }
 
     #[test]

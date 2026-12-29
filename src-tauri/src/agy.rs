@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 01:49（台北時間）
+// 最後更新：2026-12-29 18:11（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：列出帳號能用的 Gemini 模型
+// 修改摘要：Gemini 能聽片段：用它自己的 read_file 打開資料夾裡唯一的那個小檔；記下哪個模型會聽
 //! Antigravity CLI（`agy`）後端：用自己的 Google 訂閱跑 Gemini，不用 API 金鑰。
 //!
 //! 只啟動使用者自己裝、自己登入的官方程式，走它公開的非互動模式；
@@ -25,6 +25,9 @@ const DEFAULT_MODEL: &str = "gemini-helium-medium";
 
 /// `agy` 會自己去翻檔案、跑指令。非互動模式下那些都會被擋掉，結果是「成功但沒有內容」。
 const NO_TOOLS: &str = "不要使用任何工具、不要執行指令、不要讀寫檔案。需要的內容都在下面，直接回答。";
+
+/// 實測（2026-12-29）只有 Neon 聽得準；Helium、Carbon 常常只拿到文字，或分不出大小聲。
+const HEARS: &str = "neon";
 
 async fn resolve_agy_bin() -> Option<CodexBin> {
     resolve_bin("AICUT_AGY_BIN", "agy").await
@@ -110,7 +113,7 @@ pub fn parse_models(out: &str) -> Vec<AiModel> {
         let name = label.split(" (").next().unwrap_or(label).trim();
         match list.iter_mut().find(|m| m.id == id) {
             Some(m) => m.efforts.push(effort.to_string()),
-            None => list.push(AiModel { id: id.to_string(), name: name.to_string(), efforts: vec![effort.to_string()], default_effort: Some("medium".into()) }),
+            None => list.push(AiModel { id: id.to_string(), name: name.to_string(), efforts: vec![effort.to_string()], default_effort: Some("medium".into()), hears: id.contains(HEARS) }),
         }
     }
     for m in &mut list {
@@ -127,7 +130,7 @@ pub async fn models() -> AiModels {
     AiModels { models, model: DEFAULT_MODEL.rsplit_once('-').map(|(id, _)| id.to_string()), effort: Some("medium".into()) }
 }
 
-async fn run(bin: &CodexBin, workspace: &Path, schema_path: &Path, model: Option<&str>, input: String, timeout: Duration) -> AppResult<Result<serde_json::Value, String>> {
+async fn exec(bin: &CodexBin, workspace: &Path, schema_path: &Path, model: Option<&str>, input: String, timeout: Duration) -> AppResult<std::process::Output> {
     let mut cmd = make_cmd(bin);
     // 讓它自己先逾時，才拿得到它寫的錯誤原因
     cmd.args(exec_args(schema_path, model, timeout.saturating_sub(Duration::from_secs(5))));
@@ -139,11 +142,14 @@ async fn run(bin: &CodexBin, workspace: &Path, schema_path: &Path, model: Option
             let _ = stdin.shutdown().await;
         });
     }
-    let out = match tokio::time::timeout(timeout, child.wait_with_output()).await {
-        Ok(r) => r.map_err(|e| AppError::Agent(format!("agy 執行失敗：{e}")))?,
-        Err(_) => return Err(AppError::Timeout(timeout.as_millis() as u64)),
-    };
-    Ok(match parse_result(&String::from_utf8_lossy(&out.stdout)) {
+    match tokio::time::timeout(timeout, child.wait_with_output()).await {
+        Ok(r) => r.map_err(|e| AppError::Agent(format!("agy 執行失敗：{e}"))),
+        Err(_) => Err(AppError::Timeout(timeout.as_millis() as u64)),
+    }
+}
+
+fn answer(out: &std::process::Output) -> Result<serde_json::Value, String> {
+    match parse_result(&String::from_utf8_lossy(&out.stdout)) {
         Ok(v) if out.status.success() => Ok(v),
         Ok(_) => Err(format!("agy 以結束碼 {:?} 退出", out.status.code())),
         Err(e) if !e.is_empty() => Err(e),
@@ -152,7 +158,45 @@ async fn run(bin: &CodexBin, workspace: &Path, schema_path: &Path, model: Option
             let line = stderr.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
             Err(if line.is_empty() { format!("agy 以結束碼 {:?} 退出", out.status.code()) } else { line.to_string() })
         }
+    }
+}
+
+async fn run(bin: &CodexBin, workspace: &Path, schema_path: &Path, model: Option<&str>, input: String, timeout: Duration) -> AppResult<Result<serde_json::Value, String>> {
+    Ok(answer(&exec(bin, workspace, schema_path, model, input, timeout).await?))
+}
+
+/// 它有沒有真的把檔案打開。沒打開還回答，就是照文字猜的。
+pub fn opened_file(stdout: &str) -> bool {
+    stdout.lines().filter_map(|l| serde_json::from_str::<serde_json::Value>(l.trim()).ok()).any(|v| {
+        let s = v.get("step_update");
+        let is = |k: &str, want: &str| s.and_then(|s| s.get(k)).and_then(|x| x.as_str()) == Some(want);
+        is("tool_name", "read_file") && is("state", "DONE")
     })
+}
+
+/// 讓 Gemini 聽一個小檔。`agy` 的訊息只能放文字，所以把檔案單獨放進一個新資料夾，請它自己打開。
+/// 模型不在就直接失敗，不退回預設：預設的那個不會聽。
+pub async fn hear(clip: &Path, prompt: &str, schema: &serde_json::Value, model: &str, timeout: Duration) -> AppResult<serde_json::Value> {
+    let bin = resolve_agy_bin().await.ok_or_else(|| AppError::Agent("還沒安裝 Antigravity CLI（agy），到「設定」看安裝指令".into()))?;
+    let dir = std::env::temp_dir().join(format!("aicut-agy-{}", uuid::Uuid::new_v4()));
+    let room = dir.join("clip");
+    let schema_path = dir.join("schema.json");
+    let text = format!("先用 read_file 打開工作資料夾裡的 clip.mp3 來聽。除了這個，不要用其他工具、不要執行指令、不要讀寫別的檔案。\n\n{prompt}");
+    let input = format!("{}\n", serde_json::json!({ "event": "user", "message": { "content": text } }));
+    let out = async {
+        tokio::fs::create_dir_all(&room).await?;
+        tokio::fs::copy(clip, room.join("clip.mp3")).await?;
+        tokio::fs::write(&schema_path, serde_json::to_vec(schema).unwrap_or_default()).await?;
+        exec(&bin, &room, &schema_path, Some(model), input, timeout).await
+    }
+    .await;
+    let _ = tokio::fs::remove_dir_all(&dir).await;
+    let out = out?;
+    let v = answer(&out).map_err(|e| AppError::Agent(friendly(e)))?;
+    if !opened_file(&String::from_utf8_lossy(&out.stdout)) {
+        return Err(AppError::Agent("Gemini 沒有打開聲音檔，再試一次".into()));
+    }
+    Ok(v)
 }
 
 /// 結構化產出：給 schema、要一份符合它的 JSON 回來。
@@ -242,10 +286,21 @@ mod tests {
     }
 
     #[test]
+    fn hearing_needs_a_real_read() {
+        let step = |tool: &str, state: &str| format!("{INIT}\n{{\"event\":\"step_update\",\"step_update\":{{\"state\":\"{state}\",\"step_type\":\"tool\",\"tool_name\":\"{tool}\"}}}}\n");
+        assert!(opened_file(&step("read_file", "DONE")));
+        assert!(!opened_file(&step("read_file", "ERROR")));
+        assert!(!opened_file(&step("list_dir", "DONE")));
+        assert!(!opened_file(INIT));
+    }
+
+    #[test]
     fn models_are_grouped_by_effort() {
         let m = parse_models("Fetching available models...\ngemini-4-neon-high\tGemini Neon (High)\ngemini-4-neon-low\tGemini Neon (Low)\ngemini-pro-orchestrator\tOrchestrator (Carbon)\nclaude-opus-5-5-low\tClaude Opus 5.5 (Low)\n");
         assert_eq!(m.len(), 1);
         assert_eq!((m[0].id.as_str(), m[0].name.as_str()), ("gemini-4-neon", "Gemini Neon"));
         assert_eq!(m[0].efforts, ["low", "high"]);
+        assert!(m[0].hears);
+        assert!(!parse_models("gemini-helium-medium\tGemini Helium (Medium)")[0].hears);
     }
 }

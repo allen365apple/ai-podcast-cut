@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:06（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：接上剪輯經驗上傳的指令
+// 最後更新：2026-12-29 18:11（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：接上讓 AI 聽片段的指令
 mod agent;
 mod agy;
 mod ai_setup;
@@ -16,6 +16,7 @@ mod ffmpeg;
 mod formats;
 mod interchange;
 mod fx;
+mod hear;
 mod llm;
 mod mcp;
 mod merge;
@@ -187,6 +188,7 @@ pub fn run() {
             agent::claude_send,
             agent::claude_cancel,
             agent::claude_structured,
+            hear::ai_hear,
             agent::llm_key_set,
             agent::llm_key_status,
             agent::llm_list_models,
