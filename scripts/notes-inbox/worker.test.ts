@@ -1,9 +1,9 @@
-// 最後更新：2026-12-29 18:16（台北時間）
+// 最後更新：2026-12-29 20:15（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：收件口的測試
+// 修改摘要：加上回報問題的測試
 import { afterEach, describe, expect, it, vi } from "vitest";
 // @ts-expect-error 純 JS 的 Worker
-import { handle, stamp, tidy } from "./worker.js";
+import { handle, stamp, tame, tidy } from "./worker.js";
 
 const NOTES = { from: { user: "測試 小明", computer: "小明的/筆電" }, episode: { name: "EP1 測試/集名" }, cuts: [] };
 const env = (more = {}) => ({ REPO: "someone/show-notes", GITHUB_TOKEN: "made-up", LIMIT: { limit: async () => ({ success: true }) }, ...more });
@@ -92,6 +92,38 @@ describe("收件口", () => {
     const r = await handle(new Request("https://inbox.test/guide"), env());
     expect(await r.text()).toBe("# 守則");
     expect(decodeURIComponent(seen[0].url)).toMatch(/\/contents\/剪輯守則\.md$/);
+  });
+
+  it("回報問題：用自己的 repo 和金鑰，標籤固定，標記和圖片拆掉", async () => {
+    const e = env({ ISSUES_REPO: "someone/app", ISSUES_TOKEN: "other", REPORT_LIMIT: { limit: async () => ({ success: true }) } });
+    const send = (body: unknown) => new Request("https://inbox.test/report", { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body) });
+    const good = { title: " 按了\n沒反應 ", body: "找 @someone 看 ![x](http://a/b.png) <img src=x>" };
+    let seen = hub([200, []], [201, { number: 12 }]);
+    const r = await handle(send(good), e, NOW);
+    expect(await r.json()).toEqual({ result: "ok", number: 12 });
+    expect(seen.every((x) => x.url.startsWith("https://api.github.com/repos/someone/app/issues"))).toBe(true);
+    expect(seen.every((x) => (x.init.headers as Record<string, string>).authorization === "Bearer other")).toBe(true);
+    const sent = JSON.parse(seen[1].init.body as string);
+    expect(sent).toEqual({ title: "按了 沒反應", body: tame(good.body), labels: ["夥伴回報"] });
+    expect(sent.body).not.toMatch(/@someone|!\[|<img/);
+
+    expect(tame("ming@example.com 在 /Users/ming/a 和 C:\\Users\\ming\\b")).toBe("〈信箱〉 在 /Users/〈使用者〉/a 和 C:\\Users\\〈使用者〉\\b");
+
+    // 一天太多則；舊的不算
+    seen = hub([200, Array.from({ length: 30 }, () => ({ created_at: "2026-01-02T00:00:00Z" }))]);
+    expect(await result(await handle(send(good), e, NOW))).toEqual([429, "full"]);
+    expect(seen).toHaveLength(1);
+    hub([200, Array.from({ length: 30 }, () => ({ created_at: "2025-12-01T00:00:00Z" }))], [201, { number: 13 }]);
+    expect((await handle(send(good), e, NOW)).status).toBe(200);
+
+    // 沒設定、太快、內容不對、金鑰不行
+    seen = hub([200, []]);
+    expect(await result(await handle(send(good), env({ REPORT_LIMIT: e.REPORT_LIMIT })))).toEqual([503, "closed"]);
+    expect(await result(await handle(send(good), { ...e, REPORT_LIMIT: { limit: async () => ({ success: false }) } }))).toEqual([429, "busy"]);
+    for (const bad of ["x", "null", {}, { title: "a" }, { title: "a", body: " " }, { title: "字".repeat(121), body: "b" }, { title: "a", body: "字".repeat(12_001) }]) expect((await handle(send(bad), e)).status).toBe(400);
+    expect(seen).toHaveLength(0);
+    hub([200, []], [403, {}]);
+    expect(await result(await handle(send(good), e))).toEqual([503, "closed"]);
   });
 
   it("名字變成檔名", () => {

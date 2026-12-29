@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 00:38（台北時間）
+// 最後更新：2026-12-29 20:13（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：介紹文字改成文字剪輯與章節
+// 修改摘要：「回報問題」改開自己的回報視窗，不再連到上游的 GitHub
 import { useEffect, useState } from "react";
 import { BookOpen, Bug, Copy, ExternalLink, FileText, Heart, Info, RefreshCw } from "lucide-react";
 import { api } from "../api";
@@ -10,6 +10,7 @@ import { Button, Modal } from "../ui/index";
 import Icon from "../ui/Icon";
 import { copyToClipboard } from "../ui";
 import { useT } from "../i18n";
+import { openDialog } from "../store/dialogs";
 import { useSettings } from "../store/settings";
 import { checkForUpdate, isNewer, REPO, type UpdateInfo } from "../updateCheck";
 
@@ -56,7 +57,6 @@ export default function AboutDialog({ onClose }: { onClose: () => void }) {
     { icon: ExternalLink, label: t("GitHub 專案"), url: REPO_URL },
     { icon: BookOpen, label: t("作者部落格"), url: TOOL_PAGE_URL },
     { icon: FileText, label: t("變更紀錄"), url: `https://github.com/${REPO}/blob/main/CHANGELOG.md` },
-    { icon: Bug, label: t("回報問題"), url: `https://github.com/${REPO}/issues/new` },
   ];
 
   return (
@@ -102,6 +102,10 @@ export default function AboutDialog({ onClose }: { onClose: () => void }) {
         </div>
 
         <div className="mt-3 flex flex-wrap justify-center items-center gap-1">
+          <button type="button" onClick={() => openDialog("report")} className="inline-flex items-center gap-1.5 text-[13px] text-fg/60 hover:text-fg hover:bg-fg/5 rounded px-2 py-1">
+            <Icon icon={Bug} size={13} />
+            {t("回報問題")}
+          </button>
           {links.map((l) => (
             <button
               key={l.label}

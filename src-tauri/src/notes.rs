@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:17（台北時間）
+// 最後更新：2026-12-29 20:13（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：改成交給團隊的收件口存，這台電腦不用金鑰
+// 修改摘要：多一條路：回報問題（開成公開的 issue）
 //! 剪輯經驗上傳。交給團隊的收件口（`scripts/notes-inbox`），由它存進團隊的私人 repo；
 //! 金鑰只在收件口，這台電腦上沒有，所以不用填，也改不了、看不到別人傳的。
 //!
@@ -25,6 +25,7 @@ const BUILT_IN: Option<&str> = option_env!("AICUT_TEAM_NOTES");
 /// 一集幾百刀大約幾百 KB。跟收件口的上限一樣。
 const MAX_NOTES: usize = 4 * 1024 * 1024;
 const MAX_GUIDE: usize = 64 * 1024;
+const MAX_REPORT: usize = 48 * 1024;
 
 #[derive(Deserialize, Default)]
 struct Source {
@@ -45,8 +46,24 @@ pub enum Outcome {
     /// repo 是公開的：不存。
     Public,
     Offline,
+    /// 今天的回報太多了。
+    Full,
     #[serde(other)]
     Failed,
+}
+
+/// 收件口回的話。number = 開成第幾號 issue（只有回報問題才有）。
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
+pub struct Reply {
+    pub result: Outcome,
+    #[serde(default)]
+    pub number: Option<u64>,
+}
+
+impl From<Outcome> for Reply {
+    fn from(result: Outcome) -> Reply {
+        Reply { result, number: None }
+    }
 }
 
 /// 收件口的網址：只收 https，沒有帳號密碼和參數。開發版可以連自己電腦上的假收件口。
@@ -87,17 +104,13 @@ impl Inbox {
         u
     }
 
-    async fn put(&self, text: String) -> Outcome {
-        #[derive(Deserialize)]
-        struct Reply {
-            result: Outcome,
-        }
-        let Ok(res) = self.http.post(self.at("notes")).header("content-type", "application/json").body(text).send().await else { return Outcome::Offline };
+    async fn put(&self, what: &str, text: String) -> Reply {
+        let Ok(res) = self.http.post(self.at(what)).header("content-type", "application/json").body(text).send().await else { return Outcome::Offline.into() };
         let ok = res.status().is_success();
         match res.json::<Reply>().await {
             // 說收下了但狀態不是成功：不是我們的收件口在說話
-            Ok(r) if ok == (r.result == Outcome::Ok) => r.result,
-            _ => Outcome::Failed,
+            Ok(r) if ok == (r.result == Outcome::Ok) => r,
+            _ => Outcome::Failed.into(),
         }
     }
 
@@ -188,11 +201,20 @@ pub async fn send(dir: &Path, text: &str) -> AppResult<Outcome> {
     let signed = signed(text, &Sender::here().await).filter(|s| s.len() <= MAX_NOTES);
     let Some(text) = signed else { return Err(AppError::Invalid("剪輯經驗的內容不對".into())) };
     let Some(inbox) = Inbox::open(dir).await else { return Ok(Outcome::Off) };
-    let r = inbox.put(text).await;
+    let r = inbox.put("notes", text).await.result;
     if r == Outcome::Ok {
         inbox.pull_guide(dir).await;
     }
     Ok(r)
+}
+
+/// 回報問題。會公開，所以跟剪輯經驗不同：不自動附上是誰、哪台電腦，使用者看到什麼就送什麼。
+pub async fn report(dir: &Path, title: &str, body: &str) -> AppResult<Reply> {
+    if title.trim().is_empty() || body.trim().is_empty() || title.len() + body.len() > MAX_REPORT {
+        return Err(AppError::Invalid("回報的內容不對".into()));
+    }
+    let Some(inbox) = Inbox::open(dir).await else { return Ok(Outcome::Off.into()) };
+    Ok(inbox.put("report", serde_json::json!({ "title": title, "body": body }).to_string()).await)
 }
 
 /// 剪輯守則：手上那一份。
@@ -291,6 +313,22 @@ mod tests {
         }
         assert_eq!(send(&temp("http://127.0.0.1:1").await, "{}").await.unwrap(), Outcome::Offline);
         assert!(send(&temp("http://127.0.0.1:1").await, "[]").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn 回報問題_看到什麼就送什麼_不附上是誰() {
+        let (base, seen) = fake(&[(200, r#"{"result":"ok","number":12}"#), (429, r#"{"result":"full"}"#)]).await;
+        let dir = temp(&base).await;
+        assert_eq!(report(&dir, "沒反應", "按了分割").await.unwrap(), Reply { result: Outcome::Ok, number: Some(12) });
+        assert_eq!(report(&dir, "沒反應", "按了分割").await.unwrap(), Outcome::Full.into());
+        {
+            let seen = seen.lock().unwrap();
+            assert_eq!((seen[0].0.as_str(), seen[0].1.as_str()), ("POST", "/report"));
+            assert_eq!(serde_json::from_str::<Value>(&seen[0].3).unwrap(), serde_json::json!({ "title": "沒反應", "body": "按了分割" }));
+        }
+        assert!(report(&dir, " ", "x").await.is_err());
+        assert!(report(&dir, "x", &"字".repeat(MAX_REPORT)).await.is_err());
+        assert_eq!(seen.lock().unwrap().len(), 2);
     }
 
     #[tokio::test]

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 19:22（台北時間）
+// 最後更新：2026-12-29 20:13（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補「回到舊版本」、存檔、一段的名字、AI 助手新動作的字串
+// 修改摘要：補「回報問題」的字串
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2417,6 +2417,21 @@ const en: Catalog = {
   "載入中…": "Loading…",
   "備份": "Backup",
   "還沒剪": "Not cut yet",
+  "回報問題…": "Report a problem…",
+  "寫好回報，等你按送出": "Drafted a report for you to send",
+  "送出了，編號 #{n}": "Sent as #{n}",
+  "送出了": "Sent",
+  "打開來看": "Open it",
+  "今天的回報太多了，明天再送": "Too many reports today. Try again tomorrow",
+  "沒有送出：{why}": "Not sent: {why}",
+  "會公開在 GitHub，誰都看得到。不要寫來賓名字和還沒上架的內容。": "This will be public on GitHub. Leave out guest names and anything not yet released.",
+  "哪裡壞了": "What's broken",
+  "例如：按分割沒有反應": "e.g. Split does nothing",
+  "怎麼發生的": "How it happened",
+  "你做了什麼、看到什麼、本來應該怎樣": "What you did, what you saw, what you expected",
+  "你的稱呼（可以不填）": "Your name (optional)",
+  "一起附上": "Also included",
+  "最近的錯誤訊息": "Recent error messages",
   "先勾要剪掉的段落": "Tick the parts to cut first",
   "這一集有哪裡可以更精簡？列勾選項目給我。": "Where could this episode be tighter? Give me a checklist.",
   "請推薦我可以剪精華的部分，開勾選項目給我。": "Recommend parts to use as highlights. Give me a checklist.",

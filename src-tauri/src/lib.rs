@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 19:09（台北時間）
+// 最後更新：2026-12-29 20:13（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：專案的舊版本：列出來、回到某一版
+// 修改摘要：登記回報問題的指令
 mod agent;
 mod agy;
 mod ai_setup;
@@ -128,6 +128,7 @@ pub fn run() {
             commands::notes_on,
             commands::notes_send,
             commands::notes_guide,
+            commands::report_send,
             commands::settings_get,
             commands::settings_set,
             commands::app_paths,

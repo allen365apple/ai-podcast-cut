@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 19:18（台北時間）
+// 最後更新：2026-12-29 20:13（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：存檔前每十分鐘留一份舊版本，可以回到某一版
+// 修改摘要：多一個指令：回報問題；存檔前每十分鐘留一份舊版本
 //! Tauri command 薄層：`AppState` + 設定 / ffmpeg / 媒體 / 專案 / 開啟路徑。
 use std::path::PathBuf;
 use std::collections::HashMap;
@@ -739,6 +739,12 @@ pub async fn notes_on(app: AppHandle) -> AppResult<bool> {
 #[tauri::command]
 pub async fn notes_send(app: AppHandle, text: String) -> AppResult<crate::notes::Outcome> {
     crate::notes::send(&crate::team::dir(&app)?, &text).await
+}
+
+/// 回報問題：經團隊的收件口開成公開的 issue。
+#[tauri::command]
+pub async fn report_send(app: AppHandle, title: String, body: String) -> AppResult<crate::notes::Reply> {
+    crate::notes::report(&crate::team::dir(&app)?, &title, &body).await
 }
 
 /// 剪輯守則。sync = 先去抓最新的。
