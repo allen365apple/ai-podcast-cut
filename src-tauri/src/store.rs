@@ -212,7 +212,7 @@ pub fn app_cache_dir(app: &AppHandle) -> AppResult<PathBuf> {
         .map_err(|e| AppError::Storage(format!("無法取得快取目錄：{e}")))
 }
 
-async fn ensure_dir_at(dir: &Path) -> AppResult<()> {
+pub async fn ensure_dir_at(dir: &Path) -> AppResult<()> {
     tokio::fs::create_dir_all(dir)
         .await
         .map_err(|e| AppError::Storage(format!("建立目錄失敗：{e}")))

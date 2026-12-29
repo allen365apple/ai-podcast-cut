@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:00（台北時間）
+// 最後更新：2026-12-29 17:15（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：併入入點出點預設輸出那一段；輸出整集時可以存下剪輯經驗並顯示摘要
+// 修改摘要：輸出整集時可以把剪輯經驗傳到團隊的私人 GitHub
 import { useEffect, useMemo, useState } from "react";
 import { useTranscript } from "../store/transcript";
 import { ArrowDownToLine, ArrowRight, FolderOpen, Play, Scissors, Send } from "lucide-react";
@@ -32,8 +32,9 @@ import { alreadyRepaired, repairsForQc, type RepairPlan } from "../analysis/fx/r
 import type { AudioEffect } from "../analysis/effects";
 import { usePlayback } from "../store/playback";
 import { useProject } from "../store/project";
-import { summaryLines, type CutNotes } from "../journal/report";
-import { readKeep, rememberKeep, saveNotes } from "../journal/save";
+import { NotesOption, NotesResult } from "../journal/NotesShare";
+import { readKeep, rememberKeep, saveNotes, type SavedNotes } from "../journal/save";
+import { useShare } from "../journal/share";
 import { usePublish } from "../store/shownotes";
 import { useSettings } from "../store/settings";
 import { useSound } from "../store/sound";
@@ -112,7 +113,7 @@ export default function RenderDialog({
   const [done, setDone] = useState<RenderDone | null>(null);
   // 剪輯經驗：要不要存（每台電腦記得上次的選擇）、這次存出來的那一份
   const [keepNotes, setKeepNotes] = useState(readKeep);
-  const [notes, setNotes] = useState<{ notes: CutNotes; path: string } | null>(null);
+  const [notes, setNotes] = useState<SavedNotes | null>(null);
   // 整集輸出好了、也有逐字稿：下一步就是上架（只輸出一段的不算）
   const hasWords = useTranscript((s) => (s.byMedia[mediaId]?.sentences.length ?? 0) > 0);
   const next = isWeb() && !!done?.ok && !range && hasWords;
@@ -154,6 +155,7 @@ export default function RenderDialog({
     setBusy(true);
     setDone(null);
     setNotes(null);
+    useShare.getState().reset();
     pause();
     try {
       const base = { format, outPath: outPath.trim(), leveling, targetLufs: target, rangeMs: range, preserveDynamics };
@@ -165,7 +167,11 @@ export default function RenderDialog({
       // 整集輸出好了才存剪輯經驗；存不成功不算輸出失敗
       if (r.ok && r.out_path && !range && keepNotes) {
         try {
-          setNotes(await saveNotes(mediaId, r.out_path));
+          const saved = await saveNotes(mediaId, r.out_path);
+          setNotes(saved);
+          // 不等它傳完：成品已經好了，傳得怎麼樣在下面自己顯示
+          const share = useShare.getState();
+          if (share.repo && share.hasToken) void share.send(saved.notes.episode.name, saved.text);
         } catch (e) {
           toast.error(t("剪輯經驗沒有存成功：{why}", { why: errMessage(e) }));
         }
@@ -427,31 +433,17 @@ export default function RenderDialog({
           {t("另存分軌")}
         </label>
         {!range && (
-          <label className="flex items-center gap-2" title={t("把這一集每一刀剪了什麼、怎麼剪的整理成一個檔案，放在成品旁邊\n裡面有被剪掉的話，不要公開")}>
-            <input
-              type="checkbox"
-              checked={keepNotes}
-              onChange={(e) => {
-                setKeepNotes(e.target.checked);
-                rememberKeep(e.target.checked);
-              }}
-              disabled={busy}
-              data-testid="keep-notes"
-            />
-            {t("存下這一集的剪輯經驗，供 AI 學習")}
-          </label>
+          <NotesOption
+            on={keepNotes}
+            setOn={(v) => {
+              setKeepNotes(v);
+              rememberKeep(v);
+            }}
+            disabled={busy}
+          />
         )}
         </>
-        {notes && (
-          <div className="space-y-0.5 rounded-md bg-inset px-3 py-2 text-xs leading-5 text-fg/75" data-testid="cut-notes">
-            {summaryLines(notes.notes).map((l) => (
-              <div key={l.key}>{t(l.key, l.vars)}</div>
-            ))}
-            <button type="button" className="block max-w-full truncate text-left text-fg/50 underline-offset-2 hover:text-fg/80 hover:underline" title={notes.path} onClick={() => void api.openPath(notes.path)}>
-              {notes.path.split(/[\\/]/).pop()}
-            </button>
-          </div>
-        )}
+        {notes && <NotesResult {...notes} />}
         {stemStep && (
           <div className="text-xs text-fg/60">
             {t("分軌輸出 {i}/{n}：{label}", { i: stemStep.index + 1, n: stemStep.total, label: stemStep.label })}

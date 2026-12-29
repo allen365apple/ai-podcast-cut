@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 04:16（台北時間）
+// 最後更新：2026-12-29 17:15（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：讀共用詞表與規則包、去 GitHub 抓最新的兩個指令
+// 修改摘要：剪輯經驗上傳與剪輯守則的指令
 import { invoke } from "@tauri-apps/api/core";
 import type { Heard } from "./sound/spec";
 import type { RenderFxRegion, RenderRangeFx } from "./analysis/fx/regions";
@@ -475,6 +475,8 @@ export function errKind(e: unknown): string | null {
 }
 
 export type TeamSync = "none" | "same" | "updated" | "failed";
+/** 傳剪輯經驗的結果（src-tauri/src/notes.rs 的 Outcome）。 */
+export type NotesOutcome = "ok" | "no_repo" | "no_token" | "bad_token" | "no_access" | "public" | "offline" | "failed";
 
 export const api = {
   showMainWindow: () => invoke<void>("show_main_window"),
@@ -554,6 +556,12 @@ export const api = {
   teamRead: () => invoke<{ glossary: string | null; pack: string | null }>("team_read"),
   /** 去 GitHub 抓最新的共用詞表與規則包；updated = 換了新的一份。 */
   teamSync: () => invoke<{ glossary: TeamSync; pack: TeamSync }>("team_sync"),
+  /** 剪輯經驗要傳去哪個 repo、這台電腦有沒有金鑰。拿不到金鑰本身。舊的主程式沒有這幾個指令。 */
+  notesStatus: () => invoke<{ repo: string | null; has_token: boolean }>("notes_status"),
+  notesSetToken: (token: string) => invoke<NotesOutcome>("notes_set_token", { token }),
+  notesSend: (name: string, text: string) => invoke<NotesOutcome>("notes_send", { name, text }),
+  /** 剪輯守則。sync = 先去抓最新的，抓不到就回手上那一份。 */
+  notesGuide: (sync: boolean) => invoke<string | null>("notes_guide", { sync }),
   openPath: (path: string) => invoke<void>("open_path", { path }),
   openExternal: (url: string) => invoke<void>("open_external", { url }),
   claudeDetect: () => invoke<ClaudeStatus>("claude_detect"),

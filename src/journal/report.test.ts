@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:00（台北時間）
+// 最後更新：2026-12-29 17:21（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補測試：開始記錄之前就剪好的幾刀另外講
+// 修改摘要：補測試：一刀是好幾個動作剪出來的，算剪掉最多的
 import { describe, expect, it } from "vitest";
 import type { Cut } from "../analysis/cuts";
 import { cutWordIds } from "../analysis/cuts";
@@ -26,6 +26,17 @@ describe("小工具", () => {
   });
   it("檔名用的時間", () => {
     expect(stamp(new Date(2026, 0, 2, 3, 4))).toBe("20260102-0304");
+  });
+});
+
+describe("一刀是誰剪的", () => {
+  const ev = (n: number, origin: Journal["events"][number]["origin"], a: number, b: number) => ({ n, at: n, origin, removed: [r(a, b)], restored: [] });
+  it("先剪一小句、後來整章剪掉：算整章", () => {
+    const events = [ev(1, "words", 860, 1160), ev(2, "chapter", 0, 860), ev(3, "chapter", 1160, 3000)];
+    expect(buildNotes(base({ cuts: [cut(0, 3000)], journal: journal({ events }) })).cuts[0].how).toEqual(["chapter", "words"]);
+  });
+  it("開始記錄之前就剪好、後來只微調的，還是不知道怎麼剪的", () => {
+    expect(buildNotes(base({ cuts: [cut(860, 1510)], journal: journal({ events: [ev(1, "nudge", 1460, 1510)] }) })).cuts[0].how).toEqual(["unknown", "nudge"]);
   });
 });
 

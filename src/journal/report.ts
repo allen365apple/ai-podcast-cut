@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:00（台北時間）
+// 最後更新：2026-12-29 17:21（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：摘要補一句：開始記錄之前就剪好的有幾刀
+// 修改摘要：一刀是好幾個動作剪出來的，算剪掉最多的那一個
 // 剪輯經驗檔。以「最後留在時間軸上的每一刀」為準（紀錄漏記也不會漏刀），再用剪輯紀錄補上是怎麼剪的。純函式。
 import type { Cut, CutRange } from "../analysis/cuts";
 import type { Word } from "../analysis/types";
@@ -54,7 +54,7 @@ export interface NoteCut {
   /** 接起來之後，刀口前面、後面留著的話。 */
   before: string;
   after: string;
-  /** 怎麼剪的，依先後。unknown = 開始記錄之前就剪了。 */
+  /** 怎麼剪的，剪掉最多的排前面。unknown = 開始記錄之前就剪了。 */
   how: (Origin | "unknown")[];
   chapter?: string;
   /** 刀口離字多遠：lead 第一個被剪的字之前多剪多少、tail 最後一個被剪的字之後多剪多少；gap 是離留下的字多遠（負的 = 切進字裡）。 */
@@ -175,6 +175,23 @@ const len = (r: CutRange): number => r.endMs - r.startMs;
 const covered = (r: CutRange, cuts: readonly CutRange[]): number => (len(r) > 0 ? cuts.reduce((s, c) => s + Math.max(0, Math.min(c.endMs, r.endMs) - Math.max(c.startMs, r.startMs)), 0) / len(r) : 0);
 const pct = (x: number): number => Math.round(Math.min(1, x) * 100) / 100;
 
+/** 沒有紀錄的部分短於這個不算：前後多剪的那一點誤差。 */
+const UNKNOWN_MS = 50;
+
+/** 這一刀是哪些動作剪出來的，剪掉最多的排前面。先剪一小句、後來整章剪掉的，算整章。 */
+function madeBy(c: CutRange, made: readonly JournalEvent[]): (Origin | "unknown")[] {
+  const ms = new Map<Origin | "unknown", number>();
+  let known: CutRange[] = [];
+  for (const e of made) {
+    const here = e.removed.filter((r) => overlaps(r, c)).map((r) => ({ startMs: Math.max(r.startMs, c.startMs), endMs: Math.min(r.endMs, c.endMs) }));
+    ms.set(e.origin, (ms.get(e.origin) ?? 0) + here.reduce((n, r) => n + len(r), 0));
+    known = union([...known, ...here]);
+  }
+  const rest = len(c) - known.reduce((n, r) => n + len(r), 0);
+  if (!made.length || rest > UNKNOWN_MS) ms.set("unknown", rest);
+  return [...ms].sort((a, b) => b[1] - a[1]).map(([k]) => k);
+}
+
 export function buildNotes(input: NotesInput): CutNotes {
   const { words, journal } = input;
   const cuts = [...input.cuts].sort((a, b) => a.startMs - b.startMs);
@@ -226,7 +243,7 @@ export function buildNotes(input: NotesInput): CutNotes {
     const near = { startMs: c.startMs - 1, endMs: c.endMs + 1 };
     const made = live.filter((e) => e.removed.some((r) => overlaps(r, c)));
     const touched = live.filter((e) => e.removed.some((r) => overlaps(r, near)) || e.restored.some((r) => overlaps(r, near)));
-    const how: (Origin | "unknown")[] = made.length ? [...new Set(made.map((e) => e.origin))] : ["unknown"];
+    const how = madeBy(c, made);
     const out: NoteCut = {
       startMs: c.startMs,
       endMs: c.endMs,
