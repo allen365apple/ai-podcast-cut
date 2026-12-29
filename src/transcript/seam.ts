@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 11:55（台北時間）
+// 最後更新：2026-12-29 20:47（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上微調：哪一刀可以調、動的是哪兩段
+// 修改摘要：接起來的地方只看正片，不會認成精華裡的那一份
 import type { Cut, CutRange } from "../analysis/cuts";
 import { toOut, type Derived } from "../tracks/derive";
 import { endOf, mainOf } from "../tracks/model";
@@ -34,6 +34,7 @@ export function seamOf(d: Derived, r: CutRange): Seam | null {
   const { clips } = mainOf(d.tl);
   const i = clips.findIndex((c, n) => {
     const next = clips[n + 1];
+    if (d.copies.has(c.id) || (next && d.copies.has(next.id))) return false;
     return c.mediaId === d.mediaId && c.outMs === cut.startMs && next?.mediaId === d.mediaId && next.inMs === cut.endMs && next.startMs <= endOf(c);
   });
   return i < 0 ? null : { cut, left: clips[i].id, right: clips[i + 1].id };

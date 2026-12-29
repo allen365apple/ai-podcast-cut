@@ -1,11 +1,11 @@
-// 最後更新：2026-12-29 18:13（台北時間）
+// 最後更新：2026-12-29 20:52（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：引用逐字稿給 AI
+// 修改摘要：加上回覆 AI 的某一則
 import { describe, expect, it } from "vitest";
 import type { Transcript } from "../analysis/types";
 import { derive } from "../tracks/derive";
 import { newTimeline } from "../tracks/model";
-import { quoteOf, splitQuotes, withQuotes, type Quote } from "./quote";
+import { quoteOf, replyTo, splitQuotes, withQuotes, type Quote } from "./quote";
 
 const M = "m1";
 const tr = (text: (i: number) => string, n = 10): Transcript => {
@@ -34,5 +34,15 @@ describe("引用逐字稿給 AI", () => {
     expect(splitQuotes(m)).toEqual({ quotes: [a, b], ask: "這段要留嗎？\n\n> 我自己打的" });
     expect(splitQuotes("> 不是引用的格式\n\n嗨")).toEqual({ quotes: [], ask: "> 不是引用的格式\n\n嗨" });
     expect(withQuotes([], "嗨")).toBe("嗨");
+  });
+  it("回覆 AI 的某一則：跟逐字稿的引用可以一起送，拆回來一樣", () => {
+    const r = replyTo({ parts: [{ kind: "text", text: "## 建議\n\n**第 3 句**可以剪" }] })!;
+    expect(r).toEqual({ at: "回覆 AI", from: 0, to: 0, text: "建議\n\n第 3 句可以剪", reply: true });
+    const a: Quote = { at: "0:03–0:05", from: 3, to: 5, text: "一句" };
+    expect(splitQuotes(withQuotes([r, a], "為什麼？"))).toEqual({ quotes: [r, a], ask: "為什麼？" });
+  });
+  it("AI 只列了清單、沒寫字：引用清單上的項目；什麼都沒有就不能回覆", () => {
+    expect(replyTo({ parts: [{ kind: "pick", items: [{ from: 3, to: 9, title: "開場", at: 0 }], picked: [] }] })?.text).toBe("第 3–9 句「開場」");
+    expect(replyTo({ parts: [] })).toBeNull();
   });
 });

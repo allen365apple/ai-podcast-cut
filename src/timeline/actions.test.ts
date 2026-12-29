@@ -1,12 +1,13 @@
-// 最後更新：2026-12-29 17:26（台北時間）
+// 最後更新：2026-12-29 21:23（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：測試：只是切開、檔案頭尾的接點也加得了交叉淡化
+// 修改摘要：測試：往後全選之後整群搬
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const info = vi.fn();
+let action: { label: string; onClick: () => void } | undefined;
 let at = 0;
 vi.mock("../api", () => ({ api: {}, errMessage: String }));
-vi.mock("../ui", () => ({ toast: { error: vi.fn(), info: (m: string) => info(m), success: vi.fn(), undo: vi.fn() } }));
+vi.mock("../ui", () => ({ toast: { error: vi.fn(), info: (m: string, a?: typeof action) => (info(m), (action = a)), success: vi.fn(), undo: vi.fn() } }));
 vi.mock("../engine/player", () => ({ heardMs: () => at, seek: (ms: number) => void (at = ms), seekSrc: vi.fn() }));
 
 import type { Transcript } from "../analysis/types";
@@ -15,6 +16,7 @@ import { useProject } from "../store/project";
 import { useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { derivedOf, timelineOf } from "../tracks/current";
+import { COPY_AT } from "../transcript/copies";
 import * as T from "./actions";
 
 const M = "m";
@@ -479,6 +481,19 @@ describe("放進音檔", () => {
     T.placeMedia("ding", 10_000, "main");
     expect(rows()[0]).toBe("0-10000@0 ding:0-2000@10000 10000-60000@12000");
   });
+  it("指到的是空的軌道：就放那一條，不會跑去前面那條空的，也不會因為名字不同多開一條", () => {
+    T.addTrack();
+    const [, a, b] = timelineOf(M).tracks;
+    T.placeMedia("ding", 5000, b.id);
+    expect(rows().slice(1)).toEqual(["", "ding:0-2000@5000"]);
+    expect(timelineOf(M).tracks[2]).toMatchObject({ name: "音效" });
+    T.setTrack(a.id, { name: "音效" }, "改名");
+    T.placeMedia("bgm", 1000, a.id);
+    expect(rows().slice(1)).toEqual(["bgm:0-30000@1000", "ding:0-2000@5000"]);
+    // 自己取的名字和設定不動
+    expect(timelineOf(M).tracks[1].name).toBe("音效");
+    expect(timelineOf(M).tracks[1].duck).toBeFalsy();
+  });
   it("指到的地方已經有東西：不疊上去，另外找一條", () => {
     T.placeMedia("ding", 5000, "t1");
     T.placeMedia("ding", 6000, "t1");
@@ -578,5 +593,159 @@ describe("塗顏色分章節", () => {
     for (const ms of [11_000, 12_000, 13_000]) T.dragSectionEdge(M, T.sectionsOf(M)[0].id, "end", ms, "x");
     expect(list()).toEqual([[0, 13_000, ""], [13_000, 25_000, ""]]);
     expect(undos()).toBe(n + 1);
+  });
+});
+
+describe("精華有自己的逐字稿", () => {
+  beforeEach(() => {
+    const sentences = Array.from({ length: 12 }, (_, i) => ({ id: i, wordIds: [0, 1, 2, 3, 4].map((x) => i * 5 + x), startMs: i * 5000, endMs: i * 5000 + 4800 }));
+    useTranscript.setState({ byMedia: { [M]: { ...TR, sentences } as unknown as Transcript } });
+    T.copyToFront(M, [{ startMs: 40_000, endMs: 45_000 }], "精華");
+  });
+
+  it("在精華選字按 Delete：正片不動，也沒有字算剪掉；復原一次就回來", () => {
+    const was = rows()[0];
+    expect(was).toBe("40000-45000@0 0-60000@5000");
+    sel().setRange({ startMs: 2000, endMs: 2800 }, true);
+    expect(T.markedInText()).toEqual({ startMs: COPY_AT + 2000, endMs: COPY_AT + 2800 });
+    expect(T.deleteSelected()).toBe(true);
+    const [head, tail, body] = timelineOf(M).tracks[0].clips;
+    expect([body.inMs, body.outMs]).toEqual([0, 60_000]);
+    expect(head.outMs).toBeLessThanOrEqual(42_000);
+    expect(tail.inMs).toBeGreaterThanOrEqual(42_800);
+    expect(derivedOf(M).cuts).toEqual([]);
+    expect(sel().range).toBeNull();
+    useEdits.getState().undo();
+    expect(rows()[0]).toBe(was);
+  });
+
+  it("點精華那一段：只標精華的字；點正片：只標正片的", () => {
+    sel().setClips([ids()[0]]);
+    expect(T.markedInText()).toEqual({ startMs: COPY_AT, endMs: COPY_AT + 5000 });
+    sel().setClips([ids()[1]]);
+    expect(T.markedInText()).toEqual({ startMs: 0, endMs: 60_000 });
+    sel().setRange({ startMs: 3000, endMs: 8000 });
+    expect(T.markedInText()).toEqual({ startMs: 0, endMs: 3000, also: { startMs: COPY_AT + 3000, endMs: COPY_AT + 8000 } });
+  });
+
+  it("選著精華按「放回來」不會動到正片剪掉的地方", () => {
+    sel().setRange({ startMs: 47_000, endMs: 48_000 });
+    T.deleteSelected();
+    const was = rows()[0];
+    sel().setClips([ids()[0]]);
+    expect(T.selectionHasCut()).toBe(false);
+    expect(T.restoreSelected()).toBe(false);
+    expect(rows()[0]).toBe(was);
+  });
+
+  it("主軌鎖住：講一聲，不剪", () => {
+    T.setTrack(timelineOf(M).tracks[0].id, { locked: true }, "鎖住");
+    sel().setRange({ startMs: 2000, endMs: 2800 }, true);
+    expect(T.deleteSelected()).toBe(false);
+    expect(info).toHaveBeenCalledOnce();
+  });
+});
+
+describe("選取播放線前後的所有片段", () => {
+  const locks = (row: number, locked: boolean) => T.setTrack(timelineOf(M).tracks[row].id, { locked }, "鎖定音軌");
+  beforeEach(() => {
+    for (const ms of [10_000, 20_000]) (at = ms), T.splitAtPlayhead();
+    T.placeMedia("ding", 2000, null);
+    T.placeMedia("ding", 30_000, timelineOf(M).tracks[1].id);
+    sel().clearSelection();
+    info.mockClear();
+  });
+
+  it("每一條軌都算，播放線壓著的那一段前後都算", () => {
+    const [main, fx] = [ids(0), ids(1)];
+    at = 15_000;
+    T.selectFromPlayhead(1);
+    expect([...sel().clips].sort()).toEqual([main[1], main[2], fx[1]].sort());
+    T.selectFromPlayhead(-1);
+    expect([...sel().clips].sort()).toEqual([main[0], main[1], fx[0]].sort());
+  });
+
+  it("播放線剛好在接點上：只選那一邊", () => {
+    at = 10_000;
+    T.selectFromPlayhead(-1);
+    expect(sel().clips).toContain(ids(0)[0]);
+    expect(sel().clips).not.toContain(ids(0)[1]);
+    T.selectFromPlayhead(1);
+    expect(sel().clips).not.toContain(ids(0)[0]);
+  });
+
+  it("鎖住的軌不選，搬的時候留在原地；全部鎖住就說一聲", () => {
+    const fx = ids(1);
+    at = 15_000;
+    locks(0, true);
+    T.selectFromPlayhead(1);
+    expect(sel().clips).toEqual([fx[1]]);
+    const main = rows()[0];
+    T.dropClips(timelineOf(M), sel().clips, fx[1], { track: timelineOf(M).tracks[1].id, startMs: 32_000 }, false);
+    expect(rows()[1]).toContain("@32000");
+    expect(rows()[0]).toBe(main);
+    expect(info).not.toHaveBeenCalled();
+    locks(1, true);
+    sel().clearSelection();
+    T.selectFromPlayhead(1);
+    expect(sel().clips).toEqual([]);
+    expect(info).toHaveBeenCalledWith("這一軌鎖住了");
+  });
+
+  it("從某一段往後、往前：含那一段，別軌橫跨過來的不選", () => {
+    T.placeMedia("bgm", 5000, null);
+    const [main, fx, bgm] = [ids(0), ids(1), ids(2)];
+    expect(rows()[2]).toBe("bgm:0-30000@5000");
+    T.selectFromClip(main[1], 1);
+    expect([...sel().clips].sort()).toEqual([main[1], main[2], fx[1]].sort());
+    T.selectFromClip(main[1], -1);
+    expect([...sel().clips].sort()).toEqual([main[0], main[1], fx[0]].sort());
+    T.selectFromClip(bgm[0], 1);
+    expect([...sel().clips].sort()).toEqual([bgm[0], main[1], main[2], fx[1]].sort());
+  });
+
+  it("整群往右搬：自動接合開著就都不動，按「關掉再搬」一起搬，一次復原全部回來", () => {
+    const main = ids(0);
+    T.selectFromClip(main[1], 1);
+    const before = timelineOf(M);
+    const shown = rows();
+    expect(T.moveGroup(before, sel().clips, main[1], 5000)).toMatchObject({ tl: before, stuck: true });
+    expect(T.dropGroup(before, sel().clips, main[1], 5000)).toBe(false);
+    expect(rows()).toEqual(shown);
+    const n = undos();
+    action?.onClick();
+    expect(rows()).toEqual(["0-10000@0 10000-20000@15000 20000-60000@25000", "ding:0-2000@2000 ding:0-2000@35000"]);
+    expect(timelineOf(M).autoJoin).toBe(false);
+    expect(sel().clips).toHaveLength(3);
+    expect(undos()).toBe(n + 1);
+    useEdits.getState().undo();
+    expect(rows()).toEqual(shown);
+    expect(timelineOf(M).autoJoin).toBe(true);
+  });
+
+  it("整群搬：從別軌的片段抓也一樣；主軌鎖住時別軌照搬", () => {
+    const fx = ids(1);
+    T.selectFromClip(fx[0], 1);
+    expect(T.moveGroup(timelineOf(M), sel().clips, fx[0], 3000).stuck).toBe(true);
+    locks(0, true);
+    T.selectFromClip(fx[0], 1);
+    expect(T.dropGroup(timelineOf(M), sel().clips, fx[0], 3000)).toBe(true);
+    expect(rows()[1]).toBe("ding:0-2000@5000 ding:0-2000@33000");
+  });
+
+  it("點的那一段在鎖住的軌上：說一聲，選取不動", () => {
+    locks(0, true);
+    T.selectFromClip(ids(0)[1], 1);
+    expect(sel().clips).toEqual([]);
+    expect(info).toHaveBeenCalledWith("這一軌鎖住了");
+    T.selectFromClip(ids(1)[0], 1);
+    expect(sel().clips).toEqual(ids(1));
+  });
+
+  it("那一邊沒有東西：原本選的不動", () => {
+    at = 60_000;
+    sel().setClips([ids(0)[0]]);
+    T.selectFromPlayhead(1);
+    expect(sel().clips).toEqual([ids(0)[0]]);
   });
 });

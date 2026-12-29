@@ -1,14 +1,14 @@
-// 最後更新：2026-12-29 18:36（台北時間）
+// 最後更新：2026-12-29 21:49（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：AI 要聽聲音時先問一次（等他按的時候不顯示「想一下」）；選單裡可以開關
+// 修改摘要：常用指令改用共用選單，鍵盤上下鍵也能選
 // AI 對話窗格：跟自己接的 AI（Claude、ChatGPT、Gemini、API 金鑰）聊這一集，也能請它動手剪。
 // 預設開在最右邊，跟其他面板一樣可以拖走或浮著。右上角的機器人就是它的開關。
 //
 // 操作：Enter 送出、Shift+Enter 換行；AI 還在回的時候可以按停，也可以先打下一句排著；
 // 回覆一路跟到最下面，往上捲去看前面的就不再自動捲；AI 做的修改列在回覆裡，可以整則復原。
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { ArrowDown, ArrowRight, ArrowUp, Bot, Check, ChevronDown, ChevronRight, Copy, Ear, Lock, LockOpen, RotateCcw, Scissors, Square, SquarePen, Terminal, Undo2, X } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUp, Bot, Bug, Check, ChevronDown, ChevronRight, Copy, Ear, Lock, LockOpen, Reply as ReplyIcon, RotateCcw, Scissors, Square, SquarePen, Star, Terminal, Undo2, X, Zap, type LucideIcon } from "lucide-react";
 import AiBackendSettings from "../dialogs/AiBackendSettings";
 import { useT } from "../i18n";
 import { aiLabel, choiceOf, EFFORT_LABEL } from "../llm/models";
@@ -22,9 +22,11 @@ import { useTranscript } from "../store/transcript";
 import { useUi } from "../store/ui";
 import { copyToClipboard } from "../ui";
 import { BrandIcon, brandOf, Button, Icon, IconButton, Spinner, Switch } from "../ui/index";
+import MenuPanel from "../ui/MenuPanel";
 import { hearerOf } from "./hear";
 import PickList from "./PickList";
-import { splitQuotes, withQuotes, type Quote } from "./quote";
+import ReportCard from "./ReportCard";
+import { replyTo, splitQuotes, withQuotes, type Quote } from "./quote";
 import Rich from "./Rich";
 import { handovers, sameAi, textOf, type Handover, type Msg, type Part } from "./record";
 
@@ -36,13 +38,20 @@ const NO_QUOTES: Quote[] = [];
 const NEAR_END = 48;
 const BOX_MAX = 200;
 
-/** 按下去放進輸入框的話（可以先改再送）。say 沒寫就是按鈕上那一句。 */
-const STARTERS: { label: string; say?: string }[] = [
-  { label: "這一集有哪裡可以更精簡？列勾選項目給我。" },
+/** 常用指令：按鈕上只寫短的，按下去放進輸入框的是完整的那一段（可以先改再送）。 */
+const STARTERS: { icon: LucideIcon; label: string; say: string }[] = [
   {
-    label: "請推薦我可以剪精華的部分，開勾選項目給我。",
-    say: "請推薦我可以剪精華的部分，開勾選項目給我。\n\n先把整集逐字稿讀完再挑，符合其中一項就可以：\n・有笑點：有鋪陳、有反應，沒聽過前面也會笑\n・有趣：故事、比喻或反應出乎意料，讓人想聽下去\n・有意義：講出一個觀點或體悟，聽完有收穫\n・金句：最能代表這一集的一兩句話\n\n每一段最好在一分鐘以內，從話題開頭開始，在笑點或重點講完的地方結束，單獨拿出來聽也聽得懂。挑 5 到 8 段，理由寫它符合哪一項、好在哪裡；最推薦的那一段，理由最前面寫「首選」。",
+    icon: Scissors,
+    label: "看如何縮減",
+    say: "這一集有哪裡可以更精簡？列勾選項目給我。\n\n先把整集逐字稿讀完再挑，符合其中一項就可以：\n・重複：同一件事講了不只一次，留講得最好的那一次\n・離題：跟這一集的主題無關，拿掉也不影響後面\n・太拖：鋪陳太長、一直繞，重點很晚才出來\n・錄音狀況：試錄、找東西、講錯重來、被打斷\n\n笑點、有來有往的反應、後面會再提到的事先留著。每一段從完整的句子開始和結束，剪掉之後前後要接得起來。理由寫它符合哪一項；最建議剪的那一段，理由最前面寫「首選」。",
   },
+  {
+    icon: Star,
+    label: "找開頭精華",
+    say: "請推薦適合放在節目最開頭的精華，開勾選項目給我。\n\n先把整集逐字稿讀完再挑，符合其中一項就可以：\n・有笑點：有鋪陳、有反應，沒聽過前面也會笑\n・有趣：故事、比喻或反應出乎意料，讓人想聽下去\n・有意義：講出一個觀點或體悟，聽完有收穫\n・金句：最能代表這一集的一兩句話\n\n每一段最好在一分鐘以內，從話題開頭開始，在笑點或重點講完的地方結束，單獨拿出來聽也聽得懂。挑 5 到 8 段，理由寫它符合哪一項、好在哪裡；最推薦的那一段，理由最前面寫「首選」。",
+  },
+  // 說到一半的句子放最後：游標會停在那裡，直接接著打
+  { icon: Bug, label: "回報 Bug", say: "我要回報剪輯台的 Bug。請幫我整理成回報卡片，我看過再送出；缺了重要的就先問我。\n\n發生什麼事：" },
 ];
 
 export default function AiPanel() {
@@ -136,6 +145,18 @@ export default function AiPanel() {
     setDraft("");
   };
 
+  /** 常用指令放進輸入框，可以先改再送。已經打了字就接在後面，不蓋掉。 */
+  const fill = (say: string) => {
+    setDraft((d) => (d.trim() ? `${d.trimEnd()}\n${say}` : say));
+    // 等文字放進去再把游標移到最後
+    requestAnimationFrame(() => {
+      const el = box.current;
+      el?.focus();
+      el?.setSelectionRange(el.value.length, el.value.length);
+      if (el) el.scrollTop = el.scrollHeight;
+    });
+  };
+
   const onKey = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     // 注音、拼音選字時的 Enter 是「選這個字」，不是送出
     if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return;
@@ -171,12 +192,10 @@ export default function AiPanel() {
                   <li key={s.label} className="border-b border-fg/8">
                     <button
                       type="button"
-                      className="block w-full px-1 py-2 text-left text-[13px] text-fg/70 hover:bg-fg/5 hover:text-fg"
-                      onClick={() => {
-                        setDraft(t(s.say ?? s.label));
-                        box.current?.focus();
-                      }}
+                      className="flex w-full items-center gap-2 px-1 py-2 text-left text-[13px] text-fg/70 hover:bg-fg/5 hover:text-fg"
+                      onClick={() => fill(t(s.say))}
                     >
+                      <Icon icon={s.icon} size={14} className="shrink-0 text-fg/50" />
                       {t(s.label)}
                     </button>
                   </li>
@@ -228,7 +247,7 @@ export default function AiPanel() {
                   <li key={`${q.from}-${q.to}-${i}`} className="flex items-start gap-1 rounded bg-fg/6 py-1 pl-2 pr-1 text-xs leading-snug text-fg/65" title={q.text}>
                     <span className="mr-1 shrink-0 tabular-nums text-fg/45">{t(q.at)}</span>
                     <span className="line-clamp-2 min-w-0 flex-1 break-words">{q.text}</span>
-                    <IconButton icon={X} label={t("不引用這段")} iconSize={13} box="w-5 h-5" onClick={() => useChat.getState().unquote(mediaId, i)} />
+                    <IconButton icon={X} label={q.reply ? t("不回覆這一則") : t("不引用這段")} iconSize={13} box="w-5 h-5" onClick={() => useChat.getState().unquote(mediaId, i)} />
                   </li>
                 ))}
               </ul>
@@ -247,6 +266,7 @@ export default function AiPanel() {
             />
             <div className="flex items-center gap-1 px-1.5 pb-1.5">
               <AiPicker />
+              <Commands disabled={!ready} onPick={fill} />
               <span className="flex-1" />
               {busy && (
                 <button type="button" onClick={() => useChat.getState().stop()} title={t("停止")} aria-label={t("停止")} className="grid h-7 w-7 place-items-center rounded-full bg-fg/12 text-fg hover:bg-fg/20" data-testid="ai-stop">
@@ -334,20 +354,21 @@ function Reply({ m, live, startedAt, mediaId, onRetry }: { m: Msg; live: boolean
   const undoable = !live && canUndo(m.id, past);
   // 連在一起的動作排成一組，中間夾的文字照原本的順序
   const groups = useMemo(() => {
-    const out: ({ kind: "text"; text: string } | Extract<Part, { kind: "pick" }> | { kind: "steps"; steps: Extract<Part, { kind: "step" }>[] })[] = [];
+    const out: ({ kind: "text"; text: string } | Extract<Part, { kind: "pick" | "report" }> | { kind: "steps"; steps: Extract<Part, { kind: "step" }>[] })[] = [];
     for (const p of m.parts) {
       const last = out[out.length - 1];
       if (p.kind === "text") out.push({ kind: "text", text: p.text });
-      else if (p.kind === "pick") out.push(p);
+      else if (p.kind === "pick" || p.kind === "report") out.push(p);
       else if (last?.kind === "steps") last.steps.push(p);
       else out.push({ kind: "steps", steps: [p] });
     }
     return out;
   }, [m.parts]);
   const said = textOf(m);
+  const reply = useMemo(() => replyTo(m), [m]);
   return (
     <li className="group space-y-2" data-testid="ai-reply">
-      {groups.map((g, i) => (g.kind === "text" ? <Rich key={i} text={g.text} /> : g.kind === "pick" ? <PickList key={i} part={g} mediaId={mediaId} msgId={m.id} /> : <Steps key={i} steps={g.steps} live={live} />))}
+      {groups.map((g, i) => (g.kind === "text" ? <Rich key={i} text={g.text} /> : g.kind === "pick" ? <PickList key={i} part={g} mediaId={mediaId} msgId={m.id} /> : g.kind === "report" ? <ReportCard key={g.id} part={g} mediaId={mediaId} msgId={m.id} /> : <Steps key={i} steps={g.steps} live={live} />))}
       {live && <Thinking since={startedAt} quiet={m.parts[m.parts.length - 1]?.kind === "text"} />}
       {m.error && (
         <p className="text-xs leading-relaxed text-danger" data-testid="ai-error">
@@ -365,10 +386,48 @@ function Reply({ m, live, startedAt, mediaId, onRetry }: { m: Msg; live: boolean
             </button>
           )}
           {onRetry && (m.error || m.stopped) && <IconButton icon={RotateCcw} label={t("再問一次")} iconSize={13} box="w-6 h-6" onClick={onRetry} data-testid="ai-retry" />}
-          {said && <IconButton icon={Copy} label={t("複製")} iconSize={13} box="w-6 h-6" className="opacity-0 focus-visible:opacity-100 group-hover:opacity-100" onClick={() => void copyToClipboard(said)} />}
+          {reply && <IconButton icon={ReplyIcon} label={t("回覆這一則")} iconSize={14} box="w-6 h-6" onClick={() => useChat.getState().quote(mediaId, reply)} data-testid="ai-reply-to" />}
+          {said && <IconButton icon={Copy} label={t("複製")} iconSize={13} box="w-6 h-6" onClick={() => void copyToClipboard(said)} />}
         </div>
       )}
     </li>
+  );
+}
+
+/** 輸入框下面的「常用指令」：按了列出來，選一個放進輸入框。 */
+function Commands({ disabled, onPick }: { disabled: boolean; onPick: (say: string) => void }) {
+  const t = useT();
+  const [at, setAt] = useState<{ btn: HTMLElement; rect: DOMRect } | null>(null);
+  // 收起來時焦點回到這顆鈕，鍵盤才接得下去；選了指令的話，onPick 會再移到輸入框
+  const close = useCallback(() => {
+    at?.btn.focus({ preventScroll: true });
+    setAt(null);
+  }, [at]);
+  return (
+    <>
+      <IconButton
+        icon={Zap}
+        label={t("常用指令")}
+        iconSize={14}
+        active={!!at}
+        disabled={disabled}
+        aria-haspopup="menu"
+        aria-expanded={!!at}
+        onClick={(e) => (at ? close() : setAt({ btn: e.currentTarget, rect: e.currentTarget.getBoundingClientRect() }))}
+        data-testid="ai-commands"
+      />
+      {at &&
+        createPortal(
+          <MenuPanel
+            anchor={{ rect: at.rect, side: "bottom" }}
+            items={STARTERS.map((s) => ({ icon: s.icon, label: t(s.label), onClick: () => onPick(t(s.say)) }))}
+            minWidthClass="min-w-40"
+            autoFocus
+            onClose={close}
+          />,
+          document.body,
+        )}
+    </>
   );
 }
 

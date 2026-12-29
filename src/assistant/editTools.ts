@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 19:16（台北時間）
+// 最後更新：2026-12-29 21:27（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：複製到開頭自動取名；可以調軌道順序、收單一處空白、移動標記和換顏色
+// 修改摘要：列分軌時寫出哪一條鎖住
 // 時間軸上做得到的事，做成 AI 能用的工具。都走使用者自己按的時候同一批函式，每個工具一筆復原。
 // 不動使用者的選取：他可能正在選別的東西。
 import { placeBed } from "../analysis/bedPlacement";
@@ -94,7 +94,7 @@ function timelineText(mediaId: string, args: Args): string {
   });
   const { effects, stems } = useEdits.getState();
   const fx = (effects[mediaId] ?? []).map((e) => `  ${e.id} ${EFFECT_LABEL[e.kind]} ${clock(toOut(d, e.startMs))}–${clock(toOut(d, e.endMs, "prev"))}`);
-  const lanes = lanesOf(mediaId, stems[mediaId]).map((l) => `  ${l.id}「${l.name || (l.id === "mix" ? "混音" : `聲道 ${l.channel ?? "?"}`)}」${[l.gainDb ? signed(l.gainDb) : "", l.muted ? "靜音" : "", l.patches.length ? `有 ${l.patches.length} 段另外調過` : "", l.mediaId ? "" : "空的"].filter(Boolean).join("、")}`);
+  const lanes = lanesOf(mediaId, stems[mediaId]).map((l) => `  ${l.id}「${l.name || (l.id === "mix" ? "混音" : `聲道 ${l.channel ?? "?"}`)}」${[l.gainDb ? signed(l.gainDb) : "", l.muted ? "靜音" : "", l.locked ? "鎖住" : "", l.patches.length ? `有 ${l.patches.length} 段另外調過` : "", l.mediaId ? "" : "空的"].filter(Boolean).join("、")}`);
   const files = useProject.getState().media.filter((m) => m.id !== mediaId && m.probe && !lanesOf(mediaId, stems[mediaId]).some((l) => l.mediaId === m.id)).map((m) => `  ${m.id}「${m.name}」長 ${formatDuration(m.probe!.duration_ms)}`);
   return [
     `${lengthLine(d)}主軌自動接合${tl.autoJoin ? "開著（剪掉就自動補上）" : "關著（剪掉會留空白）"}。`,

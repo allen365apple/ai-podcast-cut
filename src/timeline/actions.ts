@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 19:22（台北時間）
+// 最後更新：2026-12-29 21:34（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：複製到最前面的那一份自動取名「開頭精華」，時間軸上的一段可以取名字
+// 修改摘要：往後／往前全選可以按著就拖；整群搬的時候主軌和別軌不會錯開
 // 在時間軸上做的每一件事：剪、切、修、搬、貼、音量、接點、標記。
 // 直接操作 store，滑鼠、快捷鍵、選單、逐字稿、章節共用。鎖住的軌道動不了時講一聲。
 import { baseOf, coverage, cutWordIds, wordCut, wordRestore, type Cut, type CutRange } from "../analysis/cuts";
@@ -8,7 +8,8 @@ import type { JoinPlan } from "../analysis/join";
 import { joinsNear, ownXfade, sameThrough, xfadeFit } from "../engine/mix";
 import { heardMs, seek, seekSrc } from "../engine/player";
 import { t } from "../i18n";
-import { cutRuns, textOfSelection } from "../transcript/paragraphs";
+import { allText, COPY_AT, copyCut, shownOf } from "../transcript/copies";
+import { cutRuns, textOfSelection, type Marked } from "../transcript/paragraphs";
 import { seamOf } from "../transcript/seam";
 import { useEdits } from "../store/edits";
 import { useProject } from "../store/project";
@@ -26,6 +27,7 @@ import { erase, heardIn, moveEdge, nextColor, paint, sectionRuns, SLIVER_MS, upT
 import { copyToClipboard, toast } from "../ui";
 import { withOrigin } from "../journal/store";
 import { clearSelectedLane, laneSource, muteSelectedLane } from "../stems/actions";
+import { planAudio, planMedia, type AudioTrack, type Placed } from "./mediaPlan";
 
 const active = () => useProject.getState().activeMediaId;
 const transcriptOf = (id: string) => useTranscript.getState().byMedia[id] ?? null;
@@ -128,6 +130,14 @@ export function restoreRange(mediaId: string, range: CutRange, { words = false, 
   return done;
 }
 
+/** 剪掉精華（複製出來的那一份）裡的幾個字：只剪那一份，正片不動；其他軌跟著內容移。r 是成品時間。 */
+function cutCopied(mediaId: string, r: CutRange): boolean {
+  const tr = transcriptOf(mediaId);
+  const d = derivedOf(mediaId);
+  const c = tr ? copyCut(shownOf(tr, d), d, r) : r;
+  return withOrigin("words", () => change("剪掉", (x) => ops.cutOnTrack(x, x.tracks[0].id, c.startMs, c.endMs), true, d.tl.tracks.slice(0, 1)));
+}
+
 /** Delete：剪掉選到的字、範圍或片段；選的是空白就收掉。 */
 export function deleteSelected(): boolean {
   const id = active();
@@ -141,6 +151,7 @@ export function deleteSelected(): boolean {
   if (s.seam) done = change("拿掉交叉淡化", (x) => dropXfade(x, s.seam!), false, tracksWith(tl, [s.seam]));
   else if (s.gap) done = change("收掉空白", (x) => ops.closeGap(x, s.gap!.track, s.gap!), true, tl.tracks.filter((x) => x.id === s.gap!.track));
   else if (s.words) done = cutWords(id, s.words);
+  else if (s.range?.word) done = cutCopied(id, s.range);
   else if (s.range) done = change("剪掉", (x) => ops.cutRange(x, s.range!.startMs, s.range!.endMs), true, tl.tracks);
   else done = s.clips.length > 0 && change("剪掉", (x) => ops.removeClips(x, s.clips), true, tracksWith(tl, s.clips));
   if (done) sel().clearSelection();
@@ -164,14 +175,16 @@ export function keepOnly(): boolean {
 /**
  * 選到的地方在主錄音的哪裡。選範圍時，順序沒有被調換過就是連續的一段（中間剪掉的也算在內）；
  * 選片段時一段算一段，前後連著選的才併在一起。
+ * bodyOnly：不算複製出來的那一份（精華）。
  */
-export function selectedSource(): CutRange[] {
+export function selectedSource(bodyOnly = false): CutRange[] {
   const id = active();
   const s = sel();
   if (!id) return [];
   if (s.words) return [s.words];
   if (s.clips.length) {
-    const want = new Set(s.clips);
+    const { copies } = derivedOf(id);
+    const want = new Set(bodyOnly ? s.clips.filter((c) => !copies.has(c)) : s.clips);
     const out: CutRange[] = [];
     for (const x of timelineOf(id).tracks) {
       let last: CutRange | null = null;
@@ -184,23 +197,45 @@ export function selectedSource(): CutRange[] {
     return out;
   }
   const r = activeRange(s);
-  const list = r ? srcRanges(derivedOf(id), r) : [];
+  const list = r ? srcRanges(derivedOf(id), r, bodyOnly) : [];
   if (list.every((x, i) => !i || x.startMs >= list[i - 1].endMs)) return list.length ? [{ startMs: list[0].startMs, endMs: list[list.length - 1].endMs }] : [];
   return list;
 }
 
-export function selectionHasCut(): boolean {
+/** 選到的地方在逐字稿上標哪裡。跳著選好幾段的不標；選到精華就標精華自己的那一段字，不標正片。 */
+export function markedInText(): Marked | null {
   const id = active();
-  return !!id && selectedSource().some((r) => coverage(derivedOf(id).cuts, r) > 0);
+  const s = sel();
+  if (s.words) return s.words;
+  if (!id || !(s.clips.length || s.range)) return null;
+  const src = selectedSource(true);
+  const body = src.length === 1 ? src[0] : null;
+  const d = derivedOf(id);
+  if (!d.copies.size) return body;
+  let r: CutRange | null = s.range;
+  if (s.clips.length) {
+    const row = d.tl.tracks[0].clips;
+    const at = row.flatMap((c, i) => (d.copies.has(c.id) && s.clips.includes(c.id) ? [i] : []));
+    const [a, b] = [at[0], at[at.length - 1]];
+    r = at.length && b - a === at.length - 1 ? { startMs: row[a].startMs, endMs: endOf(row[b]) } : null;
+  }
+  if (!r || !d.keeps.some((k) => d.copies.has(k.clipId) && k.outStartMs < r.endMs && k.outEndMs > r.startMs)) return body;
+  const also = { startMs: COPY_AT + r.startMs, endMs: COPY_AT + r.endMs };
+  return body ? { ...body, also } : also;
 }
 
-/** 把選取裡剪掉的放回來。 */
+export function selectionHasCut(): boolean {
+  const id = active();
+  return !!id && selectedSource(true).some((r) => coverage(derivedOf(id).cuts, r) > 0);
+}
+
+/** 把選取裡剪掉的放回來。只對正片：精華裡剪掉的要用復原。 */
 export function restoreSelected(): boolean {
   const id = active();
   const words = !!sel().words;
   if (!id) return false;
   if (sel().lane) return clearSelectedLane();
-  const done = selectedSource().reduce((d, r) => restoreRange(id, r, { words }) || d, false);
+  const done = selectedSource(true).reduce((d, r) => restoreRange(id, r, { words }) || d, false);
   if (done) sel().clearSelection();
   return done;
 }
@@ -298,10 +333,12 @@ export function copySelected(): boolean {
 export function copyWithText(): void {
   copySelected();
   const id = active();
-  const words = sel().words;
+  const { words, range } = sel();
   const tr = id ? transcriptOf(id) : null;
-  if (!id || !words || !tr) return;
-  const text = textOfSelection(tr, words, new Set(derivedOf(id).cuts.flatMap((c) => c.wordIds)), useUi.getState().textView === "para");
+  const marked = words || range?.word ? markedInText() : null;
+  if (!id || !marked || !tr) return;
+  const d = derivedOf(id);
+  const text = textOfSelection(allText(tr, shownOf(tr, d)), marked, new Set(d.cuts.flatMap((c) => c.wordIds)), useUi.getState().textView === "para");
   if (text) void copyToClipboard(text);
 }
 
@@ -359,6 +396,35 @@ export function dropClips(base: Timeline, ids: readonly string[], lead: string, 
   const done = change(copy ? "複製片段" : "移動片段", () => r.tl, false);
   if (done) sel().setClips(r.ids);
   return done;
+}
+
+/**
+ * 整群左右搬 by 毫秒，不換軌。主軌自動接合開著時主軌會自己靠回去，別軌卻照搬，聲音就對不齊了：
+ * 主軌沒有跟著搬同樣多就整群都不動，stuck = true。
+ */
+export function moveGroup(base: Timeline, ids: readonly string[], lead: string, by: number): { tl: Timeline; ids: string[]; stuck: boolean } {
+  const f = findClip(base, lead);
+  const none = { tl: base, ids: [...ids], stuck: false };
+  if (!f) return none;
+  const r = ops.moveClips(base, ids, lead, { track: f.track.id, startMs: f.clip.startMs + by });
+  const moved = (findClip(r.tl, lead)?.clip.startMs ?? 0) - f.clip.startMs;
+  const want = f.trackIndex ? moved : Math.round(by);
+  const main = base.tracks[0];
+  const torn = !main.locked && main.clips.some((c) => ids.includes(c.id) && Math.abs((findClip(r.tl, c.id)?.clip.startMs ?? 0) - c.startMs - want) > 1);
+  return base.autoJoin && torn ? { ...none, stuck: true } : { ...r, stuck: false };
+}
+
+/** 整群拖曳放開。被自動接合擋住就說一聲，給一顆按鈕：關掉自動接合再搬，一次復原兩件事一起回來。 */
+export function dropGroup(base: Timeline, ids: readonly string[], lead: string, by: number): boolean {
+  const go = (from: Timeline) => {
+    const r = moveGroup(from, ids, lead, by);
+    const done = r.tl !== base && change("移動片段", (tl) => (tl === base ? r.tl : tl), false);
+    if (done) sel().setClips(r.ids);
+    return done;
+  };
+  if (!moveGroup(base, ids, lead, by).stuck) return go(base);
+  toast.info(t("主軌自動接合開著，整群搬不動"), { label: t("關掉再搬"), onClick: () => void go(ops.setAutoJoin(base, false)) });
+  return false;
 }
 
 /** 拖曳放開：把拖的時候看到的樣子存起來。拖到一半剪輯被別的動作改掉了就不算。 */
@@ -447,6 +513,30 @@ export const sayLocked = (): void => void toast.info(t(LOCKED));
 export function selectAll(): void {
   const id = active();
   if (id) sel().setClips(timelineOf(id).tracks.flatMap((x) => (x.locked ? [] : x.clips.map((c) => c.id))));
+}
+
+/** 播放線後面（1）或前面（-1）的片段全部選起來，每一條軌都算；播放線壓著的那一段也算，鎖住的軌不選。 */
+export function selectFromPlayhead(dir: 1 | -1): void {
+  const at = heardMs();
+  selectWhere((c) => (dir > 0 ? endOf(c) > at + 1 : c.startMs < at - 1));
+}
+
+/** 從點到的那一段往後（1）或往前（-1）全部選起來，每一條軌都算。別軌橫跨過來的（例如墊在下面的配樂）不選，搬的時候才不會把另一邊也帶走。 */
+export function selectFromClip(id: string, dir: 1 | -1): void {
+  const media = active();
+  const f = media ? findClip(timelineOf(media), id) : null;
+  if (!f) return;
+  if (f.track.locked) return sayLocked();
+  selectWhere((c) => (dir > 0 ? c.startMs >= f.clip.startMs - 1 : endOf(c) <= endOf(f.clip) + 1));
+}
+
+function selectWhere(hit: (c: Clip) => boolean): void {
+  const id = active();
+  if (!id) return;
+  const { tracks } = timelineOf(id);
+  const ids = tracks.flatMap((x) => (x.locked ? [] : x.clips.filter(hit).map((c) => c.id)));
+  if (ids.length) sel().setClips(ids);
+  else if (tracks.some((x) => x.clips.some(hit))) sayLocked();
 }
 
 export function selectAtPlayhead(): void {
@@ -564,52 +654,29 @@ export function toggleAutoJoin(): void {
 }
 
 /** 放一段別的音檔：找得到空位的同類軌道就放那裡，不然多開一條。 */
-export function placeAudio(mediaId: string, clip: Omit<Clip, "id">, track: { name: string; duck?: boolean }): void {
+export function placeAudio(mediaId: string, clip: Omit<Clip, "id">, track: AudioTrack): void {
   const c: Clip = { ...clip, id: clipId() };
-  const free = (x: Track) => !x.locked && x.clips.every((o) => endOf(o) <= c.startMs || o.startMs >= endOf(c));
-  editTimeline(
-    mediaId,
-    "放進音檔",
-    (tl) => {
-      let next = tl;
-      let row = tl.tracks.find((x, i) => i > 0 && !x.locked && ((x.name === track.name && !!x.duck === !!track.duck && free(x)) || (!x.name && !x.clips.length)));
-      if (!row) {
-        const added = ops.addTrack(tl);
-        next = added.tl;
-        row = next.tracks.find((x) => x.id === added.id)!;
-      }
-      if (!row.name) next = ops.setTrack(next, row.id, { name: track.name, duck: !!track.duck });
-      return ops.tidy({ ...next, tracks: next.tracks.map((x) => (x.id === row.id ? { ...x, clips: [...x.clips, c].sort((a, b) => a.startMs - b.startMs) } : x)) });
-    },
-    false,
-  );
+  editTimeline(mediaId, "放進音檔", (tl) => planAudio(tl, c, track), false);
   if (active() === mediaId) sel().setClips([c.id]);
 }
 
-/** 配樂長、音效短：從媒體清單拖進來的照長度猜。 */
-const MUSIC_MS = 20_000;
-
-/**
- * 把媒體清單裡的檔案放進時間軸。主軌就插進去；指到的軌道那裡有空就放那裡，不然找一條空的。
- * 新的軌道如果是配樂，先調小聲並打開「有人說話時自動變小聲」。
- */
+/** 把媒體清單裡的檔案放進時間軸（右鍵選單）。放到哪裡、多大聲，見 planMedia。 */
 export function placeMedia(id: string, ms: number, track: string | null): void {
   const media = active();
-  const item = useProject.getState().media.find((m) => m.id === id);
-  const len = Math.round(item?.probe?.duration_ms ?? 0);
-  if (!media || !item || len < 20) return;
+  const len = useProject.getState().media.find((m) => m.id === id)?.probe?.duration_ms;
+  if (!media || !len) return;
   const tl = timelineOf(media);
-  const row = tl.tracks.findIndex((x) => x.id === track);
-  const clip = { mediaId: id, inMs: 0, outMs: len, startMs: Math.max(0, Math.round(ms)) };
-  if (row === 0) return void put([{ clip: { ...clip, id: clipId() }, row }], clip.startMs, "放進音檔");
-  const x = tl.tracks[row];
-  const end = clip.startMs + len;
-  if (x && x.clips.length && !x.locked && x.clips.every((o) => endOf(o) <= clip.startMs || o.startMs >= end)) {
-    return void put([{ clip: { ...clip, id: clipId() }, row }], clip.startMs, "放進音檔");
-  }
-  const music = len >= MUSIC_MS;
-  const fade = music ? Math.min(2000, Math.floor(len / 3)) : 0;
-  placeAudio(media, { ...clip, gainDb: music ? -18 : -6, ...(fade ? { fadeInMs: fade, fadeOutMs: fade } : {}) }, { name: t(music ? "配樂" : "音效"), duck: music });
+  const placed = planMedia(tl, { id, ms: len }, ms, track);
+  if (placed) commitMedia(tl, placed);
+  else if (tl.tracks[0].locked && tl.tracks[0].id === track) sayLocked();
+}
+
+/** 把算好的結果存起來（一筆復原）並選起來。base 是算的時候的時間軸，之後又改過就不算。 */
+export function commitMedia(base: Timeline, placed: Placed): boolean {
+  const media = active();
+  const done = !!media && editTimeline(media, "放進音檔", (tl) => (tl === base ? placed.tl : tl), false);
+  if (done) sel().setClips([placed.clip]);
+  return done;
 }
 
 /** 切開而已的兩段接回去。 */

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:50（台北時間）
+// 最後更新：2026-12-29 21:27（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：左上角多一顆加音軌；混音前面的箭頭把麥克風全部收起來、只留混音；拉名字中間的線調每一條的高度
+// 修改摘要：左邊這一欄的寬度可以拉；混音和每支麥克風都有自己的鎖
 import { useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { ArrowDown, ArrowUp, AudioLines, Captions, ChevronDown, ChevronRight, Ellipsis, Eraser, FoldHorizontal, Headphones, Lock, LockOpen, Palette, Pencil, Plus, Rows3, SquareDashed, Trash2, TrendingDown, TriangleAlert, Volume2, VolumeX, type LucideIcon } from "lucide-react";
 import { addStems } from "../commands/appActions";
@@ -23,6 +23,10 @@ import WaveContextMenu, { type MenuItem } from "./WaveContextMenu";
 
 /** 這麼高才放得下兩行。 */
 const TWO_LINES = 52;
+/** 左邊這一欄窄到這個寬度以下，就先收起音量，把位子讓給名字和按鈕。 */
+const GAIN_W = 150;
+/** 分軌那幾條同一列還有 S、M、鎖，要寬一點才放得下。 */
+const LANE_GAIN_W = 168;
 const GAIN = { min: -30, max: 12 };
 
 /** 時間軸左邊：每條軌的名字、靜音、閃避、鎖定與音量。拖名字換順序，拉分隔線改高度。 */
@@ -39,6 +43,7 @@ export default function TrackHeaders({ mediaId, tl, rows, height, top, onDivider
   const heard = useMemo(() => new Set(audible(lanes, solo).map((l) => l.id)), [lanes, solo]);
   /** 每條分軌想佔多高；收起來 = 只留混音。只是畫面的排法，跟聽不聽得到沒有關係。 */
   const laneH = useTimeline((s) => s.laneH[mediaId]);
+  const headW = useTimeline((s) => s.headW);
   const folded = useTimeline((s) => s.laneFold.includes(mediaId));
   const sizes = useMemo(() => laneSizes(lanes.map((l) => l.id), laneH, folded), [lanes, laneH, folded]);
   const saveSizes = (next: readonly number[]) => useTimeline.getState().setLaneH(mediaId, Object.fromEntries(lanes.map((l, i) => [l.id, next[i]])));
@@ -137,7 +142,7 @@ export default function TrackHeaders({ mediaId, tl, rows, height, top, onDivider
       ...menuOf("edit.unlinkLanes"),
       { separator: true },
       { label: t("重新命名"), icon: Pencil, onClick: () => setLaneRenaming(id) },
-      ...(id === MIX ? [] : [{ label: t("拿掉這一條"), icon: Trash2, danger: true, onClick: () => removeLanes(mediaId, [id], "拿掉分軌") } as MenuItem]),
+      ...(id === MIX ? [] : [{ label: t("拿掉這一條"), icon: Trash2, danger: true, onClick: () => (l.locked ? T.sayLocked() : removeLanes(mediaId, [id], "拿掉分軌")) } as MenuItem]),
       { separator: true },
       { label: t("每一條一樣高"), icon: Rows3, disabled: !laneH || folded, onClick: () => useTimeline.getState().setLaneH(mediaId, null) },
       { separator: true },
@@ -146,9 +151,17 @@ export default function TrackHeaders({ mediaId, tl, rows, height, top, onDivider
     ];
   };
 
+  const width = headW ?? (lanes.length ? 176 : 152);
+  const widen = (e: ReactPointerEvent) => {
+    if (e.button !== 0) return;
+    // 抓住指標，拖到別的東西上面游標也不會變
+    e.currentTarget.setPointerCapture(e.pointerId);
+    follow(e, (ev) => useTimeline.getState().setHeadW(width + ev.clientX - e.clientX), () => {});
+  };
+
   const line = move && rows[move.to];
   return (
-    <div ref={box} className="relative w-[152px] shrink-0 select-none overflow-hidden border-r border-fg/10" style={{ height }} data-testid="track-headers">
+    <div ref={box} className="relative shrink-0 select-none overflow-hidden border-r border-fg/10" style={{ height, width }} data-testid="track-headers">
       <div className="absolute inset-x-0" style={{ top: top - viewTop }}>
         {tl.tracks.map((x, i) =>
           i === 0 && lanes.length ? (
@@ -159,6 +172,7 @@ export default function TrackHeaders({ mediaId, tl, rows, height, top, onDivider
               mediaId={mediaId}
               lanes={lanes}
               sizes={sizes}
+              gain={width >= LANE_GAIN_W}
               onFold={() => useTimeline.getState().toggleLaneFold(mediaId)}
               onLaneDivider={laneDivider}
               onLaneReset={() => useTimeline.getState().setLaneH(mediaId, null)}
@@ -178,6 +192,7 @@ export default function TrackHeaders({ mediaId, tl, rows, height, top, onDivider
             row={rows[i]}
             name={trackName(tl, x.id)}
             main={i === 0}
+            gain={width >= GAIN_W}
             lifted={move?.id === x.id}
             renaming={renaming === x.id}
             onRename={(name) => {
@@ -208,6 +223,15 @@ export default function TrackHeaders({ mediaId, tl, rows, height, top, onDivider
           </div>
         )}
       </div>
+      <div
+        title={`${t("拉動改變寬度")}\n${t("按兩下還原")}`}
+        role="separator"
+        aria-orientation="vertical"
+        data-testid="track-headers-edge"
+        onPointerDown={widen}
+        onDoubleClick={() => useTimeline.getState().setHeadW(null)}
+        className="absolute inset-y-0 right-0 z-20 w-1 cursor-col-resize touch-none hover:bg-accent/50 active:bg-accent"
+      />
       {menu && <WaveContextMenu x={menu.x} y={menu.y} items={items(menu.id)} onClose={() => setMenu(null)} />}
       {laneMenu && <WaveContextMenu x={laneMenu.x} y={laneMenu.y} items={laneItems(laneMenu.id)} onClose={() => setLaneMenu(null)} />}
     </div>
@@ -219,6 +243,7 @@ function Head({
   row,
   name,
   main,
+  gain,
   lifted,
   renaming,
   onRename,
@@ -232,6 +257,8 @@ function Head({
   row: Row | undefined;
   name: string;
   main: boolean;
+  /** 放得下音量才畫。 */
+  gain: boolean;
   lifted: boolean;
   renaming: boolean;
   onRename: (name: string | null) => void;
@@ -305,9 +332,11 @@ function Head({
       {two && (
         <div className="flex items-center">
           {buttons}
-          <span className="ml-auto flex" onPointerDown={() => pull.current++} onDoubleClick={() => T.setTrack(x.id, { gainDb: 0 }, "音軌音量")}>
-            <Slider label={`${t("音量")} ${db > 0 ? "+" : ""}${db} dB\n${t("按兩下歸零")}`} min={GAIN.min} max={GAIN.max} step={0.5} value={db} onChange={(v) => T.setTrack(x.id, { gainDb: v }, "音軌音量", `gain:${x.id}:${pull.current}`)} className="w-14" />
-          </span>
+          {gain && (
+            <span className="ml-auto flex" onPointerDown={() => pull.current++} onDoubleClick={() => T.setTrack(x.id, { gainDb: 0 }, "音軌音量")}>
+              <Slider label={`${t("音量")} ${db > 0 ? "+" : ""}${db} dB\n${t("按兩下歸零")}`} min={GAIN.min} max={GAIN.max} step={0.5} value={db} onChange={(v) => T.setTrack(x.id, { gainDb: v }, "音軌音量", `gain:${x.id}:${pull.current}`)} className="w-14" />
+            </span>
+          )}
         </div>
       )}
       {onDivider && <div title={`${t("拉動改變高度")}\n${t("按兩下還原")}`} onPointerDown={onDivider} onDoubleClick={onDividerReset} data-divider={x.id} className="absolute inset-x-0 z-[1] cursor-row-resize hover:bg-accent/50 active:bg-accent" style={{ bottom: -DIVIDER_PX, height: DIVIDER_PX * 2 }} />}
@@ -329,6 +358,7 @@ function LaneHeads({
   mediaId,
   lanes,
   sizes,
+  gain,
   onFold,
   onLaneDivider,
   onLaneReset,
@@ -347,6 +377,8 @@ function LaneHeads({
   lanes: readonly Lane[];
   /** 每條想佔多高，0 = 收起來。 */
   sizes: readonly number[];
+  /** 放得下音量才畫。 */
+  gain: boolean;
   /** 混音前面的箭頭：麥克風全部收起來／展開。 */
   onFold: () => void;
   /** 拉第 i 條下面的線。 */
@@ -432,7 +464,6 @@ function LaneHeads({
                 {name}
               </span>
             )}
-            {l.id === MIX && x.locked && <IconButton icon={Lock} label={t("解除鎖定")} iconSize={12} box="h-5 w-5" className="!text-warning" onClick={() => T.setTrack(x.id, { locked: false }, "鎖定音軌")} />}
             {l.id === MIX && doubled && (
               <span title={t("混音和麥克風一起開，同一個人的聲音會疊兩次。\n留一邊就好：把混音關掉（M），或把麥克風關掉")} className="grid h-5 w-4 shrink-0 place-items-center text-warning" data-testid="lane-doubled">
                 <Icon icon={TriangleAlert} size={12} />
@@ -462,17 +493,43 @@ function LaneHeads({
                 >
                   M
                 </Button>
-                <span className="flex shrink-0" onPointerDown={() => pull.current++} onDoubleClick={() => setLane(mediaId, l.id, { gainDb: 0 }, "分軌音量")}>
-                  <Slider
-                    label={`${t("音量")} ${l.gainDb > 0 ? "+" : ""}${l.gainDb} dB\n${t("按兩下歸零")}`}
-                    min={LANE_GAIN.min}
-                    max={LANE_GAIN.max}
-                    step={LANE_GAIN.step}
-                    value={l.gainDb}
-                    onChange={(v) => setLane(mediaId, l.id, { gainDb: v }, "分軌音量", `lane:${l.id}:${pull.current}`)}
-                    className="w-11"
+                {l.id === MIX ? (
+                  <IconButton
+                    icon={x.locked ? Lock : LockOpen}
+                    label={x.locked ? t("解除鎖定") : `${t("鎖定")}\n${t("混音和麥克風一起鎖，剪不到也搬不動")}`}
+                    aria-pressed={!!x.locked}
+                    data-lane-action="lock"
+                    iconSize={12}
+                    box="h-5 w-5"
+                    className={x.locked ? "!text-warning" : "!text-fg/40"}
+                    onClick={() => T.setTrack(x.id, { locked: !x.locked }, "鎖定音軌")}
                   />
-                </span>
+                ) : (
+                  <IconButton
+                    icon={l.locked || x.locked ? Lock : LockOpen}
+                    label={x.locked ? t("整條主軌鎖住了，要從混音那裡解鎖") : l.locked ? t("解除鎖定") : `${t("鎖定")}\n${t("拆開來修時改不到這一條；剪和搬還是跟混音一起")}`}
+                    aria-pressed={l.locked}
+                    data-lane-action="lock"
+                    iconSize={12}
+                    box="h-5 w-5"
+                    disabled={!!x.locked}
+                    className={l.locked ? "!text-warning" : "!text-fg/40"}
+                    onClick={() => setLane(mediaId, l.id, { locked: !l.locked }, "鎖定分軌")}
+                  />
+                )}
+                {gain && (
+                  <span className="flex shrink-0" onPointerDown={() => pull.current++} onDoubleClick={() => setLane(mediaId, l.id, { gainDb: 0 }, "分軌音量")}>
+                    <Slider
+                      label={`${t("音量")} ${l.gainDb > 0 ? "+" : ""}${l.gainDb} dB\n${t("按兩下歸零")}`}
+                      min={LANE_GAIN.min}
+                      max={LANE_GAIN.max}
+                      step={LANE_GAIN.step}
+                      value={l.gainDb}
+                      onChange={(v) => setLane(mediaId, l.id, { gainDb: v }, "分軌音量", `lane:${l.id}:${pull.current}`)}
+                      className="w-11"
+                    />
+                  </span>
+                )}
               </>
             )}
           </div>

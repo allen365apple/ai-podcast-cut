@@ -132,6 +132,8 @@ pub fn run() {
             commands::notes_guide,
             commands::update_check,
             commands::update_apply,
+            commands::report_send,
+            commands::report_state,
             commands::settings_get,
             commands::settings_set,
             commands::app_paths,

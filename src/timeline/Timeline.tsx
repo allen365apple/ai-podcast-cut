@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 19:22（台北時間）
+// 最後更新：2026-12-29 21:34（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：沒有章節、但有取過名字的一段時，也顯示名條
+// 修改摘要：⇧⌘／⌥⌘ 按著片段就能整群左右拖
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { CutRange } from "../analysis/cuts";
 import type { AudioEffect } from "../analysis/effects";
@@ -20,24 +20,25 @@ import { useTheme } from "../theme";
 import { formatMs } from "../time";
 import { sourceMs } from "../tracks/current";
 import { toOut, toSrc, type Derived } from "../tracks/derive";
-import { endOf, findClip, lenOf, type Clip, type Timeline as Tracks } from "../tracks/model";
+import { endOf, findClip, lenOf, trackId, type Clip, type Timeline as Tracks } from "../tracks/model";
 import * as ops from "../tracks/ops";
-import { addXfadeAt, applyDraft, dropClips, placeMedia, sayLocked, whyNoXfade } from "./actions";
+import { addXfadeAt, applyDraft, commitMedia, dropClips, dropGroup, moveGroup, sayLocked, selectFromClip, whyNoXfade } from "./actions";
 import CutFlash from "./CutFlash";
 import { drawTimeline, lengthText, sentenceAt, type Scene } from "./draw";
 import ChapterStrip from "./ChapterStrip";
 import { follow } from "./follow";
 import { CAPTION_H, clipsIn, dividerAt, hitAt, joinNear, laneAt, laneSizes, layoutRows, mainMinH, pullDivider, rowAt, RULER_H, seamYields, snapBy, snapPoints, STRIP_H, type Grip, type Hit, type SeamHit } from "./geometry";
 import MarkerOverlay from "./MarkerOverlay";
+import { draggedMedia, MEDIA_DRAG, onMediaDragEnd } from "./mediaDrag";
+import { aimMedia } from "./mediaPlan";
 import PlayheadOverlay from "./PlayheadOverlay";
 import TimelinePlaceholder from "./TimelinePlaceholder";
 import TrackHeaders from "./TrackHeaders";
 import { onXfadeDrag, type XfadeDragTarget } from "./xfadeDrag";
+import { COPY_AT, shownOf } from "../transcript/copies";
 import { toast } from "../ui";
 import { waveOf } from "./wave";
 
-/** 從媒體清單拖過來的東西。 */
-export const MEDIA_DRAG = "application/x-aicut-media";
 /** 按住移動超過這麼多才算拖曳，不然是點一下。 */
 const DRAG_PX = 4;
 /** 磁吸的距離。 */
@@ -89,6 +90,7 @@ interface Live {
   grip: Scene["grip"];
   divider: number | null;
   ghosts: Scene["ghosts"];
+  faint: string | null;
   snapMs: number | null;
   marquee: Scene["marquee"];
   tip: Scene["tip"];
@@ -96,7 +98,7 @@ interface Live {
   seamDrop: ReadonlySet<string> | null;
 }
 
-const IDLE: Live = { dragging: false, draft: null, picked: null, grip: null, divider: null, ghosts: [], snapMs: null, marquee: null, tip: null, seamHot: null, seamDrop: null };
+const IDLE: Live = { dragging: false, draft: null, picked: null, grip: null, divider: null, ghosts: [], faint: null, snapMs: null, marquee: null, tip: null, seamHot: null, seamDrop: null };
 /** 交叉淡化用拉的最短拉到這麼短；要整個拿掉是選起來按 Delete。 */
 const XFADE_MIN_MS = 20;
 const CURSOR: Record<Grip, string> = { head: "ew-resize", tail: "ew-resize", roll: "col-resize", fadeIn: "ew-resize", fadeOut: "ew-resize" };
@@ -106,7 +108,7 @@ const seconds = (ms: number) => `${ms > 0 ? "+" : "−"}${(Math.abs(ms) / 1000).
  * 時間軸：每條軌上面放片段。
  *
  * 點片段 = 選起來並把播放線移過去；點兩段的接點 = 選那個接點（T 或工具列的交叉淡化就加在那裡）；按住拖曳 = 換位置、換軌（⌥ 複製一份），疊到隔壁就交叉淡化；
- * 片段邊緣 = 修剪；兩條軌中間的分隔線 = 改高度；兩段的接縫 = 一起移；選著的片段下緣的圓點 = 淡入淡出；空的地方拖曳 = 框選。
+ * ⇧⌘ 點片段 = 從這一段往後全選，⌥⌘ 點 = 往前全選，按著拖 = 整群左右搬；片段邊緣 = 修剪；兩條軌中間的分隔線 = 改高度；兩段的接縫 = 一起移；選著的片段下緣的圓點 = 淡入淡出；空的地方拖曳 = 框選。
  * 時間尺按住拖曳 = 找位置。滾輪左右捲，⌘ 或 ⌥ 加滾輪、觸控板兩指開合縮放：播放線留在原位，跟按鈕、快捷鍵一樣。
  */
 export default function Timeline(props: TimelineProps) {
@@ -134,12 +136,13 @@ export default function Timeline(props: TimelineProps) {
   /** 主錄音的分軌（混音加每支麥克風），畫波形用。 */
   const laneH = useTimeline((s) => s.laneH[mediaId]);
   const laneFold = useTimeline((s) => s.laneFold.includes(mediaId));
+  const mainLocked = !!tl.tracks[0].locked;
   const lanes = useMemo(() => {
     const all = lanesOf(mediaId, stems);
     const on = new Set(audible(all, solo).map((l) => l.id));
     const sizes = laneSizes(all.map((l) => l.id), laneH, laneFold);
-    return all.map((l, i) => ({ id: l.id, mediaId: l.mediaId, gainDb: l.gainDb, on: on.has(l.id), patches: l.patches, size: sizes[i] }));
-  }, [mediaId, stems, solo, laneH, laneFold]);
+    return all.map((l, i) => ({ id: l.id, mediaId: l.mediaId, gainDb: l.gainDb, on: on.has(l.id), locked: l.locked || mainLocked, patches: l.patches, size: sizes[i] }));
+  }, [mediaId, stems, solo, laneH, laneFold, mainLocked]);
   /** 每條分軌想佔多高（0 = 收起來）；左邊的名字那一欄用同一份。 */
   const sizes = useMemo(() => lanes.map((l) => l.size), [lanes]);
   const mainMin = mainMinH(sizes);
@@ -209,6 +212,7 @@ export default function Timeline(props: TimelineProps) {
         outMs: s.markOutMs,
         preview: usePlayback.getState().preview,
         ghosts: m.ghosts,
+        faint: m.faint,
         snapMs: m.snapMs,
         marquee: m.marquee,
         tip: m.tip,
@@ -510,14 +514,16 @@ export default function Timeline(props: TimelineProps) {
     for (const r of rows.slice(i, i + 2)) useTimeline.getState().setRowH(r.id, null);
   };
 
-  /** 點片段 = 選取，按住拖曳 = 換位置、換軌。 */
-  const clipDrag = (e: ReactPointerEvent, h: Hit & { clip: Clip }) => {
+  /** 點片段 = 選取，按住拖曳 = 換位置、換軌。whole = 先從這一段往後／往前全選，再整群左右搬（不換軌、不複製）。 */
+  const clipDrag = (e: ReactPointerEvent, h: Hit & { clip: Clip }, whole?: 1 | -1) => {
     const s = useTimeline.getState();
     const p0 = at(e);
     const add = e.metaKey || e.ctrlKey;
     const c = h.clip;
     const had = s.clips.includes(c.id);
-    if (e.shiftKey) {
+    if (whole) selectFromClip(c.id, whole);
+    if (whole && h.track?.locked) return;
+    if (e.shiftKey && !whole) {
       const from = tl.tracks[h.row].clips.findIndex((x) => x.id === anchor.current);
       const to = tl.tracks[h.row].clips.indexOf(c);
       s.setClips(from < 0 ? [c.id] : tl.tracks[h.row].clips.slice(Math.min(from, to), Math.max(from, to) + 1).map((x) => x.id));
@@ -525,11 +531,14 @@ export default function Timeline(props: TimelineProps) {
       return;
     }
     anchor.current = c.id;
-    if (add) return s.setClips(had ? s.clips.filter((x) => x !== c.id) : [...s.clips, c.id]);
-    if (!had) s.setClips([c.id]);
+    if (add && !whole) return s.setClips(had ? s.clips.filter((x) => x !== c.id) : [...s.clips, c.id]);
+    if (!had && !whole) s.setClips([c.id]);
 
     const ids = useTimeline.getState().clips;
     const group = ops.movable(tl, ids);
+    // 主軌和別軌一起搬：要嘛一起動，要嘛都不動
+    const mixed = new Set(group.map((x) => findClip(tl, x.id)!.trackIndex === 0)).size > 1;
+    let shift: number | null = null;
     const snaps = points((x) => ids.includes(x.id));
     let added: { tl: Tracks; id: string } | null = null;
     let drop: { base: Tracks; to: ops.Drop; copy: boolean } | null = null;
@@ -546,7 +555,7 @@ export default function Timeline(props: TimelineProps) {
         }
         // 拖到最下面那條軌的下面：多開一條。已經長出來之後，還在那一列裡就不縮回去
         const list = latest.current.rows;
-        const r = Math.max(0, rowAt(list, p.rowY));
+        const r = whole ? h.row : Math.max(0, rowAt(list, p.rowY));
         const fresh = r >= tl.tracks.length;
         if (fresh) added ??= ops.addTrack(tl);
         const base = fresh ? added!.tl : tl;
@@ -555,23 +564,25 @@ export default function Timeline(props: TimelineProps) {
         const near = snapBy(snaps, [...new Set([c.startMs, endOf(c), group[0].startMs, Math.max(...group.map(endOf))])].map((ms) => ms + by), SNAP_PX / p.pxPerMs);
         if (near) by += near.by;
         by = Math.max(by, -group[0].startMs);
-        drop = { base, to: { track: base.tracks[row].id, startMs: c.startMs + by }, copy: ev.altKey };
-        const res = ops.moveClips(base, ids, c.id, drop.to, drop.copy);
+        drop = { base, to: { track: base.tracks[row].id, startMs: c.startMs + by }, copy: !whole && ev.altKey };
+        shift = whole || (mixed && row === h.row && !drop.copy) ? by : null;
+        const res = shift === null ? { ...ops.moveClips(base, ids, c.id, drop.to, drop.copy), stuck: false } : moveGroup(base, ids, c.id, shift);
         const lift = row - h.row;
         const m = live.current;
         m.draft = res.tl;
         m.picked = res.ids;
         m.ghosts = group.map((x) => ({ row: Math.min(base.tracks.length - 1, Math.max(0, findClip(tl, x.id)!.trackIndex + lift)), startMs: x.startMs + by, lenMs: lenOf(x) }));
         m.snapMs = near?.at ?? null;
-        m.tip = { text: `${drop.copy ? "＋ " : ""}${formatMs(findClip(res.tl, res.ids[ids.indexOf(c.id)] ?? c.id)?.clip.startMs ?? c.startMs)}`, x: p.x, y: p.y };
+        m.tip = { text: res.stuck ? t("主軌自動接合開著，整群搬不動") : `${drop.copy ? "＋ " : ""}${formatMs(findClip(res.tl, res.ids[ids.indexOf(c.id)] ?? c.id)?.clip.startMs ?? c.startMs)}`, x: p.x, y: p.y };
         canvasRef.current!.style.cursor = drop.copy ? "copy" : "grabbing";
         setExtra(fresh ? base : null);
         redraw();
       },
       (ok) => {
         canvasRef.current!.style.cursor = "";
+        if (drop && shift !== null) return void (ok && dropGroup(drop.base, ids, c.id, shift));
         if (drop) return void (ok && dropClips(drop.base, ids, c.id, drop.to, drop.copy));
-        if (!ok || warned) return;
+        if (!ok || warned || whole) return;
         // 點一下：只留這一段，播放線也過去
         if (ids.length > 1) useTimeline.getState().setClips([c.id]);
         seek(Math.min(d.outMs, p0.out));
@@ -591,6 +602,8 @@ export default function Timeline(props: TimelineProps) {
     const p0 = at(e);
     const trackId = h.track!.id;
     const c = h.clip;
+    const locked = !!lanes.find((l) => l.id === lane)?.locked;
+    let warned = false;
     const before = useTimeline.getState().lane;
     const snaps = points(() => false);
     const from = Math.min(d.outMs, Math.max(0, p0.out));
@@ -600,6 +613,11 @@ export default function Timeline(props: TimelineProps) {
       (ev) => {
         const p = at(ev);
         if (!dragged && Math.abs(p.x - p0.x) < DRAG_PX) return;
+        if (locked) {
+          if (!warned) sayLocked();
+          warned = true;
+          return;
+        }
         dragged = true;
         let to = Math.min(d.outMs, Math.max(0, p.out));
         const near = snapBy(snaps, [to], SNAP_PX / p.pxPerMs);
@@ -614,6 +632,8 @@ export default function Timeline(props: TimelineProps) {
       (ok) => {
         canvasRef.current!.style.cursor = "";
         const s = useTimeline.getState();
+        // 鎖住的那一條：點一下只移播放線
+        if (locked) return void (ok && !warned && seek(from));
         if (!ok) return before ? s.setLaneRange(before) : s.clearSelection();
         if (dragged) return;
         s.setLaneRange({ lane, track: trackId, startMs: c.startMs, endMs: endOf(c) });
@@ -665,6 +685,9 @@ export default function Timeline(props: TimelineProps) {
     const line = dividerAt(rows, p.rowY);
     if (line !== null) return dividerDrag(e, line);
     const h = hit(p);
+    // ⇧⌘ 點 = 從這一段往後全選，⌥⌘ 點 = 往前全選，按著就能整群拖；點在接點附近也算點到片段
+    const from = (e.metaKey || e.ctrlKey) && e.shiftKey !== e.altKey ? (h.clip ?? tl.tracks[h.row]?.clips.find((c) => c.startMs <= p.out && endOf(c) > p.out)) : null;
+    if (from) return clipDrag(e, { ...h, clip: from, track: tl.tracks[h.row] }, e.shiftKey ? 1 : -1);
     if (h.seam) seamDrag(e, h.seam);
     else if (h.clip && h.grip && !e.shiftKey && !e.metaKey && !e.ctrlKey) gripDrag(e, h.clip, h.grip);
     else if (h.clip && !e.shiftKey && !e.metaKey && !e.ctrlKey && laneUnder(h, p)) laneDrag(e, { ...h, clip: h.clip }, laneUnder(h, p)!);
@@ -685,7 +708,8 @@ export default function Timeline(props: TimelineProps) {
       redraw();
     }
     // 分軌拆開來修：在其中一條上是選一段，游標跟選字一樣
-    const onLane = !!h && !seamHot && !grip && !!laneUnder(h, p);
+    const over = h && !seamHot && !grip ? laneUnder(h, p) : null;
+    const onLane = !!over && !lanes.find((l) => l.id === over)?.locked;
     canvasRef.current!.style.cursor = seamHot ? (seamHot.edge ? "ew-resize" : "pointer") : grip ? CURSOR[grip.grip] : divider !== null ? "row-resize" : onLane ? "text" : "";
     // 滑過就聽得到。正在播的時候不做 —— 那會變成兩個聲音疊在一起
     if (useTimeline.getState().skim && e.buttons === 0 && p.out >= 0 && p.out <= d.outMs) scrub(p.out);
@@ -706,7 +730,8 @@ export default function Timeline(props: TimelineProps) {
     const s = useTimeline.getState();
     const seam = h?.seam ? h.seam.left : h?.grip === "roll" ? h.clip : null;
     const gap = h?.gap && h.track && !h.track.locked ? { ...h.gap, track: h.track.id } : null;
-    const lane = h?.clip && !seam && h.track ? laneUnder(h, p) : null;
+    const under = h?.clip && !seam && h.track ? laneUnder(h, p) : null;
+    const lane = lanes.find((l) => l.id === under)?.locked ? null : under;
     if (h?.seam) s.setSeam(h.seam.right.id);
     else if (gap) s.setGap(gap);
     else if (lane && h?.clip && h.track) {
@@ -732,31 +757,90 @@ export default function Timeline(props: TimelineProps) {
     const line = inRows(p.y) ? dividerAt(rows, p.rowY) : null;
     if (line !== null) return dividerReset(line);
     if (p.y < RULER_H || p.y >= stripTop || !props.transcript) return;
+    const copy = sentenceAt(shownOf(props.transcript, d).copies.flatMap((x) => x.sentences), COPY_AT + p.out);
+    if (copy) return useTimeline.getState().setRange({ startMs: copy.startMs - COPY_AT, endMs: copy.endMs - COPY_AT }, true);
     const q = sentenceAt(props.transcript.sentences, toSrc(d, p.out));
     if (q) useTimeline.getState().setWords({ startMs: q.startMs, endMs: q.endMs });
   };
 
-  /** 媒體清單拖過來：先畫出會放在哪裡。 */
+  /** 正從媒體清單拖過來的這一次。fresh 是多開一條軌時用的編號，top0 是拖進來時捲到哪裡。 */
+  const incoming = useRef<{ tl: Tracks; fresh: string; snaps: number[]; top0: number; onNew: boolean } | null>(null);
+  /**
+   * 滑鼠在這裡放開會怎樣。拖著走時畫的、放開時存的都是它算的。
+   * 為了預覽多長出一列時其他軌會讓位；指著哪一軌一律照長出來之前的位置算，不然滑鼠沒動也會換軌、閃來閃去。
+   * 只有本來就指著最下面的空位、或已經移到那條新的上面，才照長出來之後的位置算。
+   */
+  const aimAt = (e: { clientX: number; clientY: number }) => {
+    const item = media.find((x) => x.id === draggedMedia());
+    if (!item) return null;
+    const s = useTimeline.getState();
+    if (incoming.current?.tl !== tl) incoming.current = { fresh: trackId(), top0: s.viewTop, onNew: false, ...incoming.current, tl, snaps: points(() => false) };
+    const now = incoming.current;
+    const p = at(e);
+    const y = p.y - top;
+    const box = stageH - top;
+    const base = layoutRows(tl.tracks, box, heights, mainMin);
+    const grown = layoutRows([...tl.tracks, { id: now.fresh, kind: "audio", clips: [] }], box, heights, mainMin);
+    const low = Math.max(now.top0, grown.height - box);
+    now.onNew = inRows(p.y) && (rowAt(base.rows, y + now.top0) >= tl.tracks.length || (now.onNew && rowAt(grown.rows, y + low) >= tl.tracks.length));
+    const [list, scrolled] = now.onNew ? [grown.rows, low] : [base.rows, now.top0];
+    const to = aimMedia({ tl, rows: list, item: { id: item.id, ms: item.probe?.duration_ms ?? 0 }, out: p.out, rowY: inRows(p.y) ? y + scrolled : null, snaps: now.snaps, tolMs: SNAP_PX / p.pxPerMs, fresh: now.fresh });
+    // 去的不是指著的那一軌：捲到看得見它
+    const row = (to.placed && to.placed.tl.tracks.length > tl.tracks.length ? grown : base).rows[to.row];
+    const viewTop = to.row >= tl.tracks.length ? low : to.row === to.pointed || !row ? now.top0 : Math.min(row.top, Math.max(now.top0, row.top + row.h - box));
+    return { ...to, x: p.x, y: p.y, viewTop };
+  };
+  /** 預覽收掉。back：沒有放下去，捲回拖進來之前的位置。 */
+  const clearIncoming = (back: boolean) => {
+    const was = incoming.current;
+    if (!was) return;
+    incoming.current = null;
+    if (back) useTimeline.getState().setViewTop(was.top0);
+    live.current = { ...IDLE };
+    setExtra(null);
+    redraw();
+  };
+  const cancelIncoming = useRef(() => {});
+  cancelIncoming.current = () => clearIncoming(true);
+  // 按 Esc、在別的地方放掉
+  useEffect(() => onMediaDragEnd(() => cancelIncoming.current()), []);
+
+  /** 媒體清單拖過來：畫出放開之後的樣子。 */
   const onDragOver = (e: ReactDragEvent) => {
     if (!e.dataTransfer.types.includes(MEDIA_DRAG)) return;
+    const to = aimAt(e);
+    if (!to) return;
     e.preventDefault();
-    e.dataTransfer.dropEffect = "copy";
-    const p = at(e);
-    live.current.snapMs = Math.max(0, p.out);
+    const { placed } = to;
+    e.dataTransfer.dropEffect = placed ? "copy" : "none";
+    const tip = placed ? formatMs(to.startMs) : tl.tracks[to.pointed]?.locked ? t("這一軌鎖住了") : null;
+    live.current = {
+      ...IDLE,
+      dragging: true,
+      draft: placed?.tl ?? null,
+      picked: placed ? [placed.clip] : null,
+      faint: placed?.clip ?? null,
+      ghosts: to.lenMs ? [{ row: to.row, startMs: to.startMs, lenMs: to.lenMs, no: !placed }] : [],
+      snapMs: to.snapMs,
+      tip: tip ? { text: tip, x: to.x, y: to.y } : null,
+    };
+    // 多一條軌的時候左邊的名字也要先長出來；還是同一條就不用重畫整塊
+    const next = placed && placed.tl.tracks.length > tl.tracks.length ? placed.tl : null;
+    setExtra((was) => (was && next && was.tracks.every((x, i) => x.id === next.tracks[i]?.id) ? was : next));
+    useTimeline.getState().setViewTop(to.viewTop);
     redraw();
   };
-  const onDragLeave = () => {
-    live.current.snapMs = null;
-    redraw();
+  const onDragLeave = (e: ReactDragEvent) => {
+    // 只是移到時間軸裡的另一層（標記、章節名）上面，不算離開
+    if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+    clearIncoming(true);
   };
   const onDrop = (e: ReactDragEvent) => {
-    const id = e.dataTransfer.getData(MEDIA_DRAG);
-    if (!id) return;
+    if (!e.dataTransfer.types.includes(MEDIA_DRAG)) return;
     e.preventDefault();
-    onDragLeave();
-    const p = at(e);
-    const r = inRows(p.y) ? rowAt(rows, p.rowY) : -1;
-    placeMedia(id, p.out, tl.tracks[r]?.id ?? null);
+    const to = aimAt(e);
+    clearIncoming(!to?.placed);
+    if (to?.placed) commitMedia(tl, to.placed);
   };
 
   if (!ready) return <TimelinePlaceholder mediaId={mediaId} height={height} onRetry={props.onRetry} onOpenSettings={props.onOpenSettings} />;
@@ -764,7 +848,7 @@ export default function Timeline(props: TimelineProps) {
     <div className="relative h-full overflow-hidden px-2 py-2" style={{ height }}>
       <div className="flex h-full w-full">
         <TrackHeaders mediaId={mediaId} tl={shown} rows={rows} height={stageH} top={top} onDivider={dividerDrag} onDividerReset={dividerReset} />
-        <div ref={stageRef} className="relative h-full min-w-0 flex-1 touch-none select-none overflow-hidden">
+        <div ref={stageRef} className="relative h-full min-w-0 flex-1 touch-none select-none overflow-hidden" onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
           <canvas
             ref={canvasRef}
             className="absolute inset-x-0 top-0 w-full"
@@ -775,9 +859,6 @@ export default function Timeline(props: TimelineProps) {
             onPointerLeave={onPointerLeave}
             onContextMenu={onContextMenu}
             onDoubleClick={onDoubleClick}
-            onDragOver={onDragOver}
-            onDragLeave={onDragLeave}
-            onDrop={onDrop}
           />
           {strip && <ChapterStrip mediaId={mediaId} d={d} sections={sections} parts={parts} top={stripTop} />}
           <MarkerOverlay mediaId={mediaId} markers={props.markers} d={d} />

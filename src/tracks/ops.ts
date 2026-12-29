@@ -1,10 +1,11 @@
-// 最後更新：2026-12-29 19:22（台北時間）
+// 最後更新：2026-12-29 21:17（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：剪開頭精華時播放頭留在精華，不跳到正片那一份；片段可以取名字
+// 修改摘要：加音軌時可以指定編號（拖媒體進來的預覽一路用同一條新軌）
 // 時間軸能做的事，一律是「舊的進、新的出」：不碰 store、不改原本的物件，沒有變化就回同一個物件。
 // 鎖住的軌道在這一層就動不了，介面只負責講原因。
 import type { CutRange } from "../analysis/cuts";
 import { clipAtMs, clipId, continuous, endOf, findClip, lastStartingBy, lenOf, MIN_CLIP_MS, trackEnd, trackId, type Clip, type Removed, type Timeline, type Track } from "./model";
+import { copiesOf } from "./copies";
 
 const byStart = (a: Clip, b: Clip) => a.startMs - b.startMs || a.inMs - b.inMs;
 
@@ -358,9 +359,10 @@ export function cutSource(tl: Timeline, mediaId: string, ranges: readonly CutRan
   return rippled(tl, next);
 }
 
-/** 沒有任何片段用到的來源範圍（被剪掉的部分），依時間排。 */
+/** 正片沒有用到的來源範圍（被剪掉的部分），依時間排。只剩精華裡那一份的也算剪掉。 */
 export function holesOf(tl: Timeline, mediaId: string, durationMs: number): CutRange[] {
-  const used = tl.tracks.flatMap((t) => t.clips.filter((c) => c.mediaId === mediaId)).sort((a, b) => a.inMs - b.inMs);
+  const copies = copiesOf(tl, mediaId);
+  const used = tl.tracks.flatMap((t) => t.clips.filter((c) => c.mediaId === mediaId && !copies.has(c.id))).sort((a, b) => a.inMs - b.inMs);
   const out: CutRange[] = [];
   let at = 0;
   for (const c of used) {
@@ -387,7 +389,8 @@ function pruneRemoved(tl: Timeline, mediaId: string): Timeline {
 /** 記下 ranges 剪掉之前的樣子。before、after 是剪之前與之後的時間軸。 */
 export function rememberRemoved(before: Timeline, after: Timeline, mediaId: string, ranges: readonly CutRange[]): Timeline {
   if (after === before) return after;
-  const mine = before.tracks[0].clips.filter((c) => c.mediaId === mediaId);
+  const copies = copiesOf(before, mediaId);
+  const mine = before.tracks[0].clips.filter((c) => c.mediaId === mediaId && !copies.has(c.id));
   const ins = new Set(mine.map((c) => c.inMs));
   const added = ranges.flatMap((x): Removed[] => {
     const r = { startMs: Math.round(x.startMs), endMs: Math.round(x.endMs) };
@@ -442,19 +445,20 @@ export function restoreSource(tl: Timeline, mediaId: string, range: CutRange, du
   const near = (tl.removed ?? []).filter((e) => e.clips[0].mediaId === mediaId && holes.some((h) => hits(h, e))).reverse();
   const last = asBefore ? near.find((e) => e.startMs <= range.startMs && e.endMs >= range.endMs && e.clips.some((c) => holes.some((h) => hits(h, srcOf(c))))) : undefined;
   const splits = new Set(near.flatMap((e) => e.splits));
+  const copies = copiesOf(tl, mediaId);
   let clips = main.clips.slice();
-  for (const h of holes) for (const p of piecesFor(h, mediaId, last ? [last] : near, !!last)) clips = insertSource(clips, p, splits);
+  for (const h of holes) for (const p of piecesFor(h, mediaId, last ? [last] : near, !!last)) clips = insertSource(clips, p, splits, copies);
   const next = rippled(tl, tidy({ ...tl, tracks: tl.tracks.map((t, i) => (i ? t : { ...t, clips })) }));
   return pruneRemoved(next, mediaId);
 }
 
-function insertSource(clips: Clip[], piece: Piece, splits: ReadonlySet<number>): Clip[] {
+function insertSource(clips: Clip[], piece: Piece, splits: ReadonlySet<number>, copies: ReadonlySet<string>): Clip[] {
   const { mediaId, inMs, outMs } = piece;
   // 前面最近的內容；都沒有就放在後面最近的內容之前
   let prev = -1;
   let next = -1;
   clips.forEach((c, i) => {
-    if (c.mediaId !== mediaId) return;
+    if (c.mediaId !== mediaId || copies.has(c.id)) return;
     if (c.outMs <= inMs && (prev < 0 || c.outMs > clips[prev].outMs)) prev = i;
     if (c.inMs >= outMs && (next < 0 || c.inMs < clips[next].inMs)) next = i;
   });
@@ -462,8 +466,9 @@ function insertSource(clips: Clip[], piece: Piece, splits: ReadonlySet<number>):
   const startMs = prev >= 0 ? endOf(clips[prev]) : next >= 0 ? clips[next].startMs : trackEnd({ clips });
   const len = outMs - inMs;
   let out = [...clips.slice(0, at), { ...piece, id: clipId(), startMs }, ...clips.slice(at).map((c) => ({ ...c, startMs: c.startMs + len }))];
-  if (!splits.has(outMs)) out = mergeAt(out, at);
-  return splits.has(inMs) ? out : mergeAt(out, at - 1);
+  // 隔壁是精華就不併進去，不然會分不出哪裡是正片
+  if (!splits.has(outMs) && !(at < clips.length && copies.has(clips[at].id))) out = mergeAt(out, at);
+  return splits.has(inMs) || (at > 0 && copies.has(clips[at - 1].id)) ? out : mergeAt(out, at - 1);
 }
 
 /** 第 i 段跟下一段接得起來就併成一段。 */
@@ -804,8 +809,7 @@ export function setAutoJoin(tl: Timeline, on: boolean): Timeline {
 }
 
 /** 加一條音軌；不說位置就加在最下面。回傳新軌的 id。 */
-export function addTrack(tl: Timeline, near?: { id: string; where: "above" | "below" }): { tl: Timeline; id: string } {
-  const id = trackId();
+export function addTrack(tl: Timeline, near?: { id: string; where: "above" | "below" }, id: string = trackId()): { tl: Timeline; id: string } {
   const i = near ? tl.tracks.findIndex((t) => t.id === near.id) + (near.where === "below" ? 1 : 0) : tl.tracks.length;
   const at = Math.max(1, i < 0 ? tl.tracks.length : i);
   return { tl: { ...tl, tracks: [...tl.tracks.slice(0, at), { id, kind: "audio", clips: [] }, ...tl.tracks.slice(at)] }, id };

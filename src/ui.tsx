@@ -1,6 +1,7 @@
-// 最後更新：2026-12-29 07:15（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：確認視窗可以多一個「下次不用再提醒」
+// 最後更新：2026-12-29 21:34（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：一般提示也可以帶一顆按鈕
+import { noteTrouble } from "./report/log";
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { open, save } from "@tauri-apps/plugin-dialog";
@@ -104,6 +105,7 @@ export const useUi = create<UiStore>((set, get) => ({
   promptReq: null,
   pushToast: (kind, text, opts) => {
     const id = toastSeq++;
+    if (kind === "error") noteTrouble(text);
     set((s) => ({ toasts: [...s.toasts, { id, kind, text, action: opts?.action }] }));
     const ttl = opts?.ttlMs ?? (kind === "error" ? 6000 : 3200);
     setTimeout(() => get().dismissToast(id), ttl);
@@ -135,7 +137,8 @@ export const useUi = create<UiStore>((set, get) => ({
 export const toast = {
   success: (text: string) => useUi.getState().pushToast("success", text),
   error: (text: string) => useUi.getState().pushToast("error", text),
-  info: (text: string) => useUi.getState().pushToast("info", text),
+  /** 可以多給一顆按鈕，有按鈕的留久一點。 */
+  info: (text: string, action?: Toast["action"]) => useUi.getState().pushToast("info", text, action && { action, ttlMs: 7000 }),
   /** 做完一件事 + 一顆「復原」。小白不知道 Ctrl+Z，做錯了要按得到。 */
   undo: (text: string, onUndo: () => void) => useUi.getState().pushToast("success", text, { action: { label: t("復原"), onClick: onUndo }, ttlMs: 7000 }),
 };

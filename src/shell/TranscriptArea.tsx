@@ -1,15 +1,16 @@
-// 最後更新：2026-12-29 18:13（台北時間）
+// 最後更新：2026-12-29 20:51（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：選字之後可以按「問 AI」引用到對話；字的右鍵可以複製文字
+// 修改摘要：複製出來的精華有自己的一段逐字稿，在那裡選字、剪字只動精華
 import { useCallback, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, Copy, Pencil, Scissors } from "lucide-react";
 import { coverage } from "../analysis/cuts";
+import { COPY_AT, originOf, pickBetween, shownOf } from "../transcript/copies";
 import { correctAll, correctWord, occurrences } from "../analysis/correct";
 import { addHotword, parseHotwords, serializeHotwords } from "../analysis/hotwords";
 import type { TextHit } from "../analysis/textSearch";
 import { analyzeWithPreflight, importTranscript } from "../commands/appActions";
 import { formatShortcut } from "../commands/shortcut";
-import { seekSrc } from "../engine/player";
+import { seek, seekSrc } from "../engine/player";
 import { useT } from "../i18n";
 import { quoteOf } from "../assistant/quote";
 import { useChat } from "../store/chat";
@@ -21,15 +22,21 @@ import { useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { useUi } from "../store/ui";
 import WaveContextMenu, { type MenuItem } from "../timeline/WaveContextMenu";
-import { copyWithText, deleteSelected, nudgeCut, restoreRange, restoreSelected, selectedSource } from "../timeline/actions";
+import { copyWithText, deleteSelected, markedInText, nudgeCut, restoreRange, restoreSelected } from "../timeline/actions";
 import { derivedOf, useDerived } from "../tracks/current";
-import type { CutRun } from "../transcript/paragraphs";
+import { picked, type CutRun } from "../transcript/paragraphs";
 import TextViewBar from "../transcript/TextViewBar";
 import TranscriptEditor from "../transcript/TranscriptEditor";
 import TranscriptPlaceholder from "../transcript/TranscriptPlaceholder";
 import TranscriptSearch from "../transcript/TranscriptSearch";
 import { toast, uiPrompt } from "../ui";
 import { withOrigin } from "../journal/store";
+
+/** 播放線移到逐字稿的某個時間。 */
+const seekShown = (ms: number) => (ms >= COPY_AT ? seek(ms - COPY_AT) : seekSrc(ms));
+
+/** 選著的字從逐字稿的哪個時間開始；選的不是字回 null。 */
+const pickedText = () => (useTimeline.getState().words || useTimeline.getState().range?.word ? markedInText() : null);
 
 /**
  * 逐字稿區：標題與檢視列、搜尋列、逐字稿本體（或還沒有逐字稿時的佔位）、字的右鍵。
@@ -43,18 +50,16 @@ export default function TranscriptArea() {
   const words = useTimeline((s) => s.words);
   const clips = useTimeline((s) => s.clips);
   const range = useTimeline((s) => s.range);
-  const setWords = useTimeline((s) => s.setWords);
   // 時間軸上選一段，逐字稿也標出來；跳著選好幾段的不標
-  const selection = useMemo(() => {
-    if (words) return words;
-    const src = clips.length || range ? selectedSource() : [];
-    return src.length === 1 ? src[0] : null;
-  }, [words, clips, range, d]); // eslint-disable-line react-hooks/exhaustive-deps
+  const selection = useMemo(markedInText, [words, clips, range, d]);
   const searchOpen = useUi((s) => s.transcriptSearch);
   const setSearchOpen = useUi((s) => s.setTranscriptSearch);
   // handler 要穩住識別，所以讀 ref 而不是把這兩個放進依賴
   const transcriptRef = useRef(transcript);
   transcriptRef.current = transcript;
+  const shown = useMemo(() => (transcript ? shownOf(transcript, d) : null), [transcript, d]);
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
   const mediaIdRef = useRef(mediaId);
   mediaIdRef.current = mediaId;
   const anchorWord = useRef<number | null>(null);
@@ -65,39 +70,41 @@ export default function TranscriptArea() {
 
   // 這幾個 handler **一定要穩住識別**：逐字稿的每一段都是 memo 的，收到新函式就全部失效 ——
   // 父元件在播放線每動一次就會重繪，實測 57 分鐘的節目拖十次播放線就是 22800 次列重繪。
-  const selectWords = useCallback(
-    (from: number, to: number) => {
-      const w = transcriptRef.current?.words;
-      const a = w?.[from];
-      const b = w?.[to];
-      if (a && b && from <= to) setWords({ startMs: a.startMs, endMs: Math.max(a.endMs, b.endMs) });
-      else useTimeline.getState().clearSelection();
-    },
-    [setWords],
-  );
+  /** 從第 from 個字縫選到第 to 個字縫。 */
+  const selectWords = useCallback((from: number, to: number) => {
+    const id = mediaIdRef.current;
+    const p = id && shownRef.current ? pickBetween(shownRef.current, derivedOf(id), from, to) : null;
+    const s = useTimeline.getState();
+    if (!p) s.clearSelection();
+    else if ("words" in p) s.setWords(p.words);
+    else s.setRange(p.out, true);
+  }, []);
   const onSelect = useCallback(
     (from: number, to: number) => {
       anchorWord.current = from;
-      selectWords(Math.min(from, to), Math.max(from, to) - 1);
+      selectWords(from, to);
     },
     [selectWords],
   );
   // 跟在波形上拖一段一樣：停著的時候播放線跟到開頭，按空白鍵就從這一段開始聽
   const toStart = useCallback(() => {
-    const sel = useTimeline.getState().words;
-    if (sel && !usePlayback.getState().playing) seekSrc(sel.startMs);
+    if (usePlayback.getState().playing) return;
+    const { words, range } = useTimeline.getState();
+    if (words) seekSrc(words.startMs);
+    else if (range?.word) seek(range.startMs);
   }, []);
   const onCaret = useCallback(
     (at: number, shift: boolean) => {
-      const w = transcriptRef.current?.words;
+      const w = shownRef.current?.words;
       if (!w?.length) return;
       if (shift && anchorWord.current != null) {
-        selectWords(Math.min(anchorWord.current, at), Math.max(anchorWord.current, at) - 1);
+        selectWords(anchorWord.current, at);
         toStart();
         return;
       }
       anchorWord.current = at;
-      seekSrc((w[at] ?? w[w.length - 1]).startMs);
+      // 一份的最後面沒有下一個字：停在最後一個字
+      seekShown((w[at] && originOf(shownRef.current!, at) >= 0 ? w[at] : w[Math.min(at, w.length) - 1]).startMs);
       useTimeline.getState().clearSelection();
     },
     [selectWords, toStart],
@@ -105,7 +112,7 @@ export default function TranscriptArea() {
   const onPickRange = useCallback(
     (from: number, to: number) => {
       anchorWord.current = from;
-      selectWords(from, to);
+      selectWords(from, to + 1);
       toStart();
     },
     [selectWords, toStart],
@@ -116,17 +123,16 @@ export default function TranscriptArea() {
   const onNudge = useCallback((r: CutRun, side: "start" | "end", dir: 1 | -1) => (mediaIdRef.current ? nudgeCut(mediaIdRef.current, r, side, dir) : null), []);
   const onWordMenu = useCallback(
     (id: number, x: number, y: number) => {
-      const w = transcriptRef.current?.words[id];
-      const sel = useTimeline.getState().words;
+      const w = shownRef.current?.words[id];
       // 右鍵點在選取外面：先換成選那個字，選單才知道要對誰動手
-      if (w && !(sel && w.startMs < sel.endMs && w.endMs > sel.startMs)) selectWords(id, id);
+      if (w && !picked(w, pickedText())) selectWords(id, id + 1);
       setWordMenu({ id, x, y });
     },
     [selectWords],
   );
   const onAsk = useCallback(() => {
     const id = mediaIdRef.current;
-    const sel = useTimeline.getState().words;
+    const sel = pickedText();
     const q = id && sel && transcriptRef.current ? quoteOf(transcriptRef.current, derivedOf(id), sel) : null;
     if (!id || !q) return;
     useChat.getState().quote(id, q);
@@ -139,8 +145,10 @@ export default function TranscriptArea() {
    * 修正辨識錯誤。**只改文字不動時間軸** —— 字的起訖是辨識器對出來的，
    * 改文字不代表那段聲音變了，所以剪輯完全不受影響。
    */
-  const applyCorrection = async (wordId: number, all: boolean) => {
-    if (!mediaId || !transcript) return;
+  const applyCorrection = async (at: number, all: boolean) => {
+    if (!mediaId || !transcript || !shown) return;
+    // 精華那一份的字也是改原本那個字，兩邊一起變
+    const wordId = originOf(shown, at);
     const w = transcript.words.find((x) => x.id === wordId);
     if (!w) return;
     const next = await uiPrompt(t("這個字實際上是什麼？"), { defaultValue: w.text.trim() });
@@ -160,7 +168,7 @@ export default function TranscriptArea() {
   };
 
   const wordMenuItems = (wordId: number): MenuItem[] => {
-    const n = transcript ? occurrences(transcript, wordId) : 0;
+    const n = transcript && shown ? occurrences(transcript, originOf(shown, wordId)) : 0;
     const cut = selection ? coverage(d.cuts, selection) : 0;
     return [
       { label: t("複製"), icon: Copy, shortcut: formatShortcut("Ctrl+C"), onClick: copyWithText },
@@ -180,9 +188,10 @@ export default function TranscriptArea() {
       {transcript && searchOpen && mediaId && (
         <TranscriptSearch mediaId={mediaId} transcript={transcript} onHits={onSearchHits} onClose={() => setSearchOpen(false)} />
       )}
-      {transcript ? (
+      {transcript && shown ? (
         <TranscriptEditor
           transcript={transcript}
+          shown={shown}
           d={d}
           selection={selection}
           onSelect={onSelect}
@@ -195,7 +204,7 @@ export default function TranscriptArea() {
           hitWordIds={hitWordIds}
           activeHitWordIds={activeHitWordIds}
           showHit={searchHits.show}
-          onAsk={words ? onAsk : undefined}
+          onAsk={words || range?.word ? onAsk : undefined}
         />
       ) : (
         <TranscriptPlaceholder mediaId={mediaId} onAnalyze={() => analyzeWithPreflight()} onImport={() => void importTranscript()} />

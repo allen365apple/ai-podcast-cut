@@ -1,9 +1,9 @@
-// 最後更新：2026-12-29 16:50（台北時間）
+// 最後更新：2026-12-29 21:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：入點、出點跟選取分開記、跟著內容走、輸出範圍、清除
+// 修改摘要：測試：左邊那一欄的寬度
 import { describe, expect, it } from "vitest";
 import { usePlayback } from "./playback";
-import { hasMarks, markedRange, clampZoom, MAX_PX_PER_SEC, maxStartMs, nextZoom, pxPerSecOf, TAIL_RATIO, useTimeline } from "./timeline";
+import { HEAD_W, hasMarks, markedRange, clampZoom, MAX_PX_PER_SEC, maxStartMs, nextZoom, pxPerSecOf, TAIL_RATIO, useTimeline } from "./timeline";
 
 describe("timeline zoom", () => {
   it("clampZoom 夾在 [fit, MAX]", () => {
@@ -190,4 +190,14 @@ describe("結尾後面留空間", () => {
     useTimeline.getState().setDuration(100_000, false);
     expect(useTimeline.getState().viewStartMs).toBe(140_000);
   });
+});
+
+it("左邊那一欄的寬度：夾在範圍裡，null 回到預設", () => {
+  const { setHeadW } = useTimeline.getState();
+  setHeadW(5000);
+  expect(useTimeline.getState().headW).toBe(HEAD_W.max);
+  setHeadW(-20);
+  expect(useTimeline.getState().headW).toBe(HEAD_W.min);
+  setHeadW(null);
+  expect(useTimeline.getState().headW).toBeNull();
 });

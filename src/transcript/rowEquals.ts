@@ -1,9 +1,9 @@
-// 最後更新：2026-12-28 17:28（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：預設只亮現在這句、加行距、每一列前面有播放鈕、縮放以播放線為中心
+// 最後更新：2026-12-29 20:51（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：選取可以同時標正片和複製出來的那一份
 import type { Word } from "../analysis/types";
 import type { CutBarInfo, NudgeCut } from "./CutBar";
-import { picked, type CutRun, type Para } from "./paragraphs";
+import { picked, type CutRun, type Marked, type Para } from "./paragraphs";
 
 export interface RowProps {
   /** 量高度用（虛擬清單）。每次繪製都是新的函式，所以**不比較**它。 */
@@ -31,10 +31,10 @@ export interface RowProps {
   bars: ReadonlyMap<number, CutBarInfo>;
   /** 正在聽哪一串接起來的樣子（它的第一個字）；沒有是 -1。 */
   hearingId: number;
-  selection: { startMs: number; endMs: number } | null;
+  selection: Marked | null;
   onParaClick: (p: Para) => void;
-  /** 從主錄音的這個時間開始播。 */
-  onPlayAt: (srcMs: number) => void;
+  /** 從逐字稿的這個時間開始播。 */
+  onPlayAt: (ms: number) => void;
   onCutToggle: (r: CutRun) => void;
   onCutRestore: (r: CutRun) => void;
   onCutHear: (r: CutRun) => void;

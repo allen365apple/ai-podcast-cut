@@ -1,7 +1,8 @@
-// 最後更新：2026-12-29 06:37（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：面板標題的字跟其他面板對齊；音檔長度的字調亮一點
-import { useMemo } from "react";
+// 最後更新：2026-12-29 21:17（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：拖素材時跟著滑鼠的換成一顆小圖示，不再是整列卡片蓋住時間軸
+import { useMemo, useRef } from "react";
+import { createPortal } from "react-dom";
 import { AudioLines, Check, ListX, Music, Plus, ScanText, Trash, TriangleAlert, X } from "lucide-react";
 import Icon from "../ui/Icon";
 import { IconButton, Spinner } from "../ui/index";
@@ -14,7 +15,7 @@ import { useProject, type MediaItem } from "../store/project";
 import { useTranscript } from "../store/transcript";
 import { formatDuration } from "../time";
 import * as A from "../commands/appActions";
-import { MEDIA_DRAG } from "../timeline/Timeline";
+import { endMediaDrag, MEDIA_DRAG, startMediaDrag } from "../timeline/mediaDrag";
 import { dragHandle, Grip } from "./DockPanel";
 
 /** 雙擊音檔：切過去從頭播。 */
@@ -100,6 +101,8 @@ export default function Sidebar() {
       </span>
     ) : null;
   };
+  /** 拖的時候跟著滑鼠的小圖示。瀏覽器要它真的在頁面上才畫得出來，所以放在畫面外。 */
+  const chip = useRef<HTMLDivElement>(null);
   const finished = jobs.some((j) => j.status !== "running" && j.status !== "queued");
 
   return (
@@ -121,7 +124,12 @@ export default function Sidebar() {
                 onDragStart={(e) => {
                   e.dataTransfer.setData(MEDIA_DRAG, m.id);
                   e.dataTransfer.effectAllowed = "copy";
+                  // 圖示放在滑鼠的左上方：預覽的片段從滑鼠往右長，才不會被蓋住
+                  const c = chip.current;
+                  if (c) e.dataTransfer.setDragImage(c, c.offsetWidth, c.offsetHeight);
+                  startMediaDrag(m.id);
                 }}
+                onDragEnd={endMediaDrag}
                 onClick={() => setActive(m.id)}
                 onDoubleClick={() => playFromStart(m.id)}
                 onKeyDown={(e) => {
@@ -154,6 +162,12 @@ export default function Sidebar() {
             );
           })}
       </div>
+      {createPortal(
+        <div ref={chip} aria-hidden data-testid="media-drag-chip" className="pointer-events-none fixed -left-24 top-0 grid h-7 w-7 place-items-center rounded-md border border-fg/20 bg-elevated text-fg">
+          <Icon icon={Music} size={16} />
+        </div>,
+        document.body,
+      )}
       {jobs.length > 0 && (
         <div className="max-h-[38%] min-h-0 overflow-auto border-t border-fg/10">
           {finished && (

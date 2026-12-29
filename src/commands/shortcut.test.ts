@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 14:54（台北時間）
+// 最後更新：2026-12-29 21:27（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補上軌道選單的整條選取、收掉空白、刪除空的音軌，? 開快捷鍵說明
+// 修改摘要：測試：兩個修飾鍵加點的說明文字
 import { describe, expect, it } from "vitest";
 import { chordKey, chordOf, formatShortcut, isPageNav, keysInText, parseShortcut, sameChord } from "./shortcut";
 
@@ -108,6 +108,7 @@ describe("Mac 鍵盤", () => {
 
   it("說明文字裡的鍵也換成 Mac 的", () => {
     expect(keysInText("Ctrl+點 / Shift+點片段；按住 Alt 是複製", true)).toBe("⌘點 / ⇧點片段；按住 ⌥ 是複製");
+    expect(keysInText("Ctrl+Shift+點 / Ctrl+Alt+點片段", true)).toBe("⌘⇧點 / ⌘⌥點片段");
     expect(keysInText("Alt+Shift：1 ms", true)).toBe("⌥⇧：1 ms");
     expect(keysInText("Ctrl+點", false)).toBe("Ctrl+點");
   });

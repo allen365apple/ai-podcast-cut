@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 06:48（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：分軌可以只改其中一條的某一段（靜音、加減音量），改過的段落釘在錄音的時間上
+// 最後更新：2026-12-29 21:19（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：每支麥克風可以各自鎖住
 // 分軌：錄音機除了混好的那一軌，還把每支麥克風各錄一條。這些條跟主錄音一樣長、一起剪，
 // 只是各自可以改名、調音量、靜音、獨聽。剪接點只有一份（主軌的片段），所以永遠對得齊。
 
@@ -12,6 +12,8 @@ export interface Stem {
   name?: string;
   gainDb?: number;
   muted?: boolean;
+  /** 鎖住：拆開來修時改不到這一條。剪接點是共用的，剪和搬還是跟著混音；要整個不動是鎖主軌。 */
+  locked?: boolean;
   /** 錄音檔裡的第幾聲道（從 1 算）。 */
   channel?: number;
   /** 只改這一條的幾段。 */
@@ -47,6 +49,7 @@ export interface Lane {
   name: string;
   gainDb: number;
   muted: boolean;
+  locked: boolean;
   channel?: number;
   /** 只改這一條的幾段，依時間排、不重疊。 */
   patches: readonly Patch[];
@@ -63,8 +66,8 @@ const NONE: readonly Patch[] = [];
 export function lanesOf(mediaId: string, s: Stems | null | undefined): Lane[] {
   if (!s?.list.length) return [];
   return [
-    { id: MIX, mediaId, name: s.mix?.name ?? "", gainDb: s.mix?.gainDb ?? 0, muted: !!s.mix?.muted, patches: s.mix?.patches ?? NONE },
-    ...s.list.map((x) => ({ id: x.id, mediaId: x.mediaId, name: x.name ?? "", gainDb: x.gainDb ?? 0, muted: !!x.muted, ...(x.channel ? { channel: x.channel } : {}), patches: x.patches ?? NONE })),
+    { id: MIX, mediaId, name: s.mix?.name ?? "", gainDb: s.mix?.gainDb ?? 0, muted: !!s.mix?.muted, locked: false, patches: s.mix?.patches ?? NONE },
+    ...s.list.map((x) => ({ id: x.id, mediaId: x.mediaId, name: x.name ?? "", gainDb: x.gainDb ?? 0, muted: !!x.muted, locked: !!x.locked, ...(x.channel ? { channel: x.channel } : {}), patches: x.patches ?? NONE })),
   ];
 }
 
@@ -75,12 +78,13 @@ export function audible(lanes: readonly Lane[], solo: readonly string[] = []): L
 }
 
 /** 改其中一條。 */
-export function patchLane(s: Stems, id: string, p: { name?: string; gainDb?: number; muted?: boolean }): Stems {
-  const tidy = <T extends { name?: string; gainDb?: number; muted?: boolean }>(x: T): T => {
+export function patchLane(s: Stems, id: string, p: { name?: string; gainDb?: number; muted?: boolean; locked?: boolean }): Stems {
+  const tidy = <T extends { name?: string; gainDb?: number; muted?: boolean; locked?: boolean }>(x: T): T => {
     const next = { ...x, ...p };
     if (!next.name) delete next.name;
     if (!next.gainDb) delete next.gainDb;
     if (!next.muted) delete next.muted;
+    if (!next.locked) delete next.locked;
     return next;
   };
   if (id === MIX) return { ...s, mix: tidy(s.mix ?? {}) };
@@ -225,7 +229,7 @@ export function readStems(v: unknown, known: (mediaId: string) => boolean): Stem
     if (typeof x.id !== "string" || !x.id || x.id === MIX || seen.has(x.id)) continue;
     seen.add(x.id);
     const [name, gainDb, channel, fixed] = [text(x.name), gain(x.gainDb), typeof x.channel === "number" && x.channel >= 1 ? Math.floor(x.channel) : undefined, patches(x.patches)];
-    out.push({ id: x.id, mediaId: typeof x.mediaId === "string" && known(x.mediaId) ? x.mediaId : null, ...(name ? { name } : {}), ...(gainDb ? { gainDb } : {}), ...(x.muted === true ? { muted: true } : {}), ...(channel ? { channel } : {}), ...(fixed.length ? { patches: fixed } : {}) });
+    out.push({ id: x.id, mediaId: typeof x.mediaId === "string" && known(x.mediaId) ? x.mediaId : null, ...(name ? { name } : {}), ...(gainDb ? { gainDb } : {}), ...(x.muted === true ? { muted: true } : {}), ...(x.locked === true ? { locked: true } : {}), ...(channel ? { channel } : {}), ...(fixed.length ? { patches: fixed } : {}) });
   }
   if (!out.length) return null;
   const m = obj(obj(v).mix);

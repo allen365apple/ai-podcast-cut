@@ -741,6 +741,18 @@ pub async fn notes_send(app: AppHandle, text: String) -> AppResult<crate::notes:
     crate::notes::send(&crate::team::dir(&app)?, &text).await
 }
 
+/// 回報問題：經團隊的收件口開成公開的 issue。
+#[tauri::command]
+pub async fn report_send(app: AppHandle, kind: String, title: String, body: String) -> AppResult<crate::notes::Reply> {
+    crate::notes::report(&crate::team::dir(&app)?, &kind, &title, &body).await
+}
+
+/// 回報的那一則在 GitHub 上處理到哪了；問不到就是 None。
+#[tauri::command]
+pub async fn report_state(number: u64) -> AppResult<Option<crate::notes::Progress>> {
+    Ok(crate::notes::report_state(number).await)
+}
+
 /// 剪輯守則。sync = 先去抓最新的。
 #[tauri::command]
 pub async fn notes_guide(app: AppHandle, sync: bool) -> AppResult<Option<String>> {

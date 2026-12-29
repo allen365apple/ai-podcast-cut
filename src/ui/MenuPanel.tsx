@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 07:52（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：選單半透明、淡入，項目的亮起來那一塊內縮成圓角
+// 最後更新：2026-12-29 21:49（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：下面放不下就翻到鈕的上面
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { Check, ChevronRight } from "lucide-react";
@@ -174,6 +174,8 @@ function Panel({ items, onClose, anchor, level = 0, onCloseSub, autoFocus = fals
     } else {
       left = anchor.rect.left;
       top = anchor.rect.bottom + 2;
+      // 鈕在視窗最下面：翻到上面，不要蓋住那顆鈕
+      if (top + r.height > H - 4 && anchor.rect.top - r.height - 2 >= 4) top = anchor.rect.top - r.height - 2;
     }
     left = Math.max(4, Math.min(left, W - r.width - 4));
     top = Math.max(4, Math.min(top, H - r.height - 4));
