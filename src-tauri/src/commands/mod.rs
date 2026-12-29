@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:17（台北時間）
+// 最後更新：2026-12-29 19:09（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：剪輯經驗改成交給收件口，拿掉存金鑰的指令
+// 修改摘要：存檔前每十分鐘留一份舊版本，可以回到某一版
 //! Tauri command 薄層：`AppState` + 設定 / ffmpeg / 媒體 / 專案 / 開啟路徑。
 use std::path::PathBuf;
 use std::collections::HashMap;
@@ -574,8 +574,32 @@ pub fn render_cancel(state: State<'_, AppState>, job_id: String) {
 // ---------------- 專案 ----------------
 
 #[tauri::command]
-pub async fn project_save(path: String, doc: serde_json::Value) -> AppResult<()> {
+pub async fn project_save(app: AppHandle, path: String, doc: serde_json::Value) -> AppResult<()> {
+    // 蓋掉之前先留舊的（十分鐘一份）。留不成只記下來，不能擋住存檔
+    if let (Some(key), Ok(root)) = (crate::versions::key_of(&doc), store::app_config_dir(&app)) {
+        let p = std::path::PathBuf::from(&path);
+        match tokio::task::spawn_blocking(move || crate::versions::keep(&root, &key, &p, false)).await {
+            Ok(Ok(_)) => {}
+            Ok(Err(e)) => eprintln!("[versions] {e}"),
+            Err(e) => eprintln!("[versions] {e}"),
+        }
+    }
     project::save(&path, &doc).await
+}
+
+/// 這一集留著的舊版本，新的在前。key = 第一個媒體的 id。
+#[tauri::command]
+pub async fn project_versions(app: AppHandle, key: String) -> AppResult<Vec<crate::versions::Version>> {
+    crate::versions::list(&store::app_config_dir(&app)?, &key)
+}
+
+/// 把 path 這份專案換成舊版本；換之前現在的樣子也會留一份。
+#[tauri::command]
+pub async fn project_version_restore(app: AppHandle, path: String, key: String, name: String) -> AppResult<()> {
+    let root = store::app_config_dir(&app)?;
+    tokio::task::spawn_blocking(move || crate::versions::restore(&root, &key, &name, std::path::Path::new(&path)))
+        .await
+        .map_err(|e| AppError::Storage(e.to_string()))?
 }
 
 /// 寫一份純文字檔（節目筆記的 .md）。

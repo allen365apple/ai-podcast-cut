@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 03:13（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：拿掉「上架台」對話框（改成自己一頁）；確認 AI 的對話框仍給寫上架文案用
+// 最後更新：2026-12-29 19:09（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：新對話框：回到舊版本
 import { create } from "zustand";
 import type { CutRange } from "../analysis/cuts";
 
@@ -27,6 +27,7 @@ export type DialogId =
   | "introOutro"
   | "convert"
   | "merge"
+  | "versions"
   | "aiPick"
   | "glossary"
   | "glossaryCheck";

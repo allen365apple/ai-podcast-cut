@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:29（台北時間）
+// 最後更新：2026-12-29 19:09（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：讓 AI 聽片段的指令、剪輯經驗的 notes_on／notes_send 併在一起
+// 修改摘要：專案的舊版本：列出來、回到某一版
 mod agent;
 mod agy;
 mod ai_setup;
@@ -33,6 +33,7 @@ mod store;
 mod notes;
 mod team;
 mod timeline;
+mod versions;
 mod web;
 mod web_dialog;
 mod web_focus;
@@ -163,6 +164,8 @@ pub fn run() {
             commands::record_stop,
             commands::record_cancel,
             commands::project_save,
+            commands::project_versions,
+            commands::project_version_restore,
             commands::write_text_file,
             commands::timeline_file_read,
             commands::project_load,
