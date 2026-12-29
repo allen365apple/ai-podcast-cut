@@ -1,19 +1,22 @@
-// 最後更新：2026-12-29 19:16（台北時間）
+// 最後更新：2026-12-29 20:27（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：說「做不到」之前要先查過選單上的指令
+// 修改摘要：多一種：回報卡片
 // 對話紀錄怎麼交給 AI（純函式）。
 //
 // 對話是窗格自己記的，不靠哪一家 AI 記：換 AI、對方的記憶過期、主程式重開，都把紀錄整理成一段文字交給接手的那一個，
 // 所以中途換模型接得上前文。太長的時候只帶最近的，並講明前面省略了。
+import type { Draft } from "../report/compose";
 
 /** 對話裡的一格：一段文字，或 AI 做的一件事。 */
 /** outside：剪輯台以外的工具（使用者打開「用這台電腦上的工具」才有），復原收不回來。 */
 /** 清單的用途：沒寫＝可以剪掉的；front＝精華，勾好複製到最前面。 */
 export type PickUse = "front";
+/** report：AI 寫好的回報。body＝一起附上去的（送出之後才有），number＝開成第幾號。 */
 /** pick：AI 列給使用者勾的段落，picked 是勾了第幾項（從 0 開始）。 */
 export type Part =
   | { kind: "text"; text: string }
   | { kind: "pick"; items: CutItem[]; picked: number[]; targetMs?: number; use?: PickUse }
+  | { kind: "report"; id: string; draft: Draft; at: number; status: "pending" | "sent" | "declined"; body?: string; number?: number }
   | { kind: "step"; label: string; ok: boolean; edit?: boolean; undone?: boolean; outside?: boolean; callId?: string; ear?: boolean };
 
 /** 清單裡的一段：第 from 到 to 句。at＝第一句的起點（來源毫秒），逐字稿換過就對不上。 */
@@ -60,7 +63,7 @@ export const pickLine = (items: readonly CutItem[], picked: readonly number[]): 
 function lineOf(m: Msg): string {
   if (m.role === "user") return `使用者：${textOf(m)}`;
   const did = m.parts.flatMap((p) =>
-    p.kind === "pick" ? [`〔列了${p.use === "front" ? "精華" : "可以剪"}的清單讓使用者勾：${p.items.map(itemLine).join("、")}。${pickLine(p.items, p.picked)}〕`] : p.kind !== "step" ? [] : p.outside ? [`〔用了這台電腦上的工具${p.ok ? "" : "，沒做成"}〕${p.label}`] : p.edit && p.ok ? [`〔已經做了${p.undone ? "，後來又復原" : ""}〕${p.label}`] : [],
+    p.kind === "report" ? [`〔放了一張回報卡片：${p.draft.about}，${p.status === "pending" ? "使用者還沒決定" : p.status === "sent" ? "使用者送出了" : "使用者選了不送"}〕`] : p.kind === "pick" ? [`〔列了${p.use === "front" ? "精華" : "可以剪"}的清單讓使用者勾：${p.items.map(itemLine).join("、")}。${pickLine(p.items, p.picked)}〕`] : p.kind !== "step" ? [] : p.outside ? [`〔用了這台電腦上的工具${p.ok ? "" : "，沒做成"}〕${p.label}`] : p.edit && p.ok ? [`〔已經做了${p.undone ? "，後來又復原" : ""}〕${p.label}`] : [],
   );
   const said = textOf(m) || (m.stopped ? "（回到一半被使用者按停）" : m.error ? "（這一次出錯，沒有回答）" : "");
   return [`AI${m.by ? `（${m.by}）` : ""}：${said}`, ...did].join("\n");
@@ -153,6 +156,7 @@ export function systemPrompt(languageLine: string, { tools, open = false, ears =
     "句子用編號稱呼；跟使用者講位置時寫成品時間（例如 12:34）和「第 N 句」，他點一下就能跳過去聽。",
     "他明確要你剪、放回、複製、搬動、調音量、改聲音、改章節、下標記，就直接做，不要再問一次；說「做不到」之前先確認：工具清單看過、menu_command 的 list 也查過，還是沒有才說，並講最接近的做法。每個修改他都能復原。他只是在問（哪裡可以剪、有什麼建議），就只回答、不要動手。他問哪裡可以剪、想縮到多長時，用 suggest_cuts 把建議的段落列成清單給他勾，他勾好自己按剪掉。他要你找精華、推薦可以剪成精華的段落時，用 suggest_highlights 列（精華是要留下來用的，不要用 suggest_cuts），他勾好自己按「複製到最前面」。列了清單，你的回答只寫一兩句總結，不要用文字、表格或 [ ] 再列一次。要剪的範圍不確定時先講你打算剪哪幾句，等他說好。",
     "只做他要的：他要剪就不要順便調聲音或加交叉淡化。存檔、輸出的最後一下、選新的音檔只能他自己按；視窗你可以用 open_window 或 menu_command 幫他打開。",
+    "他要回報問題，或你碰到剪輯台自己壞了、少了他要的功能，就用 report_bug 放一張回報卡片，然後繼續做他要的事。",
     "做完用一兩句話講做了什麼（剪了哪幾句、少了多久）。回答要短、講重點，像在旁邊講話，不要客套、不要重複他的問題。",
     languageLine,
   ]

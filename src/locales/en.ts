@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 20:13（台北時間）
+// 最後更新：2026-12-29 20:27（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：補「回報問題」的字串
 import type { Catalog } from "../i18n";
@@ -2418,7 +2418,6 @@ const en: Catalog = {
   "備份": "Backup",
   "還沒剪": "Not cut yet",
   "回報問題…": "Report a problem…",
-  "寫好回報，等你按送出": "Drafted a report for you to send",
   "送出了，編號 #{n}": "Sent as #{n}",
   "送出了": "Sent",
   "打開來看": "Open it",
@@ -2432,6 +2431,24 @@ const en: Catalog = {
   "你的稱呼（可以不填）": "Your name (optional)",
   "一起附上": "Also included",
   "最近的錯誤訊息": "Recent error messages",
+  "回報送出了 · #{n}": "Report sent · #{n}",
+  "回報送出了": "Report sent",
+  "回報沒有送出": "Report not sent",
+  "要送出這份回報嗎？": "Send this report?",
+  "會公開在 GitHub。送出去的就是下面這些，按送出才會送。": "It will be public on GitHub. This is everything that gets sent, and only when you press Send.",
+  "附上對話": "Include the conversation",
+  "最近 {n} 輪你和 AI 講的話，也會公開": "What you and the AI said in the last {n} turns. Public too",
+  "附上錯誤訊息": "Include error messages",
+  "最近 {n} 則": "Last {n}",
+  "不送": "Don't send",
+  "種類": "Kind",
+  "本來應該": "Expected",
+  "實際上": "Happened",
+  "後來怎麼做": "Did instead",
+  "壞了": "Broken",
+  "看不懂": "Confusing",
+  "少了功能": "Missing feature",
+  "其他": "Other",
   "先勾要剪掉的段落": "Tick the parts to cut first",
   "這一集有哪裡可以更精簡？列勾選項目給我。": "Where could this episode be tighter? Give me a checklist.",
   "請推薦我可以剪精華的部分，開勾選項目給我。": "Recommend parts to use as highlights. Give me a checklist.",

@@ -1,23 +1,31 @@
-// 最後更新：2026-12-29 20:13（台北時間）
+// 最後更新：2026-12-29 20:26（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：遮蔽與組內容的測試
+// 修改摘要：遮蔽、欄位、附對話的測試
 import { describe, expect, it } from "vitest";
-import { bodyOf, extras, machine } from "./compose";
+import type { Msg } from "../assistant/record";
+import { bodyOf, draftText, extras, machine, talkOf, TALK_MAX, titleOf, type Draft } from "./compose";
 import { scrub } from "./scrub";
 
 describe("公開之前先遮", () => {
-  it("路徑連檔名一起遮，後面的錯誤原因留著", () => {
-    expect(scrub("打不開 /Users/ming/Desktop/EP1 來賓 小華.wav: No such file")).toBe("打不開 〈檔案.wav〉: No such file");
-    expect(scrub('open "C:\\Users\\ming\\Music\\第一集.mp3" failed')).toBe('open "〈檔案.mp3〉" failed');
-    expect(scrub("寫入專案失敗：/Volumes/外接 硬碟/節目/a.aicut.json：權限不足")).toBe("寫入專案失敗：〈檔案.json〉：權限不足");
-    expect(scrub("在 \\\\nas\\show\\x 找不到")).not.toContain("nas");
-    expect(scrub("open /Users/ming/EP1 來賓 小華.wav failed (os error 2)")).toBe("open 〈檔案.wav〉 failed (os error 2)");
-    expect(scrub("讀 /Users/ming/a.wav 備份/小華/b.wav 失敗")).toBe("讀 〈檔案.wav〉 失敗");
-    expect(scrub("讀 /Users/ming/a.wav.peaks/小華/b")).toBe("讀 〈檔案〉");
-    expect(scrub("file:///Users/ming/a")).toBe("〈檔案〉");
+  it("路徑連檔名一起遮，認得副檔名的話留下後面的錯誤原因", () => {
+    for (const [from, to] of [
+      ["打不開 /Users/ming/Desktop/EP1 來賓 小華.wav: No such file", "打不開 〈檔案.wav〉: No such file"],
+      ["打不開 /Users/ming/EP13（來賓 小華）.wav: No such file", "打不開 〈檔案.wav〉: No such file"],
+      ['open "/Users/ming/EP13 (final 小華).mp3" failed', 'open "〈檔案.mp3〉" failed'],
+      ["C:\\Users\\ming\\Bob's show, 小華.wav 讀不到", "〈檔案.wav〉 讀不到"],
+      ["寫入專案失敗：/Volumes/外接 硬碟/EP1：小華/a.aicut.json：權限不足", "寫入專案失敗：〈檔案.json〉：權限不足"],
+      ["讀 /Users/ming/a.wav.peaks/小華/b", "讀 〈檔案〉"],
+      ["讀 ~/EP13：小華（二）", "讀 〈檔案〉"],
+      ["file:///Users/ming/a", "〈檔案〉"],
+      ["在 \\\\nas\\show\\x 找不到", "在 〈檔案〉"],
+    ]) for (const said of [false, true]) expect(scrub(from, [], said)).toBe(to);
   });
-  it("只有檔名、信箱、金鑰、這一集的名字", () => {
-    expect(scrub("「第一集.wav」讀不到")).toBe("「〈檔案.wav〉」讀不到");
+  it("只有檔名：錯誤訊息裡整個檔名都遮；人講的話只遮那一串", () => {
+    expect(scrub("「EP1 來賓 小華.wav」讀不到")).toBe("「〈檔案.wav〉」讀不到");
+    expect(scrub("讀不到：EP13（來賓 小華）.wav")).toBe("讀不到：〈檔案.wav〉");
+    expect(scrub("我把 EP13（來賓 小華）.wav 拖進來，沒反應", [], true)).toBe("我把 〈檔案.wav〉 拖進來，沒反應");
+  });
+  it("信箱、金鑰、這一集的名字", () => {
     expect(scrub("ming@example.com 登入失敗")).toBe("〈信箱〉 登入失敗");
     expect(scrub(`token ${"ghp_"}${"a1B2".repeat(6)} bad`)).toBe("token 〈金鑰〉 bad");
     expect(scrub("EP1 特別集 輸出失敗", ["EP1", "EP1 特別集", ""])).toBe("〈名稱〉 輸出失敗");
@@ -42,5 +50,21 @@ describe("回報的內容", () => {
     expect(machine("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36")).toBe("Windows・Chrome 142");
     expect(machine("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15")).toBe("macOS・Safari 18");
     expect(machine("?")).toBe("");
+  });
+  const draft: Draft = { kind: "bug", about: "分割", expected: "切成兩段", actual: "沒反應\n一直", workaround: "", turns: 1 };
+  it("AI 寫的欄位；空的不列", () => {
+    expect(titleOf(draft)).toBe("分割：沒反應");
+    expect(draftText(draft)).toBe("**種類**：壞了\n\n**關於**：分割\n\n**本來應該**：切成兩段\n\n**實際上**：沒反應\n一直");
+    expect(draftText({ ...draft, workaround: "用快捷鍵" })).toContain("**後來怎麼做**：用快捷鍵");
+  });
+  it("附對話：只有那幾輪兩邊講的話，遮過，太長從前面省略", () => {
+    const say = (id: string, role: Msg["role"], text: string): Msg => ({ id, role, ts: 0, parts: [{ kind: "step", label: "查了逐字稿", ok: true }, { kind: "text", text }] });
+    const list = [say("u1", "user", "前一輪"), say("a1", "assistant", "好"), say("u2", "user", "秘密集 按分割沒反應"), say("a2", "assistant", "放了卡片"), say("u3", "user", "後來的")];
+    expect(talkOf(list, "a2", 1, ["秘密集"])).toBe("使用者：〈名稱〉 按分割沒反應\n\nAI：放了卡片");
+    expect(talkOf(list, "a2", 9, [])).toContain("前一輪");
+    expect(talkOf(list, "沒有這則", 1, [])).toBe("");
+    const long = talkOf([say("u1", "user", "字".repeat(TALK_MAX)), say("a1", "assistant", "好")], "a1", 1, []);
+    expect(long).toBe("（前面太長，省略）\n\nAI：好");
+    expect(bodyOf("x", "- 版本：1", "使用者：一\n\nAI：二")).toBe("x\n\n---\n\n- 版本：1\n\n最近的對話：\n\n> 使用者：一\n>\n> AI：二");
   });
 });

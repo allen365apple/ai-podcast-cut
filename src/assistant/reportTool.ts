@@ -1,20 +1,47 @@
-// 最後更新：2026-12-29 20:13（台北時間）
+// 最後更新：2026-12-29 20:26（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：AI 把使用者講的問題整理好，填進回報視窗（送出由使用者自己按）
+// 修改摘要：回報做成對話裡的一張卡片，按送出才會送；工具壞了 AI 也可以主動放一張
 import { t as tr } from "../i18n";
-import { TEXT_MAX, TITLE_MAX } from "../report/compose";
-import { openDialog } from "../store/dialogs";
-import { text, ToolError, type ToolSpec } from "./kit";
+import { FIELD_MAX, KIND_LABEL, type Kind } from "../report/compose";
+import { privateNames } from "../report/send";
+import { scrub } from "../report/scrub";
+import { int, text, ToolError, type ToolSpec } from "./kit";
+
+const field = { type: "string", maxLength: FIELD_MAX };
 
 export const REPORT_TOOL: ToolSpec = {
   name: "report_bug",
   description:
-    "使用者說要回報問題、回報 bug、跟做軟體的人反應時用。只會打開回報視窗、把你寫的填進去，使用者看過自己按送出，會公開在 GitHub。先弄清楚三件事：他做了什麼、看到什麼、本來應該怎樣；缺了就先問，一次問完，最多問一輪。title：一句話講哪裡壞了，40 字以內。text：Markdown，分「怎麼發生的」「看到什麼」「本來應該怎樣」，只寫他說的和你用工具查到的事實，不要猜原因。因為是公開的：不要寫節目內容、逐字稿、集名、人名、檔名、路徑。版本、電腦、最近的錯誤訊息會自動附上，不用寫。使用者只是抱怨、沒說要回報，先幫他解決，解決不了再問他要不要回報。",
-  inputSchema: { type: "object", properties: { title: { type: "string" }, text: { type: "string" } }, required: ["title", "text"], additionalProperties: false },
+    "回報剪輯台本身的問題給做剪輯台的人。會在對話裡放一張卡片，使用者看過、按「送出」才會送，而且會公開在 GitHub。什麼時候用：使用者說要回報、反應問題（直接放，不用先問要不要；講得太少、你也查不到時才先問一句）；或你自己碰到剪輯台的工具壞了（不是你參數給錯）、使用者要的功能剪輯台沒有、說明讓人誤會，也主動放一張，同一個問題只放一次，放完繼續做他原本要的事。用你自己的話寫，不猜原因；不要寫節目內容、逐字稿、集名、人名、檔名、路徑，也不要引用使用者的話。版本、電腦、最近的錯誤訊息會自動附上，要不要附對話由使用者在卡片上選。",
+  inputSchema: {
+    type: "object",
+    properties: {
+      kind: { type: "string", enum: Object.keys(KIND_LABEL), description: "bug 壞了、confusing 看不懂、missing 少了功能、other 其他" },
+      about: { type: "string", maxLength: 40, description: "哪個功能，例如「分割」「自動調整」" },
+      expected: { ...field, description: "本來應該怎樣" },
+      actual: { ...field, description: "實際上怎樣；第一句會當標題" },
+      workaround: { ...field, description: "後來改用什麼做法；沒有就空白" },
+      turns: { type: "integer", minimum: 1, description: "問題發生在最近幾輪對話（含這一輪）" },
+    },
+    required: ["kind", "about", "expected", "actual", "workaround"],
+    additionalProperties: false,
+  },
   run: (_, args) => {
-    const [title, body] = [text(args.title, TITLE_MAX), text(args.text, TEXT_MAX)];
-    if (!title || !body) throw new ToolError("title 和 text 都要給。");
-    openDialog("report", { title, text: body });
-    return { label: tr("寫好回報，等你按送出"), text: "填進回報視窗了，還沒有送出：請使用者看過內容、自己按「送出」。不要說已經回報了。" };
+    const names = privateNames();
+    const get = (k: string, max = FIELD_MAX) => scrub(text(args[k], max), names, true);
+    const draft = {
+      kind: (Object.keys(KIND_LABEL).includes(args.kind as string) ? args.kind : "other") as Kind,
+      about: get("about", 40),
+      expected: get("expected"),
+      actual: get("actual"),
+      workaround: get("workaround"),
+      turns: Math.min(20, Math.max(1, int(args.turns) ?? 1)),
+    };
+    if (!draft.about || !draft.actual) throw new ToolError("about 和 actual 都要寫。");
+    return {
+      label: tr("回報問題"),
+      report: { kind: "report", id: crypto.randomUUID(), draft, at: Date.now(), status: "pending" },
+      text: "回報卡片放在對話裡了，還沒有送出：使用者看過自己選送或不送，你不會知道他選了什麼。不要等他、不要說已經回報了，也不用把內容再寫一次。他要改內容才再呼叫一次。",
+    };
   },
 };

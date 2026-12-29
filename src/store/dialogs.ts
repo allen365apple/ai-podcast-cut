@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 20:13（台北時間）
+// 最後更新：2026-12-29 20:26（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：新對話框：回報問題
 import { create } from "zustand";
@@ -42,8 +42,7 @@ export interface DialogPropMap {
   /** ranges：做在主要錄音的哪幾段。 */
   effect: { specId: string; initial?: Record<string, number | string | boolean>; ranges?: CutRange[] };
   palette: { query?: string };
-  /** AI 先寫好的回報內容。 */
-  report: { title?: string; text?: string };
+  report: Record<string, never>;
   /** 分析章節之前確認 AI。free：不看顏色，AI 自己從頭分。task = "proof"：改成確認用哪個 AI 校對逐字稿；"shownotes"：寫上架文案。 */
   aiPick: { free?: boolean; task?: "proof" | "shownotes" };
 }

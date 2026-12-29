@@ -1,49 +1,35 @@
 // 最後更新：2026-12-29 20:15（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：新增：回報問題的視窗，看過整份內容再送出，開成公開的 GitHub issue
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Bug, Check, Copy, ExternalLink, Send } from "lucide-react";
-import { api, type Reported } from "../api";
+import { api } from "../api";
 import { TEAM_ISSUES_URL } from "../brand";
 import { useT } from "../i18n";
-import { OUTCOME_TEXT } from "../journal/share";
-import { bodyOf, extras, machine, TEXT_MAX, TITLE_MAX } from "../report/compose";
+import { bodyOf, extras, TEXT_MAX, TITLE_MAX } from "../report/compose";
 import { troubles } from "../report/log";
-import { scrub } from "../report/scrub";
-import { useProject } from "../store/project";
+import { privateNames, sendReport, thisMachine, useReporter } from "../report/send";
 import { copyToClipboard } from "../ui";
 import { Button, Field, Icon, Input, Modal, Textarea } from "../ui/index";
-
-const NAME_KEY = "aicut:report-name";
-const savedName = () => {
-  try {
-    return localStorage.getItem(NAME_KEY) ?? "";
-  } catch {
-    return "";
-  }
-};
 
 /** 不小心關掉，打到一半的還在；送出就清掉。 */
 let draft = { title: "", text: "" };
 
-export default function ReportDialog({ title: t0, text: x0, onClose }: { title?: string; text?: string; onClose: () => void }) {
+/** 自己填的回報（說明選單）。接了 AI 的人也可以直接跟它講，由它填成卡片（assistant/ReportCard）。 */
+export default function ReportDialog({ onClose }: { onClose: () => void }) {
   const t = useT();
-  // 專案和音檔的名字多半就是集名
-  const names = useMemo(() => {
-    const s = useProject.getState();
-    return [s.name ?? "", ...s.media.flatMap((m) => [m.name, m.name.replace(/\.[^.]+$/, "")])];
-  }, []);
-  const [title, setTitle] = useState(() => (t0 ? scrub(t0, names) : draft.title));
-  const [text, setText] = useState(() => (x0 ? scrub(x0, names) : draft.text));
-  const [name, setName] = useState(savedName);
+  const [names] = useState(privateNames);
+  const [title, setTitle] = useState(draft.title);
+  const [text, setText] = useState(draft.text);
+  const [name, setName] = useReporter();
   const [errors] = useState(troubles);
   const [attach, setAttach] = useState(true);
   const [now] = useState(Date.now);
   const [busy, setBusy] = useState(false);
-  const [sent, setSent] = useState<Reported | null>(null);
-  const [old, setOld] = useState(false);
+  const [sent, setSent] = useState<number | null>(null);
+  const [why, setWhy] = useState("");
 
-  const extra = extras({ version: `${__APP_VERSION__}（${__APP_COMMIT__}）`, machine: machine(navigator.userAgent), name, troubles: attach ? errors : [], now, names });
+  const extra = extras({ ...thisMachine(), name, troubles: attach ? errors : [], now, names });
   const body = bodyOf(text, extra);
   const edit = (next: Partial<typeof draft>) => {
     draft = { title, text, ...next };
@@ -53,30 +39,22 @@ export default function ReportDialog({ title: t0, text: x0, onClose }: { title?:
 
   const send = async () => {
     setBusy(true);
-    setOld(false);
-    try {
-      localStorage.setItem(NAME_KEY, name.trim());
-    } catch {
-      /* 記不住就下次再填 */
-    }
-    try {
-      const r = await api.reportSend(title.trim(), body);
-      setSent(r);
-      if (r.result === "ok") draft = { title: "", text: "" };
-    } catch {
-      setOld(true);
-    }
+    setWhy("");
+    const r = await sendReport(title.trim(), body);
     setBusy(false);
+    if ("why" in r) return setWhy(r.why);
+    draft = { title: "", text: "" };
+    setSent(r.number);
   };
 
-  if (sent?.result === "ok")
+  if (sent !== null)
     return (
       <Modal title={t("回報問題")} icon={Bug} size="sm" onClose={onClose} footer={<Button onClick={onClose}>{t("關閉")}</Button>}>
         <div className="flex items-center gap-2 px-5 py-6 text-[13px] text-fg/85" role="status" data-testid="report-sent">
           <Icon icon={Check} size={16} className="text-success" />
-          <span className="flex-1">{sent.number ? t("送出了，編號 #{n}", { n: sent.number }) : t("送出了")}</span>
-          {sent.number && (
-            <Button icon={ExternalLink} onClick={() => void api.openExternal(`${TEAM_ISSUES_URL}/${sent.number}`)}>
+          <span className="flex-1">{sent ? t("送出了，編號 #{n}", { n: sent }) : t("送出了")}</span>
+          {sent > 0 && (
+            <Button icon={ExternalLink} onClick={() => void api.openExternal(`${TEAM_ISSUES_URL}/${sent}`)}>
               {t("打開來看")}
             </Button>
           )}
@@ -84,7 +62,6 @@ export default function ReportDialog({ title: t0, text: x0, onClose }: { title?:
       </Modal>
     );
 
-  const why = old ? t("這個功能要先換上新版的程式") : sent ? t(sent.result === "full" ? "今天的回報太多了，明天再送" : OUTCOME_TEXT[sent.result]) : "";
   return (
     <Modal
       title={t("回報問題")}

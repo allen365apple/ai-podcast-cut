@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:22（台北時間）
+// 最後更新：2026-12-29 20:27（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補：精華清單
+// 修改摘要：補：回報卡片
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const claudeSend = vi.fn(async (..._a: unknown[]) => {});
@@ -218,6 +218,26 @@ describe("AI 對話", () => {
     chat().send(M, "再來");
     expect(sent()[1]).not.toContain("已經剪掉了");
     expect(sent()[1]).toContain("還沒剪的");
+  });
+
+  it("回報卡片：重放換掉還沒決定的那張；決定之後留著，重新整理還在，換 AI 也知道結果", () => {
+    const args = { kind: "bug", about: "分割", expected: "切開", actual: "沒反應", workaround: "" };
+    const cards = () => msgs()[1].parts.flatMap((p) => (p.kind === "report" ? [p] : []));
+    chat().send(M, "我要回報");
+    tool("report_bug", args);
+    tool("report_bug", { ...args, actual: "按了沒反應" }, "call2");
+    expect(cards().map((x) => [x.draft.actual, x.status])).toEqual([["按了沒反應", "pending"]]);
+    chat().report(M, msgs()[1].id, cards()[0].id, { status: "sent", number: 12, body: "全文" });
+    tool("report_bug", args, "call3");
+    expect(cards().map((x) => x.status)).toEqual(["sent", "pending"]);
+    chat().report(M, msgs()[1].id, cards()[1].id, { status: "declined" });
+    answer("放好了");
+    expect(canUndo(msgs()[1].id, useEdits.getState().past)).toBe(false);
+    expect(localStorage.getItem("aicut:chat")).toContain('"number":12');
+    use("api");
+    chat().send(M, "然後呢");
+    expect(sent()[1]).toContain("使用者送出了");
+    expect(sent()[1]).toContain("使用者選了不送");
   });
 
   it("使用者自己又改了東西之後，不能整則復原（會動到他做的）", () => {

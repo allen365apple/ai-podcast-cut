@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 20:15（台北時間）
+// 最後更新：2026-12-29 20:26（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：多一條路：回報問題，在公開的 repo 開 issue（另一把金鑰）
 //
@@ -140,7 +140,7 @@ export async function handle(req, env, now = new Date()) {
   if (!job) return new Response(null, { status: 404 });
   if (pathname !== "/report" && !env.GITHUB_TOKEN) return say("closed", 503);
   const limit = pathname === "/report" ? env.REPORT_LIMIT : env.LIMIT;
-  // 回報會公開，所以全部的人合起來算，換網路位址也沒用
+  // 回報會公開，所以不分是誰、合起來算。這個次數是 Cloudflare 各機房分開算的，擋一時的連發；真正的上限是 DAY_MAX
   const { success } = await limit.limit({ key: pathname === "/report" ? pathname : `${pathname} ${req.headers.get("cf-connecting-ip") ?? ""}` });
   if (!success) return say("busy", 429);
   try {

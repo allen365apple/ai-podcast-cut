@@ -1,12 +1,44 @@
-// 最後更新：2026-12-29 20:13（台北時間）
+// 最後更新：2026-12-29 20:26（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：回報問題的內容怎麼組（畫面上看到的就是送出去的）
+// 修改摘要：回報分成幾欄（關於、本來應該、實際上…），可以附上最近的對話
+import { textOf, type Msg } from "../assistant/record";
 import type { Trouble } from "./log";
 import { scrub } from "./scrub";
 
 /** 跟收件口的上限一樣（scripts/notes-inbox/worker.js）。 */
 export const TITLE_MAX = 120;
 export const TEXT_MAX = 6000;
+/** AI 填的每一欄最多幾個字；附上的對話最多幾個字（從最近的往回留）。 */
+export const FIELD_MAX = 300;
+export const TALK_MAX = 4000;
+
+export const KIND_LABEL = { bug: "壞了", confusing: "看不懂", missing: "少了功能", other: "其他" } as const;
+export type Kind = keyof typeof KIND_LABEL;
+
+/** AI 寫的回報。 */
+export interface Draft {
+  kind: Kind;
+  about: string;
+  expected: string;
+  actual: string;
+  workaround: string;
+  /** 問題發生在最近幾輪對話裡。 */
+  turns: number;
+}
+
+export const titleOf = (d: Draft): string => `${d.about}：${d.actual.split("\n")[0]}`.slice(0, 80);
+
+/** 卡片上的每一欄；空的不列。標籤是翻譯的 key。 */
+export const fieldsOf = (d: Draft): { label: string; value: string }[] =>
+  [
+    { label: "種類", value: KIND_LABEL[d.kind] },
+    { label: "關於", value: d.about },
+    { label: "本來應該", value: d.expected },
+    { label: "實際上", value: d.actual },
+    { label: "後來怎麼做", value: d.workaround },
+  ].filter((x) => x.value);
+
+export const draftText = (d: Draft): string => fieldsOf(d).map((x) => `**${x.label}**：${x.value}`).join("\n\n");
 
 /** 「macOS・Edge 143」。認不出來的就不寫。 */
 export function machine(ua: string): string {
@@ -37,4 +69,27 @@ export function extras(o: Extras): string {
   return [lines.map((x) => `- ${x}`).join("\n"), errors.length ? `最近的錯誤訊息：\n\n\`\`\`\n${errors.join("\n")}\n\`\`\`` : ""].filter(Boolean).join("\n\n");
 }
 
-export const bodyOf = (text: string, extra: string): string => `${text.trim()}\n\n---\n\n${extra}`;
+/** 到 msgId 為止最近幾輪的對話，只有兩邊講的話，不含 AI 查到的資料。太長就從前面省略。 */
+export function talkOf(messages: readonly Msg[], msgId: string, turns: number, names: readonly string[]): string {
+  const end = messages.findIndex((m) => m.id === msgId);
+  const lines: string[] = [];
+  let left = TALK_MAX;
+  for (let i = end, n = 0; i >= 0 && n < turns; i--) {
+    const m = messages[i];
+    if (m.role === "user") n++;
+    const said = scrub(textOf(m), names, true);
+    if (!said) continue;
+    const line = `${m.role === "user" ? "使用者" : "AI"}：${said}`;
+    if (line.length > left) {
+      lines.unshift("（前面太長，省略）");
+      break;
+    }
+    left -= line.length;
+    lines.unshift(line);
+  }
+  return lines.join("\n\n");
+}
+
+const quoted = (s: string) => s.split("\n").map((l) => `> ${l}`.trimEnd()).join("\n");
+
+export const bodyOf = (text: string, extra: string, talk = ""): string => [text.trim(), "---", extra, talk && `最近的對話：\n\n${quoted(talk)}`].filter(Boolean).join("\n\n");
