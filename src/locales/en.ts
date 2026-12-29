@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:07（台北時間）
+// 最後更新：2026-12-29 17:09（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：併入聲音面板新的說明字串；補剪輯經驗的字串
+// 修改摘要：更新提示的字串換成「有新版本，點此更新」
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -1823,8 +1823,9 @@ const en: Catalog = {
   "剪掉播放線前面（到上一刀）": "Trim start to playhead (back to the last blade)",
   "剪掉播放線後面（到下一刀）": "Trim end to playhead (up to the next blade)",
   "已自動暫存（按 Ctrl+S 存成專案檔）": "Auto-kept (Ctrl+S to save as a project file)",
-  "介面更新了": "The interface was updated",
-  "重新整理": "Reload",
+  "有新版本，點此更新": "A new version is ready. Click to update",
+  "會先存好，更新完回到現在剪的地方": "Saves first, then brings you back to where you were",
+  "還有工作在跑，做完再更新": "Something is still running. Update when it finishes",
   "改用獨立視窗": "Switch to standalone window",
   "改回瀏覽器分頁": "Back to browser tab",
   "視窗": "Window",

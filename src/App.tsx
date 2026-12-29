@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 04:02（台北時間）
+// 最後更新：2026-12-29 17:09（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：設定讀好之後帶入團隊共用的詞表與規則包
+// 修改摘要：離開頁面時記住剪到哪裡
 import { useEffect } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { errMessage } from "./api";
@@ -27,7 +27,7 @@ import { isPublishPage } from "./web/publish";
 import { installWebSession, lastSession } from "./web/session";
 import { installTabs } from "./web/tabs";
 import { loadTeamDefaults } from "./web/team";
-import { restorePlayhead, settled } from "./web/window";
+import { installPlace, restorePlayhead, settled } from "./web/window";
 import WebStatus from "./web/WebStatus";
 
 let webSessionResumed = false;
@@ -70,6 +70,8 @@ function Editor() {
   useEffect(() => installAutosave(), []);
 
   useEffect(() => installWebSession(), []);
+  // 更新、重新整理之後從同一個地方接著剪
+  useEffect(() => installPlace(), []);
   // 上架台那一頁要接手、或請這一頁接回去的時候，靠這個講話
   useEffect(() => installTabs("editor", () => settled(A.flushProject)), []);
 
