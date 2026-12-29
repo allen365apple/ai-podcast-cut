@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 19:16（台北時間）
+// 最後更新：2026-12-29 19:22（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：補齊：替一段取名、單獨改一個章節、選單上的指令
 // AI 對話窗格裡，AI 能用的剪輯工具：看現在的狀態、讀逐字稿、找字、剪掉／放回幾句、改章節、下標記、跳過去聽。
@@ -25,7 +25,7 @@ import { toOut, toSrc, type Derived } from "../tracks/derive";
 import { clipRangeOf, GONE, outAfter, pickRows } from "./pick";
 import { EDIT_TOOLS } from "./editTools";
 import { HEAR_TOOL } from "./hear";
-import { editsSince, lengthLine, locked, mergeSince, need, NUM, obj, open, pastNow, sentence, sentenceAt, spanText, text, ToolError, type ToolOut, type ToolSpec, type Wait } from "./kit";
+import { clock, editsSince, given, lengthLine, locked, mergeSince, need, NUM, obj, open, pastNow, sentence, sentenceAt, spanText, text, timeOf, ToolError, type ToolOut, type ToolSpec, type Wait } from "./kit";
 import type { CutItem } from "./record";
 import { MORE_TOOLS, partLines } from "./moreTools";
 import { SOUND_TOOLS } from "./soundTools";
@@ -325,13 +325,19 @@ const TEXT_TOOLS: ToolSpec[] = [
   },
   {
     name: "add_marker",
-    description: "在某一句的開頭下一個標記，寫上一句簡短的備註（例如「這裡可以當預告」「這段要再確認」）。一筆復原。",
-    inputSchema: { type: "object", properties: { sentence: NUM, title: { type: "string" } }, required: ["sentence", "title"], additionalProperties: false },
+    description: "在某一句的開頭（sentence）或成品的某個時間（at，寫成 m:ss）下一個標記，寫上一句簡短的備註（例如「這裡可以當預告」「這段要再確認」）。一筆復原。",
+    inputSchema: { type: "object", properties: { sentence: NUM, at: { type: "string" }, title: { type: "string" } }, required: ["title"], additionalProperties: false },
     run: (mediaId, args) => {
-      const { t, d } = need(mediaId);
-      const i = sentence(t, args.sentence, "sentence");
       const title = text(args.title, 60);
       if (!title) throw new ToolError("title 不能是空的。");
+      if (given(args.at) && !given(args.sentence)) {
+        const { d } = open(mediaId);
+        const ms = Math.min(timeOf(args.at, "at"), d.outMs);
+        useEdits.getState().addMarker(mediaId, Math.round(toSrc(d, ms)), title);
+        return { edit: true, label: tr("在 {at} 下標記「{title}」", { at: formatDuration(ms), title }), text: `在成品 ${clock(ms)} 下了標記「${title}」。` };
+      }
+      const { t, d } = need(mediaId);
+      const i = sentence(t, args.sentence, "sentence");
       useEdits.getState().addMarker(mediaId, t.sentences[i].startMs, title);
       return { edit: true, label: tr("在第 {a} 句下標記「{title}」", { a: i, title }), text: `在第 ${i} 句（成品 ${at(d, t.sentences[i].startMs)}）下了標記「${title}」。` };
     },

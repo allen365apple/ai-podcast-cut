@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 19:30（台北時間）
+// 最後更新：2026-12-29 19:22（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：沒有章節、但有取過名字的一段時，也顯示名條
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";

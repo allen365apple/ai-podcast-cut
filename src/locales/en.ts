@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 19:16（台北時間）
+// 最後更新：2026-12-29 19:22（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：一段的名字、AI 助手新動作的翻譯
 import type { Catalog } from "../i18n";
@@ -2800,6 +2800,7 @@ const en: Catalog = {
   "拿掉分軌「{name}」": "Removed lane “{name}”",
   "名字": "Name",
   "這一段的名字": "Name of this part",
+  "在 {at} 下標記「{title}」": "Marked {at} “{title}”",
 };
 
 

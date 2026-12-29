@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 19:16（台北時間）
+// 最後更新：2026-12-29 19:22（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：補測試：取名字、單一章節、軌道順序、單一空白、標記、麥克風、選單指令
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -437,6 +437,8 @@ describe("AI 用整個剪輯台", () => {
     once("edit_marker", { marker: 1, at: "0:07" });
     expect(m()).toMatchObject({ title: "預告", color: 3, ms: 7000 });
     fails("edit_marker", { marker: 1, at: "0:07" }, /沒有變化/);
+    once("add_marker", { at: "0:02.5", title: "笑點" });
+    expect(useEdits.getState().markers[M].find((x) => x.title === "笑點")?.ms).toBe(2500);
   });
 
   it("麥克風：獨聽不算剪輯，拿掉一條可以復原", () => {
@@ -449,6 +451,10 @@ describe("AI 用整個剪輯台", () => {
     once("set_mic", { mic: "s2", remove: true });
     expect(useEdits.getState().stems[M].list.map((x) => x.id)).toEqual(["s1"]);
     fails("set_mic", { mic: "mix", remove: true }, /混音不能拿掉/);
+    fails("set_mic", { remove_empty: true }, /沒有空的聲道/);
+    useEdits.getState().load(M, { stems: { list: [{ id: "s1", mediaId: "song", name: "阿明", muted: true }, { id: "e1", name: "空的" }, { id: "e2" }] } } as never);
+    once("set_mic", { remove_empty: true });
+    expect(useEdits.getState().stems[M].list.map((x) => x.id)).toEqual(["s1"]);
   });
 
   it("選單上的指令：列得出來、按得動，改到剪輯才算；不該按的按不到", () => {

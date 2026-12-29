@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 19:16（台北時間）
+// 最後更新：2026-12-29 19:22（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：新增：AI 可以替一段取名、單獨改一個章節、按選單上的任何指令
 // 補齊「人做得到、AI 做不到」的事：一段的名字、單一章節的名字顏色範圍，以及選單上其他的指令。
@@ -139,10 +139,11 @@ function menuCommand(mediaId: string, args: Args): ToolOut {
   const was = c.checked?.();
   const out = c.run();
   if (out instanceof Promise) out.catch((e: unknown) => toast.error(e instanceof Error ? e.message : String(e)));
+  const later = out instanceof Promise;
   const edit = pastNow() !== before;
   const now = c.checked?.();
   const state = was === undefined || now === undefined || was === now ? "" : now ? "現在開著。" : "現在關著。";
-  return { ...(edit ? { edit: true } : {}), label: titleOf(c), text: `按了「${titleOf(c)}」。${edit ? "剪輯有改到，可以復原。" : "剪輯沒有改到；如果跳出視窗，接下來由使用者按。"}${state}` };
+  return { ...(edit ? { edit: true } : {}), label: titleOf(c), text: `按了「${titleOf(c)}」。${edit ? "剪輯有改到，可以復原。" : later ? "已經開始了，結果看畫面；要按確定的由使用者按。之後改到的剪輯由使用者自己復原。" : "目前剪輯沒有改到；如果跳出視窗，接下來由使用者按。"}${state}` };
 }
 
 export const MORE_TOOLS: ToolSpec[] = [
