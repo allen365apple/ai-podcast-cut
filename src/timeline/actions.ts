@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:10（台北時間）
+// 最後更新：2026-12-29 18:21（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：逐字稿上選的字可以複製成文字
+// 修改摘要：把幾段複製到最前面當精華；在逐字稿上選的字，複製時也放進系統剪貼簿
 // 在時間軸上做的每一件事：剪、切、修、搬、貼、音量、接點、標記。
 // 直接操作 store，滑鼠、快捷鍵、選單、逐字稿、章節共用。鎖住的軌道動不了時講一聲。
 import { baseOf, coverage, cutWordIds, wordCut, wordRestore, type Cut, type CutRange } from "../analysis/cuts";
@@ -17,6 +17,7 @@ import { activeRange, selectedClips, useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { useUi } from "../store/ui";
 import { derivedOf, editTimeline, sourceMs, timelineOf } from "../tracks/current";
+import { teaserAtStart } from "../analysis/shownotes";
 import { derive, srcRanges, toSrc } from "../tracks/derive";
 import { clipAtMs, clipId, durationOf, endOf, findClip, lenOf, MIN_CLIP_MS, type Clip, type Timeline, type Track } from "../tracks/model";
 import * as ops from "../tracks/ops";
@@ -64,6 +65,36 @@ export function cutRanges(mediaId: string, ranges: readonly CutRange[], label = 
 
 /** 這幾段剪掉之後成品多長（只算，不動時間軸）。 */
 export const outAfterCut = (mediaId: string, ranges: readonly CutRange[]): number => durationOf(ops.cutSource(timelineOf(mediaId), mediaId, ranges, hasWordIn(mediaId)));
+
+/**
+ * 把主軌上的幾段複製到最前面當精華；正片裡的原位不動，後面整個往後推。
+ * 前面已經有精華就接在它後面。段落裡剪掉過的地方不會帶過去。
+ */
+export function copyToFront(mediaId: string, ranges: readonly CutRange[]): boolean {
+  const tl = timelineOf(mediaId);
+  const at = teaserAtStart(derivedOf(mediaId).keeps)?.endMs ?? 0;
+  const hasWord = hasWordIn(mediaId);
+  let startMs = 0;
+  const items = ranges.flatMap((r) =>
+    tl.tracks[0].clips.flatMap((c) => {
+      const inMs = Math.max(c.inMs, r.startMs);
+      const outMs = Math.min(c.outMs, r.endMs);
+      if (c.mediaId !== mediaId || c.muted || c.startMs < at || outMs <= inMs) return [];
+      // 前後的字都剪掉了、只剩一點停頓的碎片不帶
+      if (!hasWord({ startMs: inMs, endMs: outMs })) return [];
+      const { fadeInMs: _in, fadeOutMs: _out, xfade: _x, ...rest } = c;
+      const clip = { ...rest, inMs, outMs, startMs };
+      startMs += lenOf(clip);
+      return [{ clip, row: 0 }];
+    }),
+  );
+  if (tl.tracks[0].locked) toast.info(t(LOCKED));
+  // 不管有沒有開自動接合都是插進去：蓋掉開頭就不是複製了
+  return editTimeline(mediaId, "精華放到最前面", (x) => {
+    const next = ops.paste({ ...x, autoJoin: true }, items, at, x.tracks[0].id);
+    return next.ids.length ? { ...next.tl, autoJoin: x.autoJoin } : x;
+  }, false);
+}
 
 /** 剪掉幾個字：前後的停頓一起處理乾淨。 */
 export const cutWords = (mediaId: string, range: CutRange): boolean => withOrigin("words", () => cutRanges(mediaId, [wordCut(transcriptOf(mediaId), derivedOf(mediaId).cuts, range)]));

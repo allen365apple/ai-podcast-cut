@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:13（台北時間）
+// 最後更新：2026-12-29 18:21（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補「問 AI」的字串
+// 修改摘要：補「AI 助手」、精華清單的字串
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2378,7 +2378,7 @@ const en: Catalog = {
   "剪了又放回來 {n} 處": "{n} cuts were put back",
   "專案名稱": "Project name",
   "點一下改專案名稱\n輸出的檔名也會用這個名字": "Click to rename the project\nExported files use this name too",
-  "拖曳可以移動\n靠到左右邊、或拖到別塊的旁邊，出現框框就能停進去\n章節、聲音、效果、AI 對話拖到彼此中間，就疊成分頁\n點兩下浮起來或停回去": "Drag to move\nDrag to the left or right edge, or beside another panel, and drop when the outline appears\nDrop Chapters, Sound, Effects or AI chat onto the middle of one another to stack them as tabs\nDouble-click to float or dock back",
+  "拖曳可以移動\n靠到左右邊、或拖到別塊的旁邊，出現框框就能停進去\n章節、聲音、效果、AI 助手拖到彼此中間，就疊成分頁\n點兩下浮起來或停回去": "Drag to move\nDrag to the left or right edge, or beside another panel, and drop when the outline appears\nDrop Chapters, Sound, Effects or AI assistant onto the middle of one another to stack them as tabs\nDouble-click to float or dock back",
   "抓著拖出去就自己一欄": "Drag it out to give it its own column",
   "拉這裡調整大小": "Drag to resize",
   "版面回到預設": "Reset layout",
@@ -2391,7 +2391,6 @@ const en: Catalog = {
   "例如：第 2、3 段合成一段；最後兩段合成一段；第 5 段再拆成兩段": "e.g. Merge chapters 2 and 3; merge the last two; split chapter 5 in two",
   "例如：分細一點；來賓的名字是……；業配那一段自己一段": "e.g. Use more chapters; the guest’s name is …; keep the sponsor read as its own chapter",
   "分段沒變，名字和重點照你交代的更新了": "Chapters unchanged; names and key points updated as you asked",
-  "AI 對話": "AI chat",
   "新對話\n清掉這一串，從頭開始": "New chat\nClear this thread and start over",
   "先開一個錄音，就能跟 AI 聊這一集、請它動手剪。": "Open a recording to chat with the AI about this episode or have it edit for you.",
   "還沒接上 AI。接上你自己的 Claude、ChatGPT 或 Gemini 就能開始。": "No AI connected yet. Connect your own Claude, ChatGPT or Gemini to start.",
@@ -2413,12 +2412,24 @@ const en: Catalog = {
   "主軌鎖住了，先解鎖": "The main track is locked. Unlock it first",
   "先切回這個錄音": "Switch back to this recording first",
   "先勾要剪掉的段落": "Tick the parts to cut first",
+  "這一集有哪裡可以更精簡？列勾選項目給我。": "Where could this episode be tighter? Give me a checklist.",
+  "請推薦我可以剪精華的部分，開勾選項目給我。": "Recommend parts to use as highlights. Give me a checklist.",
+  "請推薦我可以剪精華的部分，開勾選項目給我。\n\n先把整集逐字稿讀完再挑，符合其中一項就可以：\n・有笑點：有鋪陳、有反應，沒聽過前面也會笑\n・有趣：故事、比喻或反應出乎意料，讓人想聽下去\n・有意義：講出一個觀點或體悟，聽完有收穫\n・金句：最能代表這一集的一兩句話\n\n每一段最好在一分鐘以內，從話題開頭開始，在笑點或重點講完的地方結束，單獨拿出來聽也聽得懂。挑 5 到 8 段，理由寫它符合哪一項、好在哪裡；最推薦的那一段，理由最前面寫「首選」。": "Recommend parts to use as highlights. Give me a checklist.\n\nRead the whole transcript first. A part qualifies if it is any one of these:\n・Funny: it has a setup and a reaction, and lands without hearing what came before\n・Interesting: an unexpected story, comparison or reaction that makes you want to keep listening\n・Meaningful: it makes a point or shares an insight worth taking away\n・Quotable: the one or two lines that best represent this episode\n\nKeep each part under a minute if possible. Start where the topic starts, end once the punchline or point has landed, and make sure it stands on its own. Pick 5 to 8 parts. In the reason, say which one it matches and why it works; start the reason of your favourite with “Top pick”.",
+  "列了 {n} 段精華": "Listed {n} highlights",
+  "先勾要當精華的段落": "Tick the parts to use as highlights first",
+  "複製到最前面，正片裡的原位不動\n⌘Z 可以復原": "Copy to the very start; the originals stay where they are\n⌘Z to undo",
+  "已經放到最前面了": "Already at the start",
+  "共 {len}": "{len} total",
+  "還沒勾": "None ticked",
+  "複製到最前面": "Copy to start",
+  "把第 {s} 句複製到最前面（{len}）": "Copied lines {s} to the start ({len})",
+  "精華放到最前面": "Highlights to start",
   "剪掉勾起來的段落\n⌘Z 可以復原": "Cut the ticked parts\n⌘Z to undo",
   "逐字稿換過，這一段對不上了": "The transcript changed, so this part no longer matches",
   "這一段的長度": "Length of this part",
   "剪完 {len}": "{len} after cutting",
   "問 AI": "Ask AI",
-  "把選的這段放進 AI 對話，接著打字問它": "Quote the selection in the AI chat, then type your question",
+  "把選的這段交給 AI 助手，接著打字問它": "Hand the selection to the AI assistant, then type your question",
   "不引用這段": "Remove this quote",
   "現在 {len}": "{len} now",
   "（少 {len}）": " ({len} shorter)",
@@ -2438,10 +2449,6 @@ const en: Catalog = {
   "（這一次用的工具太多，先停在這裡。要它繼續就再說一聲。）": "(It used too many tools this time and stopped here. Tell it to continue if you want more.)",
   "AI 那邊出錯了": "Something went wrong on the AI side",
   "AI 沒有回答，再問一次看看": "The AI didn't answer. Try asking again.",
-  "這一集在講什麼？列出幾個重點": "What is this episode about? List the key points",
-  "哪幾段可以剪短或拿掉？先列給我看，不要動手": "Which parts could be shortened or removed? List them first, don't edit yet",
-  "幫我想五個標題": "Suggest five titles",
-  "把第 2、3 章合成一章": "Merge chapters 2 and 3 into one",
   "看現在的狀態": "Checked the current state",
   "讀逐字稿第 {a}–{b} 句": "Read transcript lines {a}–{b}",
   "找「{q}」：{n} 句": "Searched \"{q}\": {n} lines",

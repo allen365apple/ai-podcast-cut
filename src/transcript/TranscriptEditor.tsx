@@ -1,9 +1,9 @@
-// 最後更新：2026-12-29 18:15（台北時間）
+// 最後更新：2026-12-29 18:19（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：選字之後旁邊出現「問 AI」
+// 修改摘要：選字之後旁邊出現小工具列：問 AI、複製、剪掉
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LocateFixed, Play } from "lucide-react";
-import type { Cut } from "../analysis/cuts";
+import { coverage, type Cut } from "../analysis/cuts";
 import type { Transcript } from "../analysis/types";
 import { isPlaying, pause, playRange, seek, seekSrc, togglePlayback } from "../engine/player";
 import { t, useLang } from "../i18n";
@@ -17,7 +17,7 @@ import CutBar, { type CutBarInfo, type NudgeCut } from "./CutBar";
 import { around, caretAt, cutRuns, idsOf, keepOpen, lineHeight, lines, paragraphs, picked, spaced, stillOpen, type CutRun, type Para } from "./paragraphs";
 import { sameRow, type RowProps } from "./rowEquals";
 import { hearRange, seamOf } from "./seam";
-import AskAi from "./AskAi";
+import PickBar from "./PickBar";
 import { useFollow } from "./useFollow";
 import { useWordDrag } from "./useWordDrag";
 import { topOf, useVirtual } from "../ui/useVirtual";
@@ -350,7 +350,7 @@ export default function TranscriptEditor({
         );
       })}
       <div style={{ height: v.padBottom }} />
-      {onAsk && selection && <AskAi box={v.scrollRef} stamp={`${selection.startMs}-${selection.endMs}/${v.start}-${v.end}/${v.padTop}/${look}/${hidden.size}`} dragging={drag.dragging} onAsk={onAsk} />}
+      {onAsk && selection && <PickBar box={v.scrollRef} lineH={lineH} gone={coverage(d.cuts, selection) >= 0.999} stamp={`${selection.startMs}-${selection.endMs}/${v.start}-${v.end}/${v.padTop}/${look}/${hidden.size}`} dragging={drag.dragging} onAsk={onAsk} />}
       {follow.away && (
         // 晚一點才淡入：點一個字的時候也會放手一瞬間，不要閃一下
         <div className="sticky bottom-1 z-10 flex h-0 items-end justify-end [animation:modal-backdrop-in_.14s_.25s_both]">

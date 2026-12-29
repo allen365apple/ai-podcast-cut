@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:13（台北時間）
+// 最後更新：2026-12-29 18:21（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：告訴 AI 訊息開頭的引用是什麼；對話多一種「勾選清單」
+// 修改摘要：多一種清單：精華；告訴 AI 訊息開頭的引用是什麼
 // 對話紀錄怎麼交給 AI（純函式）。
 //
 // 對話是窗格自己記的，不靠哪一家 AI 記：換 AI、對方的記憶過期、主程式重開，都把紀錄整理成一段文字交給接手的那一個，
@@ -8,10 +8,12 @@
 
 /** 對話裡的一格：一段文字，或 AI 做的一件事。 */
 /** outside：剪輯台以外的工具（使用者打開「用這台電腦上的工具」才有），復原收不回來。 */
-/** pick：AI 建議可以剪的段落，picked 是使用者勾了第幾項（從 0 開始）。 */
+/** 清單的用途：沒寫＝可以剪掉的；front＝精華，勾好複製到最前面。 */
+export type PickUse = "front";
+/** pick：AI 列給使用者勾的段落，picked 是勾了第幾項（從 0 開始）。 */
 export type Part =
   | { kind: "text"; text: string }
-  | { kind: "pick"; items: CutItem[]; picked: number[]; targetMs?: number }
+  | { kind: "pick"; items: CutItem[]; picked: number[]; targetMs?: number; use?: PickUse }
   | { kind: "step"; label: string; ok: boolean; edit?: boolean; undone?: boolean; outside?: boolean; callId?: string };
 
 /** 清單裡的一段：第 from 到 to 句。at＝第一句的起點（來源毫秒），逐字稿換過就對不上。 */
@@ -58,7 +60,7 @@ export const pickLine = (items: readonly CutItem[], picked: readonly number[]): 
 function lineOf(m: Msg): string {
   if (m.role === "user") return `使用者：${textOf(m)}`;
   const did = m.parts.flatMap((p) =>
-    p.kind === "pick" ? [`〔列了可以剪的清單讓使用者勾：${p.items.map(itemLine).join("、")}。${pickLine(p.items, p.picked)}〕`] : p.kind !== "step" ? [] : p.outside ? [`〔用了這台電腦上的工具${p.ok ? "" : "，沒做成"}〕${p.label}`] : p.edit && p.ok ? [`〔已經做了${p.undone ? "，後來又復原" : ""}〕${p.label}`] : [],
+    p.kind === "pick" ? [`〔列了${p.use === "front" ? "精華" : "可以剪"}的清單讓使用者勾：${p.items.map(itemLine).join("、")}。${pickLine(p.items, p.picked)}〕`] : p.kind !== "step" ? [] : p.outside ? [`〔用了這台電腦上的工具${p.ok ? "" : "，沒做成"}〕${p.label}`] : p.edit && p.ok ? [`〔已經做了${p.undone ? "，後來又復原" : ""}〕${p.label}`] : [],
   );
   const said = textOf(m) || (m.stopped ? "（回到一半被使用者按停）" : m.error ? "（這一次出錯，沒有回答）" : "");
   return [`AI${m.by ? `（${m.by}）` : ""}：${said}`, ...did].join("\n");
@@ -124,7 +126,7 @@ export function turnPrompt(messages: readonly Msg[], known: number, screen: stri
   return `${head}${screen ? `${screen}\n\n` : ""}${ask}`;
 }
 
-const EDIT_TOOLS = "get_state、read_transcript、find_text、seek、suggest_cuts、cut_sentences、restore_sentences、cut_text、set_chapters、add_marker、undo_last";
+const EDIT_TOOLS = "get_state、read_transcript、find_text、seek、suggest_cuts、suggest_highlights、cut_sentences、restore_sentences、cut_text、copy_to_front、set_chapters、add_marker、undo_last";
 const CLOSED_TOOLS = `能用的工具只有 ${EDIT_TOOLS} 這幾個；其他地方提到的工具都不存在，不要去找。不要執行指令、不要讀寫檔案、不要上網。`;
 const OPEN_TOOLS = `剪輯用 ${EDIT_TOOLS} 這幾個工具。使用者另外打開了「可以用這台電腦上的工具」：他明確要你做剪輯以外的事（查資料、讀寫檔案、執行指令、用他接的服務）時，可以用你手上其他的工具；他沒要求就不要碰。刪除、覆蓋、對外送出（寄信、發文、推送）這類收不回來的事，先講你打算做什麼，等他說好再做。剪輯以外做的事，剪輯台的復原收不回來。`;
 
@@ -137,7 +139,7 @@ export function systemPrompt(languageLine: string, open = false): string {
     "講到節目內容之前先用 read_transcript 或 find_text 看過，不要憑印象。使用者隨時會自己動手剪，所以動手之前用 get_state 看現在的樣子，不要照你之前記得的。",
     "訊息開頭用 > 引用的，是他在逐字稿上選起來的那一段（附時間和第幾句），他說「這段」就是指它；引用太長時中間會省略，要看全文用 read_transcript。",
     "句子用編號稱呼；跟使用者講位置時寫成品時間（例如 12:34）和「第 N 句」，他點一下就能跳過去聽。",
-    "他明確要你剪、放回、改章節、下標記，就直接做，不要再問一次；每個修改他都能復原。他只是在問（哪裡可以剪、有什麼建議），就只回答、不要動手。他問哪裡可以剪、想縮到多長時，用 suggest_cuts 把建議的段落列成清單給他勾，他勾好自己按剪掉；你的回答只寫一兩句總結，不要用文字、表格或 [ ] 再列一次。要剪的範圍不確定時先講你打算剪哪幾句，等他說好。",
+    "他明確要你剪、放回、改章節、下標記，就直接做，不要再問一次；每個修改他都能復原。他只是在問（哪裡可以剪、有什麼建議），就只回答、不要動手。他問哪裡可以剪、想縮到多長時，用 suggest_cuts 把建議的段落列成清單給他勾，他勾好自己按剪掉。他要你找精華、推薦可以剪成精華的段落時，用 suggest_highlights 列（精華是要留下來用的，不要用 suggest_cuts），他勾好自己按「複製到最前面」。列了清單，你的回答只寫一兩句總結，不要用文字、表格或 [ ] 再列一次。要剪的範圍不確定時先講你打算剪哪幾句，等他說好。",
     "做完用一兩句話講做了什麼（剪了哪幾句、少了多久）。回答要短、講重點，像在旁邊講話，不要客套、不要重複他的問題。",
     languageLine,
   ]

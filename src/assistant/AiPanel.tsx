@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:13（台北時間）
+// 最後更新：2026-12-29 18:21（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：逐字稿引用的段落放在輸入框上面，一起送出
+// 修改摘要：標題改成「AI 助手」；示範按鈕換成精簡、剪精華兩個
 // AI 對話窗格：跟自己接的 AI（Claude、ChatGPT、Gemini、API 金鑰）聊這一集，也能請它動手剪。
 // 預設開在最右邊，跟其他面板一樣可以拖走或浮著。右上角的機器人就是它的開關。
 //
@@ -34,7 +34,14 @@ const NO_QUOTES: Quote[] = [];
 const NEAR_END = 48;
 const BOX_MAX = 200;
 
-const STARTERS = ["這一集在講什麼？列出幾個重點", "哪幾段可以剪短或拿掉？先列給我看，不要動手", "幫我想五個標題", "把第 2、3 章合成一章"] as const;
+/** 按下去放進輸入框的話（可以先改再送）。say 沒寫就是按鈕上那一句。 */
+const STARTERS: { label: string; say?: string }[] = [
+  { label: "這一集有哪裡可以更精簡？列勾選項目給我。" },
+  {
+    label: "請推薦我可以剪精華的部分，開勾選項目給我。",
+    say: "請推薦我可以剪精華的部分，開勾選項目給我。\n\n先把整集逐字稿讀完再挑，符合其中一項就可以：\n・有笑點：有鋪陳、有反應，沒聽過前面也會笑\n・有趣：故事、比喻或反應出乎意料，讓人想聽下去\n・有意義：講出一個觀點或體悟，聽完有收穫\n・金句：最能代表這一集的一兩句話\n\n每一段最好在一分鐘以內，從話題開頭開始，在笑點或重點講完的地方結束，單獨拿出來聽也聽得懂。挑 5 到 8 段，理由寫它符合哪一項、好在哪裡；最推薦的那一段，理由最前面寫「首選」。",
+  },
+];
 
 export default function AiPanel() {
   const t = useT();
@@ -134,12 +141,12 @@ export default function AiPanel() {
     send();
   };
 
-  const frame = { label: t("AI 對話"), testid: "ai" } as const;
+  const frame = { label: t("AI 助手"), testid: "ai" } as const;
   const lastAsk = (i: number) => textOf(messages[i - 1] ?? { parts: [] });
 
   return (
     <DockFrame {...frame}>
-      <DockHeader id="ai" title={t("AI 對話")} onClose={close}>
+      <DockHeader id="ai" title={t("AI 助手")} onClose={close}>
         {mediaId && messages.length > 0 && <IconButton icon={SquarePen} label={t("新對話\n清掉這一串，從頭開始")} iconSize={15} onClick={() => useChat.getState().clear(mediaId)} data-testid="ai-new" />}
       </DockHeader>
       <div className="relative flex min-h-0 flex-1 flex-col">
@@ -159,16 +166,16 @@ export default function AiPanel() {
               <p className="mt-1 text-xs leading-relaxed text-fg/55">{hasText ? t("它看得到逐字稿和章節。它做的每個修改都能復原。") : t("這個錄音還沒有逐字稿，AI 看不到內容；先轉出逐字稿。")}</p>
               <ul className="mt-3 border-t border-fg/8">
                 {STARTERS.map((s) => (
-                  <li key={s} className="border-b border-fg/8">
+                  <li key={s.label} className="border-b border-fg/8">
                     <button
                       type="button"
                       className="block w-full px-1 py-2 text-left text-[13px] text-fg/70 hover:bg-fg/5 hover:text-fg"
                       onClick={() => {
-                        setDraft(t(s));
+                        setDraft(t(s.say ?? s.label));
                         box.current?.focus();
                       }}
                     >
-                      {t(s)}
+                      {t(s.label)}
                     </button>
                   </li>
                 ))}

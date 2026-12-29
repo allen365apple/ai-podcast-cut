@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:13（台北時間）
+// 最後更新：2026-12-29 18:21（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：逐字稿引用；勾選清單：記住勾了哪些、按下去就剪、告訴 AI
+// 修改摘要：勾選清單也能是精華；逐字稿選的段落可以引用到輸入框
 // AI 對話窗格的對話：一個錄音一串，窗格自己記（存在這台電腦的瀏覽器裡），不靠哪一家 AI 記。
 //
 // 兩種送法，畫面看起來一樣：
@@ -240,16 +240,16 @@ export const useChat = create<ChatStore>((set, get) => {
     }
   };
 
-  /** 最近那份清單裡勾著、還沒剪的：他可能直接打字說「把我勾的剪掉」。 */
+  /** 最近那份清單裡勾著、還沒動的：他可能直接打字說「把我勾的剪掉」。 */
   const tickedLine = (mediaId: string): string => {
     const part = [...thread(mediaId).messages].reverse().flatMap((m) => m.parts.filter((p) => p.kind === "pick"))[0];
     if (part?.kind !== "pick" || !part.picked.length) return "";
-    const rows = pickRows(part.items, useTranscript.getState().byMedia[mediaId], derivedOf(mediaId));
+    const rows = pickRows(part.items, useTranscript.getState().byMedia[mediaId], derivedOf(mediaId), part.use);
     const list = part.items.filter((_, i) => part.picked.includes(i) && rows[i].state === "open");
-    return list.length ? `〔清單上他目前勾著、還沒剪的：${list.map((x) => `第 ${x.from}–${x.to} 句`).join("、")}〕` : "";
+    return list.length ? `〔清單上他目前勾著、還沒${part.use ? "放到最前面" : "剪"}的：${list.map((x) => `第 ${x.from}–${x.to} 句`).join("、")}〕` : "";
   };
 
-  /** 剛從清單剪了哪些。送出時才看：剪完又自己按 ⌘Z 的就不講。 */
+  /** 剛從清單剪了（或複製到最前面）哪些。送出時才看：剪完又自己按 ⌘Z 的就不講。 */
   const cutLines = (mediaId: string): string[] => {
     const ids = cutFrom.get(mediaId);
     cutFrom.delete(mediaId);
@@ -258,9 +258,9 @@ export const useChat = create<ChatStore>((set, get) => {
         ? []
         : m.parts.flatMap((p) => {
             if (p.kind !== "pick") return [];
-            const rows = pickRows(p.items, useTranscript.getState().byMedia[mediaId], derivedOf(mediaId));
-            const gone = p.picked.filter((i) => rows[i]?.state === "cut");
-            return gone.length ? [`〔使用者在你列的清單上${pickLine(p.items, gone)}。勾的已經剪掉了〕`] : [];
+            const rows = pickRows(p.items, useTranscript.getState().byMedia[mediaId], derivedOf(mediaId), p.use);
+            const gone = p.picked.filter((i) => rows[i]?.state === (p.use ?? "cut"));
+            return gone.length ? [`〔使用者在你列的清單上${pickLine(p.items, gone)}。勾的已經${p.use ? "複製到最前面" : "剪掉"}了〕`] : [];
           }),
     );
   };
@@ -397,10 +397,10 @@ export const useChat = create<ChatStore>((set, get) => {
       const part = thread(mediaId).messages.find((m) => m.id === msgId)?.parts.find((p) => p.kind === "pick");
       if (part?.kind !== "pick" || get().running) return;
       // 送出當下再對一次：列清單之後他可能自己剪過
-      const rows = pickRows(part.items, useTranscript.getState().byMedia[mediaId], derivedOf(mediaId));
+      const rows = pickRows(part.items, useTranscript.getState().byMedia[mediaId], derivedOf(mediaId), part.use);
       const list = rows.filter((r, i) => part.picked.includes(i) && r.state === "open");
       if (!list.length) return;
-      if (call({ mediaId, msgId }, "cut_sentences", { ranges: list.map(({ from, to }) => ({ from, to })) }).ok) cutFrom.set(mediaId, (cutFrom.get(mediaId) ?? new Set()).add(msgId));
+      if (call({ mediaId, msgId }, part.use ? "copy_to_front" : "cut_sentences", { ranges: list.map(({ from, to }) => ({ from, to })) }).ok) cutFrom.set(mediaId, (cutFrom.get(mediaId) ?? new Set()).add(msgId));
       save(get().threads);
     },
     undo: (mediaId, msgId) => {
