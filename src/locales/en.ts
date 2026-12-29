@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 20:52（台北時間）
+// 最後更新：2026-12-29 21:00（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：AI 窗格的回覆與常用指令
 import type { Catalog } from "../i18n";
@@ -2446,8 +2446,8 @@ const en: Catalog = {
   "在 GitHub 打開": "Open on GitHub",
   "會公開在 GitHub，誰都看得到。不要寫還沒上架的內容。": "This will be public on GitHub. Leave out anything not yet released.",
   "先勾要剪掉的段落": "Tick the parts to cut first",
-  "找可以剪的": "Find cuts",
-  "找精華": "Find highlights",
+  "看如何縮減": "Ways to trim",
+  "找開頭精華": "Find an opening highlight",
   "回報 Bug": "Report a bug",
   "這一集有哪裡可以更精簡？列勾選項目給我。\n\n先把整集逐字稿讀完再挑，符合其中一項就可以：\n・重複：同一件事講了不只一次，留講得最好的那一次\n・離題：跟這一集的主題無關，拿掉也不影響後面\n・太拖：鋪陳太長、一直繞，重點很晚才出來\n・錄音狀況：試錄、找東西、講錯重來、被打斷\n\n笑點、有來有往的反應、後面會再提到的事先留著。每一段從完整的句子開始和結束，剪掉之後前後要接得起來。理由寫它符合哪一項；最建議剪的那一段，理由最前面寫「首選」。": "Where could this episode be tighter? Give me a checklist.\n\nRead the whole transcript first, then pick anything that fits one of these:\n・Repeated: the same thing said more than once; keep the best telling\n・Off topic: unrelated to this episode, and nothing later depends on it\n・Slow: a long build-up or going in circles before the point\n・Recording trouble: test takes, looking for things, retakes, interruptions\n\nKeep jokes, lively back-and-forth and anything mentioned again later. Start and end each part on a full sentence, so what is left still flows. In the reason, say which one it fits; start the reason of your strongest suggestion with “Top pick”.",
   "我要回報剪輯台的 Bug。請幫我整理成回報卡片，我看過再送出；缺了重要的就先問我。\n\n發生什麼事：": "I want to report a bug in the editor. Please turn it into a report card for me to check before sending; ask me first if something important is missing.\n\nWhat happened: ",
