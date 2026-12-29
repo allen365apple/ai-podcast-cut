@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:10（台北時間）
+// 最後更新：2026-12-29 18:21（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：複製：逐字稿上選的字，文字也一起複製
+// 修改摘要：「AI 對話」改叫「AI 助手」；複製逐字稿上選的字
 import { Send, Unlink2, ArchiveRestore, PanelBottom, ArrowLeftToLine, BookMarked, Bot, ListChecks, ArrowRightToLine, AppWindow, PanelTop, Captions, ChevronsLeft, ChevronsRight, Cog, Crop, FileInput, FileMusic, FilePlus, FileText, Flag, FolderOpen, History, Info, Keyboard, Languages, Layers, LayoutPanelTop, ListOrdered, MoveHorizontal, Music, Palette, Play, Redo2, Save, Scissors, Search, Copy, CopyPlus, ClipboardPaste, ArrowUpToLine, ArrowDownToLine, ListPlus, SkipBack, SkipForward, Slice, SquareDashed, Undo2, Volume2, ScanText, ZoomIn, ZoomOut, AudioLines } from "lucide-react";
 import { LANGUAGES, useLang } from "../i18n";
 import { importTimeline } from "../interchange/import";
@@ -282,7 +282,7 @@ export const CORE_COMMANDS: Command[] = [
       ]
     : []),
   { id: "view.railToggle", title: "章節", group: "view", section: "側欄", icon: ListOrdered, checked: () => inFront("chapters", useUi.getState().railOpen), enabled: () => OK, run: () => flipPanel("chapters", useUi.getState().railOpen, useUi.getState().setRailOpen) },
-  { id: "view.ai", title: "AI 對話", group: "view", section: "側欄", icon: Bot, keywords: ["ai", "chat", "assistant", "claude", "chatgpt", "gemini"], checked: () => inFront("ai", useUi.getState().aiOpen), enabled: () => OK, run: () => flipPanel("ai", useUi.getState().aiOpen, useUi.getState().setAiOpen) },
+  { id: "view.ai", title: "AI 助手", group: "view", section: "側欄", icon: Bot, keywords: ["ai", "chat", "assistant", "claude", "chatgpt", "gemini"], checked: () => inFront("ai", useUi.getState().aiOpen), enabled: () => OK, run: () => flipPanel("ai", useUi.getState().aiOpen, useUi.getState().setAiOpen) },
   { id: "view.resetLayout", title: "版面回到預設", group: "view", section: "側欄", icon: LayoutPanelTop, keywords: ["layout", "reset", "panel", "dock"], enabled: () => OK, run: () => useDock.getState().reset() },
   ...DENSITIES.map<Command>((d) => ({
     id: `view.density.${d.id}`,

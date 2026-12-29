@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:11（台北時間）
+// 最後更新：2026-12-29 18:29（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：接上讓 AI 聽片段的指令
+// 修改摘要：讓 AI 聽片段的指令、剪輯經驗的 notes_on／notes_send 併在一起
 mod agent;
 mod agy;
 mod ai_setup;
@@ -124,8 +124,7 @@ pub fn run() {
             commands::paths_exist,
             commands::team_read,
             commands::team_sync,
-            commands::notes_status,
-            commands::notes_set_token,
+            commands::notes_on,
             commands::notes_send,
             commands::notes_guide,
             commands::settings_get,

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:25（台北時間）
+// 最後更新：2026-12-29 18:29（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：AI 要聽聲音時先問一次；選單裡可以開關
+// 修改摘要：AI 要聽聲音時先問一次、選單裡可以開關；標題與示範按鈕照「AI 助手」
 // AI 對話窗格：跟自己接的 AI（Claude、ChatGPT、Gemini、API 金鑰）聊這一集，也能請它動手剪。
 // 預設開在最右邊，跟其他面板一樣可以拖走或浮著。右上角的機器人就是它的開關。
 //
@@ -24,17 +24,26 @@ import { copyToClipboard } from "../ui";
 import { BrandIcon, brandOf, Button, Icon, IconButton, Spinner, Switch } from "../ui/index";
 import { hearerOf } from "./hear";
 import PickList from "./PickList";
+import { splitQuotes, withQuotes, type Quote } from "./quote";
 import Rich from "./Rich";
 import { handovers, sameAi, textOf, type Handover, type Msg, type Part } from "./record";
 
 const close = () => useUi.getState().setAiOpen(false);
 const NO_MSGS: Msg[] = [];
 const NO_QUEUE: string[] = [];
+const NO_QUOTES: Quote[] = [];
 /** 離最下面這麼近就算「在最下面」，新的字進來會跟著捲。 */
 const NEAR_END = 48;
 const BOX_MAX = 200;
 
-const STARTERS = ["這一集在講什麼？列出幾個重點", "哪幾段可以剪短或拿掉？先列給我看，不要動手", "幫我想五個標題", "把第 2、3 章合成一章"] as const;
+/** 按下去放進輸入框的話（可以先改再送）。say 沒寫就是按鈕上那一句。 */
+const STARTERS: { label: string; say?: string }[] = [
+  { label: "這一集有哪裡可以更精簡？列勾選項目給我。" },
+  {
+    label: "請推薦我可以剪精華的部分，開勾選項目給我。",
+    say: "請推薦我可以剪精華的部分，開勾選項目給我。\n\n先把整集逐字稿讀完再挑，符合其中一項就可以：\n・有笑點：有鋪陳、有反應，沒聽過前面也會笑\n・有趣：故事、比喻或反應出乎意料，讓人想聽下去\n・有意義：講出一個觀點或體悟，聽完有收穫\n・金句：最能代表這一集的一兩句話\n\n每一段最好在一分鐘以內，從話題開頭開始，在笑點或重點講完的地方結束，單獨拿出來聽也聽得懂。挑 5 到 8 段，理由寫它符合哪一項、好在哪裡；最推薦的那一段，理由最前面寫「首選」。",
+  },
+];
 
 export default function AiPanel() {
   const t = useT();
@@ -43,6 +52,7 @@ export default function AiPanel() {
   const messages = useChat((s) => (mediaId ? (s.threads[mediaId]?.messages ?? NO_MSGS) : NO_MSGS));
   const running = useChat((s) => s.running);
   const queue = useChat((s) => (mediaId ? (s.queue[mediaId] ?? NO_QUEUE) : NO_QUEUE));
+  const quotes = useChat((s) => (mediaId ? (s.quotes[mediaId] ?? NO_QUOTES) : NO_QUOTES));
   const backend = useSettings((x) => x.s.agent_backend || "claude");
   const ready = useSettings((x) => aiState(backend, x) === "ready");
   const hasText = useTranscript((s) => !!(mediaId && s.byMedia[mediaId]?.sentences.length));
@@ -85,6 +95,13 @@ export default function AiPanel() {
     el.style.height = `${Math.min(BOX_MAX, el.scrollHeight)}px`;
   }, [draft]);
 
+  // 從逐字稿引用一段進來：直接就能打字
+  const had = useRef(NO_QUOTES);
+  useEffect(() => {
+    if (quotes.length && quotes.length >= had.current.length && quotes !== had.current) box.current?.focus();
+    had.current = quotes;
+  }, [quotes, ready]);
+
   const onScroll = () => {
     const el = list.current;
     if (!el) return;
@@ -113,8 +130,10 @@ export default function AiPanel() {
       return;
     }
     stick.current = true;
-    useChat.getState().send(mediaId, ask);
-    if (text === draft) setDraft("");
+    if (text !== draft) return useChat.getState().send(mediaId, ask);
+    useChat.getState().send(mediaId, withQuotes(quotes, ask));
+    quotes.forEach(() => useChat.getState().unquote(mediaId, 0));
+    setDraft("");
   };
 
   const onKey = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
@@ -124,12 +143,12 @@ export default function AiPanel() {
     send();
   };
 
-  const frame = { label: t("AI 對話"), testid: "ai" } as const;
+  const frame = { label: t("AI 助手"), testid: "ai" } as const;
   const lastAsk = (i: number) => textOf(messages[i - 1] ?? { parts: [] });
 
   return (
     <DockFrame {...frame}>
-      <DockHeader id="ai" title={t("AI 對話")} onClose={close}>
+      <DockHeader id="ai" title={t("AI 助手")} onClose={close}>
         {mediaId && messages.length > 0 && <IconButton icon={SquarePen} label={t("新對話\n清掉這一串，從頭開始")} iconSize={15} onClick={() => useChat.getState().clear(mediaId)} data-testid="ai-new" />}
       </DockHeader>
       <div className="relative flex min-h-0 flex-1 flex-col">
@@ -149,16 +168,16 @@ export default function AiPanel() {
               <p className="mt-1 text-xs leading-relaxed text-fg/55">{hasText ? t("它看得到逐字稿和章節。它做的每個修改都能復原。") : t("這個錄音還沒有逐字稿，AI 看不到內容；先轉出逐字稿。")}</p>
               <ul className="mt-3 border-t border-fg/8">
                 {STARTERS.map((s) => (
-                  <li key={s} className="border-b border-fg/8">
+                  <li key={s.label} className="border-b border-fg/8">
                     <button
                       type="button"
                       className="block w-full px-1 py-2 text-left text-[13px] text-fg/70 hover:bg-fg/5 hover:text-fg"
                       onClick={() => {
-                        setDraft(t(s));
+                        setDraft(t(s.say ?? s.label));
                         box.current?.focus();
                       }}
                     >
-                      {t(s)}
+                      {t(s.label)}
                     </button>
                   </li>
                 ))}
@@ -171,7 +190,7 @@ export default function AiPanel() {
                   {changed.has(m.id) && <Handoff h={changed.get(m.id)!} />}
                   {m.role === "user" ? (
                     <li className="flex justify-end" data-testid="ai-user">
-                      <p className="max-w-[88%] whitespace-pre-wrap break-words rounded-lg bg-fg/8 px-3 py-2 text-[13px] leading-relaxed text-fg">{textOf(m)}</p>
+                      <Asked text={textOf(m)} />
                     </li>
                   ) : (
                     <Reply m={m} live={busy && running?.msgId === m.id} startedAt={running?.startedAt ?? 0} mediaId={mediaId} onRetry={i === messages.length - 1 && !busy && lastAsk(i) ? () => send(lastAsk(i)) : undefined} />
@@ -195,7 +214,7 @@ export default function AiPanel() {
               {queue.map((q, i) => (
                 <li key={`${i}-${q}`} className="flex items-center gap-1 rounded bg-fg/5 py-1 pl-2 pr-1 text-xs text-fg/65">
                   <span className="shrink-0 text-fg/45">{t("排著")}</span>
-                  <span className="min-w-0 flex-1 truncate">{q}</span>
+                  <span className="min-w-0 flex-1 truncate">{splitQuotes(q).ask}</span>
                   <IconButton icon={X} label={t("不送這一句")} iconSize={13} box="w-5 h-5" onClick={() => useChat.getState().unqueue(mediaId, i)} />
                 </li>
               ))}
@@ -203,6 +222,17 @@ export default function AiPanel() {
           )}
           {busy && <HearAsk />}
           <div className="rounded-lg border border-fg/12 bg-fg/[0.03] focus-within:border-fg/30">
+            {quotes.length > 0 && (
+              <ul className="space-y-1 px-2 pt-2" data-testid="ai-quotes">
+                {quotes.map((q, i) => (
+                  <li key={`${q.from}-${q.to}-${i}`} className="flex items-start gap-1 rounded bg-fg/6 py-1 pl-2 pr-1 text-xs leading-snug text-fg/65" title={q.text}>
+                    <span className="mr-1 shrink-0 tabular-nums text-fg/45">{t(q.at)}</span>
+                    <span className="line-clamp-2 min-w-0 flex-1 break-words">{q.text}</span>
+                    <IconButton icon={X} label={t("不引用這段")} iconSize={13} box="w-5 h-5" onClick={() => useChat.getState().unquote(mediaId, i)} />
+                  </li>
+                ))}
+              </ul>
+            )}
             <textarea
               ref={box}
               value={draft}
@@ -246,6 +276,23 @@ export default function AiPanel() {
         </div>
       )}
     </DockFrame>
+  );
+}
+
+/** 使用者說的話；引用的逐字稿畫在上面。 */
+function Asked({ text }: { text: string }) {
+  const t = useT();
+  const { quotes, ask } = useMemo(() => splitQuotes(text), [text]);
+  return (
+    <div className="max-w-[88%] space-y-1.5 rounded-lg bg-fg/8 px-3 py-2 text-[13px] leading-relaxed text-fg">
+      {quotes.map((q, i) => (
+        <blockquote key={i} className="border-l-2 border-fg/25 pl-2 text-xs leading-snug text-fg/60" title={q.text}>
+          <span className="tabular-nums text-fg/45">{t(q.at)}</span>
+          <span className="line-clamp-3 break-words">{q.text}</span>
+        </blockquote>
+      ))}
+      <p className="whitespace-pre-wrap break-words">{ask}</p>
+    </div>
   );
 }
 

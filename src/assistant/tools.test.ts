@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:01（台北時間）
+// 最後更新：2026-12-29 18:29（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補：列勾選清單、剪完多長要跟真的剪一樣
+// 修改摘要：補：精華清單、複製到最前面；工具清單改查有沒有重複
 import { beforeEach, describe, expect, it } from "vitest";
 import { normalizeOutline } from "../analysis/outline";
 import type { Transcript } from "../analysis/types";
@@ -44,8 +44,48 @@ describe("AI 的剪輯工具", () => {
   it("每個工具的名字、說明、參數格式都有", () => {
     const names = TOOLS.map((x) => x.name);
     expect(new Set(names).size).toBe(names.length);
-    for (const x of ["get_state", "cut_sentences", "copy_part", "set_volume", "set_sound", "listen", "undo_last"]) expect(names).toContain(x);
+    for (const x of ["get_state", "cut_sentences", "copy_part", "copy_to_front", "suggest_highlights", "set_volume", "set_sound", "listen", "undo_last"]) expect(names).toContain(x);
     for (const x of TOOLS) expect(x.description.length > 10 && (x.inputSchema as { type: string }).type === "object").toBe(true);
+  });
+
+  it("精華：列清單不動剪輯；複製到最前面，正片一句都沒少，後面往後推，一筆復原", () => {
+    const { pick, text } = run("suggest_highlights", { items: [{ from: 5, to: 6, title: "講狗", why: "有笑點" }, { from: 2, to: 3, title: "講貓" }] });
+    expect(pick).toMatchObject({ use: "front", picked: [], items: [{ from: 2, to: 3 }, { from: 5, to: 6 }] });
+    expect(text).toContain("複製到最前面");
+    expect(useEdits.getState().past).toHaveLength(0);
+
+    const before = timelineOf(M).tracks[0].clips;
+    const out = run("copy_to_front", { ranges: [{ from: 2, to: 3 }] });
+    expect(out.edit).toBe(true);
+    expect(useEdits.getState().past).toHaveLength(1);
+    // 2.0–3.8 秒，頭尾各留 0.12
+    const clips = () => timelineOf(M).tracks[0].clips;
+    expect(clips()[0]).toMatchObject({ startMs: 0, inMs: 1880, outMs: 3920 });
+    expect(clips().slice(1).map((c) => [c.inMs, c.outMs, c.startMs - 2040])).toEqual(before.map((c) => [c.inMs, c.outMs, c.startMs]));
+    expect(pickRows(pick!.items, tr(), derivedOf(M), "front").map((r) => r.state)).toEqual(["front", "open"]);
+    // 再放一段：接在前一段精華後面
+    run("copy_to_front", { ranges: [{ from: 5, to: 6 }] });
+    expect(clips().slice(0, 3).map((c) => [c.inMs, c.startMs])).toEqual([[1880, 0], [4880, 2040], [0, 4080]]);
+    fails("suggest_highlights", { items: [{ from: 5, to: 6, title: "講狗" }] }, /已經放在最前面/);
+    useEdits.getState().undo();
+    useEdits.getState().undo();
+    expect(clips()).toEqual(before);
+    expect(pickRows(pick!.items, tr(), derivedOf(M), "front").every((r) => r.state === "open")).toBe(true);
+  });
+
+  it("精華：剪掉過的地方不帶過去；整段都剪掉的不能放；沒開自動接合也是插進去", () => {
+    run("cut_sentences", { ranges: [{ from: 3, to: 3 }, { from: 8, to: 8 }] });
+    fails("copy_to_front", { ranges: [{ from: 8, to: 8 }] }, /不在成品裡/);
+    useEdits.getState().commit(M, "x", { timeline: { ...timelineOf(M), autoJoin: false } });
+    const was = derivedOf(M);
+    const { pick } = run("suggest_highlights", { items: [{ from: 2, to: 4, title: "講貓" }] });
+    const [row] = pickRows(pick!.items, tr(), was, "front");
+    run("copy_to_front", { ranges: [{ from: 2, to: 4 }] });
+    const now = derivedOf(M);
+    expect(timelineOf(M).autoJoin).toBe(false);
+    expect(now.outMs - was.outMs).toBeCloseTo(row.leftMs, -1);
+    expect(now.keptMs - was.keptMs).toBe(now.outMs - was.outMs);
+    expect(now.cuts.length).toBe(was.cuts.length);
   });
 
   it("讀逐字稿：一行一句帶編號，剪掉的有記號", () => {

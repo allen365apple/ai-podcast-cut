@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:05（台北時間）
+// 最後更新：2026-12-29 18:22（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補：勾選清單
+// 修改摘要：補：精華清單
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const claudeSend = vi.fn(async (..._a: unknown[]) => {});
@@ -160,6 +160,25 @@ describe("AI 對話", () => {
     expect(canUndo(id, useEdits.getState().past)).toBe(false);
     chat().send(M, "嗯");
     expect(sent()[1]).toContain("使用者把你上一次做的修改復原了");
+  });
+
+  it("精華清單：勾好按下去是複製到最前面，不是剪掉；下一句告訴它", () => {
+    chat().send(M, "挑精華");
+    ev({ kind: "system", session_id: "s1" });
+    tool("suggest_highlights", { items: [{ from: 1, to: 2, title: "開場" }, { from: 5, to: 5, title: "講狗" }] }, "a");
+    ev({ kind: "done", code: 0 });
+    const id = msgs()[1].id;
+    chat().pick(M, id, [1]);
+    chat().send(M, "嗯");
+    expect(sent()[1]).toContain("還沒放到最前面的：第 5–5 句");
+    answer("好");
+    chat().cutPicked(M, id);
+    expect(derivedOf(M).outMs).toBeGreaterThan(10_000);
+    expect(derivedOf(M).cuts).toHaveLength(0);
+    chat().cutPicked(M, id); // 已經在前面了：不會再放一次
+    expect(useEdits.getState().past).toHaveLength(1);
+    chat().send(M, "然後呢");
+    expect(sent()[1]).toMatch(/勾了：第 5–5 句「講狗」；沒勾：第 1–2 句「開場」。勾的已經複製到最前面了/);
   });
 
   it("勾選清單：列出來不動手，勾好按下去才剪，一筆復原；下一句告訴它勾了哪些", () => {

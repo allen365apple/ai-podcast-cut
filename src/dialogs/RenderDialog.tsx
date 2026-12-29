@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:15（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：輸出整集時可以把剪輯經驗傳到團隊的私人 GitHub
+// 最後更新：2026-12-29 18:17（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：剪輯經驗傳送不用金鑰
 import { useEffect, useMemo, useState } from "react";
 import { useTranscript } from "../store/transcript";
 import { ArrowDownToLine, ArrowRight, FolderOpen, Play, Scissors, Send } from "lucide-react";
@@ -171,7 +171,7 @@ export default function RenderDialog({
           setNotes(saved);
           // 不等它傳完：成品已經好了，傳得怎麼樣在下面自己顯示
           const share = useShare.getState();
-          if (share.repo && share.hasToken) void share.send(saved.notes.episode.name, saved.text);
+          if (share.on) void share.send(saved.text);
         } catch (e) {
           toast.error(t("剪輯經驗沒有存成功：{why}", { why: errMessage(e) }));
         }

@@ -441,7 +441,7 @@ export const EDIT_TOOLS: ToolSpec[] = [
   },
   {
     name: "copy_part",
-    description: `把主軌的一段複製一份插到別的地方，後面往後推，原本的留著（例如把精彩的幾句放到最前面當精華）；move: true 就是搬過去。${WHERE_HELP}放到哪裡：at 給 "start"（最前面）、"end" 或 "m:ss"，或給 before_sentence。`,
+    description: `把主軌的一段複製一份插到別的地方，後面往後推，原本的留著；move: true 就是搬過去。用句子編號把幾段放到最前面當精華，用 copy_to_front（會接在現有的精華後面）；這個用在別的位置，或用時間、選取來講的時候。${WHERE_HELP}放到哪裡：at 給 "start"（最前面）、"end" 或 "m:ss"，或給 before_sentence。`,
     inputSchema: S({ ...WHERE, at: { type: "string" }, before_sentence: NUM, move: FLAG }),
     run: copyPart,
   },

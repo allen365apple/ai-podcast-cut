@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 08:03（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：章節、聲音、效果、AI 對話可以疊在同一欄，標題變成分頁；面板出現和換分頁時淡入
+// 最後更新：2026-12-29 18:21（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：「AI 對話」改叫「AI 助手」
 // 版面：媒體、逐字稿、章節、聲音、效果、時間軸、AI 對話都可以拖著換位置。
 // 抓著每一塊最上面那一列拖：靠到視窗左右邊、或拖到別塊的左右邊，出現框框時放開就停進去；其他地方放開就浮著。
 // 章節、聲音、效果、AI 對話拖到彼此的中間放開，就疊在同一欄、用分頁切換；抓著分頁拖出去就拆開。
@@ -87,7 +87,7 @@ export function dragHandle(id: PanelId): Pick<HTMLAttributes<HTMLElement>, "onPo
 export function Grip() {
   const t = useT();
   return (
-    <span className="grid h-6 w-4 shrink-0 cursor-grab place-items-center text-fg/30 active:cursor-grabbing" title={t("拖曳可以移動\n靠到左右邊、或拖到別塊的旁邊，出現框框就能停進去\n章節、聲音、效果、AI 對話拖到彼此中間，就疊成分頁\n點兩下浮起來或停回去")}>
+    <span className="grid h-6 w-4 shrink-0 cursor-grab place-items-center text-fg/30 active:cursor-grabbing" title={t("拖曳可以移動\n靠到左右邊、或拖到別塊的旁邊，出現框框就能停進去\n章節、聲音、效果、AI 助手拖到彼此中間，就疊成分頁\n點兩下浮起來或停回去")}>
       <Icon icon={GripVertical} size={14} />
     </span>
   );
@@ -103,7 +103,7 @@ export function DockFrame({ label, testid, children }: { label: string; testid: 
 }
 
 /** 分頁上寫的名字。 */
-const TAB_TITLE: Partial<Record<PanelId, string>> = { chapters: "章節", tools: "聲音", effects: "效果", ai: "AI 對話" };
+const TAB_TITLE: Partial<Record<PanelId, string>> = { chapters: "章節", tools: "聲音", effects: "效果", ai: "AI 助手" };
 
 /** 疊在同一欄的那幾塊：按一下換過去，抓著拖出去就拆開（拖到別欄中間是搬過去）。 */
 function Tabs({ id, tabs }: { id: PanelId; tabs: readonly PanelId[] }) {

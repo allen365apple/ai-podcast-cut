@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:25（台北時間）
+// 最後更新：2026-12-29 18:29（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：剪輯、軌道、聲音的功能都開給 AI 用，也能聽片段；共用的部分搬到 kit.ts
+// 修改摘要：剪輯、軌道、聲音的功能都開給 AI 用，也能聽片段；併入精華清單
 // AI 對話窗格裡，AI 能用的剪輯工具：看現在的狀態、讀逐字稿、找字、剪掉／放回幾句、改章節、下標記、跳過去聽。
 // 句子一律用編號（從 0 開始，跟「分析章節」給 AI 看的編號同一套）；時間一律是成品時間（時間軸上看到的）。
 // 每個會改東西的工具都是一筆復原。兩條路共用：Claude 走內建的工具橋接，ChatGPT／Gemini 由對話那邊直接呼叫。
@@ -18,11 +18,11 @@ import { useProject } from "../store/project";
 import { activeRange } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { formatDuration } from "../time";
-import { cutRanges, restoreRange, selectedSource } from "../timeline/actions";
+import { copyToFront, cutRanges, restoreRange, selectedSource } from "../timeline/actions";
 import { withOrigin } from "../journal/store";
 import { derivedOf } from "../tracks/current";
 import { toOut, toSrc, type Derived } from "../tracks/derive";
-import { GONE, outAfter, pickRows } from "./pick";
+import { clipRangeOf, GONE, outAfter, pickRows } from "./pick";
 import { EDIT_TOOLS } from "./editTools";
 import { HEAR_TOOL } from "./hear";
 import { editsSince, lengthLine, locked, mergeSince, need, NUM, obj, open, pastNow, sentence, sentenceAt, spanText, text, ToolError, type ToolOut, type ToolSpec, type Wait } from "./kit";
@@ -202,6 +202,24 @@ const TEXT_TOOLS: ToolSpec[] = [
     run: (mediaId, args) => suggestCuts(mediaId, args),
   },
   {
+    name: "suggest_highlights",
+    description:
+      "把你推薦剪成精華的段落列成勾選清單給使用者：他看得到每段的時間和長度，勾好自己按「複製到最前面」；它本身不會動剪輯。使用者要你找精華、挑金句、推薦適合放開頭的段落時用這個。先用 read_transcript 把整集讀完再挑：有笑點、有趣、有意義，或最能代表這一集的金句。每一段最好一分鐘以內、單獨聽也聽得懂，從話題開頭開始、在笑點或重點講完的地方結束。items 每一段給 from、to（句子編號，含頭含尾）、title（這段在講什麼，15 字以內）、why（好在哪裡，一句話）；段落不要重疊，已經剪掉的不要列。同一次回答裡再呼叫一次，會換掉剛剛那份清單。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        items: {
+          type: "array",
+          minItems: 1,
+          items: { type: "object", properties: { from: NUM, to: NUM, title: { type: "string" }, why: { type: "string" } }, required: ["from", "to", "title"], additionalProperties: false },
+        },
+      },
+      required: ["items"],
+      additionalProperties: false,
+    },
+    run: (mediaId, args) => suggestHighlights(mediaId, args),
+  },
+  {
     name: "cut_sentences",
     description: "把幾段句子從成品剪掉，後面自動接上（一筆復原）。ranges 裡每一段給句子編號 from、to（含頭含尾）；一次可以給很多段。剪之前要確定使用者要剪的是這幾句。",
     inputSchema: {
@@ -258,6 +276,24 @@ const TEXT_TOOLS: ToolSpec[] = [
       if (!cutRanges(mediaId, [wordCut(t, d.cuts, { startMs: hit.startMs, endMs: hit.endMs })])) throw new ToolError(locked(mediaId) ?? "沒有變化：這幾個字本來就已經剪掉了。");
       const now = derivedOf(mediaId);
       return { edit: true, label: tr("剪掉第 {a} 句裡的「{q}」", { a: i, q: hit.text }), text: `剪掉了第 ${i} 句裡的「${hit.text}」，少了 ${((before - now.outMs) / 1000).toFixed(1)} 秒。${lengthLine(now)}` };
+    },
+  },
+  {
+    name: "copy_to_front",
+    description: "把幾段句子複製到成品最前面當精華（一筆復原）；正片裡的原位不動，後面整個往後推，前面已經有精華就接在它後面。ranges 同 cut_sentences，照給的順序排。使用者明確要你放才用；只是要你推薦就用 suggest_highlights。",
+    inputSchema: {
+      type: "object",
+      properties: { ranges: { type: "array", minItems: 1, items: { type: "object", properties: { from: NUM, to: NUM }, required: ["from", "to"], additionalProperties: false } } },
+      required: ["ranges"],
+      additionalProperties: false,
+    },
+    run: (mediaId, args) => {
+      const { t, d } = need(mediaId);
+      const list = ranges(t, args);
+      if (!copyToFront(mediaId, list.map((r) => clipRangeOf(t, r.from, r.to)))) throw new ToolError(locked(mediaId) ?? "沒有變化：這幾句已經不在成品裡，要先放回來。");
+      const now = derivedOf(mediaId);
+      const len = formatDuration(now.outMs - d.outMs);
+      return { edit: true, label: tr("把第 {s} 句複製到最前面（{len}）", { s: spanText(list), len }), text: `把第 ${spanText(list)} 句複製到最前面了，共 ${len}，正片裡的原位沒動。${lengthLine(now)}` };
     },
   },
   {
@@ -328,8 +364,8 @@ const REDO: ToolSpec = {
 /** AI 在這段對話裡做的修改（復原紀錄裡的那幾筆）。只在記憶體裡：重新整理之後就不再替它復原。 */
 const mine = new WeakSet<object>();
 
-function suggestCuts(mediaId: string, args: Record<string, unknown>): ToolOut {
-  const { t, d } = need(mediaId);
+/** 清單的每一段：檢查編號、標題、重疊，照時間排好。 */
+function listed(t: Transcript, args: Record<string, unknown>): CutItem[] {
   const asked = (Array.isArray(args.items) ? args.items : []).map(obj);
   if (!asked.length) throw new ToolError("要給 items：[{from, to, title}]，至少一段。");
   if (asked.length > PICK_MAX) throw new ToolError(`一次最多列 ${PICK_MAX} 段，把相鄰的併起來。`);
@@ -344,6 +380,29 @@ function suggestCuts(mediaId: string, args: Record<string, unknown>): ToolOut {
     .sort((a, b) => a.from - b.from);
   const clash = list.findIndex((x, i) => i > 0 && x.from <= list[i - 1].to);
   if (clash > 0) throw new ToolError(`第 ${spanText([list[clash - 1]])} 句和第 ${spanText([list[clash]])} 句重疊了，段落不要重疊。`);
+  return list;
+}
+
+/** 精華一段最好在這個長度以內。 */
+const HIGHLIGHT_MS = 60_000;
+
+function suggestHighlights(mediaId: string, args: Record<string, unknown>): ToolOut {
+  const { t, d } = need(mediaId);
+  const list = listed(t, args);
+  const rows = pickRows(list, t, d, "front");
+  const open = rows.filter((r) => r.state === "open");
+  if (!open.length) throw new ToolError("這幾段不是已經剪掉，就是已經放在最前面了，換別的段落。");
+  const long = open.filter((r) => r.leftMs > HIGHLIGHT_MS);
+  return {
+    label: tr("列了 {n} 段精華", { n: open.length }),
+    pick: { kind: "pick", use: "front", items: list.filter((_, i) => rows[i].state === "open"), picked: [] },
+    text: `精華清單已經顯示給使用者（${open.length} 段${open.length < list.length ? `，另外 ${list.length - open.length} 段已經剪掉或已經在最前面、沒列` : ""}）：${open.map((r) => `第 ${r.from}–${r.to} 句 ${formatDuration(r.leftMs)}`).join("、")}。${long.length ? `第 ${spanText(long)} 句超過一分鐘：能收短就換更短的起訖，把完整的清單再列一次；收短會斷掉意思就算了。` : ""}他會自己勾、自己按「複製到最前面」；你不要動手，也不要在回答裡再列一次，用一兩句總結就好。`,
+  };
+}
+
+function suggestCuts(mediaId: string, args: Record<string, unknown>): ToolOut {
+  const { t, d } = need(mediaId);
+  const list = listed(t, args);
   const rows = pickRows(list, t, d);
   const items = list.filter((_, i) => rows[i].state === "open");
   if (!items.length) throw new ToolError("這幾段本來就都剪掉了。");
