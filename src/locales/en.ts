@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:50（台北時間）
+// 最後更新：2026-12-29 18:03（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：併入剪輯經驗上傳與更新提示
+// 修改摘要：剪輯經驗說明加上使用者名稱和電腦名稱
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2360,7 +2360,7 @@ const en: Catalog = {
   "AI 接順 {n} 次，其中 {k} 次你又自己調過": "AI smoothed {n} joins; you adjusted {k} of them afterwards",
   "開始記錄之前就剪好的有 {n} 刀，不知道是怎麼剪的": "{n} were made before recording started, so how they were made is unknown",
   "傳送本集剪輯經驗供 AI 學習": "Send this episode's editing notes for AI to learn from",
-  "輸出完，把這一集每一刀剪了什麼、怎麼剪的傳到團隊的私人 GitHub，成品旁邊也留一份\n裡面有被剪掉的話，不要公開": "After exporting, sends what was cut and how to the team's private GitHub, and keeps a copy next to the export\nIt contains what was cut out, so keep it private",
+  "輸出完，把這一集每一刀剪了什麼、怎麼剪的傳到團隊的私人 GitHub，成品旁邊也留一份\n會附上你電腦的使用者名稱和電腦名稱，讓人知道是誰剪的\n裡面有被剪掉的話，不要公開": "After exporting, sends what was cut and how to the team's private GitHub, and keeps a copy next to the export\nIncludes your computer's user name and computer name, so people know who made the cut\nIt contains what was cut out, so keep it private",
   "貼上金鑰，只要一次": "Paste the key (only once)",
   "GitHub 上 {repo} 的寫入金鑰，跟管理節目的人拿\n存在這台電腦的鑰匙圈，不會寫進檔案": "The write key for {repo} on GitHub; ask whoever runs the show\nKept in this computer's keychain, never written to a file",
   "存金鑰": "Save key",
