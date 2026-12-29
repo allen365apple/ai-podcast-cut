@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:10（台北時間）
+// 最後更新：2026-12-29 16:47（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：拿掉交叉淡化時，兩段疊出來的也拿得掉（各修到正中間直接接）
+// 修改摘要：剪字、早一點晚一點、接順、還原接點各自標上是從哪裡下手的（給剪輯紀錄用，行為不變）
 // 在時間軸上做的每一件事：剪、切、修、搬、貼、音量、接點、標記。
 // 直接操作 store，滑鼠、快捷鍵、選單、逐字稿、章節共用。鎖住的軌道動不了時講一聲。
 import { baseOf, coverage, cutWordIds, wordCut, wordRestore, type Cut, type CutRange } from "../analysis/cuts";
@@ -21,6 +21,7 @@ import { clipAtMs, clipId, endOf, findClip, lenOf, MIN_CLIP_MS, type Clip, type 
 import * as ops from "../tracks/ops";
 import { erase, heardIn, moveEdge, nextColor, paint, sectionRuns, SLIVER_MS, upTo, type Heard, type Section } from "../tracks/sections";
 import { toast } from "../ui";
+import { withOrigin } from "../journal/store";
 import { clearSelectedLane, laneSource, muteSelectedLane } from "../stems/actions";
 
 const active = () => useProject.getState().activeMediaId;
@@ -61,7 +62,7 @@ export function cutRanges(mediaId: string, ranges: readonly CutRange[], label = 
 }
 
 /** 剪掉幾個字：前後的停頓一起處理乾淨。 */
-export const cutWords = (mediaId: string, range: CutRange): boolean => cutRanges(mediaId, [wordCut(transcriptOf(mediaId), derivedOf(mediaId).cuts, range)]);
+export const cutWords = (mediaId: string, range: CutRange): boolean => withOrigin("words", () => cutRanges(mediaId, [wordCut(transcriptOf(mediaId), derivedOf(mediaId).cuts, range)]));
 
 /**
  * 把主錄音的一段放回來。那裡沒有剪過回 false。
@@ -577,10 +578,10 @@ function moveHole(mediaId: string, old: CutRange, next: CutRange, join: Clip["jo
 }
 
 /** 套用 AI 找到的接點（一筆復原）。 */
-export const applyJoin = (mediaId: string, cut: Cut, plan: JoinPlan): void => moveHole(mediaId, cut, plan.range, { base: baseOf(cut), reason: plan.reason }, "接順");
+export const applyJoin = (mediaId: string, cut: Cut, plan: JoinPlan): void => withOrigin("ai-join", () => moveHole(mediaId, cut, plan.range, { base: baseOf(cut), reason: plan.reason }, "接順"));
 
 /** 回到接順之前的範圍。 */
-export const revertJoin = (mediaId: string, cut: Cut): void => moveHole(mediaId, cut, baseOf(cut), undefined, "還原接點");
+export const revertJoin = (mediaId: string, cut: Cut): void => withOrigin("revert", () => moveHole(mediaId, cut, baseOf(cut), undefined, "還原接點"));
 
 /** 微調一次移多少；隔不到這麼久又按，算同一次復原。 */
 const NUDGE_MS = 50;
@@ -615,7 +616,7 @@ export function nudgeCut(mediaId: string, run: CutRange, side: "start" | "end", 
   const at = Date.now();
   const n = at - nudged.at < NUDGE_RUN_MS && nudged.id === `${mediaId}:${cut.startMs}` && nudged.endMs === cut.endMs ? nudged.n : nudged.n + 1;
   let next: Cut | null = null;
-  const done = editTimeline(
+  const done = withOrigin("nudge", () => editTimeline(
     mediaId,
     "修剪",
     (tl) => {
@@ -641,7 +642,7 @@ export function nudgeCut(mediaId: string, run: CutRange, side: "start" | "end", 
     },
     true,
     `nudge:${n}`,
-  );
+  ));
   if (done && next) {
     const { startMs, endMs } = next as Cut;
     nudged = { at, id: `${mediaId}:${startMs}`, endMs, n };

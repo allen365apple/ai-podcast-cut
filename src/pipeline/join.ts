@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：接順改成移動剪接點
+// 最後更新：2026-12-29 16:47（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：AI 接順回來時把它的提議記進剪輯紀錄
 // 接順：問 AI 這個接點前面停在哪、後面從哪接，直接套用（一筆 undo，按 ⌘Z 或再按一次就回去）。
 import { api, errMessage } from "../api";
 import { JOIN_SCHEMA, JOIN_SYSTEM, joinPrompt, joinSpot, normalizeJoin } from "../analysis/join";
@@ -11,6 +11,7 @@ import { useOutline } from "../store/outline";
 import { agentBackend, primaryModel } from "../store/settings";
 import { useTranscript } from "../store/transcript";
 import { applyJoin } from "../timeline/actions";
+import { noteJoin } from "../journal/store";
 import { derivedOf } from "../tracks/current";
 import { toast } from "../ui";
 
@@ -38,6 +39,8 @@ export async function runJoin(mediaId: string, cutId: string): Promise<void> {
     if (!plan) return void toast.info(t("AI 找不到更好的接點"));
     // 等的時候又改了這一段：照舊的樣子套用會蓋掉剛剛的修改
     if (!now) return void toast.info(t("這一段剛剛改過，沒有套用"));
+    // AI 當下的提議留一份：之後人再調，才比得出差在哪
+    noteJoin(mediaId, now, plan.same ? now : plan.range, plan.reason);
     if (plan.same) return void toast.success(t("原本的接法就很順"));
     applyJoin(mediaId, now, plan);
     toast.success(plan.reason || t("接順了"));

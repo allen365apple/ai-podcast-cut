@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 03:13（台北時間）
+// 最後更新：2026-12-29 16:47（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：自動儲存搬來這裡，剪輯台和上架台那一頁共用
+// 修改摘要：專案檔多存一份剪輯紀錄（每一刀怎麼剪的）
 // 專案檔 ↔ 執行期 store 的橋：存檔時把剪輯寫進 analysis[mediaId]；載入時還原。
 import type { AudioEffect } from "../analysis/effects";
 import type { NoisePrint } from "../analysis/levels";
@@ -9,6 +9,8 @@ import type { Marker, Transcript } from "../analysis/types";
 import type { MediaAnalysisV1 } from "../project/format";
 import { hasLegacyEdits, isRangeEffect, migrate, type Legacy } from "../project/legacy";
 import { emptyReport, sanitizeEffects, sanitizeMarkers, sanitizeNoisePrint, sanitizeSections, sanitizeTimeline } from "../project/sanitize";
+import { sanitizeJournal, type Journal } from "../journal/model";
+import { journalOf, useJournal } from "../journal/store";
 import { useEdits } from "../store/edits";
 import { useNoisePrint } from "../store/noisePrint";
 import { freeOutlineOf, outlineOf, useOutline } from "../store/outline";
@@ -43,6 +45,8 @@ export interface StoredAnalysis extends MediaAnalysisV1, Legacy {
   /** 上架台：填的補充資料與寫好的文案（不進 undo）。 */
   publish?: PublishState;
   transcribedAt?: string;
+  /** 剪輯紀錄：每一刀怎麼剪的（不進 undo；整理成剪輯經驗時用）。 */
+  journal?: Journal;
   /** 換成軌道之前的剪輯，原樣留著；讀檔時只有 timeline 不見了才用。 */
   v1?: Legacy;
 }
@@ -55,7 +59,7 @@ export function enrichAnalysis(analysis: Record<string, MediaAnalysisV1>): Recor
   const d = useEdits.getState();
   const prints = useNoisePrint.getState().byMedia;
   const out: Record<string, MediaAnalysisV1> = { ...analysis };
-  const ids = new Set([analysis, ts.byMedia, d.timelines, d.effects, d.markers, d.sections, d.sounds, d.stems, prints, usePublish.getState().byMedia].flatMap((x) => Object.keys(x)));
+  const ids = new Set([analysis, ts.byMedia, d.timelines, d.effects, d.markers, d.sections, d.sounds, d.stems, prints, usePublish.getState().byMedia, useJournal.getState().byMedia].flatMap((x) => Object.keys(x)));
   for (const id of ids) {
     const rec: StoredAnalysis = { ...(analysis[id] as StoredAnalysis | undefined) };
     // 還沒開過的檔案 store 裡什麼都沒有：檔案裡原有的照留，不能當成「被清空了」
@@ -83,6 +87,7 @@ export function enrichAnalysis(analysis: Record<string, MediaAnalysisV1>): Recor
     put("outline", outlineOf(id));
     put("outlineFree", freeOutlineOf(id));
     put("publish", storedPublish(id));
+    put("journal", journalOf(id));
     if (Object.keys(rec).length) out[id] = rec;
     else delete out[id];
   }
@@ -95,6 +100,7 @@ export function restoreEdits(mediaId: string, rec: StoredAnalysis | undefined): 
   useNoisePrint.getState().load(mediaId, sanitizeNoisePrint(rec?.noisePrint, r) ?? null);
   useOutline.getState().load(mediaId, storedOutline(rec, rec?.outline), storedOutline(rec, rec?.outlineFree));
   usePublish.getState().load(mediaId, rec?.publish);
+  useJournal.getState().load(mediaId, sanitizeJournal(rec?.journal));
   const effects = sanitizeEffects(rec?.effects, r);
   const legacy = rec?.v1 ?? rec;
   const durationMs = useProject.getState().media.find((m) => m.id === mediaId)?.probe?.duration_ms ?? rec?.transcript?.durationMs ?? 0;

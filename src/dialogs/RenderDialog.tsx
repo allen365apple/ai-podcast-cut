@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:05（台北時間）
+// 最後更新：2026-12-29 16:47（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：輸出的預設檔名改用專案名稱（有取的話）
+// 修改摘要：輸出時可以勾「存下這一集的剪輯經驗」，存好後顯示幾行摘要
 import { useEffect, useMemo, useState } from "react";
 import { useTranscript } from "../store/transcript";
 import { ArrowDownToLine, ArrowRight, FolderOpen, Play, Scissors, Send } from "lucide-react";
@@ -32,6 +32,8 @@ import { alreadyRepaired, repairsForQc, type RepairPlan } from "../analysis/fx/r
 import type { AudioEffect } from "../analysis/effects";
 import { usePlayback } from "../store/playback";
 import { useProject } from "../store/project";
+import { summaryLines, type CutNotes } from "../journal/report";
+import { readKeep, rememberKeep, saveNotes } from "../journal/save";
 import { usePublish } from "../store/shownotes";
 import { useSettings } from "../store/settings";
 import { useSound } from "../store/sound";
@@ -106,6 +108,9 @@ export default function RenderDialog({
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<RenderProgress | null>(null);
   const [done, setDone] = useState<RenderDone | null>(null);
+  // 剪輯經驗：要不要存（每台電腦記得上次的選擇）、這次存出來的那一份
+  const [keepNotes, setKeepNotes] = useState(readKeep);
+  const [notes, setNotes] = useState<{ notes: CutNotes; path: string } | null>(null);
   // 整集輸出好了、也有逐字稿：下一步就是上架（只輸出一段的不算）
   const hasWords = useTranscript((s) => (s.byMedia[mediaId]?.sentences.length ?? 0) > 0);
   const next = isWeb() && !!done?.ok && !range && hasWords;
@@ -146,6 +151,7 @@ export default function RenderDialog({
     if (!media || !outPath.trim()) return;
     setBusy(true);
     setDone(null);
+    setNotes(null);
     pause();
     try {
       const base = { format, outPath: outPath.trim(), leveling, targetLufs: target, rangeMs: range, preserveDynamics };
@@ -154,6 +160,14 @@ export default function RenderDialog({
       setDone(r);
       // 整集的成品（不是只輸出一段、也不是分軌）：記下在哪裡，上架台可以直接帶人去找
       if (r.ok && r.out_path && !range && !split) usePublish.getState().setOutput(mediaId, { path: r.out_path, at: new Date().toISOString(), outMs: d.outMs });
+      // 整集輸出好了才存剪輯經驗；存不成功不算輸出失敗
+      if (r.ok && r.out_path && !range && keepNotes) {
+        try {
+          setNotes(await saveNotes(mediaId, r.out_path));
+        } catch (e) {
+          toast.error(t("剪輯經驗沒有存成功：{why}", { why: errMessage(e) }));
+        }
+      }
       if (!r.ok) {
         if (r.error !== "已取消") toast.error(r.error ?? t("輸出失敗"));
       } else if (split) toast.success(t("分軌輸出完成：{files}", { files: split.labels.join("、") }));
@@ -407,7 +421,32 @@ export default function RenderDialog({
           <input type="checkbox" checked={stems && canSplit} onChange={(e) => setStems(e.target.checked)} disabled={busy || !canSplit} />
           {t("另存分軌")}
         </label>
+        {!range && (
+          <label className="flex items-center gap-2" title={t("把這一集每一刀剪了什麼、怎麼剪的整理成一個檔案，放在成品旁邊\n裡面有被剪掉的話，不要公開")}>
+            <input
+              type="checkbox"
+              checked={keepNotes}
+              onChange={(e) => {
+                setKeepNotes(e.target.checked);
+                rememberKeep(e.target.checked);
+              }}
+              disabled={busy}
+              data-testid="keep-notes"
+            />
+            {t("存下這一集的剪輯經驗，供 AI 學習")}
+          </label>
+        )}
         </>
+        {notes && (
+          <div className="space-y-0.5 rounded-md bg-inset px-3 py-2 text-xs leading-5 text-fg/75" data-testid="cut-notes">
+            {summaryLines(notes.notes).map((l) => (
+              <div key={l.key}>{t(l.key, l.vars)}</div>
+            ))}
+            <button type="button" className="block max-w-full truncate text-left text-fg/50 underline-offset-2 hover:text-fg/80 hover:underline" title={notes.path} onClick={() => void api.openPath(notes.path)}>
+              {notes.path.split(/[\\/]/).pop()}
+            </button>
+          </div>
+        )}
         {stemStep && (
           <div className="text-xs text-fg/60">
             {t("分軌輸出 {i}/{n}：{label}", { i: stemStep.index + 1, n: stemStep.total, label: stemStep.label })}

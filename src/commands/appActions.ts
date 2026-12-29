@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:04（台北時間）
+// 最後更新：2026-12-29 16:47（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：第一次存檔的預設檔名改用專案名稱（有取的話）
+// 修改摘要：開別的專案時把上一個的剪輯紀錄一起清掉
 import { api, errMessage } from "../api";
 import { MEDIA_EXTENSIONS } from "../brand";
 import { t } from "../i18n";
@@ -24,6 +24,7 @@ import { attachStems, byName, MULTI, openMulti, outPaths } from "../stems/import
 import { pickOpenFile, pickOpenFiles, pickSaveFile, toast, uiConfirm } from "../ui";
 import { keysInText } from "./shortcut";
 import { isWeb } from "../web/env";
+import { useJournal } from "../journal/store";
 import { earlierProject, isDraftPath } from "../web/session";
 import { openPublishPage } from "../web/publish";
 import { needsIdle } from "./guards";
@@ -148,6 +149,7 @@ export async function loadProject(path: string): Promise<void> {
     for (const m of f.media) {
       useTranscript.getState().setTranscript(m.id, null);
       useEdits.getState().clear(m.id);
+      useJournal.getState().clear(m.id);
     }
   });
 }

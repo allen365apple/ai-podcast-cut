@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 07:52（台北時間）
+// 最後更新：2026-12-29 16:47（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：「接上 AI」「分析章節」改成描邊：粉紅實心只留給輸出
+// 修改摘要：章節整塊剪掉、放回來標上是從章節下手的（給剪輯紀錄用）
 import { Fragment, useEffect, useMemo, useRef } from "react";
 import { ArchiveRestore, Bot, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ListOrdered, MessagesSquare, Paintbrush, Play, RefreshCw, Trash2, WandSparkles } from "lucide-react";
 import { coverage, type Cut, type CutRange } from "../analysis/cuts";
@@ -31,6 +31,7 @@ import { Button, EmptyState, IconButton, Segmented, Spinner } from "../ui/index"
 import Icon from "../ui/Icon";
 import { DockFrame, DockHeader } from "./DockPanel";
 import { toast, uiConfirm } from "../ui";
+import { withOrigin } from "../journal/store";
 
 /** 剪掉九成以上就當作整塊不要了（頭尾可能留了一點呼吸）。 */
 const GONE = 0.9;
@@ -279,7 +280,7 @@ function Row({
     useTimeline.getState().setWords(cutRangeOf(transcript, block.from, block.to));
   };
   const cut = () => {
-    cutRanges(mediaId, [cutRangeOf(transcript, block.from, block.to)], t("剪掉「{title}」", { title }));
+    withOrigin("chapter", () => cutRanges(mediaId, [cutRangeOf(transcript, block.from, block.to)], t("剪掉「{title}」", { title })));
     useTimeline.getState().clearSelection();
   };
 
@@ -307,7 +308,7 @@ function Row({
         </span>
       </button>
       {gone ? (
-        <IconButton icon={ArchiveRestore} label={t("放回來")} iconSize={14} box="mt-0.5 h-6 w-6" onClick={() => void restoreRange(mediaId, cutRangeOf(transcript, block.from, block.to), { asBefore: true })} />
+        <IconButton icon={ArchiveRestore} label={t("放回來")} iconSize={14} box="mt-0.5 h-6 w-6" onClick={() => void withOrigin("chapter", () => restoreRange(mediaId, cutRangeOf(transcript, block.from, block.to), { asBefore: true }))} />
       ) : (
         <IconButton icon={Trash2} label={head ? t("剪掉整段") : t("剪掉")} iconSize={14} box="mt-0.5 h-6 w-6" className="opacity-45 group-hover:opacity-100" onClick={cut} />
       )}
