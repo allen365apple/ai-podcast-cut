@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 04:16（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：讀共用詞表與規則包、去 GitHub 抓最新的兩個指令
+// 最後更新：2026-12-29 17:28（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：音效獨立：總音量只推錄音，外加的音樂音效照自己設的大小
 import { invoke } from "@tauri-apps/api/core";
 import type { Heard } from "./sound/spec";
 import type { RenderFxRegion, RenderRangeFx } from "./analysis/fx/regions";
@@ -265,7 +265,10 @@ export interface SoundJob {
 /** 總音量要開多少，以及開了之後多大聲。 */
 export interface SoundFit {
   gain_db: number;
+  /** 整集（含外加的音樂音效）多大聲。 */
   lufs: number;
+  /** 只看錄音多大聲：總音量對準目標看這個。 */
+  voice_lufs?: number;
   true_peak: number;
   limited_db: number;
 }

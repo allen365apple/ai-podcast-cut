@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 08:09（台北時間）
+// 最後更新：2026-12-29 17:28（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：從中間開始播也跟整集輸出一樣
+// 修改摘要：測試：外加的音效不跟著總音量
 // 用的是真的 sound.wasm，也順便確認它是從現在的原始碼編的。
 // @ts-expect-error 沒有裝 node 的型別，只有這個測試要讀檔
 import { readFileSync } from "node:fs";
@@ -63,6 +63,13 @@ describe("播放時的聲音處理", () => {
     expect(a.l.length).toBe(LEN - 100_000);
     expect(db(a.l.length, (i) => a.l[i] - b.l[i])).toBeLessThan(-100);
     expect(db(a.r.length, (i) => a.r[i] - b.r[i])).toBeLessThan(-100);
+  });
+
+  it("外加的音效不跟著總音量：開大 8 dB，多出來的還是原本那麼大的音效", () => {
+    const s = { ...full, gainDb: 8, ceilingDb: 60 };
+    const [all, voice, bed] = [play([clip("m"), clip("bgm", true)], s, 0), play([clip("m")], s, 0), play([clip("bgm", true)], null, 0)];
+    expect(db(all.l.length, (i) => all.l[i] - voice.l[i] - bed.l[i])).toBeLessThan(-100);
+    expect(db(voice.l.length, (i) => voice.l[i])).toBeGreaterThan(db(bed.l.length, (i) => bed.l[i]));
   });
 
   it("從中間開始播，跟從頭播到那裡是同一個聲音", () => {

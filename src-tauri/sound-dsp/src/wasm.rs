@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:54（台北時間）
+// 最後更新：2026-12-29 17:28（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：播放與輸出共用的聲音處理（降噪、壓縮器、EQ、響度）
+// 修改摘要：音效獨立：總音量只推錄音，外加的音樂音效照自己設的大小
 //! 給播放器用的進出口：人聲與配樂分開進來，出去的是最後的成品。
 //! 緩衝區由這裡配置，前端直接寫進記憶體。
 use crate::{response_db, Chain, Curve, Master, Params, BINS, PARAM_LEN};
@@ -11,11 +11,13 @@ const MOST: usize = 4800;
 pub struct Rack {
     ch: usize,
     chain: Chain,
+    /// 總音量（倍數）：只推人聲。
+    gain: f32,
     master: Master,
     curve: Curve,
     level: Vec<f32>,
     rate: f32,
-    /// 配樂不處理，只延遲到跟人聲對齊。
+    /// 配樂不處理、不跟著總音量，只延遲到跟人聲對齊。
     beds: Vec<[f32; 2]>,
     at: usize,
     out: [f32; 6],
@@ -43,7 +45,8 @@ pub unsafe extern "C" fn snd_new(rate: f32, channels: u32, params: *const f32, n
     Box::into_raw(Box::new(Rack {
         ch,
         chain: Chain::new(rate, ch, Params::from_slice(slice(params, PARAM_LEN)), slice(noise, BINS)),
-        master: Master::new(rate, ch, gain_db, ceiling_db),
+        gain: 10f32.powf(if gain_db.is_finite() { gain_db.clamp(-60.0, 60.0) } else { 0.0 } / 20.0),
+        master: Master::new(rate, ch, 0.0, ceiling_db),
         curve: Curve::new(rate, []),
         level: vec![1.0; MOST],
         rate,
@@ -103,9 +106,9 @@ pub unsafe extern "C" fn snd_process(h: *mut Rack, from: f64, l: *mut f32, r: *m
         };
         let b = std::mem::replace(&mut s.beds[s.at], b);
         s.at = (s.at + 1) % Chain::LATENCY;
-        l[i] += b[0];
+        l[i] = l[i] * s.gain + b[0];
         if !mono {
-            r[i] += b[1];
+            r[i] = r[i] * s.gain + b[1];
         }
     }
     s.master.process(l, if mono { &mut [] } else { r });

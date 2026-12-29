@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:02（台北時間）
+// 最後更新：2026-12-29 17:28（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：跟著自動調整的新數值改
+// 修改摘要：測試：總音量只看錄音，不算外加的音效
 import { describe, expect, it } from "vitest";
 import { EQ_PRESETS, eqPresetOf, FLATTEST_DB, liftMax, liftOf, LIMITS, outlook, ownComp, packSound, PARAM_LEN, rangeOfLift, readSound, sameBands, savedSound, START, suggest, TONE_MAX_DB, TONE_NORMAL, toneAdvice, toneOff, withAim, withRange } from "./spec";
 
@@ -29,6 +29,10 @@ describe("聲音設定", () => {
     expect(outlook(8, last, -14)).toEqual({ gain: 8, lufs: -15.2 });
     expect(outlook(null, last, -16).gain).toBeCloseTo(7.2);
     expect(outlook(null, { gain_db: 8, lufs: -15.2, target: -14, auto: false }, -14)).toEqual({ gain: 9.2, lufs: -14 });
+    // 外加的音樂讓整集大了 0.5：總音量只看錄音
+    const bed = { gain_db: 9, lufs: -13.5, voice_lufs: -14, target: -14, auto: true };
+    expect(outlook(null, bed, -14)).toEqual({ gain: 9, lufs: -13.5 });
+    expect(outlook(null, bed, -16)).toEqual({ gain: 7, lufs: -15.5 });
     expect(outlook(null, undefined, -14)).toEqual({ gain: 0, lufs: -Infinity });
     expect(outlook(3, undefined, -14)).toEqual({ gain: 3, lufs: -Infinity });
   });

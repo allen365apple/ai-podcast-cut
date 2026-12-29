@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:54（台北時間）
+// 最後更新：2026-12-29 17:28（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：輸出改用跟播放同一份聲音處理，ffmpeg 只負責編碼
+// 修改摘要：音效獨立：總音量只推錄音，外加的音樂音效照自己設的大小
 //! 輸出：混音 → 範圍濾波（有才做）→ 聲音面板 → 對齊目標響度 → 編碼。
 //!
 //! 聲音怎麼處理都在 `sound.rs`，跟播放時聽到的是同一份運算；ffmpeg 只負責編碼。
@@ -121,7 +121,7 @@ pub fn noise_for(clips: &[MixClip], files: &HashMap<String, PathBuf>, ch: usize)
 
 /// 編碼。聲音一邊調總音量一邊送進 ffmpeg，不用再寫一個暫存檔。
 #[allow(clippy::too_many_arguments)]
-async fn encode(app: &AppHandle, bins: &FfmpegBins, plan: &RenderPlan, draft: Draft, gain_db: f64, meta: Option<&Path>, out: &Path, job_id: &str, cancel: &Arc<AtomicBool>) -> AppResult<Loud> {
+async fn encode(app: &AppHandle, bins: &FfmpegBins, plan: &RenderPlan, draft: Draft, files: Arc<HashMap<String, PathBuf>>, gain_db: f64, meta: Option<&Path>, out: &Path, job_id: &str, cancel: &Arc<AtomicBool>) -> AppResult<Loud> {
     let (fmt, codec): (&str, Vec<String>) = if plan.preview {
         ("mp3", ["-c:a", "libmp3lame", "-q:a", "5"].map(String::from).to_vec())
     } else {
@@ -146,10 +146,10 @@ async fn encode(app: &AppHandle, bins: &FfmpegBins, plan: &RenderPlan, draft: Dr
         s
     });
     let (tx, mut rx) = tokio::sync::mpsc::channel::<(Vec<u8>, f32)>(16);
-    let (ceiling, stop) = (plan.true_peak_dbtp, cancel.clone());
+    let (ceiling, stop, clips) = (plan.true_peak_dbtp, cancel.clone(), plan.clips.clone());
     let work = tokio::spawn(blocking(move || {
         // 送不出去 = ffmpeg 已經不收了，原因在它的 stderr
-        draft.finish(gain_db, ceiling, &stop, |b, pct| tx.blocking_send((b, pct)).map_err(|_| AppError::Ffmpeg("編碼中斷".into())))
+        draft.finish(sound::beds_of(&clips, &files)?, gain_db, ceiling, &stop, |b, pct| tx.blocking_send((b, pct)).map_err(|_| AppError::Ffmpeg("編碼中斷".into())))
     }));
     let show = steps(app, job_id, "encode");
     while let Some((b, pct)) = rx.recv().await {
@@ -215,7 +215,7 @@ pub async fn run(app: AppHandle, bins: FfmpegBins, plan: RenderPlan, work_dir: P
             Some(fixed.clone())
         };
 
-        let (p, path, stop) = (plan.clone(), draft.clone(), cancel.clone());
+        let (p, path, stop, all) = (plan.clone(), draft.clone(), cancel.clone(), files.clone());
         let show = steps(&app, &job_id, if voice.is_some() { "fx" } else { "cut" });
         let measured = steps(&app, &job_id, "measure");
         let (d, fit): (Draft, Option<Fit>) = blocking(move || {
@@ -235,7 +235,7 @@ pub async fn run(app: AppHandle, bins: FfmpegBins, plan: RenderPlan, work_dir: P
             }
             _ => None,
         };
-        let loud = encode(&app, &bins, &plan, d, gain, meta, &out_part, &job_id, &cancel).await?;
+        let loud = encode(&app, &bins, &plan, d, all, gain, meta, &out_part, &job_id, &cancel).await?;
         tokio::fs::rename(&out_part, &out_path).await?;
         Ok((loud, gain))
     }

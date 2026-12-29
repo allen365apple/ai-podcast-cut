@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 07:41（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：自動調整多量一件事：說話的音色（五段各有多少能量），EQ 的建議看這個
+// 最後更新：2026-12-29 17:28（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：音效獨立：總音量只推錄音，外加的音樂音效照自己設的大小
 //! 聲音面板的原生這一半：量測，以及輸出時把整集算完。
 //! 運算本身在 `sound-dsp`，播放器（`src/sound/rack.ts`）用的是同一份，所以聽到的就是輸出的。
 //!
@@ -66,6 +66,12 @@ impl Voice<'_> {
     }
 }
 
+/// 外加的音樂、音效。不處理、也不跟著總音量，最後才加進去。
+pub fn beds_of<'a>(clips: &'a [MixClip], files: &'a HashMap<String, PathBuf>) -> AppResult<Option<Mixer<'a>>> {
+    let beds: Vec<_> = clips.iter().filter(|c| c.bed).collect();
+    Ok(if beds.is_empty() { None } else { Some(Mixer::open(beds, files)?) })
+}
+
 /// 要算的這一集。
 pub struct Show<'a> {
     pub clips: &'a [MixClip],
@@ -94,13 +100,11 @@ impl<'a> Show<'a> {
         Curve::new(FS, self.sound.level.iter().map(|p| (p.ms, p.db)))
     }
 
-    /// 處理好的 [from, to)，一塊一塊交給 put（還沒調總音量）。單聲道的 r 是空的。
+    /// 處理好的人聲 [from, to)，一塊一塊交給 put（還沒調總音量，也還沒加上音樂音效）。單聲道的 r 是空的。
     fn run(&self, from: u64, to: u64, warm: u64, cancel: &AtomicBool, mut put: impl FnMut(&[f32], &[f32]) -> AppResult<()>) -> AppResult<()> {
         let mut voice = self.voice()?;
-        let beds: Vec<_> = self.clips.iter().filter(|c| c.bed).collect();
-        let mut beds = if beds.is_empty() { None } else { Some(Mixer::open(beds, self.files)?) };
         let (mut chain, mut curve) = (Chain::new(FS, self.ch, self.params(), &self.noise), self.curve());
-        let (mut l, mut r, mut bl, mut br, mut level) = (vec![0f32; STEP], vec![0f32; STEP], vec![0f32; STEP], vec![0f32; STEP], vec![0f32; STEP]);
+        let (mut l, mut r, mut level) = (vec![0f32; STEP], vec![0f32; STEP], vec![0f32; STEP]);
         let late = Chain::LATENCY as u64;
         // 出來的比進去的晚 late 格：at 是「進去」的位置
         let mut at = from.saturating_sub(warm);
@@ -116,13 +120,6 @@ impl<'a> Show<'a> {
             // 這一塊裡，成品 [from, to) 佔哪些
             let skip = (from + late).saturating_sub(at).min(n as u64) as usize;
             if skip < n {
-                let m = n - skip;
-                if let Some(b) = &mut beds {
-                    b.mix(at + skip as u64 - late, &mut bl[..m], &mut br[..m])?;
-                    fold(self.ch, &mut bl[..m], &br[..m]);
-                    add(&mut l[skip..n], &bl[..m]);
-                    add(&mut r[skip..n], &br[..m]);
-                }
                 put(&l[skip..n], if self.ch == 1 { &[] } else { &r[skip..n] })?;
             }
             at += n as u64;
@@ -140,6 +137,20 @@ fn fold(ch: usize, l: &mut [f32], r: &[f32]) {
 
 fn add(a: &mut [f32], b: &[f32]) {
     a.iter_mut().zip(b).for_each(|(x, y)| *x += y);
+}
+
+/// 人聲照總音量推，再加上音樂音效（從成品第 at 格開始）。之後只剩限幅器。
+fn mixdown(ch: usize, gain_db: f64, beds: &mut Option<Mixer>, at: u64, l: &mut [f32], r: &mut [f32]) -> AppResult<()> {
+    let gain = 10f32.powf(gain_db.clamp(-60.0, 60.0) as f32 / 20.0);
+    l.iter_mut().chain(r.iter_mut()).for_each(|v| *v *= gain);
+    if let Some(b) = beds {
+        let (mut bl, mut br) = (vec![0f32; l.len()], vec![0f32; l.len()]);
+        b.mix(at, &mut bl, &mut br)?;
+        fold(ch, &mut bl, &br);
+        add(l, &bl);
+        add(r, &br);
+    }
+    Ok(())
 }
 
 /// 把 n 件事分給各個核心做，照順序回結果。
@@ -170,7 +181,7 @@ fn spread<T: Send>(n: usize, job: impl Fn(usize) -> AppResult<T> + Sync) -> AppR
     all.into_iter().map(|x| x.1).collect()
 }
 
-/// 處理好、還沒調總音量的整集，左右交錯的 f32。
+/// 處理好、還沒調總音量的整集人聲，左右交錯的 f32。
 pub struct Draft {
     path: PathBuf,
     ch: usize,
@@ -240,14 +251,15 @@ impl Draft {
         })?)
     }
 
-    /// 要開多大聲，整集才會剛好是目標響度。
+    /// 要開多大聲，錄音才會剛好是目標響度。音樂音效不算在內，加了也不會動到人聲。
     pub fn solve(&self, target: f64, ceiling_db: f64, gentle: bool, cancel: &AtomicBool) -> AppResult<Fit> {
         solve(target, ceiling_db, gentle, 0.03, |g, c| self.loudness(g, c, cancel))
     }
 
-    /// 調好總音量，照順序交給 put（左右交錯的 f32 bytes）。
-    pub fn finish(&self, gain_db: f64, ceiling_db: f64, cancel: &AtomicBool, mut put: impl FnMut(Vec<u8>, f32) -> AppResult<()>) -> AppResult<Loud> {
-        let mut m = Master::new(FS, self.ch, gain_db as f32, ceiling_db as f32);
+    /// 調好總音量、加上音樂音效，照順序交給 put（左右交錯的 f32 bytes）。
+    pub fn finish(&self, mut beds: Option<Mixer>, gain_db: f64, ceiling_db: f64, cancel: &AtomicBool, mut put: impl FnMut(Vec<u8>, f32) -> AppResult<()>) -> AppResult<Loud> {
+        let mut m = Master::new(FS, self.ch, 0.0, ceiling_db as f32);
+        let mut at = 0u64;
         // 限幅器會晚幾格出來：開頭丟掉那幾格，結尾用靜音推出來，長度才不會變
         let mut skip = m.latency();
         let mut out = 0u64;
@@ -262,6 +274,8 @@ impl Draft {
             if cancel.load(Ordering::Relaxed) {
                 return Err(AppError::Canceled);
             }
+            mixdown(self.ch, gain_db, &mut beds, at, l, r)?;
+            at += l.len() as u64;
             push(&mut m, l, r)
         })?;
         let n = m.latency();
@@ -304,7 +318,10 @@ impl Loud {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Fit {
     pub gain_db: f64,
+    /// 整集（含音樂音效）多大聲。
     pub lufs: f64,
+    /// 只看錄音多大聲：對準目標看這個。
+    pub voice_lufs: f64,
     pub true_peak: f64,
     pub limited_db: f64,
 }
@@ -312,7 +329,7 @@ pub struct Fit {
 /// `loud(增益, 上限)` 回那樣的響度。gentle = 寧可小聲也不要碰到限幅器。close = 差多少 LU 以內就算到了。
 fn solve(target: f64, ceiling_db: f64, gentle: bool, close: f64, loud: impl Fn(f32, f32) -> AppResult<Loud>) -> AppResult<Fit> {
     let raw = loud(0.0, OPEN)?;
-    let fit = |gain_db: f64, l: Loud| Fit { gain_db, lufs: l.lufs, true_peak: l.true_peak, limited_db: l.limited_db };
+    let fit = |gain_db: f64, l: Loud| Fit { gain_db, lufs: l.lufs, voice_lufs: l.lufs, true_peak: l.true_peak, limited_db: l.limited_db };
     if raw.lufs <= sound_dsp::SILENCE_LUFS as f64 {
         return Ok(fit(0.0, raw));
     }
@@ -405,10 +422,22 @@ pub fn measure(show: &Show, target: f64, ceiling_db: f64, gain_db: Option<f64>) 
             Ok(m)
         })?)
     };
-    match gain_db {
-        None => solve(target, ceiling_db, false, 0.1, loud),
-        Some(g) => loud(g as f32, ceiling_db as f32).map(|l| Fit { gain_db: g, lufs: l.lufs, true_peak: l.true_peak, limited_db: l.limited_db }),
+    let fit = match gain_db {
+        None => solve(target, ceiling_db, false, 0.1, loud)?,
+        Some(g) => loud(g as f32, ceiling_db as f32).map(|l| Fit { gain_db: g, lufs: l.lufs, voice_lufs: l.lufs, true_peak: l.true_peak, limited_db: l.limited_db })?,
+    };
+    if !show.clips.iter().any(|c| c.bed) {
+        return Ok(fit);
     }
+    // 音樂音效不影響總音量開多少，但整集實際多大聲要算進去
+    let all = Loud::sum(show.ch, spread(parts.len(), |i| {
+        let mut m = Master::new(FS, show.ch, 0.0, ceiling_db as f32);
+        let (mut l, mut r) = parts[i].clone();
+        mixdown(show.ch, fit.gain_db, &mut beds_of(show.clips, show.files)?, at[i].0, &mut l, &mut r)?;
+        m.process(&mut l, &mut r);
+        Ok(m)
+    })?)?;
+    Ok(Fit { lufs: all.lufs, true_peak: all.true_peak, limited_db: all.limited_db, ..fit })
 }
 
 /// 人聲的五段：低、中低、中（當基準）、中高、高。跟 src/sound/spec.ts 的說明同一張表；
@@ -609,16 +638,46 @@ mod tests {
         for target in [-20.0, -14.0, -11.0] {
             let fit = d.solve(target, -2.0, false, &go).unwrap();
             let mut out = Vec::new();
-            let loud = d.finish(fit.gain_db, -2.0, &go, |b, _| Ok(out.extend(b))).unwrap();
+            let loud = d.finish(beds_of(show.clips, show.files).unwrap(), fit.gain_db, -2.0, &go, |b, _| Ok(out.extend(b))).unwrap();
             assert_eq!(out.len() as u64, desk.total * 8);
-            assert!((loud.lufs - target).abs() < 0.1 && (loud.lufs - fit.lufs).abs() < 0.05, "{target}: {loud:?} {fit:?}");
+            // 錄音自己剛好在目標；整集多了小聲的音樂，只差一點點
+            assert!((fit.voice_lufs - target).abs() < 0.1 && (loud.lufs - target).abs() < 0.3, "{target}: {loud:?} {fit:?}");
             assert!(loud.true_peak < -1.9 && (target < -12.0 || loud.limited_db < -1.0), "{loud:?}");
             // 短的節目量測不用抽樣，播放跟輸出要開一樣大聲
             let live = measure(&show, target, -2.0, None).unwrap();
-            assert!((live.gain_db - fit.gain_db).abs() < 0.15, "{live:?} {fit:?}");
+            assert!((live.gain_db - fit.gain_db).abs() < 0.15 && (live.lufs - loud.lufs).abs() < 0.15, "{live:?} {fit:?} {loud:?}");
         }
         let soft = d.solve(-11.0, -2.0, true, &go).unwrap();
         assert!(soft.lufs < -11.2 && soft.true_peak <= -1.99 && soft.limited_db == 0.0, "{soft:?}");
+    }
+
+    /// 總音量怎麼推，外加的音效都一樣大；而且加不加音效，錄音都一樣大。
+    #[test]
+    fn beds_keep_their_own_level() {
+        let (desk, sound, go) = (Desk::new("beds", 30), plan(), AtomicBool::new(false));
+        let only = |bed: bool| -> Vec<MixClip> { desk.clips.iter().filter(|c| c.bed == bed).cloned().collect() };
+        let (voice, music) = (only(false), only(true));
+        for ch in [1, 2] {
+            let noise = noise_of(&desk.files["voice"], ch).unwrap();
+            let render = |clips: &[MixClip], gain: f64, name: &str| -> Vec<f32> {
+                let show = Show { clips, files: &desk.files, ch, total: desk.total, sound: &sound, noise: noise.clone(), voice: None };
+                let d = Draft::make(&show, &desk.dir.join(format!("{name}-{ch}")), &go, |_| {}).unwrap();
+                let mut out = Vec::new();
+                d.finish(beds_of(show.clips, show.files).unwrap(), gain, 60.0, &go, |b, _| Ok(out.extend(b))).unwrap();
+                floats(&out)
+            };
+            // 分軌輸出：音樂那個檔給多少總音量都一樣
+            let bed = render(&music, 0.0, "m0");
+            assert_eq!(bed, render(&music, 8.0, "m8"));
+            assert!(bed.iter().any(|v| v.abs() > 0.01));
+            for gain in [0.0, 8.0] {
+                let (all, alone) = (render(&desk.clips, gain, "all"), render(&voice, gain, "voice"));
+                let off = (0..all.len()).map(|i| (all[i] - alone[i] - bed[i]).abs()).fold(0f32, f32::max);
+                assert!(off < 1e-5, "ch {ch} gain {gain}: {off}");
+            }
+            let fit = |clips: &[MixClip]| measure(&Show { clips, files: &desk.files, ch, total: desk.total, sound: &sound, noise: noise.clone(), voice: None }, -14.0, -2.0, None).unwrap();
+            assert_eq!(fit(&desk.clips).gain_db, fit(&voice).gain_db);
+        }
     }
 
     #[test]
@@ -698,7 +757,7 @@ mod tests {
         lap("draft");
         let fit = d.solve(-14.0, -2.0, false, &go).unwrap();
         lap("solve");
-        let loud = d.finish(fit.gain_db, -2.0, &go, |_, _| Ok(())).unwrap();
+        let loud = d.finish(beds_of(show.clips, show.files).unwrap(), fit.gain_db, -2.0, &go, |_, _| Ok(())).unwrap();
         lap("finish");
         println!("live {live:?}\nfull {fit:?}\nfile {loud:?}");
         std::fs::remove_file(&tmp).unwrap();

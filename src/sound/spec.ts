@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:02（台北時間）
+// 最後更新：2026-12-29 17:28（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：壓縮器釋放預設 200 毫秒：大聲之後接的那句比較快回到原本的音量
+// 修改摘要：音效獨立：總音量只推錄音，外加的音樂音效照自己設的大小
 // 聲音面板的設定：降噪、壓縮器、EQ、總音量。運算在 src-tauri/sound-dsp，這裡只決定數字。
 import { LEVEL_RANGE } from "../analysis/loudness/plan";
 
@@ -246,6 +246,8 @@ const obj = (v: unknown): Loose => (v && typeof v === "object" && !Array.isArray
 interface Fitted {
   gain_db: number;
   lufs: number;
+  /** 只看錄音多大聲；沒有外加的音樂音效就跟整集一樣。 */
+  voice_lufs?: number;
   /** 量的時候的目標。 */
   target: number;
   /** 量的時候增益是不是自動。 */
@@ -260,7 +262,9 @@ export function outlook(gainDb: number | null, last: Fitted | undefined, target:
   if (!last || !Number.isFinite(last.lufs)) return { gain: gainDb ?? last?.gain_db ?? 0, lufs: -Infinity };
   if (gainDb !== null) return { gain: gainDb, lufs: last.lufs + gainDb - last.gain_db };
   if (last.auto && last.target === target) return { gain: last.gain_db, lufs: last.lufs };
-  return { gain: clamp(last.gain_db + target - last.lufs, LIMITS.gain), lufs: target };
+  // 對準目標的是錄音，外加的音樂音效不算；整集就跟著差一樣多
+  const voice = last.voice_lufs ?? last.lufs;
+  return { gain: clamp(last.gain_db + target - voice, LIMITS.gain), lufs: target + last.lufs - voice };
 }
 
 /** 專案檔裡的設定：缺的補預設、離譜的夾回範圍。 */
