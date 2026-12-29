@@ -1,12 +1,12 @@
-// 最後更新：2026-12-29 16:48（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：剪輯紀錄跟著真的修改走的測試（新的一筆、併筆、復原重做、併成一筆、存檔讀檔）
+// 最後更新：2026-12-29 20:59（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：測試：在精華剪字、取名字都不會記成正片剪掉一段
 import { beforeEach, describe, expect, it } from "vitest";
 import { enrichAnalysis, restoreEdits, type StoredAnalysis } from "../pipeline/persist";
 import { useEdits } from "../store/edits";
 import { useProject } from "../store/project";
 import { newTimeline, type Timeline } from "../tracks/model";
-import { cutSource, restoreSource, splitAt } from "../tracks/ops";
+import { cutOnTrack, cutSource, restoreSource, setClip, splitAt } from "../tracks/ops";
 import { journalOf, noteJoin, useJournal, withOrigin } from "./store";
 
 const M = "m";
@@ -35,6 +35,25 @@ describe("跟著修改記", () => {
     withOrigin("ai", () => withOrigin("words", () => cut(3000, 4000)));
     cut(5000, 6000);
     expect(events().map((x) => x.origin)).toEqual(["words", "ai", "timeline"]);
+  });
+
+  /** 秒：一段接一段放在主軌。 */
+  const put = (...list: [number, number][]) => {
+    let at = 0;
+    const clips = list.map(([a, b], i) => ({ id: `c${i}`, mediaId: M, inMs: a, outMs: b, startMs: (at += b - a) - (b - a) }));
+    e().commit(M, "移動片段", { timeline: { autoJoin: true, tracks: [{ id: "main", kind: "main", clips }] } });
+  };
+
+  it("在精華剪字：正片沒有少，不記", () => {
+    put([6000, 9000], [0, DUR]);
+    withOrigin("words", () => e().commit(M, "剪掉", { timeline: cutOnTrack(tl(), "main", 1000, 2000) }));
+    expect(events()).toEqual([]);
+  });
+
+  it("搬到前面的一段取名字：聲音沒動，不記", () => {
+    put([6000, 9000], [0, 6000], [9000, DUR]);
+    e().commit(M, "取名字", { timeline: setClip(tl(), ["c0"], { name: "開頭精華" }) });
+    expect(events()).toEqual([]);
   });
 
   it("放回來記在 restored", () => {

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:42（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：剪輯紀錄的存放處；看著每一筆修改，自己記下多剪了哪裡、放回了哪裡、從哪裡下手
+// 最後更新：2026-12-29 20:59（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：取名字不算剪了什麼（取了名字的一份會改算成精華，正片那裡看起來像少了一段）
 // 剪輯紀錄的 store。不改 store/edits.ts：訂閱它，比對每一筆修改前後「剪掉的範圍」，有差才記。
 // 復原、重做、併進上一筆（同一次拖曳、連按早一點晚一點）靠復原紀錄的變化分辨。
 import { create } from "zustand";
@@ -59,6 +59,8 @@ export function withOrigin<T>(origin: Origin, fn: () => T): T {
 
 /** 沒有特別標的修改：時間軸上拉邊緣、移動接點算修邊，匯入算匯入，其餘都是時間軸上直接剪。 */
 const TRIM_LABELS = new Set(["修剪", "移動接點"]);
+/** 只改名字，聲音沒動。 */
+const NAME_LABELS = new Set(["取名字", "拿掉名字"]);
 const byLabel = (label: string): Origin => (TRIM_LABELS.has(label) ? "trim" : label === "匯入剪接" ? "import" : "timeline");
 
 // ---- 看著每一筆修改 ----
@@ -102,6 +104,7 @@ export function watch(s: Edits, prev: Edits, now: () => number = Date.now): void
     if (carried.length) byPatch.set(top, carried);
     return;
   }
+  if (NAME_LABELS.has(top.label)) return;
   const dur = sourceMs(id);
   const d = diffHoles(holes(top.before.timeline, id, dur), holes(top.after.timeline, id, dur));
   const changed = d.removed.length > 0 || d.restored.length > 0;

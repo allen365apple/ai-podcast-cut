@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 20:47（台北時間）
+// 最後更新：2026-12-29 20:59（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：精華（複製出來的一份）不算正片：正片剪掉的，精華還留著也算剪掉；放回來會回到正片
 // 時間軸能做的事，一律是「舊的進、新的出」：不碰 store、不改原本的物件，沒有變化就回同一個物件。
@@ -466,7 +466,8 @@ function insertSource(clips: Clip[], piece: Piece, splits: ReadonlySet<number>, 
   const startMs = prev >= 0 ? endOf(clips[prev]) : next >= 0 ? clips[next].startMs : trackEnd({ clips });
   const len = outMs - inMs;
   let out = [...clips.slice(0, at), { ...piece, id: clipId(), startMs }, ...clips.slice(at).map((c) => ({ ...c, startMs: c.startMs + len }))];
-  if (!splits.has(outMs)) out = mergeAt(out, at);
+  // 隔壁是精華就不併進去，不然會分不出哪裡是正片
+  if (!splits.has(outMs) && !(at < clips.length && copies.has(clips[at].id))) out = mergeAt(out, at);
   return splits.has(inMs) || (at > 0 && copies.has(clips[at - 1].id)) ? out : mergeAt(out, at - 1);
 }
 
