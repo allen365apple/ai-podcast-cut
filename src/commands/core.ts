@@ -1,7 +1,7 @@
-// 最後更新：2026-12-29 20:13（台北時間）
+// 最後更新：2026-12-29 21:19（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：說明選單多「回報問題…」
-import { Send, Unlink2, ArchiveRestore, PanelBottom, ArrowLeftToLine, BookMarked, Bot, Bug, ListChecks, ArrowRightToLine, AppWindow, PanelTop, Captions, ChevronsLeft, ChevronsRight, Cog, Crop, FileInput, FileMusic, FilePlus, FileText, Flag, FolderOpen, History, Info, Keyboard, Languages, Layers, LayoutPanelTop, ListOrdered, MoveHorizontal, Music, Palette, Play, Redo2, Save, Scissors, Search, Copy, CopyPlus, ClipboardPaste, ArrowUpToLine, ArrowDownToLine, ListPlus, SkipBack, SkipForward, Slice, SquareDashed, Undo2, Volume2, ScanText, ZoomIn, ZoomOut, AudioLines } from "lucide-react";
+// 修改摘要：選取選單多「播放線後面／前面的所有片段」
+import { ArrowLeftFromLine, ArrowRightFromLine, Send, Unlink2, ArchiveRestore, PanelBottom, ArrowLeftToLine, BookMarked, Bot, Bug, ListChecks, ArrowRightToLine, AppWindow, PanelTop, Captions, ChevronsLeft, ChevronsRight, Cog, Crop, FileInput, FileMusic, FilePlus, FileText, Flag, FolderOpen, History, Info, Keyboard, Languages, Layers, LayoutPanelTop, ListOrdered, MoveHorizontal, Music, Palette, Play, Redo2, Save, Scissors, Search, Copy, CopyPlus, ClipboardPaste, ArrowUpToLine, ArrowDownToLine, ListPlus, SkipBack, SkipForward, Slice, SquareDashed, Undo2, Volume2, ScanText, ZoomIn, ZoomOut, AudioLines } from "lucide-react";
 import { LANGUAGES, useLang } from "../i18n";
 import { importTimeline } from "../interchange/import";
 import { playAround, playRange, seek, togglePlayback } from "../engine/player";
@@ -208,6 +208,8 @@ export const CORE_COMMANDS: Command[] = [
 
   // ---- 選取 ----
   { id: "select.all", title: "全選", group: "select", section: "選取", icon: SquareDashed, shortcuts: ["Ctrl+A"], simple: true, enabled: needsMedia, run: () => T.selectAll() },
+  { id: "select.forward", title: "選取播放線後面的所有片段", group: "select", section: "選取", icon: ArrowRightFromLine, shortcuts: ["Y"], keywords: ["select forward"], enabled: needsMedia, run: () => T.selectFromPlayhead(1) },
+  { id: "select.backward", title: "選取播放線前面的所有片段", group: "select", section: "選取", icon: ArrowLeftFromLine, shortcuts: ["Shift+Y"], keywords: ["select backward"], enabled: needsMedia, run: () => T.selectFromPlayhead(-1) },
   { id: "select.clear", title: "清除選取", group: "select", section: "選取", icon: SquareDashed, shortcuts: ["Escape"], surfaces: ["menu", "palette", "context"], simple: true, enabled: needsAnyPick, run: () => useTimeline.getState().clearSelection() },
   { id: "select.zoom", title: "縮放到選取", group: "select", section: "選取", icon: ZoomIn, shortcuts: ["Z"], surfaces: ["menu", "palette", "context"], simple: true, enabled: () => (needsMedia().ok && useTimeline.getState().lane ? OK : needsSelection()), run: () => useTimeline.getState().zoomToSelection() },
   { id: "select.markIn", title: "標入點", group: "select", section: "入出點", icon: SquareDashed, shortcuts: ["I"], enabled: needsMedia, run: () => A.markIn() },

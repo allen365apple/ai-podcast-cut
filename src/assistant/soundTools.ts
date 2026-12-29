@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 19:16（台北時間）
+// 最後更新：2026-12-29 21:21（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：分軌麥克風可以獨聽、拿掉
+// 修改摘要：鎖住的那一支麥克風，AI 也改不到
 // 聲音做得到的事，做成 AI 能用的工具。數字的範圍跟面板上的拉桿同一張表，超過就夾住並照實講。
 import { EFFECT_LABEL } from "../analysis/effects";
 import { allEffectSpecs, buildFor, effectContext, longest } from "../effects/registry";
@@ -11,6 +11,7 @@ import { aimFor, restSpread, spreadOf, targetOf } from "../sound/live";
 import { EQ_PRESETS, eqPresetOf, liftMax, liftOf, LIMITS, outlook, ownComp, rangeOfLift, readSound, START, withAim, withRange, type SoundSpec } from "../sound/spec";
 import { autoSound, clearSound, regrab, stopAuto, tune } from "../sound/tune";
 import { dropEmptyLanes, listening, removeLanes } from "../stems/actions";
+import { timelineOf } from "../tracks/current";
 import { GAIN, lanesOf, MIX, patchLane, setPatches, writePatch, type Patch } from "../stems/model";
 import { useEdits } from "../store/edits";
 import { useProject } from "../store/project";
@@ -286,6 +287,7 @@ function setMic(mediaId: string, args: Args): ToolOut {
   const name = lane.name || (lane.id === MIX ? tr("混音") : tr("聲道 {n}", { n: lane.channel ?? "?" }));
   if (bool(args.remove)) {
     if (lane.id === MIX) throw new ToolError("混音不能拿掉。");
+    if (lane.locked) throw new ToolError(`「${name}」鎖住了，請使用者先解鎖。`);
     removeLanes(mediaId, [lane.id], "拿掉分軌");
     return { edit: true, label: tr("拿掉分軌「{name}」", { name }), text: `拿掉了「${name}」，音檔還在專案裡。` };
   }
@@ -298,6 +300,8 @@ function setMic(mediaId: string, args: Args): ToolOut {
   const [gain, muted] = [num(args.gain_db, "gain_db"), bool(args.muted)];
   const part = given(args.from) || given(args.start) || given(args.end) || bool(args.selection);
   if (part) {
+    if (lane.locked) throw new ToolError(`「${name}」鎖住了，請使用者先解鎖。`);
+    if (timelineOf(mediaId).tracks[0].locked) throw new ToolError("主軌鎖住了，請使用者先解鎖。");
     if (gain === undefined && muted === undefined && !bool(args.clear)) throw new ToolError("要給 gain_db、muted 或 clear。");
     const p = where(mediaId, args);
     const v = bool(args.clear) || muted === false ? "clear" : muted ? null : gain!;

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 20:51（台北時間）
+// 最後更新：2026-12-29 21:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：在精華的逐字稿選字：記成剪完之後的範圍，並註明是選字
+// 修改摘要：時間軸左邊那一欄的寬度可以拉
 import { create } from "zustand";
 import type { CutRange } from "../analysis/cuts";
 import { derivedOf, timelineOf } from "../tracks/current";
@@ -95,6 +95,9 @@ interface TimelineStore extends Selection {
   setViewTop: (px: number) => void;
   /** px 給 null 就回到預設高度。 */
   setRowH: (track: string, px: number | null) => void;
+  /** 左邊放軌道名字的那一欄多寬；null = 預設。只記在這台電腦。 */
+  headW: number | null;
+  setHeadW: (px: number | null) => void;
   /** 主錄音的分軌各自多高：哪個錄音 → 哪一條 → 多高（當比例用）。只是畫面的排法，不進復原、不進專案檔。 */
   laneH: Record<string, Record<string, number>>;
   /** null = 這個錄音的分軌回到平分。 */
@@ -206,6 +209,19 @@ function readHeights(): Record<string, number> {
   }
 }
 
+/** 左邊那一欄最窄、最寬。 */
+export const HEAD_W = { min: 120, max: 360 };
+const clampHeadW = (px: number) => Math.round(Math.min(HEAD_W.max, Math.max(HEAD_W.min, px)));
+
+function readHeadW(): number | null {
+  try {
+    const v = Number(localStorage.getItem("aicut:headW"));
+    return v > 0 ? clampHeadW(v) : null;
+  } catch {
+    return null;
+  }
+}
+
 function readFold(): string[] {
   try {
     const v: unknown = JSON.parse(localStorage.getItem("aicut:laneFold") ?? "[]");
@@ -260,6 +276,12 @@ export const useTimeline = create<TimelineStore>((set, get) => ({
       save("aicut:rowH", JSON.stringify(rowH));
       return { rowH };
     }),
+  headW: readHeadW(),
+  setHeadW: (px) => {
+    const headW = px === null ? null : clampHeadW(px);
+    save("aicut:headW", String(headW ?? ""));
+    set({ headW });
+  },
   laneFold: readFold(),
   toggleLaneFold: (mediaId) =>
     set((s) => {

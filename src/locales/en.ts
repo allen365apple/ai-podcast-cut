@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 21:02（台北時間）
+// 最後更新：2026-12-29 21:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：AI 窗格的回覆與常用指令
+// 修改摘要：補上選取往後／往前、分軌鎖定、左欄寬度的字
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2850,6 +2850,14 @@ const en: Catalog = {
   "更新": "Update",
   "正在換上新版": "Installing the new version",
   "大約一分鐘。換好之後這一頁會自己接回來，請先不要關掉。": "About a minute. This page reconnects by itself when it is done. Please keep it open.",
+  "選取播放線後面的所有片段": "Select all clips after the playhead",
+  "選取播放線前面的所有片段": "Select all clips before the playhead",
+  "混音和麥克風一起鎖，剪不到也搬不動": "Locks the mix and the mics together: no cutting, no moving",
+  "拆開來修時改不到這一條；剪和搬還是跟混音一起": "Can't be changed while lanes are unlinked. Cuts and moves still follow the mix",
+  "整條主軌鎖住了，要從混音那裡解鎖": "The whole main track is locked. Unlock it from the mix",
+  "Ctrl+Shift+點 / Ctrl+Alt+點片段": "Ctrl+Shift+click / Ctrl+Alt+click a clip",
+  "從這一段往後 / 往前全選，每一條軌都算（鎖住的不選）": "Select this clip and everything after / before it, on every track (locked tracks are skipped)",
+  "拉動改變寬度": "Drag to change the width",
 };
 
 

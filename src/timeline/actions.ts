@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 21:17（台北時間）
+// 最後更新：2026-12-29 21:23（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：放進音檔的算法搬到 mediaPlan，跟拖曳預覽共用；指到空的音軌就放那一軌
+// 修改摘要：一次選起播放線或某一段的後面（前面）所有片段
 // 在時間軸上做的每一件事：剪、切、修、搬、貼、音量、接點、標記。
 // 直接操作 store，滑鼠、快捷鍵、選單、逐字稿、章節共用。鎖住的軌道動不了時講一聲。
 import { baseOf, coverage, cutWordIds, wordCut, wordRestore, type Cut, type CutRange } from "../analysis/cuts";
@@ -484,6 +484,30 @@ export const sayLocked = (): void => void toast.info(t(LOCKED));
 export function selectAll(): void {
   const id = active();
   if (id) sel().setClips(timelineOf(id).tracks.flatMap((x) => (x.locked ? [] : x.clips.map((c) => c.id))));
+}
+
+/** 播放線後面（1）或前面（-1）的片段全部選起來，每一條軌都算；播放線壓著的那一段也算，鎖住的軌不選。 */
+export function selectFromPlayhead(dir: 1 | -1): void {
+  const at = heardMs();
+  selectWhere((c) => (dir > 0 ? endOf(c) > at + 1 : c.startMs < at - 1));
+}
+
+/** 從點到的那一段往後（1）或往前（-1）全部選起來，每一條軌都算。別軌橫跨過來的（例如墊在下面的配樂）不選，搬的時候才不會把另一邊也帶走。 */
+export function selectFromClip(id: string, dir: 1 | -1): void {
+  const media = active();
+  const f = media ? findClip(timelineOf(media), id) : null;
+  if (!f) return;
+  if (f.track.locked) return sayLocked();
+  selectWhere((c) => (dir > 0 ? c.startMs >= f.clip.startMs - 1 : endOf(c) <= endOf(f.clip) + 1));
+}
+
+function selectWhere(hit: (c: Clip) => boolean): void {
+  const id = active();
+  if (!id) return;
+  const { tracks } = timelineOf(id);
+  const ids = tracks.flatMap((x) => (x.locked ? [] : x.clips.filter(hit).map((c) => c.id)));
+  if (ids.length) sel().setClips(ids);
+  else if (tracks.some((x) => x.clips.some(hit))) sayLocked();
 }
 
 export function selectAtPlayhead(): void {

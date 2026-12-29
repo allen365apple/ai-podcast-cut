@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:28（台北時間）
+// 最後更新：2026-12-29 21:21（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：正在聽哪一條的判斷開給 AI 工具用
+// 修改摘要：鎖住的那一條改不到
 // 分軌的操作：改名、音量、靜音、拿掉。都走剪輯的復原紀錄。
 import { t } from "../i18n";
 import { useEdits } from "../store/edits";
@@ -15,7 +15,7 @@ import { dropStems, emptyStems, lanesOf, MIX, patchIn, patchLane, setPatches, wr
 const of = (mediaId: string): Stems | null => useEdits.getState().stems[mediaId] ?? null;
 
 /** 改其中一條。merge 相同的連續幾次只算一筆復原（拉音量用）。 */
-export function setLane(mediaId: string, laneId: string, patch: { name?: string; gainDb?: number; muted?: boolean }, label: string, merge?: string): void {
+export function setLane(mediaId: string, laneId: string, patch: { name?: string; gainDb?: number; muted?: boolean; locked?: boolean }, label: string, merge?: string): void {
   const s = of(mediaId);
   if (s) useEdits.getState().commit(mediaId, label, { stems: patchLane(s, laneId, patch) }, false, merge);
 }
@@ -83,6 +83,7 @@ export function patchSelectedLane(v: number | null | "clear", label: string, mer
   const lanes = lanesOf(mediaId, s);
   const lane = lanes.find((l) => l.id === sel.lane);
   if (!lane) return false;
+  if (lane.locked || timelineOf(mediaId).tracks[0].locked) return toast.info(t("這一軌鎖住了")), false;
   let patches: Patch[] = [...lane.patches];
   for (const r of laneSource(mediaId, sel)) patches = writePatch(patches, r, v);
   if (JSON.stringify(patches) === JSON.stringify(lane.patches)) return false;

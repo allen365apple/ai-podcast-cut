@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 06:37（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：分類的小字放大一級、調亮
+// 最後更新：2026-12-29 21:23（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：多一列：從某一段往後／往前全選
 import { Keyboard } from "lucide-react";
 import { GROUP_LABEL, commandLabel } from "../commands/menuModel";
 import { commandsWithShortcuts, useCommandTick } from "../commands/registry";
@@ -22,6 +22,7 @@ const MANUAL_ROWS: [string, string][] = [
   ["拖片段邊緣", "修剪；兩段相連的地方是一起移"],
   ["拖空白處", "框選；按住 Ctrl 是加進去"],
   ["Ctrl+點 / Shift+點片段", "加入或移除 / 從上一個點的選到這一段"],
+  ["Ctrl+Shift+點 / Ctrl+Alt+點片段", "從這一段往後 / 往前全選，每一條軌都算（鎖住的不選）"],
   ["拖兩條軌中間", "改軌道高度；按兩下還原"],
   ["Shift+點逐字稿的字", "從上一個點的字選到這個字"],
 ];

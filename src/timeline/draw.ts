@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 21:17（台北時間）
+// 最後更新：2026-12-29 21:19（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：從媒體清單拖進來的片段畫成半透明；放不上去的地方畫成紅色
+// 修改摘要：鎖住的那一支麥克風畫斜線
 // 時間軸的畫面：時間尺、字幕、每條軌的片段與波形、接點、選取。只負責畫，不碰 store。
 import type { CutRange } from "../analysis/cuts";
 import { effectLabel, type AudioEffect } from "../analysis/effects";
@@ -67,7 +67,7 @@ export interface Scene {
   mediaId: string;
   /** 主錄音的分軌，由上到下；沒有就是空的。on = 現在聽得到；patches = 只改這一條的段落（錄音的時間）。 */
   /** size：這一條想佔多高（當比例用），0 = 收起來。 */
-  lanes: readonly { id: string; mediaId: string | null; gainDb: number; on: boolean; patches: readonly Patch[]; size: number }[];
+  lanes: readonly { id: string; mediaId: string | null; gainDb: number; on: boolean; locked: boolean; patches: readonly Patch[]; size: number }[];
   /** 分軌拆開來修：每一條畫成分開的。 */
   unlinked: boolean;
   /** 選著其中一條上的一段。 */
@@ -332,6 +332,14 @@ function drawClip(g: CanvasRenderingContext2D, s: Scene, t: Track, c: Clip, top:
           if (pb - pa > 62 && bh >= 22) bubble(g, `${p.gainDb > 0 ? "+" : "−"}${Math.abs(p.gainDb)} dB`, Math.max(pa, 0) + 4, by + (bh - 18) / 2, w, pb - Math.max(pa, 0) - 6);
         }
         g.fillStyle = paint;
+      }
+      if (ln.locked && !t.locked) {
+        g.save();
+        g.beginPath();
+        g.rect(l, by, r - l, bh);
+        g.clip();
+        hatch(g, l, by, r - l, bh);
+        g.restore();
       }
     });
   } else {

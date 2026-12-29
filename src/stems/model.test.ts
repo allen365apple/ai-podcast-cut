@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 06:49（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補只改其中一條某一段的測試
+// 最後更新：2026-12-29 21:21（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：測試：每支麥克風可以鎖住
 import { describe, expect, it } from "vitest";
 import { audible, dropStems, emptyStems, lanesOf, MIX, patchIn, patchLane, patchPoints, readStems, setPatches, writePatch, type Stems } from "./model";
 
@@ -41,6 +41,13 @@ describe("分軌", () => {
     expect(patchLane(one, "a", { gainDb: 0, muted: false, name: "" }).list[0]).toEqual({ id: "a", mediaId: "ma", channel: 3 });
     expect(patchLane(S, MIX, { muted: true }).mix).toEqual({ muted: true });
     expect(S.mix).toBeUndefined();
+  });
+
+  it("鎖住：帶得出來、存得回來，解鎖就不留在檔案裡", () => {
+    const one = patchLane(S, "a", { locked: true });
+    expect(lanesOf("m", one).filter((l) => l.locked).map((l) => l.id)).toEqual(["a"]);
+    expect(readStems(JSON.parse(JSON.stringify(one)), () => true)?.list[0].locked).toBe(true);
+    expect(patchLane(one, "a", { locked: false })).toEqual(S);
   });
 
   it("拿掉空的聲道；全部拿掉就是沒有分軌", () => {

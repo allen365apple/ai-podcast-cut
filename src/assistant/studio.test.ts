@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 20:31（台北時間）
+// 最後更新：2026-12-29 21:21（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：回報問題只放卡片、不會自己送
+// 修改摘要：測試：鎖住的麥克風，AI 改不到
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const played = vi.fn();
@@ -333,6 +333,10 @@ describe("AI 用整個剪輯台", () => {
     once("set_mic", { mic: "s1", from: 2, to: 3, clear: true });
     once("set_mic", { listen: "mix" });
     fails("set_mic", { mic: "誰", muted: true }, /s1（阿明）/);
+    useEdits.getState().load(M, { stems: { list: [{ id: "s1", mediaId: "song", name: "阿明", locked: true }, { id: "s2", mediaId: "ding" }] } });
+    fails("set_mic", { mic: "s1", from: 2, to: 3, muted: true }, /「阿明」鎖住了/);
+    fails("set_mic", { mic: "s1", remove: true }, /「阿明」鎖住了/);
+    once("set_mic", { mic: "s2", from: 2, to: 3, muted: true });
   });
 
   it("標記改名、拿掉；選起來播給他聽；重做只重做自己的", () => {

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 21:17（台北時間）
+// 最後更新：2026-12-29 21:23（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：測試：音檔放到指著的那條空軌，不會跑去別條
+// 修改摘要：測試：選取播放線前後的所有片段，鎖住的軌不選
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const info = vi.fn();
@@ -642,5 +642,80 @@ describe("精華有自己的逐字稿", () => {
     sel().setRange({ startMs: 2000, endMs: 2800 }, true);
     expect(T.deleteSelected()).toBe(false);
     expect(info).toHaveBeenCalledOnce();
+  });
+});
+
+describe("選取播放線前後的所有片段", () => {
+  const locks = (row: number, locked: boolean) => T.setTrack(timelineOf(M).tracks[row].id, { locked }, "鎖定音軌");
+  beforeEach(() => {
+    for (const ms of [10_000, 20_000]) (at = ms), T.splitAtPlayhead();
+    T.placeMedia("ding", 2000, null);
+    T.placeMedia("ding", 30_000, timelineOf(M).tracks[1].id);
+    sel().clearSelection();
+    info.mockClear();
+  });
+
+  it("每一條軌都算，播放線壓著的那一段前後都算", () => {
+    const [main, fx] = [ids(0), ids(1)];
+    at = 15_000;
+    T.selectFromPlayhead(1);
+    expect([...sel().clips].sort()).toEqual([main[1], main[2], fx[1]].sort());
+    T.selectFromPlayhead(-1);
+    expect([...sel().clips].sort()).toEqual([main[0], main[1], fx[0]].sort());
+  });
+
+  it("播放線剛好在接點上：只選那一邊", () => {
+    at = 10_000;
+    T.selectFromPlayhead(-1);
+    expect(sel().clips).toContain(ids(0)[0]);
+    expect(sel().clips).not.toContain(ids(0)[1]);
+    T.selectFromPlayhead(1);
+    expect(sel().clips).not.toContain(ids(0)[0]);
+  });
+
+  it("鎖住的軌不選，搬的時候留在原地；全部鎖住就說一聲", () => {
+    const fx = ids(1);
+    at = 15_000;
+    locks(0, true);
+    T.selectFromPlayhead(1);
+    expect(sel().clips).toEqual([fx[1]]);
+    const main = rows()[0];
+    T.dropClips(timelineOf(M), sel().clips, fx[1], { track: timelineOf(M).tracks[1].id, startMs: 32_000 }, false);
+    expect(rows()[1]).toContain("@32000");
+    expect(rows()[0]).toBe(main);
+    expect(info).not.toHaveBeenCalled();
+    locks(1, true);
+    sel().clearSelection();
+    T.selectFromPlayhead(1);
+    expect(sel().clips).toEqual([]);
+    expect(info).toHaveBeenCalledWith("這一軌鎖住了");
+  });
+
+  it("從某一段往後、往前：含那一段，別軌橫跨過來的不選", () => {
+    T.placeMedia("bgm", 5000, null);
+    const [main, fx, bgm] = [ids(0), ids(1), ids(2)];
+    expect(rows()[2]).toBe("bgm:0-30000@5000");
+    T.selectFromClip(main[1], 1);
+    expect([...sel().clips].sort()).toEqual([main[1], main[2], fx[1]].sort());
+    T.selectFromClip(main[1], -1);
+    expect([...sel().clips].sort()).toEqual([main[0], main[1], fx[0]].sort());
+    T.selectFromClip(bgm[0], 1);
+    expect([...sel().clips].sort()).toEqual([bgm[0], main[1], main[2], fx[1]].sort());
+  });
+
+  it("點的那一段在鎖住的軌上：說一聲，選取不動", () => {
+    locks(0, true);
+    T.selectFromClip(ids(0)[1], 1);
+    expect(sel().clips).toEqual([]);
+    expect(info).toHaveBeenCalledWith("這一軌鎖住了");
+    T.selectFromClip(ids(1)[0], 1);
+    expect(sel().clips).toEqual(ids(1));
+  });
+
+  it("那一邊沒有東西：原本選的不動", () => {
+    at = 60_000;
+    sel().setClips([ids(0)[0]]);
+    T.selectFromPlayhead(1);
+    expect(sel().clips).toEqual([ids(0)[0]]);
   });
 });
