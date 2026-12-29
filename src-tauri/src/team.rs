@@ -1,12 +1,13 @@
-// 最後更新：2026-12-29 04:14（台北時間）
+// 最後更新：2026-12-29 05:27（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：團隊共用的詞表與上架規則包可以從 GitHub 抓最新的，抓不到就用上次那一份
+// 修改摘要：共用詞表與規則包的網址也可以在編譯時寫好，發給夥伴的版本裝好就會抓
 //! 一個節目的夥伴共用同一份詞表和上架規則包。兩樣都是節目自己的內容，不寫進程式：
 //! 放在設定資料夾的 `team/` 底下（`glossary.txt`、`publish-pack.json`）。
 //!
-//! 同一個資料夾放一個 `source.json`，寫這兩個檔在 GitHub 上的網址，
-//! 介面打開時就去抓最新的蓋過來；沒網路、抓失敗、內容不對都不動原本那一份。
-//! 沒有 `source.json` 的電腦什麼都不會抓。
+//! 這兩個檔在 GitHub 上的網址有兩個來源：同一個資料夾的 `source.json`，
+//! 或是編譯時就寫好的（`AICUT_TEAM_GLOSSARY`、`AICUT_TEAM_PACK`，發給夥伴的版本用，裝好就會抓）。
+//! `source.json` 有寫的那一項優先。介面打開時就去抓最新的蓋過來；
+//! 沒網路、抓失敗、內容不對都不動原本那一份。兩邊都沒寫的電腦什麼都不會抓。
 //!
 //! 介面的網頁不能連外（CSP 只准連自己），所以由這裡去抓。只抓 GitHub 的純文字檔：
 //! 網址由檔案決定，不能讓它變成「叫這支程式去連任何地方」。
@@ -32,6 +33,20 @@ struct Source {
     glossary: String,
     #[serde(default)]
     pack: String,
+}
+
+/// 編譯時寫好的來源（詞表, 規則包）。
+const BUILT_IN: (Option<&str>, Option<&str>) = (option_env!("AICUT_TEAM_GLOSSARY"), option_env!("AICUT_TEAM_PACK"));
+
+/// `source.json` 沒寫的那一項，用編譯時寫好的。
+fn with_built_in(mut src: Source, built_in: (Option<&str>, Option<&str>)) -> Source {
+    if src.glossary.trim().is_empty() {
+        src.glossary = built_in.0.unwrap_or_default().to_string();
+    }
+    if src.pack.trim().is_empty() {
+        src.pack = built_in.1.unwrap_or_default().to_string();
+    }
+    src
 }
 
 #[derive(Serialize, Default)]
@@ -78,9 +93,12 @@ pub async fn sync(dir: &Path) -> Synced {
         Ok(b) => serde_json::from_slice(&b).unwrap_or_default(),
         Err(_) => Source::default(),
     };
+    let src = with_built_in(src, BUILT_IN);
     if src.glossary.trim().is_empty() && src.pack.trim().is_empty() {
         return Synced { glossary: Outcome::None, pack: Outcome::None };
     }
+    // 只靠編譯時寫好的來源時，這個資料夾還不存在
+    let _ = tokio::fs::create_dir_all(dir).await;
     // 不跟著轉址走：轉去別的主機就等於繞過上面只准 GitHub 的限制
     let http = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(5))
@@ -151,6 +169,16 @@ fn accept(bytes: &[u8], json: bool) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn source_file_wins_over_the_built_in_one() {
+        let built_in = (Some("https://raw.githubusercontent.com/a/b/main/g.md"), Some("https://raw.githubusercontent.com/a/b/main/p.json"));
+        let s = with_built_in(Source { glossary: "https://raw.githubusercontent.com/x/y/main/mine.txt".into(), pack: " ".into() }, built_in);
+        assert_eq!(s.glossary, "https://raw.githubusercontent.com/x/y/main/mine.txt");
+        assert_eq!(s.pack, built_in.1.unwrap());
+        let none = with_built_in(Source::default(), (None, None));
+        assert!(none.glossary.is_empty() && none.pack.is_empty());
+    }
 
     #[test]
     fn 只收_github_的純文字網址() {

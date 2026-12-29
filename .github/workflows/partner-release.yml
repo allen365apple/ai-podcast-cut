@@ -1,0 +1,283 @@
+# 最後更新：2026-12-29 20:28（台北時間）
+# 誰幫忙的：Claude Code（Claude Opus 5.6）
+# 修改摘要：併回主線：拿掉分支觸發；帶上剪輯經驗的收件口
+name: partner-release
+
+# 發給夥伴的瀏覽器版。跟原本的 release.yml（桌面版安裝檔，v 開頭的標籤）分開。
+#
+# - 推一個 cut-數字 的標籤（例：cut-3）：編三個平台，放進一則「草稿」Release。
+#   草稿要有人按發布，夥伴的剪輯台才會看到新版。號碼要比上一版大。
+# - 手動執行：只編、只測，檔案留在這次執行的 Artifacts，不會出現在 Releases。
+#   手動編的沒有版本編號，打開不會檢查更新。
+on:
+  push:
+    tags:
+      - "cut-*"
+  workflow_dispatch:
+    inputs:
+      engine:
+        description: "順便真的裝一次語音辨識（多十分鐘左右）"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+env:
+  # 打開就是瀏覽器版
+  AICUT_WEB_DEFAULT: "1"
+  # 更新從哪裡來、手上是哪一版（src-tauri/src/update.rs）
+  AICUT_UPDATE_REPO: ${{ github.repository }}
+  AICUT_BUILD: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+  # 節目共用的詞表與上架規則包（src-tauri/src/team.rs）
+  AICUT_TEAM_GLOSSARY: https://raw.githubusercontent.com/allen365apple/new-era-boysss/main/docs/KB2_人名與專有名詞對照表.md
+  AICUT_TEAM_PACK: https://raw.githubusercontent.com/allen365apple/new-era-boysss/main/docs/剪輯台上架規則包.json
+  # 剪輯經驗的收件口（src-tauri/src/notes.rs、scripts/notes-inbox）
+  AICUT_TEAM_NOTES: https://cut-notes-inbox.allen365apple.workers.dev
+
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            target: aarch64-apple-darwin
+            os: macos-latest
+          # Intel 版放在 Intel 的機器上編和測：Apple 晶片的機器常常排不到，而且這樣測的才是真的 Intel
+          - arch: x86_64
+            target: x86_64-apple-darwin
+            os: macos-15-intel
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: partner-${{ matrix.target }}
+
+      - name: 介面
+        run: |
+          npm ci --legacy-peer-deps
+          npm run build
+
+      # ffmpeg 從原始碼編一次要好幾分鐘；腳本沒改就用上次編好的
+      - uses: actions/cache@v4
+        id: ffmpeg
+        with:
+          path: ffmpeg-out
+          key: ffmpeg-mac-${{ matrix.arch }}-${{ hashFiles('scripts/build-ffmpeg-mac.sh') }}
+      - name: ffmpeg（LGPL，從原始碼編）
+        if: steps.ffmpeg.outputs.cache-hit != 'true'
+        run: bash scripts/build-ffmpeg-mac.sh ${{ matrix.arch }} ffmpeg-out "$RUNNER_TEMP/ffmpeg-work"
+
+      - name: 主程式
+        working-directory: src-tauri
+        run: cargo build --release --target ${{ matrix.target }}
+
+      - name: 包成 .app
+        run: bash scripts/make-mac-app.sh src-tauri/target/${{ matrix.target }}/release/ai-podcast-cut ffmpeg-out dist-partner ${{ matrix.arch }}
+
+      # 用跟夥伴一樣的方式裝起來、打開，確認頁面出得來、內建的 ffmpeg 能用
+      - name: 裝起來試一次
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/srv" "$RUNNER_TEMP/apps" "$RUNNER_TEMP/home"
+          cp dist-partner/cut-macos-${{ matrix.arch }}.tar.gz install/install.sh "$RUNNER_TEMP/srv/"
+          ( cd "$RUNNER_TEMP/srv" && shasum -a 256 cut-macos-*.tar.gz > SHA256SUMS )
+          # 測試機上開一個小的下載站。有的測試機連自己的 127.0.0.1 都連不上（Intel 那台遇過，等到逾時），
+          # 連不上就改成直接讀資料夾（file://），安裝程式走的還是同一段流程。
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory "$RUNNER_TEMP/srv" > "$RUNNER_TEMP/srv.log" 2>&1 &
+          BASE=""
+          for i in $(seq 1 15); do
+            if curl -fs --max-time 2 -o /dev/null http://127.0.0.1:8765/SHA256SUMS; then BASE=http://127.0.0.1:8765; break; fi
+            sleep 1
+          done
+          if [ -z "$BASE" ]; then
+            echo "::warning::local http server unreachable, using file://"
+            cat "$RUNNER_TEMP/srv.log" || true
+            BASE="file://$RUNNER_TEMP/srv"
+          fi
+          echo "AICUT_TEST_BASE=$BASE" >> "$GITHUB_ENV"
+          curl -fsSL "$BASE/install.sh" | AICUT_BASE="$BASE" AICUT_INSTALL_DIR="$RUNNER_TEMP/apps" AICUT_NO_OPEN=1 bash
+          APP="$(ls -d "$RUNNER_TEMP"/apps/*.app)"
+          codesign --verify --deep --strict "$APP"
+          "$APP/Contents/Resources/resources/ffmpeg/ffmpeg" -hide_banner -version | head -1
+          HOME="$RUNNER_TEMP/home" AICUT_WEB_PORT=5760 AICUT_WEB_NO_OPEN=1 "$APP/Contents/MacOS/ai-podcast-cut" > "$RUNNER_TEMP/app.log" 2>&1 &
+          for i in $(seq 1 30); do curl -fs http://localhost:5760/api/ping >/dev/null && break; sleep 1; done
+          curl -fs http://localhost:5760/api/ping
+          curl -fs http://localhost:5760/ | grep -q 'assets/index-'
+          cat "$RUNNER_TEMP/app.log"
+          grep -q 'bundled dir' "$RUNNER_TEMP/app.log"
+
+      # 模擬從剪輯台裡按「更新」：程式是用「打開 App」的方式開的（沒有語系設定、名字是中文），
+      # 安裝程式要關得掉它、換上新的、再用同樣的方式打開。
+      - name: 更新試一次
+        run: |
+          set -euo pipefail
+          APP="$(ls -d "$RUNNER_TEMP"/apps/*.app)"
+          pkill -f "$RUNNER_TEMP/apps/" || true
+          sleep 1
+          open --env AICUT_WEB_NO_OPEN=1 "$APP"
+          for i in $(seq 1 30); do curl -fs http://localhost:5480/api/ping >/dev/null && break; sleep 1; done
+          OLD="$(pgrep -f "$RUNNER_TEMP/apps/.*/Contents/MacOS/ai-podcast-cut" | head -1)"
+          [ -n "$OLD" ]
+          env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin AICUT_BASE="$AICUT_TEST_BASE" AICUT_UPDATE=1 AICUT_APP_PATH="$APP" AICUT_APP_PID="$OLD" bash install/install.sh
+          for i in $(seq 1 30); do curl -fs http://localhost:5480/api/ping >/dev/null && break; sleep 1; done
+          curl -fs http://localhost:5480/api/ping
+          NEW="$(pgrep -f "$RUNNER_TEMP/apps/.*/Contents/MacOS/ai-podcast-cut" | head -1)"
+          echo "before ${OLD}, after ${NEW}"
+          [ -n "$NEW" ] && [ "$NEW" != "$OLD" ]
+          ! kill -0 "$OLD" 2>/dev/null
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-${{ matrix.arch }}
+          path: dist-partner/cut-macos-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: partner-windows
+
+      - name: 介面
+        run: |
+          npm ci --legacy-peer-deps
+          npm run build
+
+      # 內建的 ffmpeg（LGPL，網址與 sha256 釘在 scripts/ffmpeg-manifest.json）
+      - name: ffmpeg
+        run: node scripts/fetch-ffmpeg.mjs
+
+      - name: 主程式
+        working-directory: src-tauri
+        run: cargo build --release
+
+      - name: 包成 zip
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # install.ps1 只能有英數字（原因寫在它的檔頭）
+          if (Select-String -Path install/install.ps1 -Pattern '[^\x00-\x7F]' -Quiet) { throw 'install.ps1 裡有不是英數字的字' }
+          New-Item -ItemType Directory -Force dist-partner/pkg/resources/ffmpeg | Out-Null
+          Copy-Item src-tauri/target/release/ai-podcast-cut.exe dist-partner/pkg/
+          Copy-Item THIRD-PARTY-NOTICES.txt dist-partner/pkg/
+          Copy-Item src-tauri/resources/ffmpeg/* dist-partner/pkg/resources/ffmpeg/
+          Compress-Archive -Path dist-partner/pkg/* -DestinationPath dist-partner/cut-windows-x64.zip
+
+      # 用 Windows 內建的 PowerShell 5.1、跟夥伴一樣貼一行指令的方式裝起來。
+      # 這一步的指令只能有英數字：PowerShell 5.1 讀沒有 BOM 的檔案會把中文拆成亂碼，有些還會被當成引號。
+      # 後半段模擬從剪輯台裡按「更新」：另外開一個 PowerShell，站在安裝資料夾裡，帶著程式會給的那幾個變數；
+      # 要能關掉正在跑的那一份、搬得動資料夾、換上新的、再打開。
+      # 等安裝程式結束不用 -Wait：它會連安裝程式開起來的剪輯台一起等，永遠等不完。
+      - name: 裝起來試一次
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $srv = Join-Path $env:RUNNER_TEMP 'srv'
+          New-Item -ItemType Directory -Force $srv | Out-Null
+          Copy-Item dist-partner/cut-windows-x64.zip, install/install.ps1 $srv
+          $hash = (Get-FileHash -Algorithm SHA256 (Join-Path $srv 'cut-windows-x64.zip')).Hash.ToLower()
+          [IO.File]::WriteAllText((Join-Path $srv 'SHA256SUMS'), "$hash  cut-windows-x64.zip`n")
+          Start-Process python -ArgumentList '-m', 'http.server', '8765', '--directory', $srv -WindowStyle Hidden
+          Start-Sleep 3
+          $env:AICUT_BASE = 'http://127.0.0.1:8765'
+          $env:AICUT_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'apps\AIPodcastCut'
+          $env:AICUT_NO_OPEN = '1'
+          irm http://127.0.0.1:8765/install.ps1 | iex
+          $exe = Join-Path $env:AICUT_INSTALL_DIR 'ai-podcast-cut.exe'
+          if (-not (Test-Path $exe)) { throw 'not installed' }
+          & (Join-Path $env:AICUT_INSTALL_DIR 'resources\ffmpeg\ffmpeg.exe') -hide_banner -version | Select-Object -First 1
+          $env:AICUT_WEB_PORT = '5760'
+          $env:AICUT_WEB_NO_OPEN = '1'
+          $log = Join-Path $env:RUNNER_TEMP 'app.log'
+          Start-Process $exe -RedirectStandardError $log
+          $ok = $false
+          foreach ($i in 1..30) {
+            try { $r = Invoke-WebRequest -UseBasicParsing http://localhost:5760/api/ping; if ($r.StatusCode -eq 200) { $ok = $true; break } } catch { Start-Sleep 1 }
+          }
+          if (-not $ok) { Get-Content $log -ErrorAction SilentlyContinue; throw 'the app did not start' }
+          $page = (Invoke-WebRequest -UseBasicParsing http://localhost:5760/).Content
+          if ($page -notmatch 'assets/index-') { throw 'the page was not served' }
+          # in-app update
+          $old = (Get-Process -Name 'ai-podcast-cut' | Where-Object { $_.Path -eq $exe } | Select-Object -First 1).Id
+          Remove-Item Env:AICUT_NO_OPEN
+          $env:AICUT_UPDATE = '1'
+          $env:AICUT_APP_PID = "$old"
+          $ps = Start-Process powershell -WorkingDirectory $env:AICUT_INSTALL_DIR -PassThru -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'irm http://127.0.0.1:8765/install.ps1 | iex'
+          if (-not $ps.WaitForExit(180000)) { throw 'the installer did not finish in 3 minutes' }
+          if (Get-Process -Id $old -ErrorAction SilentlyContinue) { throw 'the running copy was not stopped' }
+          $ok = $false
+          foreach ($i in 1..30) {
+            try { $r = Invoke-WebRequest -UseBasicParsing http://localhost:5760/api/ping; if ($r.StatusCode -eq 200) { $ok = $true; break } } catch { Start-Sleep 1 }
+          }
+          if (-not $ok) { throw 'the app did not come back after the update' }
+          $new = (Get-Process -Name 'ai-podcast-cut' | Where-Object { $_.Path -eq $exe } | Select-Object -First 1).Id
+          Write-Host "before $old, after $new"
+          if (-not $new -or $new -eq $old) { throw 'still the old process after the update' }
+          Get-Content $log -ErrorAction SilentlyContinue
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: dist-partner/cut-windows-x64.zip
+          if-no-files-found: error
+
+  # 真的從網路把語音辨識裝一次（幾百 MB）。只有手動執行時勾了才跑。
+  engine:
+    if: github.event_name == 'workflow_dispatch' && inputs.engine
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: partner-engine
+      # 測試不需要真的介面，放一個空的讓主程式編得過
+      - shell: bash
+        run: mkdir -p dist && echo '<!doctype html>' > dist/index.html
+      - working-directory: src-tauri
+        run: cargo test --release --lib -- --ignored installs_the_engine_from_nothing --nocapture
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [mac, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: 放進草稿 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir out
+          cp artifacts/cut-macos-arm64.tar.gz artifacts/cut-macos-x86_64.tar.gz artifacts/cut-windows-x64.zip install/install.sh install/install.ps1 out/
+          ( cd out && sha256sum cut-macos-arm64.tar.gz cut-macos-x86_64.tar.gz cut-windows-x64.zip > SHA256SUMS && cat SHA256SUMS )
+          gh release create "$GITHUB_REF_NAME" out/* --draft --title "$GITHUB_REF_NAME" \
+            --notes "安裝與更新的方法見 install/README.md。Mac 與 Windows 都內建 FFmpeg（LGPL），來源寫在各自資料夾的說明檔。"

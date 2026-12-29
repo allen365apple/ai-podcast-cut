@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 19:09（台北時間）
+// 最後更新：2026-12-29 20:28（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：專案的舊版本；讓 AI 聽片段；剪輯經驗交給收件口
+// 修改摘要：併入發給夥伴的安裝與更新
 import { invoke } from "@tauri-apps/api/core";
 import type { Heard as HeardTone } from "./sound/spec";
 import type { RenderFxRegion, RenderRangeFx } from "./analysis/fx/regions";
@@ -498,6 +498,13 @@ export type TeamSync = "none" | "same" | "updated" | "failed";
 /** 傳剪輯經驗的結果（src-tauri/src/notes.rs 的 Outcome）。 */
 export type NotesOutcome = "ok" | "off" | "busy" | "closed" | "public" | "offline" | "failed";
 
+/** current = 手上這一版（null = 這一版不檢查更新）；newer = GitHub 上有比它新的。 */
+export interface UpdateStatus {
+  current: string | null;
+  latest: string | null;
+  newer: boolean;
+}
+
 export const api = {
   showMainWindow: () => invoke<void>("show_main_window"),
   clientLog: (msg: string) => invoke<void>("client_log", { msg }),
@@ -584,6 +591,10 @@ export const api = {
   notesSend: (text: string) => invoke<NotesOutcome>("notes_send", { text }),
   /** 剪輯守則。sync = 先去抓最新的，抓不到就回手上那一份。 */
   notesGuide: (sync: boolean) => invoke<string | null>("notes_guide", { sync }),
+  /** 有沒有比手上更新的一版（發給夥伴的版本才會真的去問）。 */
+  updateCheck: () => invoke<UpdateStatus>("update_check"),
+  /** 換上最新的一版：主程式會關掉再打開。 */
+  updateApply: () => invoke<void>("update_apply"),
   openPath: (path: string) => invoke<void>("open_path", { path }),
   openExternal: (url: string) => invoke<void>("open_external", { url }),
   claudeDetect: () => invoke<ClaudeStatus>("claude_detect"),

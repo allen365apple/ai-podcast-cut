@@ -1,6 +1,6 @@
-//! 最後更新：2026-12-26 06:42（台北時間）
-//! 誰幫忙的：Claude Code（Claude Opus 5.6）
-//! 修改摘要：按下語音辨識就把缺的準備好（程式、模型），有進度、取消會真的停；模型的事搬到 asr_models.rs
+//! 最後更新：2026-12-29 05:27（台北時間）
+//! 誰幫忙的：Claude Code（Claude Fable 5.2）
+//! 修改摘要：Windows 也用 uv 帶專用的 Python 裝語音辨識，不用先自己裝 Python
 //!
 //! 本機語音辨識（faster-whisper）：不上傳、不需要金鑰。
 //!
@@ -136,24 +136,26 @@ async fn step(mut c: Command, cancel: &AtomicBool) -> AppResult<()> {
 
 /// 裝在自己的資料夾：用 uv 帶一個專用的 Python，不需要也不影響使用者電腦上的 Python。
 async fn install_engine(dir: &Path, cancel: &AtomicBool) -> AppResult<String> {
-    if cfg!(windows) {
-        let py = proc::which("python").await.into_iter().next().ok_or_else(|| AppError::Agent("需要先安裝 Python 3.9 以上".into()))?;
-        let mut c = proc::cmd(&py);
-        c.args(["-m", "pip", "install", "--disable-pip-version-check"]).args(PACKAGES);
-        step(c, cancel).await?;
-        return Ok(py);
-    }
     tokio::fs::create_dir_all(dir).await.map_err(|e| AppError::Storage(format!("建立資料夾失敗：{e}")))?;
     let uv = match proc::which("uv").await.into_iter().next() {
         Some(p) => PathBuf::from(p),
         None => {
+            // uv 官方的安裝指令；UV_UNMANAGED_INSTALL = 只放進這個資料夾，不動使用者的 PATH
             let bin = dir.join("bin");
-            if !bin.join("uv").is_file() {
-                let mut c = proc::cmd("bash");
-                c.args(["-c", "set -o pipefail; curl -fsSL https://astral.sh/uv/install.sh | sh"]).env("UV_UNMANAGED_INSTALL", &bin);
+            let exe = bin.join(if cfg!(windows) { "uv.exe" } else { "uv" });
+            if !exe.is_file() {
+                let mut c;
+                if cfg!(windows) {
+                    c = proc::cmd("powershell");
+                    c.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "irm https://astral.sh/uv/install.ps1 | iex"]);
+                } else {
+                    c = proc::cmd("bash");
+                    c.args(["-c", "set -o pipefail; curl -fsSL https://astral.sh/uv/install.sh | sh"]);
+                }
+                c.env("UV_UNMANAGED_INSTALL", &bin);
                 step(c, cancel).await?;
             }
-            bin.join("uv")
+            exe
         }
     };
     let uv_cmd = || {
@@ -434,6 +436,18 @@ mod tests {
     fn models_are_always_loaded_from_a_folder() {
         // 給名字的話 faster-whisper 會自己上網抓，沒有進度也取消不了
         assert!(TRANSCRIBE.contains("load_model(job[\"model\"])") && ALIGN.contains("load_model(model_path"));
+    }
+
+    /// 真的從網路裝一次（幾百 MB），平常不跑；自動打包時在 Mac 與 Windows 各跑一次。
+    #[ignore]
+    #[tokio::test]
+    async fn installs_the_engine_from_nothing() {
+        let dir = std::env::temp_dir().join(format!("aicut-engine-{}", uuid::Uuid::new_v4()));
+        let py = install_engine(&dir, &AtomicBool::new(false)).await.expect("install");
+        assert_eq!(py, own_python(&dir).to_string_lossy());
+        let mut c = proc::cmd(&py);
+        c.args(["-c", PROBE]);
+        assert!(proc::probe(c).await.is_some_and(|r| r.0), "裝好的 python 載不進語音辨識");
     }
 
     fn sh(script: &str) -> Command {

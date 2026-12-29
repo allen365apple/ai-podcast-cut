@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:50（台北時間）
+// 最後更新：2026-12-29 20:28（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：併入剪輯經驗上傳與更新提示
+// 修改摘要：併入發給夥伴的安裝與更新
 import { useEffect } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { errMessage } from "./api";
@@ -27,6 +27,7 @@ import { isPublishPage } from "./web/publish";
 import { installWebSession, lastSession } from "./web/session";
 import { installTabs } from "./web/tabs";
 import { loadTeamDefaults } from "./web/team";
+import { checkForUpdate } from "./web/update";
 import { installPlace, restorePlayhead, settled } from "./web/window";
 import AutoSteps from "./sound/panel/AutoSteps";
 import { loadGuide } from "./journal/guide";
@@ -57,6 +58,7 @@ function Editor() {
     void useSettings.getState().load().then(async () => {
       void loadTeamDefaults();
       void loadGuide();
+      checkForUpdate();
       if (!isWeb() || webSessionResumed) return;
       webSessionResumed = true;
       // 分頁重新整理之後回到剛才剪的地方

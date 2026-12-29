@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 07:38（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：切到這個程式、點圖示、再開一次時回到原本那一頁，不多開分頁
+// 最後更新：2026-12-29 20:28（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：併入發給夥伴的安裝與更新
 
 //! 瀏覽器版：同一個後端，介面改在使用者自己的瀏覽器裡開（`http://localhost:5480`）。
 //!
@@ -69,7 +69,8 @@ const EVENTS: [&str; 8] = [
 ];
 
 pub fn enabled() -> bool {
-    std::env::args().any(|a| a == "--web") || std::env::var("AICUT_WEB").is_ok_and(|v| v == "1")
+    // 發給夥伴的版本在編譯時就定成瀏覽器版，不用靠啟動參數或環境變數
+    option_env!("AICUT_WEB_DEFAULT") == Some("1") || std::env::args().any(|a| a == "--web") || std::env::var("AICUT_WEB").is_ok_and(|v| v == "1")
 }
 
 fn base_port() -> u16 {
@@ -157,15 +158,33 @@ fn app_browser(id: &str) -> Option<&'static str> {
     })
 }
 
+/// Windows 上同樣那幾個瀏覽器的程式名（`start` 找得到）。
+fn win_browser(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "edge" => "msedge",
+        "chrome" => "chrome",
+        "brave" => "brave",
+        _ => return None,
+    })
+}
+
 /// 在同一個瀏覽器裡換成獨立視窗（沒有分頁列與網址列）或一般分頁。
 async fn switch_window(v: &Value, port: u16) -> bool {
+    let id = v.get("browser").and_then(Value::as_str).unwrap_or_default();
+    let as_app = v.get("app").and_then(Value::as_bool) == Some(true);
+    let url = page_url(port);
+    if cfg!(windows) {
+        let Some(exe) = win_browser(id) else { return false };
+        let mut start = crate::proc::cmd("cmd");
+        start.args(["/C", "start", "", exe]).arg(if as_app { format!("--app={url}{WINDOW_QUERY}") } else { url });
+        return start.status().await.is_ok_and(|s| s.success());
+    }
     if !cfg!(target_os = "macos") {
         return false;
     }
-    let Some(bundle) = v.get("browser").and_then(Value::as_str).and_then(app_browser) else { return false };
-    let url = page_url(port);
+    let Some(bundle) = app_browser(id) else { return false };
     let mut open = crate::proc::cmd("open");
-    if v.get("app").and_then(Value::as_bool) == Some(true) {
+    if as_app {
         // 瀏覽器已經開著時，參數要靠 -n 才送得進去；它會轉給原本那一個，不會多開一份
         open.args(["-n", "-b", bundle, "--args", &format!("--app={url}{WINDOW_QUERY}")]);
     } else {

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 19:22（台北時間）
+// 最後更新：2026-12-29 20:28（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補「回到舊版本」、存檔、一段的名字、AI 助手新動作的字串
+// 修改摘要：併入發給夥伴的安裝與更新
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -1835,7 +1835,7 @@ const en: Catalog = {
   "改在這一頁剪": "Edit here instead",
   "同一時間只能在一個分頁剪輯，免得兩邊互相蓋掉。這一頁可以直接關掉。": "Only one tab can edit at a time, so the two don't overwrite each other. You can close this one.",
   "剪輯程式沒有在執行": "The editor isn't running",
-  "重新打開「AI Podcast Cut 網頁版」，這一頁就會自動接回來。請先不要關掉這個分頁。": "Open “AI Podcast Cut 網頁版” again and this page reconnects by itself. Please keep this tab open.",
+  "重新打開剪輯台的程式，這一頁就會自動接回來。請先不要關掉這個分頁。": "Open the editor app again and this page reconnects by itself. Please keep this tab open.",
   "找不到「{name}」在電腦裡的位置，請改用「開啟音檔」選它": "Couldn't find where “{name}” is on this computer. Use Open audio to pick it.",
   "AI 模型": "AI model",
   "Studio 剪輯室灰": "Studio Gray",
@@ -2811,6 +2811,10 @@ const en: Catalog = {
   "名字": "Name",
   "這一段的名字": "Name of this part",
   "在 {at} 下標記「{title}」": "Marked {at} “{title}”",
+  "更新沒有完成，等一下再試一次": "The update did not finish. Try again in a moment.",
+  "更新": "Update",
+  "正在換上新版": "Installing the new version",
+  "大約一分鐘。換好之後這一頁會自己接回來，請先不要關掉。": "About a minute. This page reconnects by itself when it is done. Please keep it open.",
 };
 
 

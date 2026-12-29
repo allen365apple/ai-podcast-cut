@@ -1,13 +1,12 @@
-// 最後更新：2026-12-29 07:38（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：選完檔回到瀏覽器那一頁；視窗開著時不會被帶走
+// 最後更新：2026-12-29 20:28（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：併入發給夥伴的安裝與更新
 
 //! 瀏覽器版的選檔與存檔：開系統原生的面板，拿到的是本機路徑。
 //!
-//! 不能用 dialog 外掛：它會把面板掛在主視窗上，瀏覽器版的主視窗是隱藏的，面板就不會出現。
+//! macOS 不能用 dialog 外掛：它會把面板掛在主視窗上，瀏覽器版的主視窗是隱藏的，面板就不會出現。
+//! 其他系統用外掛，另外借一個最上層的小視窗當主人（見 `run_plugin`）。
 //! 參數與回傳值跟 `@tauri-apps/plugin-dialog` 的 `open` / `save` 一致。
-#[cfg(not(target_os = "macos"))]
-use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::Value;
@@ -29,9 +28,13 @@ struct Filter {
 }
 
 /// 預設路徑 → （資料夾, 檔名）。只給檔名時沒有資料夾，面板會停在上次的位置。
+/// Windows 的路徑用反斜線，磁碟根目錄（`C:\`）要把那一槓留著。
 fn split_default(p: &str) -> (Option<&str>, &str) {
-    match p.rsplit_once('/') {
-        Some((dir, name)) => (Some(if dir.is_empty() { "/" } else { dir }), name),
+    match p.rfind(['/', '\\']) {
+        Some(i) => {
+            let root = i == 0 || p[..i].ends_with(':');
+            (Some(if root { &p[..=i] } else { &p[..i] }), &p[i + 1..])
+        }
         None => (None, p),
     }
 }
@@ -42,10 +45,7 @@ pub fn show(app: &AppHandle, save: bool, options: Value) -> oneshot::Receiver<Re
     #[cfg(target_os = "macos")]
     let _ = app.run_on_main_thread(move || run(save, &opts, tx));
     #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (app, save, opts, split_default);
-        let _ = tx.send((StatusCode::NOT_IMPLEMENTED, "瀏覽器版的選檔視窗目前只支援 macOS").into_response());
-    }
+    run_plugin(app, save, &opts, tx);
     rx
 }
 
@@ -54,6 +54,59 @@ static PANEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new
 
 pub fn panel_open() -> bool {
     PANEL.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// macOS 以外：用 dialog 外掛的面板。
+///
+/// 這個程式沒有看得到的視窗，面板沒有主人的話會開在瀏覽器後面，使用者以為沒反應。
+/// 所以借一個一點大、永遠在最上層的視窗當它的主人，選完就收掉。
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+fn run_plugin(app: &AppHandle, save: bool, opts: &Options, tx: oneshot::Sender<Response>) {
+    use tauri_plugin_dialog::{DialogExt, FilePath};
+
+    let owner = tauri::WebviewWindowBuilder::new(app, format!("picker-{}", uuid::Uuid::new_v4()), tauri::WebviewUrl::External("about:blank".parse().expect("static url")))
+        .title("")
+        .inner_size(1.0, 1.0)
+        .decorations(false)
+        .resizable(false)
+        .skip_taskbar(true)
+        .always_on_top(true)
+        .center()
+        .build()
+        .ok();
+    let mut d = app.dialog().file();
+    if let Some(w) = &owner {
+        d = d.set_parent(w);
+    }
+    let exts: Vec<&str> = opts.filters.iter().flat_map(|f| &f.extensions).map(String::as_str).collect();
+    if !exts.is_empty() {
+        d = d.add_filter("", &exts);
+    }
+    if let Some(p) = &opts.default_path {
+        let (dir, name) = split_default(p);
+        if let Some(dir) = dir {
+            d = d.set_directory(dir);
+        }
+        if save && !name.is_empty() {
+            d = d.set_file_name(name);
+        }
+    }
+    let path = |p: FilePath| p.into_path().ok().map(|p| Value::from(p.to_string_lossy().into_owned()));
+    let done = move |v: Value| {
+        if let Some(w) = owner {
+            let _ = w.close();
+        }
+        let _ = tx.send(axum::Json(v).into_response());
+    };
+    if save {
+        d.save_file(move |p| done(p.and_then(path).unwrap_or(Value::Null)));
+    } else if opts.directory {
+        d.pick_folder(move |p| done(p.and_then(path).unwrap_or(Value::Null)));
+    } else if opts.multiple {
+        d.pick_files(move |ps| done(ps.map_or(Value::Null, |v| v.into_iter().filter_map(path).collect())));
+    } else {
+        d.pick_file(move |p| done(p.and_then(path).unwrap_or(Value::Null)));
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -179,6 +232,8 @@ mod tests {
         assert_eq!(split_default("節目.aicut.json"), (None, "節目.aicut.json"));
         assert_eq!(split_default("/a/b c/節目.mp3"), (Some("/a/b c"), "節目.mp3"));
         assert_eq!(split_default("/x.mp3"), (Some("/"), "x.mp3"));
+        assert_eq!(split_default(r"C:\Users\me\節目.mp3"), (Some(r"C:\Users\me"), "節目.mp3"));
+        assert_eq!(split_default(r"C:\x.mp3"), (Some(r"C:\"), "x.mp3"));
     }
 
     #[test]
