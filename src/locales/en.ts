@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 21:40（台北時間）
+// 最後更新：2026-12-30 04:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拿掉用不到的「放回來（R）」
+// 修改摘要：開頭精華的顏色與複製來源的字串
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2833,6 +2833,11 @@ const en: Catalog = {
   "開頭精華": "Opening highlights",
   "{part}變成一個章節「{title}」": "{part} is now chapter “{title}”",
   "{span} 取名「{name}」": "Named {span} “{name}”",
+  "複製自 {from}": "Copied from {from}",
+  "跳到原本那一段": "Jump to the original",
+  "正片裡這一段剪掉了": "Cut from the main show",
+  "換顏色": "Change color",
+  "換成{color}色": "Changed to {color}",
   "取名字": "Name part",
   "拿掉 {span} 的名字": "Removed the name of {span}",
   "拿掉名字": "Remove name",

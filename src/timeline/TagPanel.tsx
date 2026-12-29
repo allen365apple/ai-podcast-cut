@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 19:22（台北時間）
+// 最後更新：2026-12-30 04:19（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：也能只取名字、不選顏色
+// 修改摘要：顏色下面可以多放一塊（從哪一段複製來的）
 // 標記與章節共用的小視窗：一行字、十六個顏色（兩排）、刪除。關掉的時候才存字，打字中途不會塞滿復原。
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Trash2 } from "lucide-react";
@@ -25,6 +25,8 @@ export interface TagPanelProps {
   onClose: () => void;
   /** 垃圾桶左邊多放的按鈕。 */
   children?: ReactNode;
+  /** 顏色下面多放的一塊。 */
+  below?: ReactNode;
 }
 
 export default function TagPanel({
@@ -40,6 +42,7 @@ export default function TagPanel({
   onRemove,
   onClose,
   children,
+  below,
 }: TagPanelProps) {
   const t = useT();
   const ref = useRef<HTMLDivElement>(null);
@@ -104,6 +107,7 @@ export default function TagPanel({
           }}
         />
       </div>
+      {below}
     </div>
   );
 }

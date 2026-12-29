@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 21:23（台北時間）
+// 最後更新：2026-12-30 04:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：測試：往後全選之後整群搬
+// 修改摘要：加測精華的顏色
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const info = vi.fn();
@@ -601,6 +601,24 @@ describe("精華有自己的逐字稿", () => {
     const sentences = Array.from({ length: 12 }, (_, i) => ({ id: i, wordIds: [0, 1, 2, 3, 4].map((x) => i * 5 + x), startMs: i * 5000, endMs: i * 5000 + 4800 }));
     useTranscript.setState({ byMedia: { [M]: { ...TR, sentences } as unknown as Transcript } });
     T.copyToFront(M, [{ startMs: 40_000, endMs: 45_000 }], "精華");
+  });
+
+  it("精華自己一個顏色；選起來按 C 只換精華，正片的章節不動；再放一段進來同名同色", () => {
+    const clips = () => timelineOf(M).tracks[0].clips;
+    const first = clips()[0].color;
+    expect(first).toBeTypeOf("number");
+    expect(clips()[1].color).toBeUndefined();
+    const chapters = JSON.stringify(T.sectionsOf(M));
+    sel().setClips([clips()[0].id]);
+    T.paintSelected();
+    expect(clips()[0].color).not.toBe(first);
+    T.paintSelected(0);
+    expect(clips()[0].color).toBe(0);
+    expect(JSON.stringify(T.sectionsOf(M))).toBe(chapters);
+    T.copyToFront(M, [{ startMs: 10_000, endMs: 15_000 }]);
+    expect(clips().map((c) => [c.name, c.color])).toEqual([["精華", 0], ["精華", 0], [undefined, undefined]]);
+    T.namePart(M, clips().slice(0, 2).map((c) => c.id), "");
+    expect(clips().every((c) => c.color === undefined)).toBe(true);
   });
 
   it("在精華選字按 Delete：正片不動，也沒有字算剪掉；復原一次就回來", () => {

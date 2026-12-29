@@ -1,11 +1,11 @@
-// 最後更新：2026-12-29 19:41（台北時間）
+// 最後更新：2026-12-30 04:19（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：「剪掉」的圖示從垃圾桶改成剪刀
+// 修改摘要：開頭精華那一行多了顏色和「從哪一段複製來的」
 import { Fragment, useEffect, useMemo, useRef } from "react";
 import { ArchiveRestore, Bot, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ListOrdered, MessagesSquare, Paintbrush, Play, RefreshCw, Scissors, WandSparkles } from "lucide-react";
 import { coverage, type Cut, type CutRange } from "../analysis/cuts";
 import { joinedSentences, joinSpot } from "../analysis/join";
-import { basisOf, cutRangeOf, sentenceText, spanOf, type OutlinePoint, type ShownPart } from "../analysis/outline";
+import { basisOf, chapterSpans, cutRangeOf, sentenceText, spanOf, type OutlinePoint, type ShownPart } from "../analysis/outline";
 import type { Transcript } from "../analysis/types";
 import { playRange, seek, seekSrc } from "../engine/player";
 import { useT } from "../i18n";
@@ -26,7 +26,7 @@ import { cutRanges, restoreRange, revertJoin } from "../timeline/actions";
 import { colorOf } from "../tracks/colors";
 import { derivedOf, useDerived } from "../tracks/current";
 import { toOut, type Derived } from "../tracks/derive";
-import { namedParts } from "../tracks/parts";
+import { namedParts, originsOf } from "../tracks/parts";
 import { heardIn } from "../tracks/sections";
 import { Button, EmptyState, IconButton, Segmented, Spinner } from "../ui/index";
 import Icon from "../ui/Icon";
@@ -48,7 +48,7 @@ export default function ChaptersPanel() {
   const t = useT();
   const media = useProject(selectActiveMedia);
   const mediaId = media?.id ?? null;
-  const { transcript, outline, sections, parts, view } = useChapters(mediaId);
+  const { transcript, outline, sections, parts, byColor, view } = useChapters(mediaId);
   const d = useDerived(mediaId);
   const cuts = d.cuts;
   const job = useJobs((s) => s.jobs.filter((j) => j.kind === "outline" && j.mediaId === mediaId).pop() ?? null);
@@ -73,11 +73,15 @@ export default function ChaptersPanel() {
   const foldable = parts.filter((p) => p.points.length > 0).map((p) => p.id);
   const anyOpen = foldable.some((id) => opened.has(id));
   // 另外取過名字的段落（例如開頭精華），還沒分章節也列得出來
-  const named = namedParts(d.tl).map((p) => (
+  const chapters = chapterSpans(byColor, transcript);
+  const named = namedParts(d.tl).map((p) => {
+    const from = originsOf(d, p, chapters).map((o) => [o.atMs === null ? "" : formatDuration(o.atMs), o.title].filter(Boolean).join(" ")).filter(Boolean).join("、");
+    return (
     <button
       key={p.ids[0]}
       type="button"
       data-named={p.ids[0]}
+      title={from ? t("複製自 {from}", { from }) : undefined}
       className="flex w-full items-baseline gap-2 py-1.5 pl-[29px] pr-[34px] text-left hover:bg-fg/5 focus-visible:outline-2 focus-visible:outline-accent/60"
       onClick={() => {
         seek(p.startMs);
@@ -85,10 +89,17 @@ export default function ChaptersPanel() {
       }}
     >
       <span className="mono w-[46px] shrink-0 text-right text-[11px] text-fg/40">{formatDuration(p.startMs)}</span>
-      <span className="min-w-0 flex-1 text-[13px] font-medium leading-snug">{p.name}</span>
+      <span className="min-w-0 flex-1 text-[13px] font-medium leading-snug">
+        <span className="flex items-center gap-1.5">
+          {p.color !== undefined && <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: colorOf(p.color) }} />}
+          <span className="min-w-0 truncate">{p.name}</span>
+        </span>
+        {from && <span className="block truncate text-[11px] font-normal text-fg/45">{t("複製自 {from}", { from })}</span>}
+      </span>
       <span className="mono shrink-0 text-[11px] text-fg/35">{formatDuration(p.endMs - p.startMs)}</span>
     </button>
-  ));
+    );
+  });
 
   return (
     <DockFrame {...frame}>

@@ -1,11 +1,11 @@
-// 最後更新：2026-12-29 20:13（台北時間）
+// 最後更新：2026-12-30 04:19（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：多一個工具：回報問題
+// 修改摘要：複製到最前面的精華會換顏色，說明跟著改
 // AI 對話窗格裡，AI 能用的剪輯工具：看現在的狀態、讀逐字稿、找字、剪掉／放回幾句、改章節、下標記、跳過去聽。
 // 句子一律用編號（從 0 開始，跟「分析章節」給 AI 看的編號同一套）；時間一律是成品時間（時間軸上看到的）。
 // 每個會改東西的工具都是一筆復原。兩條路共用：Claude 走內建的工具橋接，ChatGPT／Gemini 由對話那邊直接呼叫。
 import { coverage, wordCut, type CutRange } from "../analysis/cuts";
-import { applySections, cutRangeOf, normalizeOutline, sentenceText, spanOf, type ShownPart } from "../analysis/outline";
+import { applySections, chapterSpans, cutRangeOf, normalizeOutline, sentenceText, spanOf, type ShownPart } from "../analysis/outline";
 import { findText } from "../analysis/textSearch";
 import type { Transcript } from "../analysis/types";
 import { heardMs, seekSrc } from "../engine/player";
@@ -136,7 +136,7 @@ const TEXT_TOOLS: ToolSpec[] = [
           `逐字稿 ${t.sentences.length} 句（編號 0–${t.sentences.length - 1}）。`,
           screenLine(mediaId),
           chapterLines(mediaId, t, d),
-          partLines(d.tl),
+          partLines(d, chapterSpans(chaptersOf(mediaId, t), t)),
           markers.length ? `標記：${markers.join("、")}` : "標記：沒有。",
         ]
           .filter(Boolean)
@@ -285,7 +285,7 @@ const TEXT_TOOLS: ToolSpec[] = [
   },
   {
     name: "copy_to_front",
-    description: "把幾段句子複製到成品最前面當精華（一筆復原）；正片裡的原位不動，後面整個往後推，前面已經有精華就接在它後面。ranges 同 cut_sentences，照給的順序排；複製出來的那一段會叫「開頭精華」，要別的名字就給 name。使用者明確要你放才用；只是要你推薦就用 suggest_highlights。",
+    description: "把幾段句子複製到成品最前面當精華（一筆復原）；正片裡的原位不動，後面整個往後推，前面已經有精華就接在它後面。ranges 同 cut_sentences，照給的順序排；複製出來的那一段會叫「開頭精華」、自動換一個跟章節不同的顏色，要別的名字就給 name。使用者明確要你放才用；只是要你推薦就用 suggest_highlights。",
     inputSchema: {
       type: "object",
       properties: { ranges: { type: "array", minItems: 1, items: { type: "object", properties: { from: NUM, to: NUM }, required: ["from", "to"], additionalProperties: false } }, name: { type: "string" } },

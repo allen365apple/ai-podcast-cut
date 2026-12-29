@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 21:27（台北時間）
+// 最後更新：2026-12-30 04:19（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：列分軌時寫出哪一條鎖住
+// 修改摘要：複製出來取了名字的那一段，也給它自己的顏色
 // 時間軸上做得到的事，做成 AI 能用的工具。都走使用者自己按的時候同一批函式，每個工具一筆復原。
 // 不動使用者的選取：他可能正在選別的東西。
 import { placeBed } from "../analysis/bedPlacement";
@@ -23,8 +23,10 @@ import { addXfade, nudgeCut, placeAudio, revertJoin, setXfade, whyNoXfade } from
 import { derivedOf, editTimeline, sourceMs, timelineOf } from "../tracks/current";
 import { toOut, toSrc, type Derived } from "../tracks/derive";
 import { endOf, findClip, gapAtMs, trackEnd, type Clip, type Timeline, type Track } from "../tracks/model";
+import { COLORS } from "../tracks/colors";
 import { trackName } from "../tracks/names";
 import * as ops from "../tracks/ops";
+import { partColor } from "../tracks/parts";
 import { bool, carveOut, clock, colorIn, given, int, lengthLine, mergeSince, need, needMain, num, NUM, open, pastNow, sentence, text, timeOf, ToolError, where, WHERE, WHERE_HELP, type Args, type ToolOut, type ToolSpec } from "./kit";
 
 /** 一次最多列這麼多個片段。 */
@@ -68,6 +70,7 @@ function clipLine(mediaId: string, x: Track, c: Clip, i: number): string {
     `  ${c.id} ${clock(c.startMs)}–${clock(endOf(c))}`,
     c.mediaId === mediaId ? "" : `「${nameOf(c.mediaId)}」`,
     c.name ? `名字「${c.name}」` : "",
+    c.color !== undefined ? `${COLORS[c.color % COLORS.length].name}色` : "",
     c.gainDb ? signed(c.gainDb) : "",
     c.muted ? "靜音" : "",
     c.fadeInMs ? `淡入 ${c.fadeInMs} ms` : "",
@@ -136,6 +139,7 @@ function copyPart(mediaId: string, args: Args): ToolOut {
   // 用句子講、又已經有好幾份：拿最完整的那一份；一樣完整就拿後面的（前面的多半是複製出來的精華）
   const run = p.runs.reduce((a, r) => (r.endMs - r.startMs >= a.endMs - a.startMs ? r : a));
   if (move && to.at > run.startMs && to.at < run.endMs) throw new ToolError("不能搬到它自己中間。");
+  const color = name ? partColor(useEdits.getState().sections[mediaId] ?? []) : undefined;
   let copied = 0;
   const now = change(
     mediaId,
@@ -153,8 +157,8 @@ function copyPart(mediaId: string, args: Args): ToolOut {
       const items = x.tracks[0].clips.flatMap((c) => {
         const [a, b] = [Math.max(run.startMs, c.startMs), Math.min(run.endMs, endOf(c))];
         if (b - a < 20) return [];
-        const { fadeInMs, fadeOutMs, xfade: _x, join: _j, name: _n, ...rest } = c;
-        return [{ ...rest, ...(name ? { name } : {}), inMs: c.inMs + a - c.startMs, outMs: c.inMs + b - c.startMs, ...(fadeInMs && a === c.startMs ? { fadeInMs } : {}), ...(fadeOutMs && b === endOf(c) ? { fadeOutMs } : {}) }];
+        const { fadeInMs, fadeOutMs, xfade: _x, join: _j, name: _n, color: _c, ...rest } = c;
+        return [{ ...rest, ...(name ? { name, color } : {}), inMs: c.inMs + a - c.startMs, outMs: c.inMs + b - c.startMs, ...(fadeInMs && a === c.startMs ? { fadeInMs } : {}), ...(fadeOutMs && b === endOf(c) ? { fadeOutMs } : {}) }];
       });
       copied = items.reduce((s, c) => s + c.outMs - c.inMs, 0);
       // 每一條軌一起往後推，配樂和音效才對得上

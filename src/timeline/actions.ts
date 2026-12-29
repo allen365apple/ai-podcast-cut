@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 21:34（台北時間）
+// 最後更新：2026-12-30 04:19（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：往後／往前全選可以按著就拖；整群搬的時候主軌和別軌不會錯開
+// 修改摘要：複製到最前面的精華自己有顏色；選到精華按 C 只換精華的顏色
 // 在時間軸上做的每一件事：剪、切、修、搬、貼、音量、接點、標記。
 // 直接操作 store，滑鼠、快捷鍵、選單、逐字稿、章節共用。鎖住的軌道動不了時講一聲。
 import { baseOf, coverage, cutWordIds, wordCut, wordRestore, type Cut, type CutRange } from "../analysis/cuts";
@@ -22,7 +22,7 @@ import { teaserAtStart } from "../analysis/shownotes";
 import { derive, srcRanges, toSrc } from "../tracks/derive";
 import { clipAtMs, clipId, durationOf, endOf, findClip, lenOf, MIN_CLIP_MS, type Clip, type Timeline, type Track } from "../tracks/model";
 import * as ops from "../tracks/ops";
-import { namedParts } from "../tracks/parts";
+import { namedParts, partColor } from "../tracks/parts";
 import { erase, heardIn, moveEdge, nextColor, paint, sectionRuns, SLIVER_MS, upTo, type Heard, type Section } from "../tracks/sections";
 import { copyToClipboard, toast } from "../ui";
 import { withOrigin } from "../journal/store";
@@ -72,12 +72,14 @@ export const outAfterCut = (mediaId: string, ranges: readonly CutRange[]): numbe
 /**
  * 把主軌上的幾段複製到最前面當精華；正片裡的原位不動，後面整個往後推。
  * 前面已經有精華就接在它後面。段落裡剪掉過的地方不會帶過去。
- * 複製出來的那一份取名「開頭精華」（前面的精華取過別的名字就跟它一樣）。
+ * 複製出來的那一份取名「開頭精華」、換一個跟章節不一樣的顏色（前面已經有精華就跟它同名同色）。
  */
 export function copyToFront(mediaId: string, ranges: readonly CutRange[], title = ""): boolean {
   const tl = timelineOf(mediaId);
   const at = teaserAtStart(derivedOf(mediaId).keeps)?.endMs ?? 0;
-  const name = title || (at ? namedParts(tl).find((p) => p.startMs < at && p.endMs >= at - 1)?.name : undefined) || t("開頭精華");
+  const front = at ? namedParts(tl).find((p) => p.startMs < at && p.endMs >= at - 1) : undefined;
+  const name = title || front?.name || t("開頭精華");
+  const color = front?.color ?? partColor(sectionsOf(mediaId));
   const hasWord = hasWordIn(mediaId);
   const put = ranges.flatMap((r) =>
     tl.tracks[0].clips.flatMap((c) => {
@@ -87,11 +89,15 @@ export function copyToFront(mediaId: string, ranges: readonly CutRange[], title 
       // 前後的字都剪掉了、只剩一點停頓的碎片不帶
       if (!hasWord({ startMs: inMs, endMs: outMs })) return [];
       const { fadeInMs: _in, fadeOutMs: _out, xfade: _x, join: _j, ...rest } = c;
-      return [{ ...rest, name, inMs, outMs }];
+      return [{ ...rest, name, color, inMs, outMs }];
     }),
   );
   if (tl.tracks[0].locked) toast.info(t(LOCKED));
-  return editTimeline(mediaId, "精華放到最前面", (x) => ops.insertOnMain(x, put, at), false);
+  return editTimeline(mediaId, "精華放到最前面", (x) => {
+    const next = ops.insertOnMain(x, put, at);
+    // 前面那一份還沒有自己的顏色（舊專案）：接上去的時候一起換，才會是同一段
+    return next !== x && front && front.color === undefined && front.name === name ? ops.setClip(next, front.ids, { color }) : next;
+  }, false);
 }
 
 /** 剪掉幾個字：前後的停頓一起處理乾淨。 */
@@ -802,6 +808,9 @@ export function paintSelected(color?: number | null): void {
   if (!id) return;
   const s = sel();
   const list = sectionsOf(id);
+  // 塗的是精華：只換那一份的顏色，不會變成改正片那一章
+  const copy = pickedCopies(id);
+  if (copy) return void colorPart(id, copy.ids, color === undefined ? partColor(list, copy.color) : color);
   const heard = heardOn(id);
   let ranges: CutRange[];
   if (s.lane) {
@@ -840,7 +849,25 @@ export function setSection(mediaId: string, ids: readonly string[], patch: Parti
 
 /** 時間軸上的一段取名字；空的就是拿掉名字。 */
 export function namePart(mediaId: string, ids: readonly string[], name: string): boolean {
-  return editTimeline(mediaId, name ? "取名字" : "拿掉名字", (tl) => ops.setClip(tl, ids, { name }), false);
+  return editTimeline(mediaId, name ? "取名字" : "拿掉名字", (tl) => ops.setClip(tl, ids, name ? { name } : { name, color: undefined }), false);
+}
+
+/** 時間軸上的一段換顏色，不動正片的章節；null 是改回照章節的。 */
+export function colorPart(mediaId: string, ids: readonly string[], color: number | null): boolean {
+  return editTimeline(mediaId, "換顏色", (tl) => ops.setClip(tl, ids, { color: color ?? undefined }), false);
+}
+
+/** 選到的全部是複製出來的（開頭精華）：回那幾份的片段，還有現在的顏色。 */
+function pickedCopies(mediaId: string): { ids: string[]; color?: number } | null {
+  const s = sel();
+  const { tl, copies } = derivedOf(mediaId);
+  if (!copies.size || s.lane) return null;
+  const main = tl.tracks[0].clips;
+  const { range } = s;
+  const hit = s.clips.length ? main.filter((c) => s.clips.includes(c.id)) : range ? main.filter((c) => c.startMs < range.endMs && endOf(c) > range.startMs) : [];
+  if (!hit.length || (s.clips.length && hit.length !== s.clips.length) || !hit.every((c) => copies.has(c.id))) return null;
+  const parts = namedParts(tl).filter((p) => p.ids.some((id) => hit.some((c) => c.id === id)));
+  return { ids: [...new Set([...hit.map((c) => c.id), ...parts.flatMap((p) => p.ids)])], color: hit[0].color };
 }
 
 export function removeSection(mediaId: string, id: string): void {

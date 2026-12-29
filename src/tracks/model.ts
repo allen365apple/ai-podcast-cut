@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 19:22（台北時間）
+// 最後更新：2026-12-30 04:19（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：片段可以取名字
+// 修改摘要：片段可以有自己的顏色（開頭精華）
 // 時間軸的資料：好幾條軌道，每條上面放片段。設計見 docs/timeline-v2.md。
 // 時間一律是整數毫秒：48 kHz 下 1 毫秒剛好 48 個 frame，畫面、播放、輸出三邊才不會有進位差。
 import type { CutRange, Join } from "../analysis/cuts";
@@ -15,6 +15,8 @@ export interface Clip {
   startMs: number;
   /** 自己取的名字（「開頭精華」）；沒有就照章節顯示。 */
   name?: string;
+  /** 自己的顏色（COLORS 的編號），蓋過章節的：複製出來的精華跟正片是同一段來源，不另外記就會變成同一個顏色。 */
+  color?: number;
   gainDb?: number;
   fadeInMs?: number;
   fadeOutMs?: number;

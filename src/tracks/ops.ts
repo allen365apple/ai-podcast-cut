@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 21:17（台北時間）
+// 最後更新：2026-12-30 04:19（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加音軌時可以指定編號（拖媒體進來的預覽一路用同一條新軌）
+// 修改摘要：片段可以設自己的顏色
 // 時間軸能做的事，一律是「舊的進、新的出」：不碰 store、不改原本的物件，沒有變化就回同一個物件。
 // 鎖住的軌道在這一層就動不了，介面只負責講原因。
 import type { CutRange } from "../analysis/cuts";
@@ -757,10 +757,10 @@ export function insertOnMain(tl: Timeline, put: readonly Clip[], atMs: number): 
 
 // ---- 片段與軌道的設定 ----
 
-/** 0、false 就把欄位拿掉：存檔與比對都比較乾淨。 */
+/** 0、false 就把欄位拿掉：存檔與比對都比較乾淨。顏色的 0 是第一個顏色，留著。 */
 function patch<T extends object>(o: T, p: Partial<NoInfer<T>>): T {
   const next = { ...o, ...p } as Record<string, unknown>;
-  for (const k of Object.keys(p)) if (!next[k]) delete next[k];
+  for (const k of Object.keys(p)) if (!next[k] && !(k === "color" && next[k] === 0)) delete next[k];
   return Object.keys({ ...o, ...next }).every((k) => (o as Record<string, unknown>)[k] === next[k]) ? o : (next as T);
 }
 
@@ -793,7 +793,7 @@ export function moveOnMain(tl: Timeline, ids: readonly string[], atMs: number): 
   return tidy({ ...tl, tracks });
 }
 
-export function setClip(tl: Timeline, ids: readonly string[], p: Partial<Pick<Clip, "name" | "gainDb" | "muted" | "fadeInMs" | "fadeOutMs">>): Timeline {
+export function setClip(tl: Timeline, ids: readonly string[], p: Partial<Pick<Clip, "name" | "color" | "gainDb" | "muted" | "fadeInMs" | "fadeOutMs">>): Timeline {
   return mapClips(tl, new Set(ids), (c) => patch(c, p));
 }
 

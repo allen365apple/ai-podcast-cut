@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 19:22（台北時間）
+// 最後更新：2026-12-30 04:19（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：片段的名字存得下來、讀得回來
+// 修改摘要：讀檔時留著片段自己的顏色
 // 專案檔裡 `analysis` 那一段的防禦性解析。
 //
 // 專案檔會在機器之間複製、被手改、被不同版本寫過。壞掉的時間進了 store，會變成 NaN 一路傳到
@@ -144,6 +144,7 @@ export function sanitizeTimeline(v: unknown, r: SanitizeReport): Timeline | unde
       outMs: Math.round(c.outMs as number),
       startMs: Math.round(c.startMs),
       ...(str(c.name) ? { name: c.name } : {}),
+      ...(Number.isInteger(c.color) && (c.color as number) >= 0 ? { color: c.color as number } : {}),
       ...(fin(c.gainDb) && c.gainDb ? { gainDb: c.gainDb } : {}),
       ...len(c.fadeInMs, "fadeInMs"),
       ...len(c.fadeOutMs, "fadeOutMs"),

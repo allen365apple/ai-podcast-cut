@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 21:27（台北時間）
+// 最後更新：2026-12-30 04:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：測試：麥克風鎖住、解鎖
+// 修改摘要：加測 AI 換精華顏色、看得到複製來源
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const played = vi.fn();
@@ -375,6 +375,11 @@ describe("AI 用整個剪輯台", () => {
     const names = () => main().map((c) => c.name ?? "");
     expect(names()).toEqual(["開頭精華", ...names().slice(1).map(() => "")]);
     expect(run("get_state").text).toContain("「開頭精華」");
+    expect(run("get_state").text).toMatch(/「開頭精華」（.+色，複製自 正片 .+「乙」）/);
+    once("name_part", { from: 6, to: 7, color: COLORS[0].name });
+    expect(main()[0].color).toBe(0);
+    expect(names()[0]).toBe("開頭精華");
+    expect(run("get_timeline").text).toContain(`${COLORS[0].name}色`);
     // 用時間講
     once("name_part", { start: "0:00", end: "0:02", name: "先聽這段" });
     expect(names()[0]).toBe("先聽這段");

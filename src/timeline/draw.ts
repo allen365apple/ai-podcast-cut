@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 21:19（台北時間）
+// 最後更新：2026-12-30 04:19（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：鎖住的那一支麥克風畫斜線
+// 修改摘要：開頭精華用自己的顏色，不跟原本那一章同色
 // 時間軸的畫面：時間尺、字幕、每條軌的片段與波形、接點、選取。只負責畫，不碰 store。
 import type { CutRange } from "../analysis/cuts";
 import { effectLabel, type AudioEffect } from "../analysis/effects";
@@ -275,7 +275,11 @@ function drawClip(g: CanvasRenderingContext2D, s: Scene, t: Track, c: Clip, top:
   // 下面全部畫在片段裡面，超出去的切掉
   g.save();
   g.clip();
-  if (!bed) {
+  if (!bed && c.color !== undefined) {
+    // 自己有顏色的（開頭精華）整塊用它的，不照來源那一章的
+    g.fillStyle = colorOf(c.color);
+    g.fillRect(l, y, r - l, h);
+  } else if (!bed) {
     for (const k of s.sections) {
       const a = Math.max(k.startMs, c.inMs);
       const b = Math.min(k.endMs, c.outMs);
@@ -292,7 +296,7 @@ function drawClip(g: CanvasRenderingContext2D, s: Scene, t: Track, c: Clip, top:
   const named = bed && r - l > 34 && h >= 34;
   const head = named ? NAME_H : 0;
   // 塗過顏色之後底色不只一種，波形改用中性的白
-  g.fillStyle = !bed && s.sections.length ? "rgb(255 255 255 / 0.84)" : ink("--c-clip-wave", 0.92);
+  g.fillStyle = !bed && (s.sections.length || c.color !== undefined) ? "rgb(255 255 255 / 0.84)" : ink("--c-clip-wave", 0.92);
   const lanes = bed ? [] : s.lanes;
   if (lanes.length) {
     // 分軌：同一個片段從上到下一條一條，跟左邊的名字對齊（每條多高、有沒有收起來，兩邊用同一份算法）
