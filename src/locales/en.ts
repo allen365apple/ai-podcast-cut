@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:02（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：壓縮器釋放的說明改成說話適用的範圍
+// 最後更新：2026-12-29 17:07（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：併入聲音面板新的說明字串；補剪輯經驗的字串
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2346,6 +2346,15 @@ const en: Catalog = {
   "不看顏色，AI 自己從頭分一份。時間軸先不動，要用這一份再按旁邊的刷子。": "The AI ignores your colors and makes its own outline from scratch. The timeline stays as is; press the brush next to it to use this outline.",
   "你分好的段落和顏色不動，AI 只補上名字和裡面的小重點。想讓 AI 重新分段，先切到「AI 自己分」。": "Your chapters and colors stay; the AI only fills in names and key points. To let the AI re-divide, switch to “AI decides” first.",
   "拖曳可以移動\n靠到左右邊、或拖到別塊的旁邊，出現框框就能停進去\n點兩下浮起來或停回去": "Drag to move\nDrag to the left or right edge, or beside another panel, and drop when the outline appears\nDouble-click to float or dock back",
+  "存下這一集的剪輯經驗，供 AI 學習": "Save this episode's editing notes for AI to learn from",
+  "把這一集每一刀剪了什麼、怎麼剪的整理成一個檔案，放在成品旁邊\n裡面有被剪掉的話，不要公開": "Writes a file next to the export listing what each cut removed and how it was made\nIt contains the words you cut, so keep it private",
+  "剪輯經驗沒有存成功：{why}": "Couldn't save the editing notes: {why}",
+  "這一集剪了 {n} 刀，共 {m} 分鐘": "{n} cuts this episode, {m} min in total",
+  "逐字稿上剪 {a} 刀、時間軸上剪 {b} 刀、整塊章節或 AI 剪 {c} 刀": "{a} made in the transcript, {b} on the timeline, {c} by whole chapters or AI",
+  "接起來之後，中間通常留 {ms} 毫秒": "After joining, you usually leave {ms} ms between words",
+  "AI 接順 {n} 次，其中 {k} 次你又自己調過": "AI smoothed {n} joins; you adjusted {k} of them afterwards",
+  "開始記錄之前就剪好的有 {n} 刀，不知道是怎麼剪的": "{n} were made before recording started, so how they were made is unknown",
+  "剪了又放回來 {n} 處": "{n} cuts were put back",
   "專案名稱": "Project name",
   "點一下改專案名稱\n輸出的檔名也會用這個名字": "Click to rename the project\nExported files use this name too",
   "拖曳可以移動\n靠到左右邊、或拖到別塊的旁邊，出現框框就能停進去\n章節、聲音、效果、AI 對話拖到彼此中間，就疊成分頁\n點兩下浮起來或停回去": "Drag to move\nDrag to the left or right edge, or beside another panel, and drop when the outline appears\nDrop Chapters, Sound, Effects or AI chat onto the middle of one another to stack them as tabs\nDouble-click to float or dock back",

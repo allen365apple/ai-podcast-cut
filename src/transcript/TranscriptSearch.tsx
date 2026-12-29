@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 04:40（台北時間）
+// 最後更新：2026-12-29 16:47（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：從播放線的位置開始找、打字就把畫面帶過去、第一下 Enter 就跳到那一筆；選字中的 Enter 不算；收掉跟標題列重複的放大鏡和關閉鈕
+// 修改摘要：搜尋結果全部剪掉標上是從搜尋下手的（給剪輯紀錄用）
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Scissors } from "lucide-react";
 import { findText, nearestHit, totalMs, type TextHit } from "../analysis/textSearch";
@@ -12,6 +12,7 @@ import { cutRanges } from "../timeline/actions";
 import { Button, IconButton } from "../ui/index";
 import type { Transcript } from "../analysis/types";
 import { formatMs } from "../time";
+import { withOrigin } from "../journal/store";
 
 /**
  * 逐字稿搜尋列：找一個詞，一個一個跳過去，或整集的它一次剪掉。
@@ -68,7 +69,7 @@ export default function TranscriptSearch({
 
   const cutAll = () => {
     if (!hits.length) return;
-    cutRanges(mediaId, hits, "剪掉全部");
+    withOrigin("search", () => cutRanges(mediaId, hits, "剪掉全部"));
   };
 
   return (

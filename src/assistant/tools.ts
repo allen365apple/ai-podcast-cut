@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 00:04（台北時間）
+// 最後更新：2026-12-29 16:47（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：改章節時換掉的大綱跟著那一筆復原走
+// 修改摘要：AI 動手剪的標成 AI 剪的（給剪輯紀錄用，行為不變）
 // AI 對話窗格裡，AI 能用的剪輯工具：看現在的狀態、讀逐字稿、找字、剪掉／放回幾句、改章節、下標記、跳過去聽。
 // 句子一律用編號（從 0 開始，跟「分析章節」給 AI 看的編號同一套）；時間一律是成品時間（時間軸上看到的）。
 // 每個會改東西的工具都是一筆復原。兩條路共用：Claude 走內建的工具橋接，ChatGPT／Gemini 由對話那邊直接呼叫。
@@ -18,6 +18,7 @@ import { useProject } from "../store/project";
 import { useTranscript } from "../store/transcript";
 import { formatDuration } from "../time";
 import { cutRanges, restoreRange, selectedSource } from "../timeline/actions";
+import { withOrigin } from "../journal/store";
 import { derivedOf, timelineOf } from "../tracks/current";
 import { toOut, toSrc, type Derived } from "../tracks/derive";
 
@@ -397,7 +398,7 @@ export function runTool(mediaId: string, name: string, args: unknown): ToolOut {
   const tool = BY_NAME.get(name.replace(/^mcp__aicut__/, ""));
   if (!tool) throw new ToolError(`沒有 ${name} 這個工具。能用的只有：${TOOLS.map((x) => x.name).join("、")}。`);
   const before = useEdits.getState().past.length;
-  const out = tool.run(mediaId, obj(args));
+  const out = withOrigin("ai", () => tool.run(mediaId, obj(args)));
   for (const p of useEdits.getState().past.slice(before)) mine.add(p);
   return out;
 }

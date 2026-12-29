@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:50（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：入點、出點跟選取分開記，點字不用再另外避開它
+// 最後更新：2026-12-29 17:00（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：併入入點出點跟選取分開記；逐字稿上放回來標上是從逐字稿下手的
 import { useCallback, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, Pencil, Scissors } from "lucide-react";
 import { coverage } from "../analysis/cuts";
@@ -25,6 +25,7 @@ import TranscriptEditor from "../transcript/TranscriptEditor";
 import TranscriptPlaceholder from "../transcript/TranscriptPlaceholder";
 import TranscriptSearch from "../transcript/TranscriptSearch";
 import { toast, uiPrompt } from "../ui";
+import { withOrigin } from "../journal/store";
 
 /**
  * 逐字稿區：標題與檢視列、搜尋列、逐字稿本體（或還沒有逐字稿時的佔位）、字的右鍵。
@@ -106,7 +107,7 @@ export default function TranscriptArea() {
     [selectWords, toStart],
   );
   const onRestore = useCallback((r: CutRun) => {
-    if (mediaIdRef.current) restoreRange(mediaIdRef.current, r, { words: true });
+    if (mediaIdRef.current) withOrigin("words", () => restoreRange(mediaIdRef.current!, r, { words: true }));
   }, []);
   const onNudge = useCallback((r: CutRun, side: "start" | "end", dir: 1 | -1) => (mediaIdRef.current ? nudgeCut(mediaIdRef.current, r, side, dir) : null), []);
   const onWordMenu = useCallback(

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 22:12（台北時間）
+// 最後更新：2026-12-29 16:47（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：交代 AI 之後：合併的那一刀接回去、復原後名字跟著回來、沒改分段時只換名字
+// 修改摘要：AI 分好章節時把結果記進剪輯紀錄
 // 分析章節：把整份逐字稿交給 AI，要回大段與小重點。
 import { api, errMessage } from "../api";
 import { outputLanguageLine } from "../analysis/lang";
@@ -13,6 +13,7 @@ import { freeOutlineOf, outlineOf, useOutline } from "../store/outline";
 import { agentBackend, aiState, primaryModel, useSettings } from "../store/settings";
 import { useTranscript } from "../store/transcript";
 import { toast } from "../ui";
+import { noteOutline } from "../journal/store";
 import { chapterize } from "./chapterize";
 
 /** 一集 90 分鐘實測約一分鐘；慢的模型給足時間，不要讀到一半被砍掉。 */
@@ -69,6 +70,8 @@ export async function runOutline(mediaId: string, opts: { auto?: boolean; free?:
     }
     const outline = normalizeOutline(raw, now, { basis: basisOf(sections, now) });
     if (!outline) throw new Error(t("AI 沒有分出章節，再試一次"));
+    // AI 當下分的結果留一份：之後會被調整、被下一次分析蓋掉
+    noteOutline(mediaId, outline, now, note);
     const store = useOutline.getState();
     if (free) store.setFree(mediaId, outline);
     else if (revise && useEdits.getState().sections[mediaId]?.length) {

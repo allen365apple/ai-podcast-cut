@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:50（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：輸出帶著入點、出點標的範圍；跳到入點、出點先看標記
+// 最後更新：2026-12-29 17:00（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：併入入點出點輸出範圍；開別的專案時把上一個的剪輯紀錄一起清掉
 import { api, errMessage } from "../api";
 import { MEDIA_EXTENSIONS } from "../brand";
 import { t } from "../i18n";
@@ -25,6 +25,7 @@ import { attachStems, byName, MULTI, openMulti, outPaths } from "../stems/import
 import { pickOpenFile, pickOpenFiles, pickSaveFile, toast, uiConfirm } from "../ui";
 import { keysInText } from "./shortcut";
 import { isWeb } from "../web/env";
+import { useJournal } from "../journal/store";
 import { earlierProject, isDraftPath } from "../web/session";
 import { openPublishPage } from "../web/publish";
 import { needsIdle } from "./guards";
@@ -149,6 +150,7 @@ export async function loadProject(path: string): Promise<void> {
     for (const m of f.media) {
       useTranscript.getState().setTranscript(m.id, null);
       useEdits.getState().clear(m.id);
+      useJournal.getState().clear(m.id);
     }
   });
 }
