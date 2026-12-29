@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:00（台北時間）
+// 最後更新：2026-12-29 17:07（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：併入入點出點與混音箭頭的字串；補剪輯經驗的字串
+// 修改摘要：併入聲音面板新的說明字串；補剪輯經驗的字串
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2162,7 +2162,7 @@ const en: Catalog = {
   "忽大忽小用 4，平穩用 2": "4 for uneven speech, 2 for steady speech",
   "啟動": "Attack",
   "變大聲之後多久壓下來\n8 到 20 毫秒": "How fast it reacts when the sound gets loud\n8 to 20 ms",
-  "變小聲之後多久放開\n300 到 1000 毫秒": "How long it takes to let go when the sound gets quiet\n300 to 1000 ms",
+  "變小聲之後多久放開\n說話用 150 到 300 毫秒": "How long it takes to let go when the sound gets quiet\n150 to 300 ms for speech",
   "聽不到人聲，沒辦法自動調整": "No voice found, so nothing to adjust",
   "低音": "Bass",
   "中低": "Low mid",

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:59（台北時間）
+// 最後更新：2026-12-29 17:02（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：自動調整照專業建議收斂：高音少加、夠乾淨就不降噪；電話那組不加 3 kHz
+// 修改摘要：壓縮器釋放預設 200 毫秒：大聲之後接的那句比較快回到原本的音量
 // 聲音面板的設定：降噪、壓縮器、EQ、總音量。運算在 src-tauri/sound-dsp，這裡只決定數字。
 import { LEVEL_RANGE } from "../analysis/loudness/plan";
 
@@ -79,7 +79,7 @@ const VOICE_DB = [0, -2, 2, 0];
 /** 全部關著；打開哪一塊就從這些數字開始。 */
 export const START: SoundSpec = {
   denoise: { on: false, db: 10, rumbleHz: 80, deess: 0 },
-  comp: { on: false, threshold: -18, ratio: 3, attackMs: 10, releaseMs: 300 },
+  comp: { on: false, threshold: -18, ratio: 3, attackMs: 10, releaseMs: 200 },
   eq: { on: false, bands: BANDS.map((b, i) => ({ ...b, db: VOICE_DB[i] })) },
   gainDb: null,
   ceilingDb: CEILING_DB,
@@ -184,7 +184,7 @@ export function suggest(h: Heard): SoundSpec {
     // 已經夠乾淨就是 0，只留低頻和齒音
     denoise: { on: true, db: clamp(Math.round(short), [0, 18, 1]), rumbleHz: 80, deess: 0.3 },
     // 臨界值比平穩的段落低 2 dB；忽大忽小 4:1，平穩 2:1
-    comp: { on: true, threshold: clamp(round(h.steady_db - 2, 0.5), LIMITS.threshold), ratio: h.spread_db > UNEVEN_DB ? 4 : 2, attackMs: 10, releaseMs: 300 },
+    comp: { on: true, threshold: clamp(round(h.steady_db - 2, 0.5), LIMITS.threshold), ratio: h.spread_db > UNEVEN_DB ? 4 : 2, attackMs: START.comp.attackMs, releaseMs: START.comp.releaseMs },
     // 有量到音色就照它調；舊的主程式沒量，照舊用「人聲清楚」
     eq: { on: true, bands: off ? toneAdvice(off).bands : START.eq.bands.map((b) => ({ ...b })) },
     gainDb: null,

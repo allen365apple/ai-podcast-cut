@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 06:37（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：限制器的拉桿跟補償、大小聲差距的拉桿左右對齊
+// 最後更新：2026-12-29 17:02（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：釋放的說明改成說話適用的範圍
 import { useRef } from "react";
 import { heardLevels } from "../../engine/player";
 import { useT } from "../../i18n";
@@ -45,7 +45,7 @@ export default function Dynamics({ mediaId, spec }: { mediaId: string; spec: Sou
           <Row tight label={t("臨界值")} tip={t("超過這個音量才開始壓\n抓比平穩的段落低 2 dB")} value={comp.threshold} range={LIMITS.threshold} digits={1} unit="dB" home={START.comp.threshold} onChange={(threshold) => tuneComp("臨界值", { threshold })} />
           <Row tight label={t("比率")} tip={t("忽大忽小用 4，平穩用 2")} value={comp.ratio} range={LIMITS.ratio} digits={1} unit=": 1" home={START.comp.ratio} onChange={(ratio) => tuneComp("比率", { ratio })} />
           <Row tight label={t("啟動")} tip={t("變大聲之後多久壓下來\n8 到 20 毫秒")} value={comp.attackMs} range={LIMITS.attack} unit="ms" home={START.comp.attackMs} onChange={(attackMs) => tuneComp("啟動", { attackMs })} />
-          <Row tight label={t("釋放")} tip={t("變小聲之後多久放開\n300 到 1000 毫秒")} value={comp.releaseMs} range={LIMITS.release} unit="ms" home={START.comp.releaseMs} onChange={(releaseMs) => tuneComp("釋放", { releaseMs })} />
+          <Row tight label={t("釋放")} tip={t("變小聲之後多久放開\n說話用 150 到 300 毫秒")} value={comp.releaseMs} range={LIMITS.release} unit="ms" home={START.comp.releaseMs} onChange={(releaseMs) => tuneComp("釋放", { releaseMs })} />
         </div>
       </div>
       <div data-testid="sound-makeup" className="grid h-7 grid-cols-[2.75rem_2.25rem_minmax(0,1fr)_3.75rem] items-center gap-2" title={t("補償（增益）\n壓縮後變小聲時用\n把音量補回來；自動＝補到目標響度")}>
