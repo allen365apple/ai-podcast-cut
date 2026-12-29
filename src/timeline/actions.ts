@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 18:21（台北時間）
+// 最後更新：2026-12-29 18:31（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：把幾段複製到最前面當精華；在逐字稿上選的字，複製時也放進系統剪貼簿
 // 在時間軸上做的每一件事：剪、切、修、搬、貼、音量、接點、標記。
@@ -74,26 +74,19 @@ export function copyToFront(mediaId: string, ranges: readonly CutRange[]): boole
   const tl = timelineOf(mediaId);
   const at = teaserAtStart(derivedOf(mediaId).keeps)?.endMs ?? 0;
   const hasWord = hasWordIn(mediaId);
-  let startMs = 0;
-  const items = ranges.flatMap((r) =>
+  const put = ranges.flatMap((r) =>
     tl.tracks[0].clips.flatMap((c) => {
       const inMs = Math.max(c.inMs, r.startMs);
       const outMs = Math.min(c.outMs, r.endMs);
-      if (c.mediaId !== mediaId || c.muted || c.startMs < at || outMs <= inMs) return [];
+      if (c.mediaId !== mediaId || c.muted || endOf(c) <= at || outMs <= inMs) return [];
       // 前後的字都剪掉了、只剩一點停頓的碎片不帶
       if (!hasWord({ startMs: inMs, endMs: outMs })) return [];
-      const { fadeInMs: _in, fadeOutMs: _out, xfade: _x, ...rest } = c;
-      const clip = { ...rest, inMs, outMs, startMs };
-      startMs += lenOf(clip);
-      return [{ clip, row: 0 }];
+      const { fadeInMs: _in, fadeOutMs: _out, xfade: _x, join: _j, ...rest } = c;
+      return [{ ...rest, inMs, outMs }];
     }),
   );
   if (tl.tracks[0].locked) toast.info(t(LOCKED));
-  // 不管有沒有開自動接合都是插進去：蓋掉開頭就不是複製了
-  return editTimeline(mediaId, "精華放到最前面", (x) => {
-    const next = ops.paste({ ...x, autoJoin: true }, items, at, x.tracks[0].id);
-    return next.ids.length ? { ...next.tl, autoJoin: x.autoJoin } : x;
-  }, false);
+  return editTimeline(mediaId, "精華放到最前面", (x) => ops.insertOnMain(x, put, at), false);
 }
 
 /** 剪掉幾個字：前後的停頓一起處理乾淨。 */

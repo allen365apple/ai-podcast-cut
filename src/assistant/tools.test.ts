@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:22（台北時間）
+// 最後更新：2026-12-29 18:31（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補：精華清單、複製到最前面
+// 修改摘要：補：精華放到最前面，配樂和音效跟著往後推
 import { beforeEach, describe, expect, it } from "vitest";
 import { normalizeOutline } from "../analysis/outline";
 import type { Transcript } from "../analysis/types";
@@ -69,6 +69,24 @@ describe("AI 的剪輯工具", () => {
     useEdits.getState().undo();
     expect(clips()).toEqual(before);
     expect(pickRows(pick!.items, tr(), derivedOf(M), "front").every((r) => r.state === "open")).toBe(true);
+  });
+
+  it.each([true, false])("精華：片頭音樂、中場音效跟著正片一起往後推（自動接合 %s）", (autoJoin) => {
+    const sfx = (id: string, startMs: number, ms: number) => ({ id, mediaId: "sfx", inMs: 0, outMs: ms, startMs });
+    const main = (id: string, inMs: number, outMs: number, startMs: number) => ({ id, mediaId: M, inMs, outMs, startMs });
+    // 開著自動接合的主軌一定從 0 開始
+    for (const lead of autoJoin ? [0] : [0, 3000]) {
+      // lead：正片開始之前，先單獨放三秒片頭
+      const tl = { ...timelineOf(M), autoJoin };
+      useEdits.getState().commit(M, "x", { timeline: { ...tl, tracks: [{ ...tl.tracks[0], clips: [main("a", 0, 4000, lead), main("b", 4000, 10_000, lead + 4000)] }, { id: "t1", kind: "audio" as const, clips: [sfx("片頭", 0, 3500), sfx("中場", lead + 5000, 800)] }] } });
+      const start = () => Object.fromEntries(timelineOf(M).tracks.flatMap((t) => t.clips.map((c) => [c.id, c.startMs])));
+      const was = start();
+      run("copy_to_front", { ranges: [{ from: 5, to: 6 }] });
+      const now = start();
+      const len = 2040;
+      expect([lead, now["a"] - was["a"], now["b"] - was["b"], now["片頭"] - was["片頭"], now["中場"] - was["中場"]]).toEqual([lead, len, len, len, len]);
+      useEdits.getState().undo();
+    }
   });
 
   it("精華：剪掉過的地方不帶過去；整段都剪掉的不能放；沒開自動接合也是插進去", () => {

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:25（台北時間）
+// 最後更新：2026-12-29 18:31（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：剪短、刪掉之後留著空白時，播放線、入出點、別條軌的片段留在原地，不跳到下一段；沒有多的聲音可以借時，後面那段往前疊
+// 修改摘要：新增：在主軌插進幾段，所有軌一起往後推（精華用）
 // 時間軸能做的事，一律是「舊的進、新的出」：不碰 store、不改原本的物件，沒有變化就回同一個物件。
 // 鎖住的軌道在這一層就動不了，介面只負責講原因。
 import type { CutRange } from "../analysis/cuts";
@@ -714,6 +714,29 @@ export function paste(tl: Timeline, items: readonly { clip: Clip; row: number }[
   });
   const next = tidy({ ...tl, tracks });
   return { tl: rippled(tl, next), ids: placed.map((p) => p.clip.id) };
+}
+
+/**
+ * 在主軌 atMs 插進幾段，後面的內容（每一條沒鎖的軌）整個往後推一樣多，原本的空白照樣留著。
+ * 跟貼上不同：貼上在沒開自動接合時會蓋掉底下的。
+ */
+export function insertOnMain(tl: Timeline, put: readonly Clip[], atMs: number): Timeline {
+  const [main] = tl.tracks;
+  if (!put.length || main.locked) return tl;
+  let end = atMs;
+  const added = put.map((c) => {
+    const x = { ...c, id: clipId(), startMs: end };
+    end += lenOf(c);
+    return x;
+  });
+  const len = end - atMs;
+  const push = (c: Clip) => ({ ...c, startMs: c.startMs + len });
+  const tracks = tl.tracks.map((t, i) => {
+    // 主軌跟前一段疊著的（交叉淡化）開頭會比 atMs 早一點，看結尾才準
+    if (!i) return { ...t, clips: [...t.clips.filter((c) => endOf(c) <= atMs), ...added, ...t.clips.filter((c) => endOf(c) > atMs).map(push)] };
+    return t.locked ? t : { ...t, clips: t.clips.map((c) => (c.startMs >= atMs ? push(c) : c)) };
+  });
+  return tidy({ ...tl, tracks });
 }
 
 // ---- 片段與軌道的設定 ----
