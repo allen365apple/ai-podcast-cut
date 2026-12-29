@@ -23,7 +23,7 @@ const pad = (v: unknown): number | null => (typeof v === "number" && Number.isFi
 
 /** 守則檔（Markdown）→ 條目與數字。數字只認 ```json 那一塊；只有標題、沒有條目的段落不留。 */
 export function parseGuide(md: string | null | undefined): Guide {
-  if (!md) return EMPTY;
+  if (typeof md !== "string" || !md) return EMPTY;
   let nums: Record<string, unknown> = {};
   const plain = md
     .replace(/<!--[\s\S]*?-->/g, "")
