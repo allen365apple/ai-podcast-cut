@@ -1,9 +1,9 @@
-// 最後更新：2026-12-29 06:49（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補分軌裡只改其中一條某一段的測試
+// 最後更新：2026-12-29 17:18（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：只是切開、檔案頭尾的接點也加得了交叉淡化
 import { describe, expect, it } from "vitest";
 import type { Clip, Timeline, Track } from "../tracks/model";
-import { FRAMES_PER_MS, joinsNear, mixOf, ownXfade, seamOf, sliceMix, xfadeRoom, type MixInput } from "./mix";
+import { FRAMES_PER_MS, joinsNear, mixOf, ownXfade, seamOf, sliceMix, sameThrough, xfadeFit, xfadeRoom, type MixInput } from "./mix";
 import type { Patch } from "../stems/model";
 import { gainAt } from "./render";
 
@@ -142,20 +142,44 @@ describe("自己定的交叉淡化", () => {
     // 前一段換了 id（被切過一刀）但接在同一個地方：還算數
     expect(ownXfade(c("z", 3000, 5000, 3000), b(600))).toBe(600);
   });
-  it("只是切開、重疊、自己拉了淡入的接點：沒得拉", () => {
-    expect(xfadeRoom(a, c("b", 5000, 9000, 5000), dur)).toBe(0);
+  it("只是切開、沒剪掉東西：也加得了，用直線淡，疊起來的音量跟沒切一樣", () => {
+    const join = { src: "m", out: 5000, in: 5000, ms: 200 };
+    const next = c("b", 5000, 9000, 5000, { xfade: join });
+    expect(xfadeFit(a, c("b", 5000, 9000, 5000), dur)).toEqual({ ms: 200, lap: false });
+    expect(seamOf(a, next, dur)).toEqual({ halfMs: 100, fadeMs: 200, linear: true, own: true });
+    expect(seamOf(a, c("b", 5000, 9000, 5000), dur)).toEqual({ halfMs: 0, fadeMs: 0, linear: true });
+    const [x, y] = mixOf(tl([a, next]), input);
+    // 疊著的那一段兩邊放的是同一格聲音，音量加起來是 1
+    expect(x.out - x.src).toBe(y.out - y.src);
+    for (let k = 0; k < 200 * 48; k += 480) expect(gainAt(x, y.out - x.out + k) + gainAt(y, k)).toBeCloseTo(1, 2);
+    expect([sameThrough(a, next), sameThrough(a, { ...next, gainDb: -3 })]).toEqual([true, false]);
+  });
+  it("接點在檔案的結尾或開頭，沒有多的聲音：改成往前疊；檔案長度還不知道就不動", () => {
+    const end = c("a", 0, 5000, 0, { mediaId: "x" });
+    const start = c("b", 0, 4000, 5000);
+    expect(xfadeFit(end, c("b", 8000, 12_000, 5000), () => 5000)).toEqual({ ms: 200, lap: true });
+    expect(xfadeFit(end, start, dur)).toEqual({ ms: 200, lap: true });
+    expect(xfadeFit(end, c("b", 0, 300, 5000), dur)).toEqual({ ms: 100, lap: true });
+    expect(xfadeFit(end, c("b", 0, 30, 5000), dur)).toBeNull();
+    expect(xfadeFit(end, start, () => 0)).toBeNull();
+    expect(xfadeFit(end, { ...start, muted: true }, dur)).toBeNull();
+    expect(xfadeFit(end, { ...start, fadeInMs: 300 }, dur)).toBeNull();
+    // 中間只剪掉 10 毫秒：放不下，也不要疊
+    expect(xfadeFit(a, c("b", 5010, 9000, 5000), dur)).toBeNull();
+  });
+  it("重疊、自己拉了淡入的接點：沒得拉", () => {
     expect(xfadeRoom(a, c("b", 8000, 12_000, 4200), dur)).toBe(0);
     expect(xfadeRoom(a, b(600, { fadeInMs: 500 }), dur)).toBe(0);
     expect(seamOf(a, b(600, { fadeInMs: 500 }), dur)).toBeNull();
   });
-  it("按一下加在播放線旁邊的接點：最近的那一個，每條軌同一個位置的一起；太遠、鎖住、只是切開的不算", () => {
+  it("按一下加在播放線旁邊的接點：最近的那一個，每條軌同一個位置的一起；太遠、鎖住的不算", () => {
     const main = [a, c("b", 8000, 12_000, 5000), c("d", 12_000, 15_000, 9000), c("e", 20_000, 30_000, 12_000)];
     const more = (o: Partial<Track> = {}): Partial<Track> => ({ clips: [c("p", 0, 5000, 0, { mediaId: "x" }), c("q", 9000, 12_000, 5000, { mediaId: "x" })], ...o });
     const near = (t: Timeline, ms: number) => joinsNear(t, ms, 2000, dur);
     expect(near(tl(main), 5400)).toEqual(["b"]);
-    expect(near(tl(main), 9000)).toEqual([]);
-    expect(near(tl(main), 10_500)).toEqual(["e"]);
-    expect(near(tl(main), 7001)).toEqual([]);
+    expect(near(tl(main), 9000)).toEqual(["d"]);
+    expect(near(tl(main), 10_600)).toEqual(["e"]);
+    expect(joinsNear(tl(main), 7001, 1900, dur)).toEqual([]);
     expect(near(tl(main, more()), 4000)).toEqual(["b", "q"]);
     expect(near(tl(main, more({ locked: true })), 4000)).toEqual(["b"]);
   });

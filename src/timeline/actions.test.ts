@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 13:28（台北時間）
+// 最後更新：2026-12-29 17:18（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：合併：微調的測試、不相連的幾段一起取名
+// 修改摘要：測試：只是切開、檔案頭尾的接點也加得了交叉淡化
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const info = vi.fn();
@@ -359,6 +359,57 @@ describe("剪接處的微調", () => {
     expect(nudge("start", 1)).toBeNull();
     expect(info).toHaveBeenCalledWith("這一軌鎖住了");
     expect(rows()[0]).toBe(one);
+  });
+});
+
+describe("交叉淡化：DaVinci 加得了的接點都加得了", () => {
+  it("只是切開的接點：加得上、講一聲聽起來一樣，總長不變；復原一次就沒了", () => {
+    at = 10_000;
+    T.splitAtPlayhead();
+    sel().setSeam(ids()[1]);
+    T.addXfadeWithToast();
+    expect(timelineOf(M).tracks[0].clips[1].xfade).toEqual({ src: M, out: 10_000, in: 10_000, ms: 200 });
+    expect(rows()[0]).toBe("0-10000@0 10000-60000@10000");
+    expect(info).toHaveBeenLastCalledWith("加好了。這裡只是切開、沒剪掉東西，聽起來會一樣");
+    useEdits.getState().undo();
+    expect(timelineOf(M).tracks[0].clips[1].xfade).toBeUndefined();
+  });
+  it("剪掉過的接點：照舊，不多講話", () => {
+    at = 10_000;
+    T.splitAtPlayhead();
+    at = 20_000;
+    T.splitAtPlayhead();
+    sel().setClips([ids()[1]]);
+    T.deleteSelected();
+    expect(T.addXfadeAt(ids()[1])).toBe(true);
+    expect(info).not.toHaveBeenCalled();
+  });
+  it("兩個檔案頭尾相接：後面那段往前疊 0.2 秒，一次復原回來；疊著的再按一次不動", () => {
+    const c = (id: string, mediaId: string, inMs: number, outMs: number, startMs: number) => ({ id, mediaId, inMs, outMs, startMs });
+    useEdits.setState({ timelines: { [M]: { autoJoin: true, tracks: [{ id: "main", kind: "main", clips: [c("a", "ding", 0, 2000, 0), c("b", M, 0, 60_000, 2000)] }] } } as never });
+    sel().setSeam("b");
+    T.addXfadeWithToast();
+    expect(rows()[0]).toBe("ding:0-2000@0 0-60000@1800");
+    T.addXfadeWithToast();
+    expect(undos()).toBe(1);
+    expect(info).not.toHaveBeenCalled();
+    useEdits.getState().undo();
+    expect(rows()[0]).toBe("ding:0-2000@0 0-60000@2000");
+  });
+  it("真的加不了：講是哪一種原因", () => {
+    const c = (id: string, inMs: number, outMs: number, startMs: number, o = {}) => ({ id, mediaId: M, inMs, outMs, startMs, ...o });
+    const set = (o: object, len = 5000) => {
+      useEdits.setState({ timelines: { [M]: { autoJoin: true, tracks: [{ id: "main", kind: "main", clips: [c("a", 0, 5000, 0), c("b", 9000, 9000 + len, 5000, o)] }] } } as never });
+      sel().setSeam("b");
+      T.addXfadeWithToast();
+    };
+    set({ muted: true });
+    expect(info).toHaveBeenLastCalledWith("接點旁邊有一段是靜音的，加不了交叉淡化");
+    set({ fadeInMs: 300 });
+    expect(info).toHaveBeenLastCalledWith("這裡已經有淡入或淡出，先拉掉才能加交叉淡化");
+    set({}, 20);
+    expect(info).toHaveBeenLastCalledWith("接點旁邊的片段太短，或中間只剪掉一點點，放不下交叉淡化");
+    expect(undos()).toBe(0);
   });
 });
 

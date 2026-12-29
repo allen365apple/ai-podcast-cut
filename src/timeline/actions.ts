@@ -1,11 +1,11 @@
-// 最後更新：2026-12-29 16:47（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：剪字、早一點晚一點、接順、還原接點各自標上是從哪裡下手的（給剪輯紀錄用，行為不變）
+// 最後更新：2026-12-29 17:18（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：剪字、早一點晚一點、接順、還原接點各自標上是從哪裡下手的（給剪輯紀錄用，行為不變）；交叉淡化在只是切開、或沒有多的聲音的接點也加得上去
 // 在時間軸上做的每一件事：剪、切、修、搬、貼、音量、接點、標記。
 // 直接操作 store，滑鼠、快捷鍵、選單、逐字稿、章節共用。鎖住的軌道動不了時講一聲。
 import { baseOf, coverage, cutWordIds, wordCut, wordRestore, type Cut, type CutRange } from "../analysis/cuts";
 import type { JoinPlan } from "../analysis/join";
-import { joinsNear, ownXfade, XFADE_MS } from "../engine/mix";
+import { joinsNear, ownXfade, sameThrough, xfadeFit } from "../engine/mix";
 import { heardMs, seek, seekSrc } from "../engine/player";
 import { t } from "../i18n";
 import { cutRuns } from "../transcript/paragraphs";
@@ -332,7 +332,7 @@ export function setXfade(id: string, ms: number | null): boolean {
 const NEAR_JOIN_MS = 2000;
 
 /**
- * 加上交叉淡化（0.2 秒，放不下就縮）。不指定就加在播放線旁邊的接點，每條軌同一個位置的一起加；
+ * 加上交叉淡化（0.2 秒，放不下就縮；檔案的頭尾沒有多的聲音可以借，就讓後面那段往前疊）。不指定就加在播放線旁邊的接點，每條軌同一個位置的一起加；
  * 已經加過的不動。沒有加到任何一個回 false。
  */
 export function addXfade(at?: readonly string[]): boolean {
@@ -340,12 +340,22 @@ export function addXfade(at?: readonly string[]): boolean {
   if (!id) return false;
   const tl = timelineOf(id);
   const ids = at ?? joinsNear(tl, usePlayback.getState().outMs, NEAR_JOIN_MS, sourceMs);
+  let [same, lapped] = [ids.length > 0, false];
   const add = (x: Timeline, c: string) => {
     const f = findClip(x, c);
     const prev = f?.track.clips[f.index - 1];
-    return !f || !prev || ownXfade(prev, f.clip) ? x : ops.setXfade(x, c, XFADE_MS);
+    if (!f || !prev || ownXfade(prev, f.clip)) return x;
+    const fit = xfadeFit(prev, f.clip, sourceMs);
+    if (!fit) return x;
+    same &&= sameThrough(prev, f.clip);
+    lapped ||= fit.lap;
+    return fit.lap ? ops.lapOver(x, c, fit.ms) : ops.setXfade(x, c, fit.ms);
   };
-  return ids.length > 0 && change("加上交叉淡化", (x) => ids.reduce(add, x), false, tracksWith(tl, ids));
+  const next = ids.reduce(add, tl);
+  const done = next !== tl && change("加上交叉淡化", (x) => (x === tl ? next : x), lapped, tracksWith(tl, ids));
+  // 加得上去但聽不出來，不講的話會以為壞了
+  if (done && same) toast.info(t("加好了。這裡只是切開、沒剪掉東西，聽起來會一樣"));
+  return done;
 }
 
 /** 把交叉淡化加在這個接點（id 是接點後面那一段），每條軌同一個位置的一起加。這個接點加不了回 false。 */
@@ -354,10 +364,23 @@ export function addXfadeAt(id: string): boolean {
   const tl = media ? timelineOf(media) : null;
   const f = tl && findClip(tl, id);
   if (!tl || !f) return false;
+  const prev = f.track.clips[f.index - 1];
+  // 兩段已經疊著：本來就是交叉淡化了
+  if (prev && endOf(prev) > f.clip.startMs) return true;
   const ids = joinsNear(tl, f.clip.startMs, 1, sourceMs);
   if (!ids.includes(id)) return false;
   addXfade(ids);
   return true;
+}
+
+/** 這個接點為什麼加不了交叉淡化（id 是接點後面那一段）。 */
+export function whyNoXfade(id: string): string {
+  const media = active();
+  const f = media ? findClip(timelineOf(media), id) : null;
+  const [a, b] = [f?.track.clips[f.index - 1], f?.clip];
+  if (a?.muted || b?.muted) return t("接點旁邊有一段是靜音的，加不了交叉淡化");
+  if (a?.fadeOutMs || b?.fadeInMs) return t("這裡已經有淡入或淡出，先拉掉才能加交叉淡化");
+  return t("接點旁邊的片段太短，或中間只剪掉一點點，放不下交叉淡化");
 }
 
 /** 快捷鍵、工具列用：選著接點就加在那裡，不然加在播放線旁邊的接點；加不了就講原因。 */
@@ -365,7 +388,7 @@ export function addXfadeWithToast(): void {
   const id = active();
   if (!id) return;
   const picked = sel().seam;
-  if (picked) return void (addXfadeAt(picked) || toast.info(t("這個接點前後沒有多的聲音可以疊，加不了交叉淡化")));
+  if (picked) return void (addXfadeAt(picked) || toast.info(whyNoXfade(picked)));
   const near = joinsNear(timelineOf(id), usePlayback.getState().outMs, NEAR_JOIN_MS, sourceMs);
   if (!near.length) toast.info(t("播放線旁邊沒有剪接點"));
   else addXfade(near);

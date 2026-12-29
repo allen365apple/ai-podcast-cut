@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:07（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：多一個 setLap：重疊出來的交叉淡化也能定長度、拿掉（兩邊一起伸縮，中間那一點不動）
+// 最後更新：2026-12-29 17:18（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：多一個 setLap：重疊出來的交叉淡化也能定長度、拿掉（兩邊一起伸縮，中間那一點不動）；沒有多的聲音可以借時，後面那段往前疊
 // 時間軸能做的事，一律是「舊的進、新的出」：不碰 store、不改原本的物件，沒有變化就回同一個物件。
 // 鎖住的軌道在這一層就動不了，介面只負責講原因。
 import type { CutRange } from "../analysis/cuts";
@@ -227,6 +227,28 @@ export function setLap(tl: Timeline, id: string, ms: number, durationOf: (mediaI
           return { ...rest, inMs: b.inMs - db, startMs: b.startMs - db };
         }),
   );
+}
+
+/**
+ * 讓這一段往前疊在前一段上面 ms 這麼長（疊著的地方就是交叉淡化），內容都還在，總長短了 ms。
+ * 主軌開著自動接合時後面全部跟著往前；其他情況只有緊接著的那幾段跟著，免得露出一塊空白。
+ * 不會碰到再隔壁的重疊；本來沒貼著的不動。
+ */
+export function lapOver(tl: Timeline, id: string, ms: number): Timeline {
+  const f = findClip(tl, id);
+  if (!f || !f.index || f.track.locked) return tl;
+  const { clips } = f.track;
+  const [a, b, c] = [clips[f.index - 1], f.clip, clips[f.index + 1]];
+  if (endOf(a) !== b.startMs) return tl;
+  const before = f.index > 1 ? Math.max(0, endOf(clips[f.index - 2]) - a.startMs) : 0;
+  const after = c ? Math.max(0, endOf(b) - c.startMs) : 0;
+  const by = Math.floor(Math.min(ms, lenOf(a) - before, lenOf(b) - after));
+  if (by <= 0) return tl;
+  const main = f.trackIndex === 0 && tl.autoJoin;
+  let last = f.index;
+  while (last + 1 < clips.length && (main || clips[last + 1].startMs <= endOf(clips[last]))) last++;
+  const next = mapTracks(tl, (t) => (t.id !== f.track.id ? t.clips : t.clips.map((x, i) => (i < f.index || i > last ? x : { ...x, startMs: x.startMs - by }))));
+  return main ? rippled(tl, next) : next;
 }
 
 /** 記下（或拿掉）這一段前面的接點調過。 */

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:07（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：併入聲音面板新的說明字串；補剪輯經驗的字串
+// 最後更新：2026-12-29 17:18（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：交叉淡化加不了的原因分開講
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2617,7 +2617,10 @@ const en: Catalog = {
   "整集已經在一頁裡，放大時間軸才有總覽條": "The whole episode already fits on screen. Zoom in on the timeline to get the overview strip.",
   "打開總覽條": "Show overview strip",
   "收起總覽條": "Hide overview strip",
-  "這個接點前後沒有多的聲音可以疊，加不了交叉淡化": "There's no spare audio on either side of this edit point, so a crossfade can't be added",
+  "加好了。這裡只是切開、沒剪掉東西，聽起來會一樣": "Added. This is only a split with nothing removed, so it will sound the same",
+  "接點旁邊有一段是靜音的，加不了交叉淡化": "A clip next to this edit point is muted, so a crossfade can't be added",
+  "這裡已經有淡入或淡出，先拉掉才能加交叉淡化": "There's already a fade here. Remove it before adding a crossfade",
+  "接點旁邊的片段太短，或中間只剪掉一點點，放不下交叉淡化": "The clips here are too short, or too little was removed, to fit a crossfade",
   "先點一下接點再按這顆，或直接把它拖到接點上": "Click an edit point, then press this — or drag it onto an edit point",
   "播放線旁邊沒有剪接點": "No edit point near the playhead",
   "小聲拉大\n往右：說話小聲的地方拉得越大\n0＝不另外拉，只做逐段平衡\n實際拉了多少看下面那行（原本差多少、調完約差多少）\n先靠逐段平衡，不夠的由壓縮器補上（會改壓縮器的設定）\n拉太多，換氣聲和底噪也會跟著變大": "Lift quiet parts\nFurther right = quiet speech is raised more\n0 = no extra lift, section leveling only\nThe line below shows what it actually did (the gap before, and roughly after)\nSection leveling does what it can; the compressor covers the rest (this changes the compressor settings)\nLift too far and breaths and background noise come up with it",

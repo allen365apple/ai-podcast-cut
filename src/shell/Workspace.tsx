@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:50（台北時間）
+// 最後更新：2026-12-29 17:15（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：時間軸右鍵：可以清除入點和出點；分軌拆開來修移到這裡
+// 修改摘要：時間軸右鍵：可以清除入點和出點；只是切開的接點，右鍵也能加交叉淡化
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, AudioLines, Eraser, Flag, FoldHorizontal, ListPlus, Palette, Play, Slice, SquareDashed, Trash, Undo2, VolumeX, WandSparkles, ZoomIn } from "lucide-react";
 import { clearSelectedLane, dropEmptyLanes, laneState, patchSelectedLane } from "../stems/actions";
@@ -13,7 +13,7 @@ import { MEDIA_EXTENSIONS } from "../brand";
 import { openSettings } from "../commands/appActions";
 import { menuOf, selectionMenuItems } from "../commands/menuModel";
 import { formatShortcut } from "../commands/shortcut";
-import {ownXfade, xfadeRoom } from "../engine/mix";
+import { ownXfade, xfadeFit } from "../engine/mix";
 import { playRange } from "../engine/player";
 import { useT } from "../i18n";
 import { restoreAnalysis } from "../pipeline/analyze";
@@ -90,15 +90,15 @@ export default function Workspace() {
     if (!f || !right) return [];
     const ms = endOf(left);
     const hear: MenuItem = { label: t("聽接起來的樣子"), icon: Play, onClick: () => playRange(Math.max(0, ms - AROUND_MS), Math.min(d.outMs, ms + AROUND_MS)) };
-    if (continuous(left, right)) return [hear, { label: t("接回去"), icon: Undo2, onClick: () => void T.mergeClips(left.id) }];
     // 交叉淡化：沒有就可以加，加過的可以拿掉
     const fade: MenuItem[] = endOf(left) > right.startMs
       ? [{ label: t("拿掉交叉淡化"), icon: Eraser, shortcut: useTimeline.getState().seam === right.id ? "Delete" : undefined, onClick: () => void T.setXfade(right.id, null) }]
-      : !xfadeRoom(left, right, sourceMs)
-      ? []
       : ownXfade(left, right)
         ? [{ label: t("拿掉交叉淡化"), icon: Eraser, shortcut: useTimeline.getState().seam === right.id ? "Delete" : undefined, onClick: () => void T.setXfade(right.id, null) }]
-        : [{ label: t("加上交叉淡化"), icon: XfadeIcon, shortcut: "T", onClick: () => void T.addXfade([right.id]) }];
+        : xfadeFit(left, right, sourceMs)
+          ? [{ label: t("加上交叉淡化"), icon: XfadeIcon, shortcut: "T", onClick: () => void T.addXfade([right.id]) }]
+          : [];
+    if (continuous(left, right)) return [hear, ...fade, { label: t("接回去"), icon: Undo2, onClick: () => void T.mergeClips(left.id) }];
     const cut = f.trackIndex === 0 && left.mediaId === mediaId && right.mediaId === mediaId ? d.cuts.find((c) => c.startMs === left.outMs && c.endMs === right.inMs) : undefined;
     if (!cut) return [hear, ...fade];
     return [

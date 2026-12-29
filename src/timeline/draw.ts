@@ -1,11 +1,11 @@
-// 最後更新：2026-12-29 17:04（台北時間）
+// 最後更新：2026-12-29 17:15（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：交叉淡化的記號一律是兩條曲線，有分軌也只畫一組，從最上面到最下面
 // 時間軸的畫面：時間尺、字幕、每條軌的片段與波形、接點、選取。只負責畫，不碰 store。
 import type { CutRange } from "../analysis/cuts";
 import { effectLabel, type AudioEffect } from "../analysis/effects";
 import type { Transcript } from "../analysis/types";
-import { XFADE_MS, xfadeRoom } from "../engine/mix";
+import { xfadeFit } from "../engine/mix";
 import { cssRgb } from "../theme";
 import { formatMs } from "../time";
 import { colorOf } from "../tracks/colors";
@@ -433,7 +433,7 @@ function seam(g: CanvasRenderingContext2D, s: Scene, a: Clip, b: Clip, top: numb
   if (!box) {
     if (s.seamDrop?.has(b.id)) {
       // 正拖著交叉淡化要放上來：直接畫出放下去的樣子
-      const to = seamSpan(b.startMs, Math.min(XFADE_MS, xfadeRoom(a, b, s.lengthOf)), s.pxPerMs);
+      const to = seamSpan(b.startMs, xfadeFit(a, b, s.lengthOf)?.ms ?? 0, s.pxPerMs);
       xfadeMark(g, to.l - s.scroll, to.r - s.scroll, y, h, "drop", null);
     } else if (s.seam === b.id) plainJoin(g, x(b.startMs), top, rowH);
     return;

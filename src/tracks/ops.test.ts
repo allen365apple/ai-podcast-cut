@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:51（台北時間）
+// 最後更新：2026-12-29 17:18（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：一萬次隨機操作單獨跑要 18 秒，整套一起跑會超過 30 秒，時限放寬
+// 修改摘要：測試：沒有多的聲音時往前疊
 import { describe, expect, it } from "vitest";
 import { clipAtMs, durationOf, endOf, gapAtMs, lenOf, newTimeline, type Clip, type Timeline } from "./model";
 import { seamOf } from "../engine/mix";
@@ -296,7 +296,7 @@ describe("不變的規則", () => {
       const track = t.tracks[rnd(t.tracks.length)].id;
       const src = rnd(D);
       const prev = t;
-      switch (rnd(15)) {
+      switch (rnd(16)) {
         case 0:
         case 1:
         case 2: {
@@ -320,10 +320,40 @@ describe("不變的規則", () => {
         case 12: t = t.tracks.length < 4 ? O.addTrack(t).tl : t; break;
         case 13: t = O.setClip(t, [id], { fadeInMs: rnd(800), fadeOutMs: rnd(800) }); break;
         case 14: t = O.setLap(t, id, rnd(3) ? rnd(1200) : 0, () => D); break;
+        case 15: t = O.lapOver(t, id, rnd(300)); break;
       }
       if (t !== prev) check(t);
     }
   }, 120_000);
+});
+
+describe("往前疊（沒有多的聲音可以借的交叉淡化）", () => {
+  const main = (t: Timeline) => t.tracks[0].clips.map((x) => [x.id, x.inMs, x.outMs, x.startMs]);
+  const row = (autoJoin: boolean): Timeline => ({
+    autoJoin,
+    tracks: [{ id: "main", kind: "main", clips: [c("a", 0, 1000, 0), c("b", 0, 1000, 1000), c("c", 5000, 6000, 2000), c("d", 7000, 8000, 4000)] }],
+  });
+  it("自動接合關著：緊接著的跟著往前，空白後面的不動；內容一格都沒少", () => {
+    expect(main(O.lapOver(row(false), "b", 200))).toEqual([["a", 0, 1000, 0], ["b", 0, 1000, 800], ["c", 5000, 6000, 1800], ["d", 7000, 8000, 4000]]);
+  });
+  it("自動接合開著：後面全部跟著，其他軌也跟著底下的內容走", () => {
+    const t: Timeline = { autoJoin: true, tracks: [{ id: "main", kind: "main", clips: row(true).tracks[0].clips.slice(0, 3) }, { id: "t2", kind: "audio", clips: [c("x", 0, 500, 2500)] }] };
+    const next = O.lapOver(t, "b", 200);
+    expect(main(next)).toEqual([["a", 0, 1000, 0], ["b", 0, 1000, 800], ["c", 5000, 6000, 1800]]);
+    expect(next.tracks[1].clips[0].startMs).toBe(2300);
+  });
+  it("不會跟再隔壁的重疊撞在一起", () => {
+    const t = O.lapOver(O.lapOver(row(false), "c", 900), "b", 900);
+    expect(main(t).slice(0, 3)).toEqual([["a", 0, 1000, 0], ["b", 0, 1000, 900], ["c", 5000, 6000, 1000]]);
+  });
+  it("第一段、沒貼著的、已經疊著的、鎖住的：不動", () => {
+    const t = row(false);
+    for (const id of ["a", "d", "nope"]) expect(O.lapOver(t, id, 200)).toBe(t);
+    const done = O.lapOver(t, "b", 200);
+    expect(O.lapOver(done, "b", 200)).toBe(done);
+    const locked = { ...t, tracks: t.tracks.map((k) => ({ ...k, locked: true })) };
+    expect(O.lapOver(locked, "b", 200)).toBe(locked);
+  });
 });
 
 describe("定重疊多長（重疊出來的交叉淡化）", () => {

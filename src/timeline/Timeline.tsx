@@ -1,11 +1,11 @@
-// 最後更新：2026-12-29 16:50（台北時間）
+// 最後更新：2026-12-29 17:15（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：分軌每一條的高度照畫面設定排、麥克風可以整組收起來；拆開來修時寬的交叉淡化記號不擋分軌；入點出點不隨選取消失
+// 修改摘要：交叉淡化拖得上去的接點變多，真的加不了才講原因
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { CutRange } from "../analysis/cuts";
 import type { AudioEffect } from "../analysis/effects";
 import type { Marker, Transcript } from "../analysis/types";
-import { joinsNear, seamOf, xfadeRoom } from "../engine/mix";
+import { joinsNear, seamOf, xfadeFit, xfadeRoom } from "../engine/mix";
 import { scrub, seek } from "../engine/player";
 import { useT } from "../i18n";
 import { useChapters } from "../store/chapters";
@@ -22,7 +22,7 @@ import { sourceMs } from "../tracks/current";
 import { toOut, toSrc, type Derived } from "../tracks/derive";
 import { endOf, findClip, lenOf, type Clip, type Timeline as Tracks } from "../tracks/model";
 import * as ops from "../tracks/ops";
-import { addXfadeAt, applyDraft, dropClips, placeMedia, sayLocked } from "./actions";
+import { addXfadeAt, applyDraft, dropClips, placeMedia, sayLocked, whyNoXfade } from "./actions";
 import CutFlash from "./CutFlash";
 import { drawTimeline, lengthText, sentenceAt, type Scene } from "./draw";
 import ChapterStrip from "./ChapterStrip";
@@ -463,12 +463,15 @@ export default function Timeline(props: TimelineProps) {
     const inside = pt.clientX >= box.left && pt.clientX <= box.right && pt.clientY >= box.top && pt.clientY <= box.bottom && inRows(p.y);
     const line = inside ? tl.tracks[rowAt(rows, p.rowY)] : undefined;
     const near = (ok?: (a: Clip, b: Clip) => boolean) => (line && !line.locked ? joinNear(line, p.out, DROP_PX / p.pxPerMs, ok) : null);
-    const to = near((a, b) => xfadeRoom(a, b, sourceMs) > 0);
+    const to = near((a, b) => !!xfadeFit(a, b, sourceMs));
     if (phase === "move") return show(to ? joinsNear(tl, to.startMs, 1, sourceMs) : null), !!to;
     show(null);
     if (!to) {
       if (line?.locked) sayLocked();
-      else if (near()) toast.info(t("這個接點前後沒有多的聲音可以疊，加不了交叉淡化"));
+      else {
+        const no = near();
+        if (no) toast.info(whyNoXfade(no.id));
+      }
       return false;
     }
     const done = addXfadeAt(to.id);
