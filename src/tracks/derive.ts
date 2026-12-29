@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-29 18:47（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：從軌道算出保留段、剪掉的範圍與時間對照
+// 修改摘要：同一段有兩份時，來源時間對到正片那一份，不是複製出來的精華
 // 由時間軸算出來的唯讀資料：主錄音留下哪些段、剪掉哪些、來源時間與成品時間怎麼對照。
 // 逐字稿、章節、字幕、輸出都看這一份，沒有第二份要同步。
 import { cutWordIds, type Cut, type CutRange } from "../analysis/cuts";
@@ -29,15 +29,37 @@ export interface Derived {
   srcMs: number;
   keptMs: number;
   /** 依來源時間排；reach 是到這一筆為止最晚結束到哪，往回找時知道何時可以停。 */
-  bySrc: { k: Keep; main: boolean }[];
+  bySrc: { k: Keep; main: boolean; body: number }[];
   reach: number[];
+}
+
+/**
+ * 同一段來源有好幾份時（精華複製到最前面、搬了一份到別處），哪一份是正片：照順序一路接下去的那一串最長的。
+ * 回每一段所在的那一串有多長。
+ */
+export function bodyOf(keeps: readonly Keep[]): Map<Keep, number> {
+  const res = new Map<Keep, number>();
+  let run: Keep[] = [];
+  const close = () => {
+    const ms = run.reduce((s, k) => s + k.srcEndMs - k.srcStartMs, 0);
+    for (const k of run) res.set(k, ms);
+    run = [];
+  };
+  for (const k of [...keeps].sort((a, b) => a.outStartMs - b.outStartMs)) {
+    // 交叉淡化會借一點聲音，前後兩段的來源可能疊到一點點，所以比開頭
+    if (run.length && k.srcStartMs < run[run.length - 1].srcStartMs) close();
+    run.push(k);
+  }
+  close();
+  return res;
 }
 
 export function derive(tl: Timeline, mediaId: string, srcMs: number, words: readonly Word[] = []): Derived {
   const all = tl.tracks.flatMap((t, row) => (t.muted ? [] : t.clips.filter((c) => c.mediaId === mediaId && !c.muted).map((c) => ({ c, main: row === 0 }))));
   all.sort((a, b) => a.c.startMs - b.c.startMs || Number(b.main) - Number(a.main));
   const list = all.map(({ c, main }, id) => ({ main, k: { id, clipId: c.id, srcStartMs: c.inMs, srcEndMs: c.outMs, outStartMs: c.startMs, outEndMs: endOf(c) } }));
-  const bySrc = list.slice().sort((a, b) => a.k.srcStartMs - b.k.srcStartMs || Number(a.main) - Number(b.main));
+  const body = bodyOf(list.filter((x) => x.main).map((x) => x.k));
+  const bySrc = list.map((x) => ({ ...x, body: body.get(x.k) ?? 0 })).sort((a, b) => a.k.srcStartMs - b.k.srcStartMs || Number(a.main) - Number(b.main));
   let far = 0;
   const reach = bySrc.map(({ k }) => (far = Math.max(far, k.srcEndMs)));
   const joins = new Map(tl.tracks[0].clips.flatMap((c) => (c.join && c.mediaId === mediaId ? [[c.inMs, c.join] as const] : [])));
@@ -58,12 +80,12 @@ export function toOut(d: Derived, srcMs: number, snap: "next" | "prev" = "next")
     if (bySrc[mid].k.srcStartMs <= srcMs) lo = mid + 1;
     else hi = mid - 1;
   }
-  let hit: { k: Keep; main: boolean } | null = null;
+  let hit: Derived["bySrc"][number] | null = null;
   let before: Keep | null = null;
   for (let i = hi; i >= 0 && reach[i] >= srcMs; i--) {
     const x = bySrc[i];
     const inside = snap === "next" ? srcMs < x.k.srcEndMs : srcMs > x.k.srcStartMs && srcMs <= x.k.srcEndMs;
-    if (inside && (!hit || (x.main && !hit.main) || (x.main === hit.main && x.k.outStartMs < hit.k.outStartMs))) hit = x;
+    if (inside && (!hit || (x.main && !hit.main) || (x.main === hit.main && (x.body > hit.body || (x.body === hit.body && x.k.outStartMs < hit.k.outStartMs))))) hit = x;
   }
   if (hit) return hit.k.outStartMs + srcMs - hit.k.srcStartMs;
   if (snap === "next" && bySrc[hi + 1]) return bySrc[hi + 1].k.outStartMs;

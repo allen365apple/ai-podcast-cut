@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 03:53（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：多了剪輯台交過來的東西：檔名裡的集數、可以直接貼的章節時間軸、精華說了什麼、詞表上的寫法、成品檔
+// 最後更新：2026-12-29 18:47（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：章節時間指正片那一份：複製到中間的不算
 // 上架台：剪完、輸出完之後，把這一集寫成可以直接貼上平台的文案（標題、簡介、章節、社群貼文、封面文字）。
 //
 // 這裡只有「怎麼做」，沒有任何一個節目自己的東西：寫作規則、固定要接在後面的段落、一定要有的 hashtag
@@ -10,7 +10,7 @@
 // 1. **時間**。章節時間只能是逐字稿裡真的有的時間標記（成品時間），對不上的會被指出來。
 // 2. **網址**。AI 寫的網址一律丟掉，只留使用者自己填的。
 // 3. **固定段落**。徵稿、聯絡方式那些由程式接上去，AI 的欄位裡不該出現。
-import type { Keep } from "../tracks/derive";
+import { bodyOf, type Keep } from "../tracks/derive";
 import { wordSurvives, type Cue } from "./captions";
 import type { OutlinePart } from "./outline";
 import type { Transcript, Word } from "./types";
@@ -237,6 +237,7 @@ export interface ChapterHint {
  */
 export function chapterHints(parts: readonly OutlinePart[], t: Transcript, keeps: readonly Keep[]): ChapterHint[] {
   const teaserEnd = teaserAtStart(keeps)?.endMs ?? -1;
+  const body = bodyOf(keeps);
   const byId = new Map<number, Word>(t.words.map((w) => [w.id, w]));
   /** 這幾句裡第一個留下來的字，在成品的哪裡。 */
   const outOf = (from: number, to: number): number | null => {
@@ -245,9 +246,10 @@ export function chapterHints(parts: readonly OutlinePart[], t: Transcript, keeps
         const w = byId.get(id);
         if (!w || !wordSurvives(keeps, w)) continue;
         const mid = (w.startMs + w.endMs) / 2;
-        const at = keeps.filter((k) => mid >= k.srcStartMs && mid < k.srcEndMs).map((k) => Math.max(k.outStartMs, k.outStartMs + w.startMs - k.srcStartMs));
-        const real = at.filter((ms) => ms >= teaserEnd);
-        return Math.min(...(real.length ? real : at));
+        const at = keeps.filter((k) => mid >= k.srcStartMs && mid < k.srcEndMs).map((k) => ({ ms: Math.max(k.outStartMs, k.outStartMs + w.startMs - k.srcStartMs), body: body.get(k) ?? 0 }));
+        const real = at.filter((x) => x.ms >= teaserEnd);
+        // 不在開頭的複製品也不算：挑正片那一份
+        return (real.length ? real : at).reduce((a, x) => (x.body > a.body || (x.body === a.body && x.ms < a.ms) ? x : a)).ms;
       }
     }
     return null;

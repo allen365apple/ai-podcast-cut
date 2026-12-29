@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 18:41（台北時間）
+// 最後更新：2026-12-29 18:47（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：新增：AI 可以用時間軸上的剪輯功能（複製到開頭、搬動、切、修、交叉淡化、軌道、放音檔、標記）
 // 時間軸上做得到的事，做成 AI 能用的工具。都走使用者自己按的時候同一批函式，每個工具一筆復原。
@@ -139,21 +139,23 @@ function copyPart(mediaId: string, args: Args): ToolOut {
     move ? "搬移一段" : "複製一段",
     (x) => {
       const cut = move ? carveOut(x, [run], ops.splitAt) : { tl: x, ids: [[]] };
-      const items = cut.tl.tracks[0].clips.flatMap((c) => {
-        if (move) return cut.ids[0].includes(c.id) ? [c] : [];
+      // 落在片段中間就先切開；離邊緣太近切不開的，放到那個邊
+      const under = cut.tl.tracks[0].clips.find((c) => c.startMs < to.at && endOf(c) > to.at);
+      const open = under ? ops.splitAt(cut.tl, to.at, [under.id]) : cut.tl;
+      const at = under && open === cut.tl ? (to.at - under.startMs < endOf(under) - to.at ? under.startMs : endOf(under)) : to.at;
+      if (move) {
+        copied = open.tracks[0].clips.reduce((s, c) => (cut.ids[0].includes(c.id) ? s + c.outMs - c.inMs : s), 0);
+        return ops.moveOnMain(open, cut.ids[0], at);
+      }
+      const items = x.tracks[0].clips.flatMap((c) => {
         const [a, b] = [Math.max(run.startMs, c.startMs), Math.min(run.endMs, endOf(c))];
         if (b - a < 20) return [];
         const { fadeInMs, fadeOutMs, xfade: _x, join: _j, ...rest } = c;
         return [{ ...rest, inMs: c.inMs + a - c.startMs, outMs: c.inMs + b - c.startMs, ...(fadeInMs && a === c.startMs ? { fadeInMs } : {}), ...(fadeOutMs && b === endOf(c) ? { fadeOutMs } : {}) }];
       });
       copied = items.reduce((s, c) => s + c.outMs - c.inMs, 0);
-      // 落在片段中間就先切開；離邊緣太近切不開的，放到那個邊
-      const under = cut.tl.tracks[0].clips.find((c) => c.startMs < to.at && endOf(c) > to.at);
-      const open = under ? ops.splitAt(cut.tl, to.at, [under.id]) : cut.tl;
-      const at = under && open === cut.tl ? (to.at - under.startMs < endOf(under) - to.at ? under.startMs : endOf(under)) : to.at;
       // 每一條軌一起往後推，配樂和音效才對得上
-      const put = ops.insertOnMain(open, items, at);
-      return move && put !== open ? ops.removeClips(put, cut.ids[0]) : put;
+      return ops.insertOnMain(open, items, at);
     },
     "沒有變化：那一段沒有東西可以複製。",
     false,

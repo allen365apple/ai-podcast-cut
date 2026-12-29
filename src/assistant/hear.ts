@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 18:36（台北時間）
+// 最後更新：2026-12-29 18:48（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：聽一段：多附每一句量到的音量，忽大忽小照數字補
 // 聽一段：把剪好的那一小段做成跟播放一樣的聲音，交給使用者選的那一家 AI 聽，再把它聽到的寫成文字放回對話。
@@ -152,7 +152,7 @@ async function hearOnce(mediaId: string, span: CutRange, joins: number[], lines:
   const sep = cache_dir.includes("\\") ? "\\" : "/";
   const outPath = [cache_dir, "hear", `${crypto.randomUUID()}.mp3`].join(sep);
   // 跟播放同一條路做出來的，所以它聽到的就是使用者聽到的
-  const made = await runRender(mediaId, { format: "mp3", leveling: useProject.getState().leveling, targetLufs: targetOf(), preview: true, rangeMs: span, outPath, quiet: true });
+  const made = await runRender(mediaId, { format: "mp3", leveling: useProject.getState().leveling, targetLufs: targetOf(), preview: true, rangeMs: span, outPath, quiet: wait.onStop });
   if (!made.ok) throw new ToolError(`這一段聲音做不出來：${made.error ?? "不知道原因"}`);
   const job = `hear-${crypto.randomUUID()}`;
   wait.onStop(() => void api.renderCancel(job).catch(() => {}));

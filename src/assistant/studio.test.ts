@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 18:27（台北時間）
+// 最後更新：2026-12-29 18:48（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：新增：AI 用時間軸、音量、效果、整集聲音、軌道、麥克風的功能
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,8 +7,10 @@ const played = vi.fn();
 vi.mock("../engine/player", () => ({ heardMs: () => 0, seek: vi.fn(), seekSrc: vi.fn(), pause: vi.fn(), playRange: (...a: unknown[]) => played(...a) }));
 
 import type { Transcript } from "../analysis/types";
+import { chapterHints } from "../analysis/shownotes";
 import { installCommands } from "../commands";
 import { useEdits } from "../store/edits";
+import { outlineOf, useOutline } from "../store/outline";
 import { useProject } from "../store/project";
 import { useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
@@ -53,6 +55,7 @@ describe("AI 用整個剪輯台", () => {
   beforeEach(() => {
     installCommands();
     played.mockClear();
+    useOutline.setState({ byMedia: {}, free: {}, view: {}, past: {} });
     useEdits.setState({ past: [], future: [] });
     useEdits.getState().load(M, {});
     useEdits.getState().clear(M);
@@ -141,6 +144,39 @@ describe("AI 用整個剪輯台", () => {
     expect(main()).toHaveLength(3);
     fails("split_at", { at: "0:00.5" }, /切不了/);
     fails("cut_time", { start: "0:04", end: "0:01" }, /沒有那個時間|晚/);
+  });
+
+  it("同一句有兩份時，章節、標記、逐字稿、上架用的時間都指正片那一份；剪掉兩份一起剪", () => {
+    const at = () => run("get_state").text.split("\n").filter((l) => /「(甲|乙|記)」/.test(l)).join("\n");
+    run("set_chapters", { chapters: [{ from: 0, title: "甲" }, { from: 6, title: "乙" }] });
+    run("add_marker", { sentence: 7, title: "記" });
+    for (const to of [{ at: "start" }, { before_sentence: 2 }, { at: "end" }]) {
+      run("copy_part", { from: 6, to: 7, ...to });
+      const late = "at" in to && to.at === "end" ? 0 : 2;
+      expect(at()).toMatch(new RegExp(`第 6–9 句，0:0${6 + late} 起`));
+      expect(at()).toContain(`第 7 句（0:0${7 + late}）`);
+      expect(chapterHints(outlineOf(M)!.parts, tr(), derivedOf(M).keeps).find((h) => h.title === "乙")?.ms).toBeCloseTo(6000 + late * 1000, -3);
+      undo();
+    }
+    run("copy_part", { from: 6, to: 7, at: "start" });
+    once("cut_sentences", { ranges: [{ from: 6, to: 7 }] });
+    expect(derivedOf(M).keeps.some((k) => k.srcStartMs < 7500 && k.srcEndMs > 6500)).toBe(false);
+  });
+
+  it.each([true, false])("搬移：底下的音效跟著它走，其他的跟著各自的內容，不會被擠開（自動接合 %s）", (autoJoin) => {
+    const sfx = (id: string, startMs: number) => ({ id, mediaId: "ding", inMs: 0, outMs: 500, startMs });
+    const spots = (to: object) => {
+      const tl = timelineOf(M);
+      useEdits.getState().load(M, { timeline: { ...tl, autoJoin, tracks: [{ ...tl.tracks[0], clips: [{ id: "a", mediaId: M, inMs: 0, outMs: 10_000, startMs: 0 }] }, { id: "t1", kind: "audio", clips: [sfx("前", 500), sfx("裡", 3200), sfx("後", 5000), sfx("尾", 9000)] }] } });
+      // 2.9–3.9 秒那一句
+      once("copy_part", { from: 3, to: 3, move: true, ...to });
+      const s = Object.fromEntries(timelineOf(M).tracks[1].clips.map((c) => [c.id, c.startMs]));
+      return [s["前"], s["裡"], s["後"], s["尾"]];
+    };
+    const hole = autoJoin ? 0 : 1000;
+    expect(spots({ at: "start" })).toEqual([1500, 300, 5000 + hole, 9000 + hole]);
+    expect(spots({ at: "0:07" })).toEqual([500, 6300 + hole, 4000 + hole, 9000 + hole]);
+    expect(spots({ at: "end" })).toEqual([500, 9300 + hole, 4000 + hole, 8000 + hole]);
   });
 
   it("調一段的音量：前後切開只動那一段；複製過的兩份都改；選取不受影響", () => {

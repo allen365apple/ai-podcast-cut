@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:31（台北時間）
+// 最後更新：2026-12-29 18:48（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：在主軌插進幾段，所有軌一起往後推（精華用）
+// 修改摘要：新增：把主軌的一段搬到別處，底下的配樂音效跟著各自的內容走
 // 時間軸能做的事，一律是「舊的進、新的出」：不碰 store、不改原本的物件，沒有變化就回同一個物件。
 // 鎖住的軌道在這一層就動不了，介面只負責講原因。
 import type { CutRange } from "../analysis/cuts";
@@ -746,6 +746,35 @@ function patch<T extends object>(o: T, p: Partial<NoInfer<T>>): T {
   const next = { ...o, ...p } as Record<string, unknown>;
   for (const k of Object.keys(p)) if (!next[k]) delete next[k];
   return Object.keys({ ...o, ...next }).every((k) => (o as Record<string, unknown>)[k] === next[k]) ? o : (next as T);
+}
+
+/**
+ * 把主軌的這幾個片段（連在一起的一段）搬到 atMs。它底下的配樂、音效跟著它走，其他的跟著各自底下的內容。
+ * 原本的地方：自動接合開著就補起來，關著就留空白。不能搬到它自己中間。
+ */
+export function moveOnMain(tl: Timeline, ids: readonly string[], atMs: number): Timeline {
+  const [main] = tl.tracks;
+  const mine = main.clips.filter((c) => ids.includes(c.id));
+  if (!mine.length || main.locked) return tl;
+  const from = mine[0].startMs;
+  const to = endOf(mine[mine.length - 1]);
+  if (atMs >= from && atMs <= to) return tl;
+  const len = to - from;
+  // 原本的地方：自動接合開著就補起來，關著就留空白
+  const shut = tl.autoJoin ? len : 0;
+  const dest = atMs >= to ? atMs - shut : atMs;
+  const rest = (ms: number, after: boolean, past: boolean) => ms - (after ? shut : 0) + (past ? len : 0);
+  const clips = main.clips.map((c) => {
+    if (!ids.includes(c.id)) return { ...c, startMs: rest(c.startMs, endOf(c) > to, endOf(c) > atMs) };
+    const { xfade: _x, join: _j, ...x } = c;
+    return { ...x, startMs: dest + c.startMs - from };
+  });
+  const tracks = tl.tracks.map((t, i) => {
+    if (i && t.locked) return t;
+    const next = i ? t.clips.map((c) => ({ ...c, startMs: c.startMs >= from && c.startMs < to ? dest + c.startMs - from : rest(c.startMs, c.startMs >= to, c.startMs >= atMs) })) : clips;
+    return { ...t, clips: next.sort((a, b) => a.startMs - b.startMs) };
+  });
+  return tidy({ ...tl, tracks });
 }
 
 export function setClip(tl: Timeline, ids: readonly string[], p: Partial<Pick<Clip, "gainDb" | "muted" | "fadeInMs" | "fadeOutMs">>): Timeline {

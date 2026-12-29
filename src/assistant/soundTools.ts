@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 18:22（台北時間）
+// 最後更新：2026-12-29 18:48（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：新增：AI 可以調聲音（某一段的音量、效果、整集的降噪／壓縮器／EQ、分軌麥克風、聲音體檢）
 // 聲音做得到的事，做成 AI 能用的工具。數字的範圍跟面板上的拉桿同一張表，超過就夾住並照實講。
@@ -254,7 +254,7 @@ const autoTool: ToolSpec = {
     const done = await Promise.race([run.then(() => true), new Promise<false>((r) => (timer = setTimeout(() => r(false), AUTO_WAIT_MS)))]);
     clearTimeout(timer);
     const made = editsSince(before).filter((p) => (p as { label?: string }).label === "自動調整聲音");
-    if (!done && !made.length) return { label: tr("自動調整還在跑"), text: "這一集比較長，還在調，畫面上看得到進度；做完會自己套用。先跟使用者說一聲，不用再呼叫一次。" };
+    if (!done && !made.length) return { label: tr("自動調整還在跑"), text: "這一集比較長，還在調，畫面上看得到進度；做完會自己套用（那一步要復原請使用者按 ⌘Z）。先跟使用者說一聲，不用再呼叫一次。" };
     if (!made.length) throw new ToolError("沒有調成：聽不到人聲，或中途停掉了。");
     return { edit: true, made, label: tr("自動調整整集的聲音"), text: `調好了${!levelWas && useProject.getState().leveling ? "，逐段平衡也打開了" : ""}。現在是：\n${soundText(mediaId)}` };
   },
