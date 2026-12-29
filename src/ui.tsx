@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 20:13（台北時間）
+// 最後更新：2026-12-29 21:34（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：錯誤提示順手記下來，回報問題時可以附上
+// 修改摘要：一般提示也可以帶一顆按鈕
 import { noteTrouble } from "./report/log";
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
@@ -137,7 +137,8 @@ export const useUi = create<UiStore>((set, get) => ({
 export const toast = {
   success: (text: string) => useUi.getState().pushToast("success", text),
   error: (text: string) => useUi.getState().pushToast("error", text),
-  info: (text: string) => useUi.getState().pushToast("info", text),
+  /** 可以多給一顆按鈕，有按鈕的留久一點。 */
+  info: (text: string, action?: Toast["action"]) => useUi.getState().pushToast("info", text, action && { action, ttlMs: 7000 }),
   /** 做完一件事 + 一顆「復原」。小白不知道 Ctrl+Z，做錯了要按得到。 */
   undo: (text: string, onUndo: () => void) => useUi.getState().pushToast("success", text, { action: { label: t("復原"), onClick: onUndo }, ttlMs: 7000 }),
 };

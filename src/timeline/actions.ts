@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 21:23（台北時間）
+// 最後更新：2026-12-29 21:34（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：一次選起播放線或某一段的後面（前面）所有片段
+// 修改摘要：往後／往前全選可以按著就拖；整群搬的時候主軌和別軌不會錯開
 // 在時間軸上做的每一件事：剪、切、修、搬、貼、音量、接點、標記。
 // 直接操作 store，滑鼠、快捷鍵、選單、逐字稿、章節共用。鎖住的軌道動不了時講一聲。
 import { baseOf, coverage, cutWordIds, wordCut, wordRestore, type Cut, type CutRange } from "../analysis/cuts";
@@ -396,6 +396,35 @@ export function dropClips(base: Timeline, ids: readonly string[], lead: string, 
   const done = change(copy ? "複製片段" : "移動片段", () => r.tl, false);
   if (done) sel().setClips(r.ids);
   return done;
+}
+
+/**
+ * 整群左右搬 by 毫秒，不換軌。主軌自動接合開著時主軌會自己靠回去，別軌卻照搬，聲音就對不齊了：
+ * 主軌沒有跟著搬同樣多就整群都不動，stuck = true。
+ */
+export function moveGroup(base: Timeline, ids: readonly string[], lead: string, by: number): { tl: Timeline; ids: string[]; stuck: boolean } {
+  const f = findClip(base, lead);
+  const none = { tl: base, ids: [...ids], stuck: false };
+  if (!f) return none;
+  const r = ops.moveClips(base, ids, lead, { track: f.track.id, startMs: f.clip.startMs + by });
+  const moved = (findClip(r.tl, lead)?.clip.startMs ?? 0) - f.clip.startMs;
+  const want = f.trackIndex ? moved : Math.round(by);
+  const main = base.tracks[0];
+  const torn = !main.locked && main.clips.some((c) => ids.includes(c.id) && Math.abs((findClip(r.tl, c.id)?.clip.startMs ?? 0) - c.startMs - want) > 1);
+  return base.autoJoin && torn ? { ...none, stuck: true } : { ...r, stuck: false };
+}
+
+/** 整群拖曳放開。被自動接合擋住就說一聲，給一顆按鈕：關掉自動接合再搬，一次復原兩件事一起回來。 */
+export function dropGroup(base: Timeline, ids: readonly string[], lead: string, by: number): boolean {
+  const go = (from: Timeline) => {
+    const r = moveGroup(from, ids, lead, by);
+    const done = r.tl !== base && change("移動片段", (tl) => (tl === base ? r.tl : tl), false);
+    if (done) sel().setClips(r.ids);
+    return done;
+  };
+  if (!moveGroup(base, ids, lead, by).stuck) return go(base);
+  toast.info(t("主軌自動接合開著，整群搬不動"), { label: t("關掉再搬"), onClick: () => void go(ops.setAutoJoin(base, false)) });
+  return false;
 }
 
 /** 拖曳放開：把拖的時候看到的樣子存起來。拖到一半剪輯被別的動作改掉了就不算。 */

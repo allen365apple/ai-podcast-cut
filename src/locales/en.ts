@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 21:24（台北時間）
+// 最後更新：2026-12-29 21:34（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補上選取往後／往前、分軌鎖定、左欄寬度的字
+// 修改摘要：補上整群拖的字
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2856,8 +2856,10 @@ const en: Catalog = {
   "拆開來修時改不到這一條；剪和搬還是跟混音一起": "Can't be changed while lanes are unlinked. Cuts and moves still follow the mix",
   "整條主軌鎖住了，要從混音那裡解鎖": "The whole main track is locked. Unlock it from the mix",
   "Ctrl+Shift+點 / Ctrl+Alt+點片段": "Ctrl+Shift+click / Ctrl+Alt+click a clip",
-  "從這一段往後 / 往前全選，每一條軌都算（鎖住的不選）": "Select this clip and everything after / before it, on every track (locked tracks are skipped)",
+  "從這一段往後 / 往前全選，按著就能整群拖（鎖住的不選）": "Select this clip and everything after / before it; keep holding to drag them all (locked tracks are skipped)",
   "拉動改變寬度": "Drag to change the width",
+  "主軌自動接合開著，整群搬不動": "Auto-join is on for the main track, so the group can't move",
+  "關掉再搬": "Turn off and move",
 };
 
 

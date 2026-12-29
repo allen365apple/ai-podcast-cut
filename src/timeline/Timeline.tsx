@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 21:23（台北時間）
+// 最後更新：2026-12-29 21:34（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：⇧⌘／⌥⌘ 點片段往後／往前全選；鎖住的那一支麥克風選不到、拖不動
+// 修改摘要：⇧⌘／⌥⌘ 按著片段就能整群左右拖
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { CutRange } from "../analysis/cuts";
 import type { AudioEffect } from "../analysis/effects";
@@ -22,7 +22,7 @@ import { sourceMs } from "../tracks/current";
 import { toOut, toSrc, type Derived } from "../tracks/derive";
 import { endOf, findClip, lenOf, trackId, type Clip, type Timeline as Tracks } from "../tracks/model";
 import * as ops from "../tracks/ops";
-import { addXfadeAt, applyDraft, commitMedia, dropClips, sayLocked, selectFromClip, whyNoXfade } from "./actions";
+import { addXfadeAt, applyDraft, commitMedia, dropClips, dropGroup, moveGroup, sayLocked, selectFromClip, whyNoXfade } from "./actions";
 import CutFlash from "./CutFlash";
 import { drawTimeline, lengthText, sentenceAt, type Scene } from "./draw";
 import ChapterStrip from "./ChapterStrip";
@@ -108,7 +108,7 @@ const seconds = (ms: number) => `${ms > 0 ? "+" : "−"}${(Math.abs(ms) / 1000).
  * 時間軸：每條軌上面放片段。
  *
  * 點片段 = 選起來並把播放線移過去；點兩段的接點 = 選那個接點（T 或工具列的交叉淡化就加在那裡）；按住拖曳 = 換位置、換軌（⌥ 複製一份），疊到隔壁就交叉淡化；
- * ⇧⌘ 點片段 = 從這一段往後全選，⌥⌘ 點 = 往前全選；片段邊緣 = 修剪；兩條軌中間的分隔線 = 改高度；兩段的接縫 = 一起移；選著的片段下緣的圓點 = 淡入淡出；空的地方拖曳 = 框選。
+ * ⇧⌘ 點片段 = 從這一段往後全選，⌥⌘ 點 = 往前全選，按著拖 = 整群左右搬；片段邊緣 = 修剪；兩條軌中間的分隔線 = 改高度；兩段的接縫 = 一起移；選著的片段下緣的圓點 = 淡入淡出；空的地方拖曳 = 框選。
  * 時間尺按住拖曳 = 找位置。滾輪左右捲，⌘ 或 ⌥ 加滾輪、觸控板兩指開合縮放：播放線留在原位，跟按鈕、快捷鍵一樣。
  */
 export default function Timeline(props: TimelineProps) {
@@ -514,14 +514,16 @@ export default function Timeline(props: TimelineProps) {
     for (const r of rows.slice(i, i + 2)) useTimeline.getState().setRowH(r.id, null);
   };
 
-  /** 點片段 = 選取，按住拖曳 = 換位置、換軌。 */
-  const clipDrag = (e: ReactPointerEvent, h: Hit & { clip: Clip }) => {
+  /** 點片段 = 選取，按住拖曳 = 換位置、換軌。whole = 先從這一段往後／往前全選，再整群左右搬（不換軌、不複製）。 */
+  const clipDrag = (e: ReactPointerEvent, h: Hit & { clip: Clip }, whole?: 1 | -1) => {
     const s = useTimeline.getState();
     const p0 = at(e);
     const add = e.metaKey || e.ctrlKey;
     const c = h.clip;
     const had = s.clips.includes(c.id);
-    if (e.shiftKey) {
+    if (whole) selectFromClip(c.id, whole);
+    if (whole && h.track?.locked) return;
+    if (e.shiftKey && !whole) {
       const from = tl.tracks[h.row].clips.findIndex((x) => x.id === anchor.current);
       const to = tl.tracks[h.row].clips.indexOf(c);
       s.setClips(from < 0 ? [c.id] : tl.tracks[h.row].clips.slice(Math.min(from, to), Math.max(from, to) + 1).map((x) => x.id));
@@ -529,11 +531,14 @@ export default function Timeline(props: TimelineProps) {
       return;
     }
     anchor.current = c.id;
-    if (add) return s.setClips(had ? s.clips.filter((x) => x !== c.id) : [...s.clips, c.id]);
-    if (!had) s.setClips([c.id]);
+    if (add && !whole) return s.setClips(had ? s.clips.filter((x) => x !== c.id) : [...s.clips, c.id]);
+    if (!had && !whole) s.setClips([c.id]);
 
     const ids = useTimeline.getState().clips;
     const group = ops.movable(tl, ids);
+    // 主軌和別軌一起搬：要嘛一起動，要嘛都不動
+    const mixed = new Set(group.map((x) => findClip(tl, x.id)!.trackIndex === 0)).size > 1;
+    let shift: number | null = null;
     const snaps = points((x) => ids.includes(x.id));
     let added: { tl: Tracks; id: string } | null = null;
     let drop: { base: Tracks; to: ops.Drop; copy: boolean } | null = null;
@@ -550,7 +555,7 @@ export default function Timeline(props: TimelineProps) {
         }
         // 拖到最下面那條軌的下面：多開一條。已經長出來之後，還在那一列裡就不縮回去
         const list = latest.current.rows;
-        const r = Math.max(0, rowAt(list, p.rowY));
+        const r = whole ? h.row : Math.max(0, rowAt(list, p.rowY));
         const fresh = r >= tl.tracks.length;
         if (fresh) added ??= ops.addTrack(tl);
         const base = fresh ? added!.tl : tl;
@@ -559,23 +564,25 @@ export default function Timeline(props: TimelineProps) {
         const near = snapBy(snaps, [...new Set([c.startMs, endOf(c), group[0].startMs, Math.max(...group.map(endOf))])].map((ms) => ms + by), SNAP_PX / p.pxPerMs);
         if (near) by += near.by;
         by = Math.max(by, -group[0].startMs);
-        drop = { base, to: { track: base.tracks[row].id, startMs: c.startMs + by }, copy: ev.altKey };
-        const res = ops.moveClips(base, ids, c.id, drop.to, drop.copy);
+        drop = { base, to: { track: base.tracks[row].id, startMs: c.startMs + by }, copy: !whole && ev.altKey };
+        shift = whole || (mixed && row === h.row && !drop.copy) ? by : null;
+        const res = shift === null ? { ...ops.moveClips(base, ids, c.id, drop.to, drop.copy), stuck: false } : moveGroup(base, ids, c.id, shift);
         const lift = row - h.row;
         const m = live.current;
         m.draft = res.tl;
         m.picked = res.ids;
         m.ghosts = group.map((x) => ({ row: Math.min(base.tracks.length - 1, Math.max(0, findClip(tl, x.id)!.trackIndex + lift)), startMs: x.startMs + by, lenMs: lenOf(x) }));
         m.snapMs = near?.at ?? null;
-        m.tip = { text: `${drop.copy ? "＋ " : ""}${formatMs(findClip(res.tl, res.ids[ids.indexOf(c.id)] ?? c.id)?.clip.startMs ?? c.startMs)}`, x: p.x, y: p.y };
+        m.tip = { text: res.stuck ? t("主軌自動接合開著，整群搬不動") : `${drop.copy ? "＋ " : ""}${formatMs(findClip(res.tl, res.ids[ids.indexOf(c.id)] ?? c.id)?.clip.startMs ?? c.startMs)}`, x: p.x, y: p.y };
         canvasRef.current!.style.cursor = drop.copy ? "copy" : "grabbing";
         setExtra(fresh ? base : null);
         redraw();
       },
       (ok) => {
         canvasRef.current!.style.cursor = "";
+        if (drop && shift !== null) return void (ok && dropGroup(drop.base, ids, c.id, shift));
         if (drop) return void (ok && dropClips(drop.base, ids, c.id, drop.to, drop.copy));
-        if (!ok || warned) return;
+        if (!ok || warned || whole) return;
         // 點一下：只留這一段，播放線也過去
         if (ids.length > 1) useTimeline.getState().setClips([c.id]);
         seek(Math.min(d.outMs, p0.out));
@@ -678,12 +685,9 @@ export default function Timeline(props: TimelineProps) {
     const line = dividerAt(rows, p.rowY);
     if (line !== null) return dividerDrag(e, line);
     const h = hit(p);
-    // ⇧⌘ 點 = 從這一段往後全選，⌥⌘ 點 = 往前全選；點在接點附近也算點到片段
+    // ⇧⌘ 點 = 從這一段往後全選，⌥⌘ 點 = 往前全選，按著就能整群拖；點在接點附近也算點到片段
     const from = (e.metaKey || e.ctrlKey) && e.shiftKey !== e.altKey ? (h.clip ?? tl.tracks[h.row]?.clips.find((c) => c.startMs <= p.out && endOf(c) > p.out)) : null;
-    if (from) {
-      anchor.current = from.id;
-      return selectFromClip(from.id, e.shiftKey ? 1 : -1);
-    }
+    if (from) return clipDrag(e, { ...h, clip: from, track: tl.tracks[h.row] }, e.shiftKey ? 1 : -1);
     if (h.seam) seamDrag(e, h.seam);
     else if (h.clip && h.grip && !e.shiftKey && !e.metaKey && !e.ctrlKey) gripDrag(e, h.clip, h.grip);
     else if (h.clip && !e.shiftKey && !e.metaKey && !e.ctrlKey && laneUnder(h, p)) laneDrag(e, { ...h, clip: h.clip }, laneUnder(h, p)!);
