@@ -1,6 +1,6 @@
 // 最後更新：2026-12-29 19:22（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：一段的名字、AI 助手新動作的翻譯
+// 修改摘要：補「回到舊版本」、存檔、一段的名字、AI 助手新動作的字串
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2407,6 +2407,16 @@ const en: Catalog = {
   "AI 還在回，等它說完": "The AI is still replying. Wait until it finishes",
   "主軌鎖住了，先解鎖": "The main track is locked. Unlock it first",
   "先切回這個錄音": "Switch back to this recording first",
+  "回到舊版本…": "Go back to an earlier version…",
+  "回到舊版本": "Go back to an earlier version",
+  "回到這一版": "Go back",
+  "剪的時候每 10 分鐘留一份。現在的成品長 {len}。": "A copy is kept every 10 minutes while you edit. The current cut is {len}.",
+  "還沒有舊版本，剪一陣子就會有": "No earlier versions yet. They appear as you edit",
+  "已回到 {time} 的樣子，剛才的也留了一份": "Back to {time}. What you had is kept too",
+  "已存到錄音旁邊：{name}": "Saved next to the recording: {name}",
+  "載入中…": "Loading…",
+  "備份": "Backup",
+  "還沒剪": "Not cut yet",
   "先勾要剪掉的段落": "Tick the parts to cut first",
   "這一集有哪裡可以更精簡？列勾選項目給我。": "Where could this episode be tighter? Give me a checklist.",
   "請推薦我可以剪精華的部分，開勾選項目給我。": "Recommend parts to use as highlights. Give me a checklist.",

@@ -1,11 +1,18 @@
-// 最後更新：2026-12-29 18:36（台北時間）
+// 最後更新：2026-12-29 19:09（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：接上讓 AI 聽片段（含每一句量到的音量）；剪輯經驗改成交給收件口
+// 修改摘要：專案的舊版本；讓 AI 聽片段；剪輯經驗交給收件口
 import { invoke } from "@tauri-apps/api/core";
 import type { Heard as HeardTone } from "./sound/spec";
 import type { RenderFxRegion, RenderRangeFx } from "./analysis/fx/regions";
 import type { RenderFormat } from "./analysis/formats";
 import type { MixClip } from "./engine/mix";
+
+/** 專案的一份舊版本。at = 那時候存檔的時間（毫秒）；out_ms = 成品多長，看不出來是 0。 */
+export interface ProjectVersion {
+  name: string;
+  at: number;
+  out_ms: number;
+}
 
 // 單一 Rust 邊界：所有 invoke 集中在此，型別對齊 src-tauri（snake_case 欄位照 Rust struct）。
 
@@ -557,6 +564,9 @@ export const api = {
   alignPreview: (guide: string, other: string, fingerprint: string, startMs: number, durMs: number, split: boolean, key: string) =>
     invoke<string>("align_preview", { guide, other, fingerprint, startMs, durMs, split, key }),
   renderCancel: (jobId: string) => invoke<void>("render_cancel", { jobId }),
+  /** 這一集留著的舊版本（新的在前）。key = 第一個媒體的 id。舊的主程式沒有這兩個指令。 */
+  projectVersions: (key: string) => invoke<ProjectVersion[]>("project_versions", { key }),
+  projectVersionRestore: (path: string, key: string, name: string) => invoke<void>("project_version_restore", { path, key, name }),
   projectSave: (path: string, doc: unknown) => invoke<void>("project_save", { path, doc }),
   /** 寫純文字檔（節目筆記的 .md）。不加 BOM。 */
   writeTextFile: (path: string, content: string) => invoke<void>("write_text_file", { path, content }),

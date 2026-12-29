@@ -1,10 +1,10 @@
-// 最後更新：2026-12-29 17:00（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：併入入點出點輸出範圍；開別的專案時把上一個的剪輯紀錄一起清掉
+// 最後更新：2026-12-29 19:18（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：第一次存檔直接放在錄音旁邊，不問；可以回到舊版本；重開同一個錄音的專案時全部換成檔案裡的
 import { api, errMessage } from "../api";
 import { MEDIA_EXTENSIONS } from "../brand";
 import { t } from "../i18n";
-import { runAnalyze, type AnalyzeOptions } from "../pipeline/analyze";
+import { restoreAnalysis, runAnalyze, type AnalyzeOptions } from "../pipeline/analyze";
 import { enrichAnalysis } from "../pipeline/persist";
 import { heardMs, seek, seekBy, setShuttle } from "../engine/player";
 import { nextShuttle } from "../preview/shuttle";
@@ -28,6 +28,10 @@ import { isWeb } from "../web/env";
 import { useJournal } from "../journal/store";
 import { earlierProject, isDraftPath } from "../web/session";
 import { openPublishPage } from "../web/publish";
+import { useChat } from "../store/chat";
+import { useNoisePrint } from "../store/noisePrint";
+import { useOutline } from "../store/outline";
+import { usePublish } from "../store/shownotes";
 import { needsIdle } from "./guards";
 import { switchWindow } from "../web/window";
 
@@ -144,15 +148,50 @@ export async function loadProject(path: string): Promise<void> {
   const cur = useProject.getState();
   if (cur.path === path) return; // 已經開著
   await flushProject();
+  await readProject(path);
+}
+
+async function readProject(path: string): Promise<void> {
   // 逐字稿與剪輯依媒體 id 存在各自的 store。同一個音檔的另一份專案如果不先清掉，
   // 畫面會留著舊的剪輯，兩秒後的自動儲存就把它寫進剛打開的這個檔。
-  await cur.loadFrom(path, (f) => {
+  await useProject.getState().loadFrom(path, (f) => {
     for (const m of f.media) {
       useTranscript.getState().setTranscript(m.id, null);
       useEdits.getState().clear(m.id);
       useJournal.getState().clear(m.id);
+      useNoisePrint.getState().load(m.id, null);
+      useOutline.getState().load(m.id, null, null);
+      usePublish.getState().load(m.id, undefined);
     }
   });
+  // 同一個錄音（回到舊版本、開它的另一份專案）畫面看不出換過了，要自己把剪輯放回來，
+  // 不然下一次自動儲存會把檔案裡的剪輯清空
+  const id = useProject.getState().activeMediaId;
+  if (id) await restoreAnalysis(id);
+}
+
+/** 回到某個舊版本。現在的樣子後端會先留一份，換錯了還能換回來。 */
+export async function restoreVersion(name: string): Promise<boolean> {
+  const idle = needsIdle();
+  if (!idle.ok) {
+    toast.error(t(idle.why));
+    return false;
+  }
+  if (useChat.getState().running) {
+    toast.error(t("AI 還在回，等它說完"));
+    return false;
+  }
+  try {
+    await flushProject();
+    const { path, media } = useProject.getState();
+    if (!path || !media[0]) return false;
+    await api.projectVersionRestore(path, media[0].id, name);
+    await readProject(path);
+    return true;
+  } catch (e) {
+    toast.error(errMessage(e));
+    return false;
+  }
 }
 
 /** 瀏覽器版：一般分頁與獨立視窗互換。 */
@@ -187,15 +226,30 @@ export async function newProject(): Promise<void> {
   }
 }
 
+/** 存在錄音旁邊，不問。已經有同名的檔、或那裡寫不進去就回 false，改成問放哪裡。 */
+async function saveBeside(dir: string, name: string): Promise<boolean> {
+  try {
+    const [taken] = await api.pathsExist([dir + name]);
+    if (taken !== false) return false;
+    await useProject.getState().saveTo(dir + name, enrichAnalysis);
+  } catch {
+    return false;
+  }
+  rememberRecent(dir + name);
+  toast.success(t("已存到錄音旁邊：{name}", { name }));
+  return true;
+}
+
 export async function saveProject(opts?: { as?: boolean }): Promise<void> {
   const st = useProject.getState();
   try {
-    // 暫存檔不算使用者存的檔：第一次按存檔要問放哪裡
+    // 暫存檔不算使用者存的檔：第一次按存檔直接放在錄音旁邊
     let target = opts?.as || isDraftPath(st.path) ? null : st.path;
     if (!target) {
       const media = selectActiveMedia(st);
       const name = defaultProjectFileName(media?.name ?? null, st.name);
       const dir = media?.path.match(/^.*[\\/]/)?.[0] ?? "";
+      if (!opts?.as && dir && (await saveBeside(dir, name))) return;
       target = await pickSaveFile(dir + name, [{ name: t("AI Podcast Cut 專案"), extensions: ["json"] }]);
       if (!target) return;
     }

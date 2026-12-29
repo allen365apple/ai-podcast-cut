@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 03:13（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：上架台改成自己一頁，不再是這裡的對話框
+// 最後更新：2026-12-29 19:09（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：新對話框：回到舊版本
 import { useEffect, type ComponentType } from "react";
 import { selectActiveMedia, useProject } from "../store/project";
 import { useDialogs, type DialogId } from "../store/dialogs";
@@ -33,6 +33,7 @@ const REG: Record<DialogId, { comp: AnyComp; needs: Needs }> = {
   introOutro: { comp: dlg(() => import("../dialogs/IntroOutroDialog")), needs: "media" },
   convert: { comp: dlg(() => import("../dialogs/ConvertDialog")), needs: "none" },
   merge: { comp: dlg(() => import("../dialogs/MergeDialog")), needs: "none" },
+  versions: { comp: dlg(() => import("../dialogs/VersionsDialog")), needs: "media" },
   aiPick: { comp: dlg(() => import("../dialogs/AiPickDialog")), needs: "media" },
   glossary: { comp: dlg(() => import("../dialogs/HotwordsDialog")), needs: "none" },
   glossaryCheck: { comp: dlg(() => import("../dialogs/GlossaryCheckDialog")), needs: "media" },
