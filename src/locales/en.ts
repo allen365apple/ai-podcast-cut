@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 20:28（台北時間）
+// 最後更新：2026-12-29 20:52（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：併入發給夥伴的安裝與更新
+// 修改摘要：AI 窗格的回覆與常用指令
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2437,6 +2437,10 @@ const en: Catalog = {
   "問 AI": "Ask AI",
   "把選的這段交給 AI 助手，接著打字問它": "Hand the selection to the AI assistant, then type your question",
   "不引用這段": "Remove this quote",
+  "回覆這一則": "Reply to this answer",
+  "不回覆這一則": "Don't reply to this one",
+  "常用指令": "Common commands",
+  "回覆 AI": "Replying to AI",
   "現在 {len}": "{len} now",
   "（少 {len}）": " ({len} shorter)",
   "離目標 {len} 還多 {more}": "{more} over the {len} target",

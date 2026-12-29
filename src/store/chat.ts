@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:29（台北時間）
+// 最後更新：2026-12-29 20:52（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：AI 能用要等的工具（聽一段、自動調整）、可以按停；併入精華清單與引用
+// 修改摘要：回覆 AI 的某一則：一次只回一則，換一則就取代前一則
 // AI 對話窗格的對話：一個錄音一串，窗格自己記（存在這台電腦的瀏覽器裡），不靠哪一家 AI 記。
 //
 // 兩種送法，畫面看起來一樣：
@@ -115,7 +115,7 @@ interface ChatStore {
   doing: string | null;
   /** 還在回的時候又送出的，排著等。 */
   queue: Record<string, string[]>;
-  /** 從逐字稿引用、還沒送出的段落。 */
+  /** 從逐字稿引用、或要回覆的那一則，還沒送出。 */
   quotes: Record<string, Quote[]>;
   quote: (mediaId: string, q: Quote) => void;
   unquote: (mediaId: string, index: number) => void;
@@ -424,7 +424,7 @@ export const useChat = create<ChatStore>((set, get) => {
       set((s) => {
         const had = s.quotes[mediaId] ?? [];
         // 同一段按兩次：不重複，換個新的陣列讓輸入框再拿到游標
-        return { quotes: { ...s.quotes, [mediaId]: [...had.filter((x) => x.from !== q.from || x.to !== q.to || x.text !== q.text), q] } };
+        return { quotes: { ...s.quotes, [mediaId]: [...had.filter((x) => (x.reply && q.reply ? false : x.from !== q.from || x.to !== q.to || x.text !== q.text)), q] } };
       }),
     unquote: (mediaId, index) => set((s) => ({ quotes: { ...s.quotes, [mediaId]: (s.quotes[mediaId] ?? []).filter((_, i) => i !== index) } })),
     send: (mediaId, text) => {
