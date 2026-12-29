@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 21:21（台北時間）
+// 最後更新：2026-12-29 21:27（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：鎖住的那一支麥克風，AI 也改不到
+// 修改摘要：麥克風可以鎖住、解鎖；鎖住的 AI 改不到
 // 聲音做得到的事，做成 AI 能用的工具。數字的範圍跟面板上的拉桿同一張表，超過就夾住並照實講。
 import { EFFECT_LABEL } from "../analysis/effects";
 import { allEffectSpecs, buildFor, effectContext, longest } from "../effects/registry";
@@ -316,12 +316,14 @@ function setMic(mediaId: string, args: Args): ToolOut {
     const what = v === "clear" ? "回到沒改過" : v === null ? "靜音" : signed(v);
     return { edit: true, label: tr("{part}：{what}", { part: `「${name}」${p.say}`, what }), text: `「${name}」在${p.say}：${what}。${swap ? "原本聽的是混音，改成聽各支麥克風了，不然聽不出差別。" : ""}` };
   }
-  const patch = { ...(given(args.name) ? { name: text(args.name, 40) } : {}), ...(gain !== undefined ? { gainDb: Math.max(GAIN.min, Math.min(GAIN.max, gain)) } : {}), ...(muted !== undefined ? { muted } : {}) };
-  if (!Object.keys(patch).length) throw new ToolError("要給 name、gain_db 或 muted。");
+  const lock = bool(args.locked);
+  if (lock !== undefined && lane.id === MIX) throw new ToolError("混音跟整條主軌一起鎖：用 set_track 改第 1 條的 locked。");
+  const patch = { ...(given(args.name) ? { name: text(args.name, 40) } : {}), ...(gain !== undefined ? { gainDb: Math.max(GAIN.min, Math.min(GAIN.max, gain)) } : {}), ...(muted !== undefined ? { muted } : {}), ...(lock !== undefined ? { locked: lock } : {}) };
+  if (!Object.keys(patch).length) throw new ToolError("要給 name、gain_db、muted 或 locked。");
   const next = patchLane(s, lane.id, patch);
   if (JSON.stringify(next) === JSON.stringify(s)) throw new ToolError("沒有變化：本來就是這樣。");
   commit(mediaId, "調整麥克風", { stems: next }, false);
-  const what = [patch.name ? `改名「${patch.name}」` : "", patch.gainDb !== undefined ? signed(patch.gainDb) : "", patch.muted === undefined ? "" : patch.muted ? "靜音" : "取消靜音"].filter(Boolean).join("、");
+  const what = [patch.name ? `改名「${patch.name}」` : "", patch.gainDb !== undefined ? signed(patch.gainDb) : "", patch.muted === undefined ? "" : patch.muted ? "靜音" : "取消靜音", lock === undefined ? "" : lock ? "鎖住" : "解鎖"].filter(Boolean).join("、");
   return { edit: true, label: tr("{part}：{what}", { part: `「${name}」`, what }), text: `「${name}」：${what}。` };
 }
 
@@ -391,8 +393,8 @@ export const SOUND_TOOLS: ToolSpec[] = [
   autoTool,
   {
     name: "set_mic",
-    description: "分軌的麥克風（一人一支）：mic 是 get_timeline 列的代號，改 name、gain_db、muted。只改某一段：再給 from、to 或 start、end（或 selection: true 用選取的），muted 靜音那一段，clear 回到沒改過。listen：mix 聽混音、mics 聽各支麥克風。solo 播放時只聽這一支；remove 拿掉這一條；remove_empty 拿掉所有空的聲道。",
-    inputSchema: S({ mic: { type: "string" }, name: { type: "string" }, gain_db: lim([GAIN.min, GAIN.max, GAIN.step]), muted: FLAG, clear: FLAG, selection: FLAG, solo: FLAG, remove: FLAG, remove_empty: FLAG, ...WHERE, listen: { type: "string", enum: ["mix", "mics"] } }),
+    description: "分軌的麥克風（一人一支）：mic 是 get_timeline 列的代號，改 name、gain_db、muted、locked（鎖住就不能只改它的某一段，也拿不掉；鎖是使用者上的，他說要解才解）。只改某一段：再給 from、to 或 start、end（或 selection: true 用選取的），muted 靜音那一段，clear 回到沒改過。listen：mix 聽混音、mics 聽各支麥克風。solo 播放時只聽這一支；remove 拿掉這一條；remove_empty 拿掉所有空的聲道。",
+    inputSchema: S({ mic: { type: "string" }, name: { type: "string" }, gain_db: lim([GAIN.min, GAIN.max, GAIN.step]), muted: FLAG, locked: FLAG, clear: FLAG, selection: FLAG, solo: FLAG, remove: FLAG, remove_empty: FLAG, ...WHERE, listen: { type: "string", enum: ["mix", "mics"] } }),
     run: setMic,
     when: (id) => !!useEdits.getState().stems[id]?.list.length,
   },

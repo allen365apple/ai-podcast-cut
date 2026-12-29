@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 21:24（台北時間）
+// 最後更新：2026-12-29 21:27（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：左邊這一欄的寬度可以拉；混音和每支麥克風都有自己的鎖
 import { useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
@@ -25,6 +25,8 @@ import WaveContextMenu, { type MenuItem } from "./WaveContextMenu";
 const TWO_LINES = 52;
 /** 左邊這一欄窄到這個寬度以下，就先收起音量，把位子讓給名字和按鈕。 */
 const GAIN_W = 150;
+/** 分軌那幾條同一列還有 S、M、鎖，要寬一點才放得下。 */
+const LANE_GAIN_W = 168;
 const GAIN = { min: -30, max: 12 };
 
 /** 時間軸左邊：每條軌的名字、靜音、閃避、鎖定與音量。拖名字換順序，拉分隔線改高度。 */
@@ -170,7 +172,7 @@ export default function TrackHeaders({ mediaId, tl, rows, height, top, onDivider
               mediaId={mediaId}
               lanes={lanes}
               sizes={sizes}
-              gain={width >= GAIN_W}
+              gain={width >= LANE_GAIN_W}
               onFold={() => useTimeline.getState().toggleLaneFold(mediaId)}
               onLaneDivider={laneDivider}
               onLaneReset={() => useTimeline.getState().setLaneH(mediaId, null)}
