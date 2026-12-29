@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:29（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：分軌每一條可以不一樣高、可以收起來（收起來的畫成暗暗細細的一條）；交叉淡化的曲線跟著每條的高度畫
+// 最後更新：2026-12-29 16:50（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：分軌每一條可以不一樣高，收起來的不畫；交叉淡化的曲線跟著每條的高度畫；入點到出點在時間尺底下畫一條線
 // 時間軸的畫面：時間尺、字幕、每條軌的片段與波形、接點、選取。只負責畫，不碰 store。
 import type { CutRange } from "../analysis/cuts";
 import { effectLabel, type AudioEffect } from "../analysis/effects";
@@ -162,6 +162,12 @@ export function drawTimeline(g: CanvasRenderingContext2D, s: Scene): void {
 
   if (s.preview) span(g, x(s.preview.startMs), x(s.preview.endMs), RULER_H, h, ink("--c-accent", 0.08), ink("--c-accent", 0.45));
   if (s.range) span(g, x(s.range.startMs), x(s.range.endMs), RULER_H, h, ink("--c-accent", 0.16), ink("--c-accent"));
+  if (s.inMs !== null || s.outMs !== null) {
+    // 時間尺底下一條細線：點了別的片段、範圍的底色不見了，還是看得出要輸出的是哪一段
+    const [a, b] = [x(s.inMs ?? 0), x(s.outMs ?? Math.max(0, ...s.tl.tracks.flatMap((t) => t.clips.map(endOf))))];
+    g.fillStyle = ink("--c-accent");
+    g.fillRect(a, RULER_H - 2, Math.max(1, b - a), 2);
+  }
   if (s.inMs !== null) flag(g, x(s.inMs), 1, h);
   if (s.outMs !== null) flag(g, x(s.outMs), -1, h);
 
@@ -289,6 +295,7 @@ function drawClip(g: CanvasRenderingContext2D, s: Scene, t: Track, c: Clip, top:
     const paint = g.fillStyle;
     lanes.forEach((ln, i) => {
       const [by, bh] = [top + bands[i].y, bands[i].h];
+      if (bh <= 0) return;
       if (i) {
         // 拆開來修的時候，每一條中間是一道看得見的縫
         g.fillStyle = s.unlinked ? ink("--c-well") : "rgb(0 0 0 / 0.3)";
@@ -322,14 +329,6 @@ function drawClip(g: CanvasRenderingContext2D, s: Scene, t: Track, c: Clip, top:
         g.fillStyle = paint;
       }
     });
-    // 收起來的那幾條蓋暗一點，看得出是收著的
-    if (lanes.some((ln) => ln.size > 0)) {
-      g.fillStyle = ink("--c-well", 0.45);
-      lanes.forEach((ln, i) => {
-        if (!(ln.size > 0)) g.fillRect(l, top + bands[i].y + (i ? 1 : 0), r - l, bands[i].h - (i ? 1 : 0));
-      });
-      g.fillStyle = paint;
-    }
   } else {
     const wave = s.waveOf(c.mediaId);
     if (wave) waveIn(g, s, wave, c, x0, l, r, y + head, h - head, gainOf(t, c), 2);

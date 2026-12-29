@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:29（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：分軌每一條的高度照畫面設定排（可以不一樣高、可以收起來）
+// 最後更新：2026-12-29 16:50（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：分軌每一條的高度照畫面設定排、麥克風可以整組收起來；拆開來修時寬的交叉淡化記號不擋分軌；入點出點不隨選取消失
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { CutRange } from "../analysis/cuts";
 import type { AudioEffect } from "../analysis/effects";
@@ -27,7 +27,7 @@ import CutFlash from "./CutFlash";
 import { drawTimeline, lengthText, sentenceAt, type Scene } from "./draw";
 import ChapterStrip from "./ChapterStrip";
 import { follow } from "./follow";
-import { CAPTION_H, clipsIn, dividerAt, hitAt, joinNear, laneAt, laneSizes, layoutRows, mainMinH, pullDivider, rowAt, RULER_H, snapBy, snapPoints, STRIP_H, type Grip, type Hit, type SeamHit } from "./geometry";
+import { CAPTION_H, clipsIn, dividerAt, hitAt, joinNear, laneAt, laneSizes, layoutRows, mainMinH, pullDivider, rowAt, RULER_H, seamYields, snapBy, snapPoints, STRIP_H, type Grip, type Hit, type SeamHit } from "./geometry";
 import MarkerOverlay from "./MarkerOverlay";
 import PlayheadOverlay from "./PlayheadOverlay";
 import TimelinePlaceholder from "./TimelinePlaceholder";
@@ -132,12 +132,13 @@ export default function Timeline(props: TimelineProps) {
   const solo = useSolo((s) => s.ids[mediaId]);
   /** 主錄音的分軌（混音加每支麥克風），畫波形用。 */
   const laneH = useTimeline((s) => s.laneH[mediaId]);
+  const laneFold = useTimeline((s) => s.laneFold.includes(mediaId));
   const lanes = useMemo(() => {
     const all = lanesOf(mediaId, stems);
     const on = new Set(audible(all, solo).map((l) => l.id));
-    const sizes = laneSizes(all.map((l) => l.id), laneH);
+    const sizes = laneSizes(all.map((l) => l.id), laneH, laneFold);
     return all.map((l, i) => ({ id: l.id, mediaId: l.mediaId, gainDb: l.gainDb, on: on.has(l.id), patches: l.patches, size: sizes[i] }));
-  }, [mediaId, stems, solo, laneH]);
+  }, [mediaId, stems, solo, laneH, laneFold]);
   /** 每條分軌想佔多高（0 = 收起來）；左邊的名字那一欄用同一份。 */
   const sizes = useMemo(() => lanes.map((l) => l.size), [lanes]);
   const mainMin = mainMinH(sizes);
@@ -203,8 +204,8 @@ export default function Timeline(props: TimelineProps) {
         seamDrop: m.seamDrop,
         // 選的字畫在它現在的位置；那幾個字剪掉了就沒有寬度
         range: s.range ?? (s.words ? { startMs: toOut(p.d, s.words.startMs), endMs: toOut(p.d, s.words.endMs, "prev") } : null),
-        inMs: s.range?.startMs ?? s.pendingIn,
-        outMs: s.range?.endMs ?? s.pendingOut,
+        inMs: s.markInMs,
+        outMs: s.markOutMs,
         preview: usePlayback.getState().preview,
         ghosts: m.ghosts,
         snapMs: m.snapMs,
@@ -271,8 +272,12 @@ export default function Timeline(props: TimelineProps) {
   };
   const inRows = (y: number) => y >= top;
   const hit = (p: ReturnType<typeof at>): Hit => {
-    const { clips } = useTimeline.getState();
-    return hitAt(tl, rows, p.out, p.rowY, p.pxPerMs, clips.length === 1 ? clips[0] : null, sourceMs);
+    const { clips, unlinked } = useTimeline.getState();
+    const find = (len?: typeof sourceMs) => hitAt(tl, rows, p.out, p.rowY, p.pxPerMs, clips.length === 1 ? clips[0] : null, len);
+    const h = find(sourceMs);
+    if (!unlinked || !h.seam || !seamYields(h.seam, p.out, p.pxPerMs, sourceMs)) return h;
+    const under = find();
+    return laneUnder(under, p) ? under : h;
   };
 
   /** 按住之後一路跟到放開；拖到邊邊會自動捲。Esc 或系統中斷就當作沒拖過。 */

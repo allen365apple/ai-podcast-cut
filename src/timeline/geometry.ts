@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:28（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：分軌每一條的高度可以不一樣、可以收起來：laneBands 是唯一的一份算法，pullLane 算拉分隔線的結果
+// 最後更新：2026-12-29 16:50（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：分軌每一條可以不一樣高；混音那個箭頭把麥克風全部收起來；拆開來修時寬的交叉淡化記號讓出位置給分軌
 // 時間軸的版面：每條軌在哪裡、滑鼠指著什麼、磁吸貼到哪。純函式。
 import type { CutRange } from "../analysis/cuts";
 import { seamOf } from "../engine/mix";
@@ -16,14 +16,10 @@ const MAX_ROW_H = 260;
 const MAIN_MIN_H = 72;
 /** 主錄音有分軌時，每一條至少這麼高（放得下名字、S、M 和音量）。 */
 export const LANE_MIN_H = 26;
-/** 收起來的分軌只剩這麼高：一條細細的，看得出還在、點得回來。 */
-export const LANE_FOLD_H = 12;
-/** 每條分軌想佔多高，數字當比例用（全部一樣 = 平分）；0 = 收起來。 */
+/** 每條分軌想佔多高，數字當比例用（全部一樣 = 平分）；0 = 收起來，不佔位置。 */
 export type LaneSizes = readonly number[];
-/** 主軌最矮多矮：有分軌就照條數算，收起來的只算細細一條。 */
-export const mainMinH = (sizes: LaneSizes): number => Math.max(MAIN_MIN_H, laneOpen(sizes).reduce((s, v) => s + (v > 0 ? LANE_MIN_H : LANE_FOLD_H), 0) + 3);
-/** 不會全部都收起來：真的全是 0 就當成都開著。 */
-const laneOpen = (sizes: LaneSizes): LaneSizes => (sizes.some((v) => v > 0) ? sizes : sizes.map(() => 1));
+/** 主軌最矮多矮：有分軌就照條數算，收起來的不算。 */
+export const mainMinH = (sizes: LaneSizes): number => Math.max(MAIN_MIN_H, sizes.filter((v) => v > 0).length * LANE_MIN_H + 3);
 /** 最下面留一點空：從這裡拉出框選，片段拖過去就多一條軌。 */
 const FOOT_H = 18;
 
@@ -146,31 +142,35 @@ export function joinNear(track: Track, ms: number, tolMs: number, ok: (left: Cli
 const CLIP_TOP = 1;
 const CLIP_TRIM = 3;
 
+/** 把 total 照 want 的比例分；分到比最矮還矮的補到最矮，其餘的再分剩下的。連最矮都放不下就平分。 */
+function share(total: number, want: readonly number[]): number[] {
+  if (total < want.length * LANE_MIN_H) return want.map(() => Math.max(0, total) / want.length);
+  const hs = want.map(() => LANE_MIN_H);
+  let free = want.map((_, i) => i);
+  let rest = total;
+  for (;;) {
+    const sum = free.reduce((s, i) => s + want[i], 0);
+    const small = free.filter((i) => (rest * want[i]) / sum < LANE_MIN_H);
+    if (!small.length) {
+      for (const i of free) hs[i] = (rest * want[i]) / sum;
+      return hs;
+    }
+    rest -= small.length * LANE_MIN_H;
+    free = free.filter((i) => !small.includes(i));
+    if (!free.length) return hs;
+  }
+}
+
 /**
  * 有分軌的片段裡，每一條佔那一列的哪一段高度（y 從那一列的頂端算）。左邊的名字、右邊的波形、點擊判定都用這一份。
- * 收起來的固定細細一條；開著的照比例分剩下的高度，分到比最矮還矮的補到最矮，其餘的再分剩下的。
- * 那一列矮到連最矮都放不下（主錄音被拖到別條軌）就開著的平分。
+ * 收起來的高度是 0，開著的照比例分。
  */
 export function laneBands(rowH: number, sizes: LaneSizes): { y: number; h: number }[] {
-  const want = laneOpen(sizes);
-  const hs: number[] = want.map((v) => (v > 0 ? 0 : LANE_FOLD_H));
-  let free = want.flatMap((v, i) => (v > 0 ? [i] : []));
-  let rest = Math.max(0, rowH - CLIP_TRIM - (want.length - free.length) * LANE_FOLD_H);
-  if (rest < free.length * LANE_MIN_H) for (const i of free) hs[i] = rest / free.length;
-  else
-    for (;;) {
-      const sum = free.reduce((s, i) => s + want[i], 0);
-      const small = free.filter((i) => (rest * want[i]) / sum < LANE_MIN_H);
-      if (!small.length) {
-        for (const i of free) hs[i] = (rest * want[i]) / sum;
-        break;
-      }
-      for (const i of small) hs[i] = LANE_MIN_H;
-      rest -= small.length * LANE_MIN_H;
-      free = free.filter((i) => !small.includes(i));
-    }
+  const open = sizes.flatMap((v, i) => (v > 0 ? [i] : []));
+  const hs = share(rowH - CLIP_TRIM, open.map((i) => sizes[i]));
   let y = CLIP_TOP;
-  return hs.map((h) => {
+  return sizes.map((_, i) => {
+    const h = open.includes(i) ? hs[open.indexOf(i)] : 0;
     const band = { y, h };
     y += h;
     return band;
@@ -179,44 +179,33 @@ export function laneBands(rowH: number, sizes: LaneSizes): { y: number; h: numbe
 
 /** 有分軌的片段裡，y（從那一列的頂端算）落在第幾條。貼著上下邊緣的算最近的那一條；沒有分軌回 null。 */
 export function laneAt(rowH: number, sizes: LaneSizes, y: number): number | null {
-  if (!sizes.length || rowH <= CLIP_TRIM) return null;
-  const i = laneBands(rowH, sizes).findIndex((b) => y < b.y + b.h);
-  return i < 0 ? sizes.length - 1 : i;
+  if (rowH <= CLIP_TRIM) return null;
+  const open = laneBands(rowH, sizes).flatMap((b, i) => (b.h > 0 ? [{ i, end: b.y + b.h }] : []));
+  return (open.find((b) => y < b.end) ?? open[open.length - 1])?.i ?? null;
 }
 
 /**
- * 記下來的高度（照分軌的編號）排成跟 ids 一樣的順序。沒記過的（新加的麥克風）拿開著那幾條的平均，不會一加進來就特別扁。
+ * 記下來的高度（照分軌的編號）排成跟 ids 一樣的順序。沒記過的（新加的麥克風）拿其他條的平均，不會一加進來就特別扁。
+ * folded：只留第一條（混音），其他的都收起來。
  */
-export function laneSizes(ids: readonly string[], saved: Readonly<Record<string, number>> | undefined): number[] {
+export function laneSizes(ids: readonly string[], saved: Readonly<Record<string, number>> | undefined, folded = false): number[] {
   const known = ids.flatMap((id) => (saved && saved[id] > 0 ? [saved[id]] : []));
   const mean = known.length ? known.reduce((s, v) => s + v, 0) / known.length : 1;
-  return ids.map((id) => (saved && typeof saved[id] === "number" ? Math.max(0, saved[id]) : mean));
+  return ids.map((id, i) => (folded && i ? 0 : saved && saved[id] > 0 ? saved[id] : mean));
 }
 
-/** 拉到比最矮還矮這麼多就收起來。 */
-const LANE_FOLD_PULL = 10;
-
 /**
- * 第 i 條分軌下面那條線拉了 dy：線上面那條和下面那條一條變高、一條變矮，其他不動。
- * sizes 是剛按下去時的樣子；回新的 sizes（開著的直接記現在幾 px，當比例用）。
- * 拉到比最矮還矮一截，那一條就收起來。隔壁是收起來的就跳過它，找再過去開著的那一條；有一邊沒有開著的就不動。
+ * 第 i 條分軌下面那條線拉了 dy：這一條變高（矮），它下面的全部一起讓（分）出來，照原本的比例；上面的不動。
+ * 所以拉混音下面那條線，就是混音變大、所有麥克風一起變小。sizes 是剛按下去時的樣子；回每一條現在幾 px，當比例存。
  */
 export function pullLane(rowH: number, sizes: LaneSizes, i: number, dy: number): number[] {
-  const want = laneOpen(sizes);
-  const now = laneBands(rowH, want).map((b, k) => (want[k] > 0 ? b.h : 0));
-  let [up, dn] = [i, i + 1];
-  while (up >= 0 && !(want[up] > 0)) up--;
-  while (dn < want.length && !(want[dn] > 0)) dn++;
-  if (up < 0 || dn >= want.length) return now;
-  const both = now[up] + now[dn];
-  const a = now[up] + dy;
-  if (a < LANE_MIN_H - LANE_FOLD_PULL) [now[up], now[dn]] = [0, both - LANE_FOLD_H];
-  else if (both - a < LANE_MIN_H - LANE_FOLD_PULL) [now[up], now[dn]] = [both - LANE_FOLD_H, 0];
-  else {
-    now[up] = Math.min(both - LANE_MIN_H, Math.max(LANE_MIN_H, a));
-    now[dn] = both - now[up];
-  }
-  return now;
+  const now = laneBands(rowH, sizes).map((b) => b.h);
+  const below = now.slice(i + 1);
+  const total = now.slice(i).reduce((s, h) => s + h, 0);
+  const max = total - below.length * LANE_MIN_H;
+  if (!below.length || max < LANE_MIN_H) return now;
+  const h = Math.min(max, Math.max(LANE_MIN_H, now[i] + dy));
+  return [...now.slice(0, i), h, ...share(total - h, below)];
 }
 
 const ROLL_PX = 3;
@@ -234,6 +223,18 @@ export function fadeDots(c: Clip, pxPerMs: number): { in: number; out: number } 
   if (w < DOT_MIN_W) return null;
   const side = DOT_PX + 2;
   return { in: Math.min(w - side, Math.max(side, (c.fadeInMs ?? 0) * pxPerMs)), out: Math.max(side, Math.min(w - side, w - (c.fadeOutMs ?? 0) * pxPerMs)) };
+}
+
+/** 拆開來修分軌時，寬的記號中間留這麼寬給它自己。 */
+const SEAM_CORE_PX = 40;
+
+/**
+ * 分軌拆開來修的時候，(ms) 這裡是不是該讓給底下的分軌：放大之後記號可能蓋掉半個畫面，
+ * 只有兩邊和正中間算記號，其他地方照樣選得到那一條。
+ */
+export function seamYields(h: SeamHit, ms: number, pxPerMs: number, lengthOf: (mediaId: string) => number): boolean {
+  const box = h.edge ? null : seamBox(h.left, h.right, pxPerMs, lengthOf);
+  return !!box && Math.abs(ms * pxPerMs - (box.l + box.r) / 2) > SEAM_CORE_PX / 2;
 }
 
 /** 滑鼠在 (ms, y) 指著什麼。solo 是單獨選著的那一段，只有它有淡化圓點。 */

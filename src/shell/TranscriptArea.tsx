@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 04:44（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：搜尋跳到哪一筆，告訴逐字稿把它捲進畫面
+// 最後更新：2026-12-29 16:50（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：入點、出點跟選取分開記，點字不用再另外避開它
 import { useCallback, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, Pencil, Scissors } from "lucide-react";
 import { coverage } from "../analysis/cuts";
@@ -93,9 +93,7 @@ export default function TranscriptArea() {
       }
       anchorWord.current = at;
       seekSrc((w[at] ?? w[w.length - 1]).startMs);
-      // 已經按了 I 在等 O：點字只是移動播放線，不能把標好的那一端洗掉
-      const tl = useTimeline.getState();
-      if (tl.pendingIn == null && tl.pendingOut == null) tl.clearSelection();
+      useTimeline.getState().clearSelection();
     },
     [selectWords, toStart],
   );

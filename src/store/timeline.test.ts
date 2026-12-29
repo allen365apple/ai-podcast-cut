@@ -1,9 +1,9 @@
-// 最後更新：2026-12-29 15:57（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：放大上限調高，測試跟著改
+// 最後更新：2026-12-29 16:50（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：入點、出點跟選取分開記、跟著內容走、輸出範圍、清除
 import { describe, expect, it } from "vitest";
 import { usePlayback } from "./playback";
-import { clampZoom, MAX_PX_PER_SEC, maxStartMs, nextZoom, pxPerSecOf, TAIL_RATIO, useTimeline } from "./timeline";
+import { hasMarks, markedRange, clampZoom, MAX_PX_PER_SEC, maxStartMs, nextZoom, pxPerSecOf, TAIL_RATIO, useTimeline } from "./timeline";
 
 describe("timeline zoom", () => {
   it("clampZoom 夾在 [fit, MAX]", () => {
@@ -61,7 +61,7 @@ describe("timeline zoom", () => {
 
 describe("入點 / 出點（I / O）", () => {
   const reset = () => {
-    useTimeline.setState({ range: null, clips: [], pendingIn: null, pendingOut: null, snap: false });
+    useTimeline.setState({ range: null, clips: [], markInMs: null, markOutMs: null, snap: false });
   };
 
   it("先 I 再 O 組成一段選取", () => {
@@ -70,10 +70,10 @@ describe("入點 / 出點（I / O）", () => {
     // 使用者按了 I 再按 O 就什麼都不會發生（這是實機測出來的 bug）
     expect(useTimeline.getState().markIn(5000)).toBe(false);
     expect(useTimeline.getState().range).toBeNull();
-    expect(useTimeline.getState().pendingIn).toBe(5000);
+    expect(useTimeline.getState().markInMs).toBe(5000);
     expect(useTimeline.getState().markOut(9000)).toBe(true);
     expect(useTimeline.getState().range).toEqual({ startMs: 5000, endMs: 9000 });
-    expect(useTimeline.getState().pendingIn).toBeNull();
+    expect([useTimeline.getState().markInMs, useTimeline.getState().markOutMs]).toEqual([5000, 9000]);
   });
 
   it("先 O 再 I 也可以", () => {
@@ -97,14 +97,65 @@ describe("入點 / 出點（I / O）", () => {
     useTimeline.getState().markIn(9000);
     expect(useTimeline.getState().markOut(5000)).toBe(false);
     expect(useTimeline.getState().range).toBeNull();
-    expect(useTimeline.getState().pendingOut).toBe(5000);
+    expect(useTimeline.getState().markOutMs).toBe(5000);
+    expect(useTimeline.getState().markInMs).toBeNull();
   });
 
-  it("清除選取也會清掉單邊的標記", () => {
+  it("輸出的範圍：入點到出點；只標一邊就到結尾、或從頭開始；沒標就沒有", () => {
+    reset();
+    expect(markedRange(60_000)).toBeNull();
+    useTimeline.getState().markIn(5000);
+    expect(markedRange(60_000)).toEqual({ startMs: 5000, endMs: 60_000 });
+    useTimeline.getState().markOut(9000);
+    expect(markedRange(60_000)).toEqual({ startMs: 5000, endMs: 9000 });
+    useTimeline.getState().clearMark("in");
+    expect(markedRange(60_000)).toEqual({ startMs: 0, endMs: 9000 });
+  });
+
+  it("選章節選出來的範圍不算入出點：按輸出還是整集，清除入出點也不動它", () => {
+    reset();
+    useTimeline.getState().setRange({ startMs: 2000, endMs: 8000 });
+    expect([hasMarks(), markedRange(60_000)]).toEqual([false, null]);
+    useTimeline.getState().clearMarks();
+    expect(useTimeline.getState().range).toEqual({ startMs: 2000, endMs: 8000 });
+  });
+
+  it("清除入點和出點：兩邊都標、只標一邊都清得掉", () => {
     reset();
     useTimeline.getState().markIn(5000);
-    useTimeline.getState().clearSelection();
-    expect(useTimeline.getState().pendingIn).toBeNull();
+    expect(hasMarks()).toBe(true);
+    useTimeline.getState().clearMarks();
+    expect(hasMarks()).toBe(false);
+    useTimeline.getState().markIn(5000);
+    useTimeline.getState().markOut(9000);
+    useTimeline.getState().clearMarks();
+    expect([hasMarks(), useTimeline.getState().range]).toEqual([false, null]);
+  });
+
+  it("標了之後點片段、清除選取、選章節，入點出點都還在", () => {
+    reset();
+    const s = useTimeline.getState;
+    s().markIn(5000);
+    s().setClips(["a"]);
+    expect(s().markOut(9000)).toBe(true);
+    s().clearSelection();
+    expect([s().range, markedRange(60_000)]).toEqual([null, { startMs: 5000, endMs: 9000 }]);
+    s().setRange({ startMs: 20_000, endMs: 30_000 });
+    expect(markedRange(60_000)).toEqual({ startMs: 5000, endMs: 9000 });
+    // 選的是章節：清掉標記不動它
+    s().clearMarks();
+    expect([hasMarks(), s().range]).toEqual([false, { startMs: 20_000, endMs: 30_000 }]);
+  });
+
+  it("剪輯改了跟著內容走；中間剪光了就當沒標", () => {
+    reset();
+    const s = useTimeline.getState;
+    s().markIn(5000);
+    s().markOut(9000);
+    s().moveMarks((ms) => ms - 1000);
+    expect([markedRange(60_000), s().range]).toEqual([{ startMs: 4000, endMs: 8000 }, { startMs: 4000, endMs: 8000 }]);
+    s().moveMarks(() => 4000);
+    expect([hasMarks(), s().range]).toEqual([false, null]);
   });
 });
 

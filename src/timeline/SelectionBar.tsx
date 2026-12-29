@@ -1,10 +1,9 @@
-// 最後更新：2026-12-29 07:48（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：位置不夠寬的時候先收掉字，按鈕留著
+// 最後更新：2026-12-29 16:50（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：拿掉「只輸出這一段」：改用入點、出點
 import { useMemo, useRef } from "react";
-import { ArchiveRestore, FileDown, VolumeX, X } from "lucide-react";
+import { ArchiveRestore, VolumeX, X } from "lucide-react";
 import { useT } from "../i18n";
-import { openDialog } from "../store/dialogs";
 import { useProject } from "../store/project";
 import { activeRange, selectedClips, useTimeline } from "../store/timeline";
 import { formatMs } from "../time";
@@ -78,10 +77,7 @@ export default function SelectionBar({ compact = false }: { compact?: boolean })
     <div className="flex min-w-0 items-center gap-0.5 overflow-hidden text-xs whitespace-nowrap" data-testid="selection-bar">
       <Line />
       {r && (
-        <>
-          <IconButton icon={VolumeX} label={sel.muted ? t("取消靜音") : t("靜音這段")} active={sel.muted} onClick={() => void muteSelected()} />
-          <IconButton icon={FileDown} label={`${t("只輸出這一段")}\n${t("把選的這段單獨存成一個檔（原檔不動）")}`} onClick={() => openDialog("render", { range: r })} />
-        </>
+        <IconButton icon={VolumeX} label={sel.muted ? t("取消靜音") : t("靜音這段")} active={sel.muted} onClick={() => void muteSelected()} />
       )}
       {cut && <IconButton icon={ArchiveRestore} label={t("放回來（R）")} onClick={() => void restoreSelected()} data-cmd="edit.restore" />}
       <span className="mono ml-2 text-fg/70 tabular-nums" title={t("選取範圍 · 長度")}>

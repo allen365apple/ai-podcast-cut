@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:07（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補 setLap 的測試，並放進一萬次隨機操作裡
+// 最後更新：2026-12-29 16:51（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：一萬次隨機操作單獨跑要 18 秒，整套一起跑會超過 30 秒，時限放寬
 import { describe, expect, it } from "vitest";
 import { clipAtMs, durationOf, endOf, gapAtMs, lenOf, newTimeline, type Clip, type Timeline } from "./model";
 import { seamOf } from "../engine/mix";
@@ -323,7 +323,7 @@ describe("不變的規則", () => {
       }
       if (t !== prev) check(t);
     }
-  }, 30_000);
+  }, 120_000);
 });
 
 describe("定重疊多長（重疊出來的交叉淡化）", () => {

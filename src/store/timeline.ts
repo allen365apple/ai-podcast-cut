@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:29（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：記住主錄音每條分軌的高度與有沒有收起來（只存在這台電腦的畫面設定）
+// 最後更新：2026-12-29 16:50（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：入點、出點跟選取分開記：點片段不會洗掉，剪輯改了跟著內容走；輸出照它、可以一次清掉
 import { create } from "zustand";
 import type { CutRange } from "../analysis/cuts";
 import { derivedOf, timelineOf } from "../tracks/current";
@@ -33,7 +33,7 @@ interface Selection {
   clips: string[];
   /** 兩段之間的空白。 */
   gap: GapSelection | null;
-  /** 入點到出點。 */
+  /** 一段時間：剛標好入點和出點、或選了一章。 */
   range: CutRange | null;
   /** 逐字稿選的字（主錄音的時間）。 */
   words: CutRange | null;
@@ -42,6 +42,14 @@ interface Selection {
   /** 分軌其中一條上的一段。不算在 activeRange 裡：剪掉、搬動那些是對整個片段做的，這個只改那一條。 */
   lane: LaneSelection | null;
 }
+
+type Marks = Pick<TimelineStore, "markInMs" | "markOutMs">;
+
+/** 有沒有標著入點或出點。 */
+export const hasMarks = (s: Marks = useTimeline.getState()): boolean => s.markInMs !== null || s.markOutMs !== null;
+
+/** 選著的正好是入點到出點那一段。 */
+const onMarks = (s: Marks & Pick<Selection, "range">) => !!s.range && s.range.startMs === s.markInMs && s.range.endMs === s.markOutMs;
 
 const NOTHING: Selection = { clips: [], gap: null, range: null, words: null, seam: null, lane: null };
 
@@ -56,9 +64,9 @@ interface TimelineStore extends Selection {
   viewStartMs: number;
   /** 剪完的長度。 */
   durMs: number;
-  /** 只標了一端，還在等另一端。 */
-  pendingIn: number | null;
-  pendingOut: number | null;
+  /** 入點、出點：要輸出的那一段。跟選取分開記，點片段、清除選取都不會動到，要清只能清它自己。不存進專案。 */
+  markInMs: number | null;
+  markOutMs: number | null;
   /** 磁吸（N）。 */
   snap: boolean;
   /** 滑過波形就聽得到（Shift+S）。 */
@@ -82,10 +90,13 @@ interface TimelineStore extends Selection {
   setViewTop: (px: number) => void;
   /** px 給 null 就回到預設高度。 */
   setRowH: (track: string, px: number | null) => void;
-  /** 主錄音的分軌各自多高：哪個錄音 → 哪一條 → 多高（當比例用，0 = 收起來）。只是畫面的排法，不進復原、不進專案檔。 */
+  /** 主錄音的分軌各自多高：哪個錄音 → 哪一條 → 多高（當比例用）。只是畫面的排法，不進復原、不進專案檔。 */
   laneH: Record<string, Record<string, number>>;
   /** null = 這個錄音的分軌回到平分。 */
   setLaneH: (mediaId: string, sizes: Record<string, number> | null) => void;
+  /** 哪幾個錄音的麥克風收起來了，只留混音一條。一樣只是畫面。 */
+  laneFold: readonly string[];
+  toggleLaneFold: (mediaId: string) => void;
   toggleSnap: () => void;
   toggleSkim: () => void;
   toggleLoudness: () => void;
@@ -94,6 +105,10 @@ interface TimelineStore extends Selection {
   markIn: (ms: number) => boolean;
   markOut: (ms: number) => boolean;
   clearMark: (side: "in" | "out") => void;
+  /** 入點、出點都拿掉。 */
+  clearMarks: () => void;
+  /** 剪輯改了：入點、出點跟著內容走。move 回傳原本那個位置現在在哪。中間剪光了就當沒標。 */
+  moveMarks: (move: (ms: number) => number) => void;
   setClips: (ids: string[]) => void;
   setGap: (g: GapSelection) => void;
   setSeam: (rightClip: string) => void;
@@ -186,6 +201,15 @@ function readHeights(): Record<string, number> {
   }
 }
 
+function readFold(): string[] {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem("aicut:laneFold") ?? "[]");
+    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
 function readLaneH(): Record<string, Record<string, number>> {
   try {
     const v: unknown = JSON.parse(localStorage.getItem("aicut:laneH") ?? "{}");
@@ -207,8 +231,8 @@ export const useTimeline = create<TimelineStore>((set, get) => ({
   viewWidth: 800,
   viewStartMs: 0,
   durMs: 0,
-  pendingIn: null,
-  pendingOut: null,
+  markInMs: null,
+  markOutMs: null,
   snap: readBool("aicut:snapEnabled", true),
   // 預設關著：滑鼠經過就出聲會嚇到人
   skim: readBool("aicut:skim", false),
@@ -231,6 +255,15 @@ export const useTimeline = create<TimelineStore>((set, get) => ({
       save("aicut:rowH", JSON.stringify(rowH));
       return { rowH };
     }),
+  laneFold: readFold(),
+  toggleLaneFold: (mediaId) =>
+    set((s) => {
+      const rest = s.laneFold.filter((id) => id !== mediaId);
+      const laneFold = rest.length === s.laneFold.length ? [...rest.slice(-20), mediaId] : rest;
+      save("aicut:laneFold", JSON.stringify(laneFold));
+      // 選著的那一段可能在收起來的麥克風上，看不到就不留著
+      return { laneFold, lane: null };
+    }),
   laneH: readLaneH(),
   setLaneH: (mediaId, sizes) =>
     set((s) => {
@@ -247,46 +280,45 @@ export const useTimeline = create<TimelineStore>((set, get) => ({
 
   markIn: (ms) => {
     const s = get();
-    const end = s.range && s.range.endMs > ms + MIN_RANGE_MS ? s.range.endMs : s.pendingOut;
-    if (end !== null && end > ms + MIN_RANGE_MS) {
-      s.setRange({ startMs: ms, endMs: end });
-      return true;
-    }
-    set({ ...NOTHING, pendingIn: ms, pendingOut: null });
-    return false;
+    const end = s.markOutMs ?? s.range?.endMs ?? null;
+    const whole = end !== null && end > ms + MIN_RANGE_MS;
+    set({ ...NOTHING, markInMs: ms, markOutMs: whole ? end : null, range: whole ? { startMs: ms, endMs: end } : null });
+    return whole;
   },
   markOut: (ms) => {
     const s = get();
-    const start = s.range && s.range.startMs < ms - MIN_RANGE_MS ? s.range.startMs : s.pendingIn;
-    if (start !== null && start < ms - MIN_RANGE_MS) {
-      s.setRange({ startMs: start, endMs: ms });
-      return true;
-    }
-    set({ ...NOTHING, pendingOut: ms, pendingIn: null });
-    return false;
+    const start = s.markInMs ?? s.range?.startMs ?? null;
+    const whole = start !== null && start < ms - MIN_RANGE_MS;
+    set({ ...NOTHING, markOutMs: ms, markInMs: whole ? start : null, range: whole ? { startMs: start, endMs: ms } : null });
+    return whole;
   },
-  clearMark: (side) =>
-    set((s) => ({
-      range: null,
-      pendingIn: side === "in" ? null : (s.range?.startMs ?? s.pendingIn),
-      pendingOut: side === "out" ? null : (s.range?.endMs ?? s.pendingOut),
-    })),
-  setClips: (clips) => set({ ...NOTHING, pendingIn: null, pendingOut: null, clips }),
-  setGap: (gap) => set({ ...NOTHING, pendingIn: null, pendingOut: null, gap }),
-  setSeam: (seam) => set({ ...NOTHING, pendingIn: null, pendingOut: null, seam }),
+  // 選著的正好是入點到出點，標記拿掉就一起放掉；選的是別的（章節）不動它
+  clearMark: (side) => set((s) => ({ range: onMarks(s) ? null : s.range, ...(side === "in" ? { markInMs: null } : { markOutMs: null }) })),
+  clearMarks: () => set((s) => ({ range: onMarks(s) ? null : s.range, markInMs: null, markOutMs: null })),
+  moveMarks: (move) =>
+    set((s) => {
+      if (!hasMarks(s)) return s;
+      let [a, b] = [s.markInMs === null ? null : Math.round(move(s.markInMs)), s.markOutMs === null ? null : Math.round(move(s.markOutMs))];
+      if (a !== null && b !== null && b - a < MIN_RANGE_MS) a = b = null;
+      if (a === s.markInMs && b === s.markOutMs) return s;
+      return { markInMs: a, markOutMs: b, range: !onMarks(s) ? s.range : a !== null && b !== null ? { startMs: a, endMs: b } : null };
+    }),
+  setClips: (clips) => set({ ...NOTHING, clips }),
+  setGap: (gap) => set({ ...NOTHING, gap }),
+  setSeam: (seam) => set({ ...NOTHING, seam }),
   setLaneRange: (l) => {
     const [a, b] = [Math.max(0, Math.round(Math.min(l.startMs, l.endMs))), Math.round(Math.max(l.startMs, l.endMs))];
-    set({ ...NOTHING, pendingIn: null, pendingOut: null, lane: b - a < MIN_RANGE_MS ? null : { lane: l.lane, track: l.track, startMs: a, endMs: b } });
+    set({ ...NOTHING, lane: b - a < MIN_RANGE_MS ? null : { lane: l.lane, track: l.track, startMs: a, endMs: b } });
   },
   unlinked: false,
   toggleUnlinked: () => set((s) => ({ unlinked: !s.unlinked, lane: null })),
   setRange: (r) => {
     const a = r ? Math.max(0, Math.round(Math.min(r.startMs, r.endMs))) : 0;
     const b = r ? Math.round(Math.max(r.startMs, r.endMs)) : 0;
-    set({ ...NOTHING, pendingIn: null, pendingOut: null, range: b - a < MIN_RANGE_MS ? null : { startMs: a, endMs: b } });
+    set({ ...NOTHING, range: b - a < MIN_RANGE_MS ? null : { startMs: a, endMs: b } });
   },
-  setWords: (words) => set({ ...NOTHING, pendingIn: null, pendingOut: null, words }),
-  clearSelection: () => set({ ...NOTHING, pendingIn: null, pendingOut: null }),
+  setWords: (words) => set({ ...NOTHING, words }),
+  clearSelection: () => set({ ...NOTHING }),
 
   setViewWidth: (w) => set((s) => withStart(s, { viewWidth: w, fitPxPerSec: fitOf(s.durMs, w) }, s.viewStartMs)),
   setDuration: (durMs, refit) =>
@@ -343,6 +375,16 @@ export function selectedClips(ids: readonly string[] = useTimeline.getState().cl
   return timelineOf(id)
     .tracks.flatMap((t) => t.clips.filter((c) => want.has(c.id)))
     .sort((a, b) => a.startMs - b.startMs);
+}
+
+/**
+ * 入點、出點標出來要輸出的那一段。只標了一邊：入點就是到結尾，出點就是從頭開始。沒標回 null。
+ * 選片段、選章節不算，按輸出才不會不小心只出一小段。
+ */
+export function markedRange(endMs: number, s: Marks = useTimeline.getState()): CutRange | null {
+  if (!hasMarks(s)) return null;
+  const r = { startMs: s.markInMs ?? 0, endMs: Math.min(s.markOutMs ?? endMs, endMs) };
+  return r.endMs - r.startMs >= MIN_RANGE_MS ? r : null;
 }
 
 /** 選到的範圍，剪完之後的時間。選的字全部都剪掉了就沒有範圍。 */

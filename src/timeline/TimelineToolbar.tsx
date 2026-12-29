@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:10（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：交叉淡化拖到接點上時，跟著滑鼠的圖示收起來，改由接點上直接顯示套用後的樣子
+// 最後更新：2026-12-29 16:50（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：拿掉新增音軌（移到軌道那一欄）和分軌拆開來修（在右鍵選單）
 import { Maximize2, Minus, Plus, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
@@ -9,7 +9,6 @@ import { command, runCommand, useCommandTick } from "../commands/registry";
 import { formatShortcut } from "../commands/shortcut";
 import { useT } from "../i18n";
 import { useEdits } from "../store/edits";
-import { useProject } from "../store/project";
 import { MAX_PX_PER_SEC, pxPerSecOf, useTimeline, ZOOM_STEP } from "../store/timeline";
 import { Icon, IconButton, Slider } from "../ui/index";
 import { Line } from "./SelectionBar";
@@ -31,7 +30,7 @@ function useCmdButton() {
     const en = c.enabled();
     const on = c.checked?.();
     const what = id === "edit.undo" ? undo : id === "edit.redo" ? redo : undefined;
-    const label = `${commandLabel(c)}${what ? `：${t(what)}` : ""}${c.shortcuts?.length ? `（${formatShortcut(c.shortcuts[0])}）` : ""}${id === "edit.autoJoin" ? `\n${t("刪掉、搬走片段之後，後面自動補上")}` : ""}${id === "edit.unlinkLanes" ? `\n${t("開著的時候，在混音或某支麥克風上拖，選到的只有那一條；Delete 只讓那一條在那裡沒聲音。再按一次連回去，改過的留著")}` : ""}${en.ok ? "" : `\n${t(en.why)}`}`;
+    const label = `${commandLabel(c)}${what ? `：${t(what)}` : ""}${c.shortcuts?.length ? `（${formatShortcut(c.shortcuts[0])}）` : ""}${id === "edit.autoJoin" ? `\n${t("刪掉、搬走片段之後，後面自動補上")}` : ""}${en.ok ? "" : `\n${t(en.why)}`}`;
     return <IconButton icon={icon} label={label} disabled={!en.ok} active={on} aria-pressed={on} className={on ? "!bg-accent/15 !text-accent" : ""} data-cmd={id} onClick={() => void runCommand(id, "toolbar")} />;
   };
 }
@@ -118,12 +117,9 @@ function XfadeButton() {
   );
 }
 
-/** 剪輯那一組：復原、切、剪掉、交叉淡化、加軌、上色。窄的時候加軌收進「…」（TimelineBars 決定）。 */
-export function EditTools({ addTrack = true }: { addTrack?: boolean }) {
+/** 剪輯那一組：復原、切、剪掉、交叉淡化、上色。加軌在軌道那一欄的左上角，分軌拆開來修在右鍵選單。 */
+export function EditTools() {
   const button = useCmdButton();
-  const mediaId = useProject((s) => s.activeMediaId);
-  // 沒有分軌的錄音用不到「拆開」，不佔位置
-  const stems = useEdits((s) => !!(mediaId && s.stems[mediaId]?.list.length));
   return (
     <>
       {button("edit.undo")}
@@ -132,9 +128,6 @@ export function EditTools({ addTrack = true }: { addTrack?: boolean }) {
       {button("edit.blade")}
       {button("edit.cut", Trash2)}
       <XfadeButton />
-      {stems && button("edit.unlinkLanes")}
-      <Line />
-      {addTrack && button("edit.addTrack")}
       {button("edit.chapter")}
     </>
   );

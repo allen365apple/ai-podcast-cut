@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:10（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：右鍵接點：疊出來的交叉淡化也可以拿掉；圖示換成領結形
+// 最後更新：2026-12-29 16:50（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：時間軸右鍵：可以清除入點和出點；分軌拆開來修移到這裡
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, AudioLines, Eraser, Flag, FoldHorizontal, ListPlus, Palette, Play, Slice, SquareDashed, Trash, Undo2, VolumeX, WandSparkles, ZoomIn } from "lucide-react";
 import { clearSelectedLane, dropEmptyLanes, laneState, patchSelectedLane } from "../stems/actions";
@@ -11,7 +11,7 @@ import { joinSpot } from "../analysis/join";
 import type { Marker } from "../analysis/types";
 import { MEDIA_EXTENSIONS } from "../brand";
 import { openSettings } from "../commands/appActions";
-import { selectionMenuItems } from "../commands/menuModel";
+import { menuOf, selectionMenuItems } from "../commands/menuModel";
 import { formatShortcut } from "../commands/shortcut";
 import {ownXfade, xfadeRoom } from "../engine/mix";
 import { playRange } from "../engine/player";
@@ -21,7 +21,7 @@ import { runJoin } from "../pipeline/join";
 import { ensureLocalAnalysis } from "../pipeline/waveform";
 import { useEdits } from "../store/edits";
 import { selectActiveMedia, useProject } from "../store/project";
-import { pxPerSecOf, useTimeline } from "../store/timeline";
+import { hasMarks, pxPerSecOf, useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { formatMs } from "../time";
 import * as T from "../timeline/actions";
@@ -137,7 +137,16 @@ export default function Workspace() {
     ];
   };
 
+  /** 每一種右鍵選單最後都有：有分軌的「拆開來修」、標著入點出點時的「清除」。 */
   const menuItems = (info: WaveMenuInfo): MenuItem[] => {
+    const items = baseItems(info);
+    return [
+      ...items,
+      ...(stems?.list.length && !info.seam ? menuOf("edit.unlinkLanes") : []),
+      ...(hasMarks() ? menuOf("select.clearMarks") : []),
+    ];
+  };
+  const baseItems = (info: WaveMenuInfo): MenuItem[] => {
     const seam = info.seam ? seamItems(info.seam) : [];
     if (seam.length) return seam;
     // 分軌拆開來修，點在其中一條上：只有那一條的事

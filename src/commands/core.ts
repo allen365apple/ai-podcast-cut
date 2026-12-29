@@ -1,7 +1,7 @@
-// 最後更新：2026-12-29 16:10（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：交叉淡化的圖示換成領結形
-import { Send, Unlink2, ArchiveRestore, PanelBottom, ArrowLeftToLine, BookMarked, Bot, ListChecks, ArrowRightToLine, AppWindow, PanelTop, Captions, ChevronsLeft, ChevronsRight, Cog, Crop, FileInput, FileMusic, FilePlus, FileText, Flag, FolderOpen, History, Info, Keyboard, Languages, Layers, LayoutPanelTop, ListOrdered, MoveHorizontal, Music, Palette, Play, Redo2, Save, Scissors, Search, FileDown, Copy, CopyPlus, ClipboardPaste, ArrowUpToLine, ArrowDownToLine, ListPlus, SkipBack, SkipForward, Slice, SquareDashed, Undo2, Volume2, ScanText, ZoomIn, ZoomOut, AudioLines } from "lucide-react";
+// 最後更新：2026-12-29 16:50（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：拿掉「只輸出選取範圍」，改成輸出照入點出點；多一個清除入點和出點（Alt+X）
+import { Send, Unlink2, ArchiveRestore, PanelBottom, ArrowLeftToLine, BookMarked, Bot, ListChecks, ArrowRightToLine, AppWindow, PanelTop, Captions, ChevronsLeft, ChevronsRight, Cog, Crop, FileInput, FileMusic, FilePlus, FileText, Flag, FolderOpen, History, Info, Keyboard, Languages, Layers, LayoutPanelTop, ListOrdered, MoveHorizontal, Music, Palette, Play, Redo2, Save, Scissors, Search, Copy, CopyPlus, ClipboardPaste, ArrowUpToLine, ArrowDownToLine, ListPlus, SkipBack, SkipForward, Slice, SquareDashed, Undo2, Volume2, ScanText, ZoomIn, ZoomOut, AudioLines } from "lucide-react";
 import { LANGUAGES, useLang } from "../i18n";
 import { importTimeline } from "../interchange/import";
 import { playAround, playRange, seek, togglePlayback } from "../engine/player";
@@ -10,7 +10,7 @@ import { openDialog, useDialogs } from "../store/dialogs";
 import { usePlayback } from "../store/playback";
 import { useProject } from "../store/project";
 import { useSettings } from "../store/settings";
-import { activeRange, useTimeline, ZOOM_STEP } from "../store/timeline";
+import { activeRange, hasMarks, useTimeline, ZOOM_STEP } from "../store/timeline";
 import { timelineOf } from "../tracks/current";
 import { flipPanel, inFront, useDock } from "../store/dock";
 import { useUi, type Density } from "../store/ui";
@@ -77,26 +77,9 @@ export const CORE_COMMANDS: Command[] = [
   { id: "file.new", title: "新專案", group: "file", section: "檔案", icon: FilePlus, enabled: () => OK, run: () => A.newProject() },
   { id: "file.save", title: "儲存專案", group: "file", section: "檔案", icon: Save, shortcuts: ["Ctrl+S"], surfaces: ["menu", "palette", "toolbar"], badge: () => useProject.getState().dirty, enabled: () => OK, run: () => A.saveProject() },
   { id: "file.saveAs", title: "另存專案…", group: "file", section: "檔案", icon: Save, shortcuts: ["Ctrl+Shift+S"], enabled: () => OK, run: () => A.saveProject({ as: true }) },
-  { id: "file.export", title: "輸出", group: "file", section: "輸出", icon: ArrowDownToLine, shortcuts: ["Ctrl+E"], surfaces: ["menu", "palette", "toolbar", "simple"], simple: true, simpleLabel: "輸出 mp3", simpleHint: "把剪好的結果存成 mp3 檔", simpleOrder: 8, keywords: ["export", "render"], enabled: needsMedia, run: () => A.openRender(null) },
+  { id: "file.export", title: "輸出", group: "file", section: "輸出", icon: ArrowDownToLine, shortcuts: ["Ctrl+E"], surfaces: ["menu", "palette", "toolbar", "simple"], simple: true, simpleLabel: "輸出 mp3", simpleHint: "把剪好的結果存成 mp3 檔", simpleOrder: 8, keywords: ["export", "render"], enabled: needsMedia, run: () => A.openRender() },
   { id: "file.convert", title: "轉檔・抽聲軌…", group: "file", section: "輸出", icon: FileMusic, surfaces: ["menu", "palette", "simple"], simple: true, simpleLabel: "轉檔", simpleHint: "把音檔或影片換成 mp3 / wav / flac…，幾個一起選就是批次", keywords: ["convert", "transcode", "extract", "batch", "flac", "opus"], enabled: () => OK, run: () => openDialog("convert", {}) },
   { id: "file.merge", title: "合併檔案…", group: "file", section: "輸出", icon: Layers, surfaces: ["menu", "palette", "simple"], simple: true, simpleLabel: "合併檔案", simpleHint: "把幾個音檔接成一個", keywords: ["merge", "join", "concat", "append"], enabled: () => OK, run: () => openDialog("merge") },
-  {
-    id: "file.exportRange",
-    title: "只輸出選取範圍…",
-    group: "file",
-    section: "輸出",
-    icon: FileDown,
-    surfaces: ["menu", "palette", "context", "simple"],
-    simple: true,
-    simpleLabel: "只輸出這一段",
-    simpleHint: "把選的這段單獨存成一個檔（原檔不動）",
-    keywords: ["export selection", "clip", "extract"],
-    enabled: needsSelection,
-    run: () => {
-      const sel = activeRange();
-      if (sel) A.openRender({ startMs: sel.startMs, endMs: sel.endMs });
-    },
-  },
   {
     id: "export.leveling",
     title: "逐段音量平衡",
@@ -224,14 +207,15 @@ export const CORE_COMMANDS: Command[] = [
 
   // ---- 選取 ----
   { id: "select.all", title: "全選", group: "select", section: "選取", icon: SquareDashed, shortcuts: ["Ctrl+A"], simple: true, enabled: needsMedia, run: () => T.selectAll() },
-  { id: "select.clear", title: "清除選取", group: "select", section: "選取", icon: SquareDashed, shortcuts: ["Escape", "Alt+X"], surfaces: ["menu", "palette", "context"], simple: true, enabled: needsAnyPick, run: () => useTimeline.getState().clearSelection() },
+  { id: "select.clear", title: "清除選取", group: "select", section: "選取", icon: SquareDashed, shortcuts: ["Escape"], surfaces: ["menu", "palette", "context"], simple: true, enabled: needsAnyPick, run: () => useTimeline.getState().clearSelection() },
   { id: "select.zoom", title: "縮放到選取", group: "select", section: "選取", icon: ZoomIn, shortcuts: ["Z"], surfaces: ["menu", "palette", "context"], simple: true, enabled: () => (needsMedia().ok && useTimeline.getState().lane ? OK : needsSelection()), run: () => useTimeline.getState().zoomToSelection() },
   { id: "select.markIn", title: "標入點", group: "select", section: "入出點", icon: SquareDashed, shortcuts: ["I"], enabled: needsMedia, run: () => A.markIn() },
   { id: "select.markOut", title: "標出點", group: "select", section: "入出點", icon: SquareDashed, shortcuts: ["O"], enabled: needsMedia, run: () => A.markOut() },
-  { id: "select.gotoIn", title: "跳到入點", group: "select", section: "入出點", icon: SkipBack, shortcuts: ["Shift+I"], enabled: needsSelection, run: () => A.gotoIn() },
-  { id: "select.gotoOut", title: "跳到出點", group: "select", section: "入出點", icon: SkipForward, shortcuts: ["Shift+O"], enabled: needsSelection, run: () => A.gotoOut() },
+  { id: "select.gotoIn", title: "跳到入點", group: "select", section: "入出點", icon: SkipBack, shortcuts: ["Shift+I"], enabled: () => (hasMarks() ? needsMedia() : needsSelection()), run: () => A.gotoIn() },
+  { id: "select.gotoOut", title: "跳到出點", group: "select", section: "入出點", icon: SkipForward, shortcuts: ["Shift+O"], enabled: () => (hasMarks() ? needsMedia() : needsSelection()), run: () => A.gotoOut() },
   { id: "select.clearIn", title: "清除入點", group: "select", section: "入出點", icon: SquareDashed, shortcuts: ["Alt+I"], enabled: needsMedia, run: () => useTimeline.getState().clearMark("in") },
   { id: "select.clearOut", title: "清除出點", group: "select", section: "入出點", icon: SquareDashed, shortcuts: ["Alt+O"], enabled: needsMedia, run: () => useTimeline.getState().clearMark("out") },
+  { id: "select.clearMarks", title: "清除入點和出點", group: "select", section: "入出點", icon: SquareDashed, shortcuts: ["Alt+X"], surfaces: ["menu", "palette", "context"], enabled: () => (hasMarks() ? needsMedia() : { ok: false, why: "還沒有標入點或出點" }), run: () => useTimeline.getState().clearMarks() },
   { id: "select.segment", title: "選取播放線所在的片段", group: "select", section: "入出點", icon: SquareDashed, shortcuts: ["X"], enabled: needsMedia, run: () => T.selectAtPlayhead() },
   { id: "select.prevEdit", title: "上一刀", group: "select", section: "導覽", icon: ChevronsLeft, shortcuts: ["Up"], enabled: needsMedia, run: () => T.stepEdit(-1) },
   { id: "select.nextEdit", title: "下一刀", group: "select", section: "導覽", icon: ChevronsRight, shortcuts: ["Down"], enabled: needsMedia, run: () => T.stepEdit(1) },
