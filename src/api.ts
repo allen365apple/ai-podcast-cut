@@ -506,6 +506,11 @@ export interface UpdateStatus {
   latest: string | null;
   newer: boolean;
 }
+/** 回報問題的結果；number = 開成第幾號 issue。full = 今天太多了。 */
+export interface Reported {
+  result: NotesOutcome | "full";
+  number: number | null;
+}
 
 export const api = {
   showMainWindow: () => invoke<void>("show_main_window"),
@@ -591,6 +596,10 @@ export const api = {
   /** 這台電腦能不能傳剪輯經驗。舊的主程式沒有這個指令。 */
   notesOn: () => invoke<boolean>("notes_on"),
   notesSend: (text: string) => invoke<NotesOutcome>("notes_send", { text }),
+  /** 回報問題：經團隊的收件口開成公開的 issue。舊的主程式沒有這個指令。 */
+  reportSend: (kind: "bug" | "idea", title: string, body: string) => invoke<Reported>("report_send", { kind, title, body }),
+  /** 那一則在 GitHub 上處理到哪了；問不到是 null。 */
+  reportState: (number: number) => invoke<"open" | "known" | "done" | null>("report_state", { number }),
   /** 剪輯守則。sync = 先去抓最新的，抓不到就回手上那一份。 */
   notesGuide: (sync: boolean) => invoke<string | null>("notes_guide", { sync }),
   /** 有沒有比手上更新的一版（發給夥伴的版本才會真的去問）。 */

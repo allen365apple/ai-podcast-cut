@@ -1,9 +1,11 @@
-// 最後更新：2026-12-29 18:16（台北時間）
+// 最後更新：2026-12-29 20:13（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：收件口的部署設定
+// 修改摘要：加上回報問題的次數限制與設定說明
 {
   // 部署：在這個資料夾 npx wrangler deploy --var REPO:帳號/repo
   // 金鑰：npx wrangler secret put GITHUB_TOKEN（GitHub 的 fine-grained token，只選那個 repo、只開 Contents 讀寫）
+  // 回報問題另外要：--var ISSUES_REPO:帳號/公開的repo，和 npx wrangler secret put ISSUES_TOKEN
+  // （只選那個公開的 repo、只開 Issues 讀寫；不要跟上面那把共用）
   "name": "cut-notes-inbox",
   "main": "worker.js",
   "compatibility_date": "2026-12-01",
@@ -11,5 +13,5 @@
   "workers_dev": true,
   "preview_urls": false,
   "keep_vars": true,
-  "ratelimits": [{ "name": "LIMIT", "namespace_id": "7301", "simple": { "limit": 10, "period": 60 } }]
+  "ratelimits": [{ "name": "LIMIT", "namespace_id": "7301", "simple": { "limit": 10, "period": 60 } }, { "name": "REPORT_LIMIT", "namespace_id": "7302", "simple": { "limit": 3, "period": 60 } }]
 }

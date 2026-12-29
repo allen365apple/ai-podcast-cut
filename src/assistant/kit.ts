@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 19:16（台北時間）
+// 最後更新：2026-12-29 20:26（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：看得懂顏色的名字（章節、標記）
+// 修改摘要：工具可以放一張回報卡片
 // 給 AI 用的工具共用的零件。工具本身在 tools.ts（逐字稿）、editTools.ts（時間軸）、soundTools.ts（聲音）、hear.ts（聽）。
 import { cutRangeOf } from "../analysis/outline";
 import type { CutRange } from "../analysis/cuts";
@@ -24,6 +24,8 @@ export interface ToolOut {
   edit?: boolean;
   /** 列一份清單給使用者勾（對話裡畫成勾選框，不是一行字）。 */
   pick?: Extract<Part, { kind: "pick" }>;
+  /** 放一張回報卡片。 */
+  report?: Extract<Part, { kind: "report" }>;
   /** 這一步是聽聲音（對話裡畫耳朵）。 */
   ear?: boolean;
   /** 等了一陣子才做完的工具自己講做了哪幾筆：等的時候使用者也可能在改，不能用「前後差」算。 */

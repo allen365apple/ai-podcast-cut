@@ -127,6 +127,8 @@ interface ChatStore {
   undo: (mediaId: string, msgId: string) => void;
   /** 勾選清單：現在勾了哪幾項。 */
   pick: (mediaId: string, msgId: string, picked: number[]) => void;
+  /** 回報卡片：送出了，或選了不送。 */
+  report: (mediaId: string, msgId: string, id: string, done: Partial<Extract<Part, { kind: "report" }>>) => void;
   /** 把清單上勾的段落剪掉（一筆復原）。 */
   cutPicked: (mediaId: string, msgId: string) => void;
 }
@@ -177,9 +179,11 @@ export const useChat = create<ChatStore>((set, get) => {
     const past = new Set(pastNow());
     const mine = [...(made.get(r.msgId) ?? []), ...edits].filter((p) => past.has(p));
     if (mine.length || made.has(r.msgId)) made.set(r.msgId, mine);
-    const { pick } = out;
+    const { pick, report } = out;
     // 同一則裡重列一次：換掉前一份，不要疊兩份清單
     if (pick) patch(r.mediaId, r.msgId, (m) => ({ ...m, parts: [...m.parts.filter((p) => p.kind !== "pick"), pick] }));
+    // 還沒決定的那張換成新的；送過、不送的留著
+    else if (report) patch(r.mediaId, r.msgId, (m) => ({ ...m, parts: [...m.parts.filter((p) => p.kind !== "report" || p.status !== "pending"), report] }));
     else step(r, { kind: "step", label: out.label, ok: true, ...(out.edit ? { edit: true } : {}), ...(out.ear ? { ear: true } : {}) });
     return { text: out.text, ok: true };
   };
@@ -460,6 +464,10 @@ export const useChat = create<ChatStore>((set, get) => {
     unqueue: (mediaId, index) => set((s) => ({ queue: { ...s.queue, [mediaId]: (s.queue[mediaId] ?? []).filter((_, i) => i !== index) } })),
     pick: (mediaId, msgId, picked) => {
       patch(mediaId, msgId, (m) => ({ ...m, parts: m.parts.map((p) => (p.kind === "pick" ? { ...p, picked } : p)) }));
+      save(get().threads);
+    },
+    report: (mediaId, msgId, id, done) => {
+      patch(mediaId, msgId, (m) => ({ ...m, parts: m.parts.map((p) => (p.kind === "report" && p.id === id ? { ...p, ...done } : p)) }));
       save(get().threads);
     },
     cutPicked: (mediaId, msgId) => {
