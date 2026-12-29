@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 17:18（台北時間）
+// 最後更新：2026-12-29 17:26（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：測試：只是切開、檔案頭尾的接點也加得了交叉淡化
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -395,6 +395,12 @@ describe("交叉淡化：DaVinci 加得了的接點都加得了", () => {
     expect(info).not.toHaveBeenCalled();
     useEdits.getState().undo();
     expect(rows()[0]).toBe("ding:0-2000@0 0-60000@2000");
+  });
+  it("往前疊的時候，別條軌的音效跟著底下的內容一起往前 0.2 秒", () => {
+    const c = (id: string, mediaId: string, inMs: number, outMs: number, startMs: number) => ({ id, mediaId, inMs, outMs, startMs });
+    useEdits.setState({ timelines: { [M]: { autoJoin: true, tracks: [{ id: "main", kind: "main", clips: [c("a", "ding", 0, 2000, 0), c("b", M, 0, 60_000, 2000)] }, { id: "t2", kind: "audio", clips: [c("x", "bgm", 0, 5000, 10_000)] }] } } as never });
+    expect(T.addXfadeAt("b")).toBe(true);
+    expect(rows()).toEqual(["ding:0-2000@0 0-60000@1800", "bgm:0-5000@9800"]);
   });
   it("真的加不了：講是哪一種原因", () => {
     const c = (id: string, inMs: number, outMs: number, startMs: number, o = {}) => ({ id, mediaId: M, inMs, outMs, startMs, ...o });

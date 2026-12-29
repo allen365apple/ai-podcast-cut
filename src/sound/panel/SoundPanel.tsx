@@ -1,5 +1,5 @@
-// 最後更新：2026-12-29 15:57（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 最後更新：2026-12-29 17:25（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：EQ 現成設定的選單放寬，提示講清楚箭頭兩邊的意思
 import { Ear, RotateCcw, WandSparkles } from "lucide-react";
 import EffectPanel from "../../effects/panel/EffectPanel";
@@ -94,7 +94,7 @@ function EqPreset({ bands, heard }: { bands: readonly Band[]; heard: boolean }) 
 function Panel({ mediaId }: { mediaId: string }) {
   const t = useT();
   const saved = useEdits((s) => s.sounds[mediaId] ?? null);
-  const { dry, broken, listening } = useSound();
+  const { dry, broken, step } = useSound();
   const tone = useSound((s) => s.tones[mediaId]);
   const spec: SoundSpec = saved ?? START;
   const { denoise, comp, eq } = spec;
@@ -112,7 +112,7 @@ function Panel({ mediaId }: { mediaId: string }) {
         <IconButton icon={RotateCcw} label={t("全部關掉，增益回到自動")} iconSize={14} disabled={!saved} onClick={clearSound} />
       </DockHeader>
       <div className="flex shrink-0 items-center gap-2 px-3 py-2.5">
-        <Button variant={saved ? "secondary" : "primary"} icon={WandSparkles} loading={listening} onClick={() => void autoSound()} title={t("不知道怎麼調就先按\n聽完整集，自動設好下面四項\n逐段平衡和小聲拉大也一起設")} className="flex-1" data-testid="sound-auto">
+        <Button variant={saved ? "secondary" : "primary"} icon={WandSparkles} loading={step !== null} onClick={() => void autoSound()} title={t("不知道怎麼調就先按\n聽完整集，自動設好下面四項\n逐段平衡和小聲拉大也一起設")} className="flex-1" data-testid="sound-auto">
           {t("自動調整")}
         </Button>
         {saved && (

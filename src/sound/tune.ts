@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:05（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：自動調整替人打開逐段平衡時給一顆復原，按了連逐段平衡一起關回去
+// 最後更新：2026-12-29 17:26（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：自動調整分成四步，畫面看得到做到哪一步，中途可以取消
 // 聲音面板的動作：改設定、自動調整。每一次拖曳是一筆復原。
 import { api, errMessage } from "../api";
 import { withUndoToast } from "../commands/undoToast";
@@ -10,7 +10,7 @@ import { useProject } from "../store/project";
 import { useSound } from "../store/sound";
 import { useSoundPanel } from "../store/soundPanel";
 import { toast } from "../ui";
-import { aimFor, jobOf, levelOf, rangeFor } from "./live";
+import { aimFor, jobOf, levelOf, measureAll, rangeFor, readNoise } from "./live";
 import { ownComp, START, suggest, toneAdvice, toneOff, withAim, withRange, type SoundSpec } from "./spec";
 
 let grab = 0;
@@ -56,47 +56,73 @@ export function clearSound(): void {
   if (id) useEdits.getState().commit(id, "拿掉聲音處理", { sound: null }, false);
 }
 
-/** 聽一遍整集，給一組設定。 */
+/** 讓畫面先畫出新的一步，再做會卡住畫面的計算。 */
+const paint = () => new Promise((r) => setTimeout(r, 40));
+let run = 0;
+/** 還沒套用就停掉時，要放回去的東西。 */
+let putBack: (() => void) | null = null;
+
+/** 關掉進度視窗。還沒套用就是不調了，什麼都不留；已經套用的只是不看。 */
+export function stopAuto(): void {
+  run++;
+  putBack?.();
+  putBack = null;
+  useSound.setState({ step: null });
+}
+
+/** 聽一遍整集，給一組設定。每一步跟 AutoSteps.tsx 的清單對著。 */
 export async function autoSound(): Promise<void> {
   const { activeMediaId: id, leveling: was } = useProject.getState();
-  if (!id || useSound.getState().listening) return;
+  if (!id || useSound.getState().step !== null) return;
   useSoundPanel.getState().show("sound");
-  useSound.setState({ listening: true });
-  // 逐段平衡也歸它管：先打開再聽，壓縮器的臨界值才是照拉齊之後的音量抓的
+  const mine = ++run;
+  const on = () => mine === run;
+  useSound.setState({ step: 0 });
+  // 逐段平衡也歸它管：先打開再聽，壓縮器的臨界值才是照拉齊之後的音量抓的。
+  // 沒調成（聽不到人聲、出錯、取消、中途換了節目）就放回原本的樣子
+  putBack = was ? null : () => useProject.getState().setLeveling(false);
   if (!was) useProject.getState().setLeveling(true);
-  let done = false;
   try {
+    await readNoise(id);
+    if (!on()) return;
+    useSound.setState({ step: 1 });
     const heard = await api.soundListen(jobOf(id, { params: [], level: levelOf(id, 0) }));
-    if (!heard) toast.error(t("聽不到人聲，沒辦法自動調整"));
-    else {
-      regrab();
-      if (useProject.getState().activeMediaId !== id) return;
-      // 記下它聽到的音色：EQ 旁邊那一句從這裡來
-      const off = toneOff(heard);
-      useSound.setState((s) => {
-        const { [id]: _old, ...rest } = s.tones;
-        return { tones: off ? { ...rest, [id]: { ...toneAdvice(off), off } } : rest };
+    if (!on()) return;
+    if (!heard) return void toast.error(t("聽不到人聲，沒辦法自動調整"));
+    useSound.setState({ step: 2 });
+    await paint();
+    if (!on() || useProject.getState().activeMediaId !== id) return;
+    regrab();
+    // 記下它聽到的音色：EQ 旁邊那一句從這裡來
+    const off = toneOff(heard);
+    useSound.setState((s) => {
+      const { [id]: _old, ...rest } = s.tones;
+      return { tones: off ? { ...rest, [id]: { ...toneAdvice(off), off } } : rest };
+    });
+    // 大小聲差距也由它挑：照整集量到的，夠平就不指定，不夠就指定一個聽起來平穩的差距。
+    // 建議的壓縮器當成原本的樣子，再照差距算該多用力
+    const apply = () =>
+      tune("自動調整聲音", (s) => {
+        const base = { ...suggest(heard), ceilingDb: s.ceilingDb };
+        const next = withRange(base, rangeFor(id, base));
+        return withAim(next, aimFor(id, next));
       });
-      // 大小聲差距也由它挑：照整集量到的，夠平就不指定，不夠就指定一個聽起來平穩的差距。
-      // 建議的壓縮器當成原本的樣子，再照差距算該多用力
-      const apply = () =>
-        tune("自動調整聲音", (s) => {
-          const base = { ...suggest(heard), ceilingDb: s.ceilingDb };
-          const next = withRange(base, rangeFor(id, base));
-          return withAim(next, aimFor(id, next));
-        });
-      done = true;
-      // 蓋掉手動調過的才講，而且一按就回得去；第一次用不必吵人。
-      // 逐段平衡是整個專案的開關、不在復原紀錄裡：替他打開的話也要講，按復原時一起關回去
-      if (!was) void withUndoToast(t("聲音換成自動的設定了，逐段平衡也打開了"), apply, () => useProject.getState().setLeveling(false));
-      else if (useEdits.getState().sounds[id]) void withUndoToast(t("聲音換成自動的設定了"), apply);
-      else apply();
-    }
+    putBack = null;
+    // 蓋掉手動調過的才講，而且一按就回得去；第一次用不必吵人。
+    // 逐段平衡是整個專案的開關、不在復原紀錄裡：替他打開的話也要講，按復原時一起關回去
+    if (!was) void withUndoToast(t("聲音換成自動的設定了，逐段平衡也打開了"), apply, () => useProject.getState().setLeveling(false));
+    else if (useEdits.getState().sounds[id]) void withUndoToast(t("聲音換成自動的設定了"), apply);
+    else apply();
+    // 總音量量好才算完：不然視窗關了，聲音還會再變一次大小
+    useSound.setState({ step: 3 });
+    await measureAll();
+    if (!on()) return;
+    // 全部打勾停一下再收掉
+    useSound.setState({ step: 4 });
+    await new Promise((r) => setTimeout(r, 500));
   } catch (e) {
-    toast.error(errMessage(e));
+    if (on()) toast.error(errMessage(e));
   } finally {
-    // 沒調成（聽不到人聲、出錯、中途換了節目）：逐段平衡放回原本的樣子
-    if (!done && !was) useProject.getState().setLeveling(false);
-    useSound.setState({ listening: false });
+    if (on()) stopAuto();
   }
 }

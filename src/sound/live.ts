@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 15:49（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：不另外拉時調完差多少（「小聲拉大」的起點）
+// 最後更新：2026-12-29 17:25（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：可以等量完響度、先把底噪量好（自動調整的進度視窗要用）
 // 聲音設定 → 播放器與後端要的數字。設定變了就重量一次響度，總音量才會一直對著目標。
 import { api, errMessage, type SoundFit, type SoundJob, type SoundPlan } from "../api";
 import { levelCurve, levelPlan, type LevelPlan } from "../analysis/loudness/plan";
@@ -187,6 +187,18 @@ const KEEP = 12;
 export function measureSoon(wait: number): void {
   clearTimeout(timer);
   timer = setTimeout(() => void measureNow(), wait);
+}
+
+/** 不等了，現在就量；量好才回來。 */
+export function measureAll(): Promise<void> {
+  clearTimeout(timer);
+  return measureNow();
+}
+
+/** 先把這個錄音讀好、量好底噪：聽整集之前最花時間的一步。之後同一份就不用再量。 */
+export async function readNoise(mediaId: string): Promise<void> {
+  const path = mixFor(mediaId).find((c) => !c.bed)?.path;
+  if (path) await api.soundNoise(path, channelsOf(mediaId));
 }
 
 async function measureNow(): Promise<void> {

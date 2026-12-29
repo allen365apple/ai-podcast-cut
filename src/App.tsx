@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 04:02（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：設定讀好之後帶入團隊共用的詞表與規則包
+// 最後更新：2026-12-29 17:25（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：掛上自動調整的進度視窗
 import { useEffect } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { errMessage } from "./api";
@@ -28,6 +28,7 @@ import { installWebSession, lastSession } from "./web/session";
 import { installTabs } from "./web/tabs";
 import { loadTeamDefaults } from "./web/team";
 import { restorePlayhead, settled } from "./web/window";
+import AutoSteps from "./sound/panel/AutoSteps";
 import WebStatus from "./web/WebStatus";
 
 let webSessionResumed = false;
@@ -103,6 +104,7 @@ function Editor() {
     <div className="h-full flex flex-col">
       <ProShell />
       <DialogHost />
+      <AutoSteps />
       <UiHost />
       <TooltipHost />
       <WebStatus />

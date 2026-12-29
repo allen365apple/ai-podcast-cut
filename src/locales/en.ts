@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:18（台北時間）
+// 最後更新：2026-12-29 17:25（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：交叉淡化加不了的原因分開講
+// 修改摘要：自動調整的進度視窗
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2149,6 +2149,10 @@ const en: Catalog = {
   "拖曳可以移動\n拖到左右兩邊就停在那裡": "Drag to move\nDrop at the left or right edge to dock",
   "全部關掉，增益回到自動": "Turn everything off, gain back to automatic",
   "自動調整": "Auto-adjust",
+  "讀錄音，量底噪": "Reading the recording and noise level",
+  "聽整集說話的聲音": "Listening to the whole episode",
+  "算每一項要調多少": "Working out each setting",
+  "對準目標響度": "Matching the target loudness",
   "比較": "Compare",
   "處理前": "Before",
   "聲音處理載不進來，請重新整理頁面": "Sound processing failed to load. Reload the page.",

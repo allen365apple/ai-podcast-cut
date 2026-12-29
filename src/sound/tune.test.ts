@@ -1,13 +1,14 @@
-// 最後更新：2026-12-29 16:05（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補：自動調整打開逐段平衡之後按復原，逐段平衡也關回去
+// 最後更新：2026-12-29 17:26（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：自動調整的步驟、取消
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api";
 import { useEdits } from "../store/edits";
 import { useProject } from "../store/project";
 import { toast } from "../ui";
 import { START } from "./spec";
-import { autoSound } from "./tune";
+import { useSound } from "../store/sound";
+import { autoSound, stopAuto } from "./tune";
 
 const M = "m";
 const spec = () => useEdits.getState().sounds[M];
@@ -46,6 +47,31 @@ describe("自動調整", () => {
     useEdits.getState().commit(M, "小聲拉大", { sound: { ...START, rangeDb: 12, compWas: { on: START.comp.on, threshold: START.comp.threshold, ratio: START.comp.ratio } } });
     await autoSound();
     expect([spec()?.rangeDb, spec()?.compWas]).toEqual([0, null]);
+  });
+
+  it("一步一步往前走，做完視窗自己收掉", async () => {
+    const seen: (number | null)[] = [];
+    const un = useSound.subscribe((s, p) => void (s.step !== p.step && seen.push(s.step)));
+    await autoSound();
+    un();
+    expect(seen).toEqual([0, 1, 2, 3, 4, null]);
+  });
+
+  it("聽到一半取消：什麼都不套，逐段平衡放回去；馬上再按一次照常做完", async () => {
+    useProject.setState({ leveling: false });
+    let go: (v: never) => void = () => {};
+    vi.mocked(api.soundListen).mockReturnValueOnce(new Promise((r) => (go = r)));
+    const first = autoSound();
+    await vi.waitFor(() => expect(useSound.getState().step).toBe(1));
+    stopAuto();
+    expect([useSound.getState().step, useProject.getState().leveling]).toEqual([null, false]);
+    const second = autoSound();
+    go({ floor_db: -70, voice_db: -28, steady_db: -30, spread_db: 12 } as never);
+    await first;
+    expect(spec()).toBeUndefined();
+    expect(useProject.getState().leveling).toBe(true);
+    await second;
+    expect(spec()?.comp.threshold).toBe(-18);
   });
 
   it("第一次用直接套，不出聲", async () => {
