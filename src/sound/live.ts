@@ -1,10 +1,10 @@
-// 最後更新：2026-12-29 05:45（台北時間）
+// 最後更新：2026-12-29 15:46（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：大小聲差距改從聲音設定讀
+// 修改摘要：自動調整用的：照整集量到的大小聲挑一個差距
 // 聲音設定 → 播放器與後端要的數字。設定變了就重量一次響度，總音量才會一直對著目標。
 import { api, errMessage, type SoundFit, type SoundJob, type SoundPlan } from "../api";
 import { levelCurve, levelPlan, type LevelPlan } from "../analysis/loudness/plan";
-import { aimSqueeze, spreadDb, squeezed, type Squeeze } from "../analysis/loudness/spread";
+import { aimSqueeze, comfyRange, spreadDb, squeezed, type Squeeze } from "../analysis/loudness/spread";
 import { mixFor } from "../engine/input";
 import type { LocalAnalysis } from "../analysis/peaks";
 import { useEdits } from "../store/edits";
@@ -56,8 +56,8 @@ function leveled(mediaId: string, range = specOf(mediaId).rangeDb): Leveled | nu
   return last;
 }
 
-/** 逐段音量的曲線（成品時間）。 */
-export const levelOf = (mediaId: string): LevelPoint[] => leveled(mediaId)?.curve ?? [];
+/** 逐段音量的曲線（成品時間）。range 不給就用存著的大小聲差距。 */
+export const levelOf = (mediaId: string, range?: number): LevelPoint[] => leveled(mediaId, range)?.curve ?? [];
 
 export interface Spread {
   /** 說話最小聲和最大聲原本差多少（dB）。 */
@@ -89,6 +89,23 @@ export function spreadOf(mediaId: string): Spread | null {
 export function aimFor(mediaId: string, s: SoundSpec = specOf(mediaId)): Pick<Squeeze, "threshold" | "ratio"> | null | undefined {
   const l = useProject.getState().leveling && s.rangeDb > 0 ? leveled(mediaId, s.rangeDb) : null;
   return l ? aimSqueeze(l.plan.units, l.db, l.local, s.rangeDb, s.comp, LIMITS) : undefined;
+}
+
+/**
+ * 自動調整該把大小聲差距設成多少。s：它建議的那組設定（還沒指定差距）。0 = 不用指定，這樣已經夠平。
+ * 還沒分析完、沒人說話也回 0。
+ */
+export function rangeFor(mediaId: string, s: SoundSpec): number {
+  const l = leveled(mediaId, 0);
+  if (!l || l.plan.points.length < 2) return 0;
+  const { units, points, after } = l.plan;
+  const c = s.comp;
+  const cut = c.on && c.ratio > 1 ? squeezed(units, l.db, l.local, c, points) : null;
+  const now = cut ? spreadDb(points.map((p, i) => p.lufs + l.db[p.unit] + cut[i])) : after;
+  return comfyRange(now, (want) => {
+    const w = leveled(mediaId, want);
+    return (w && aimSqueeze(w.plan.units, w.db, w.local, want, c, LIMITS)?.ratio) ?? null;
+  });
 }
 
 function planOf(mediaId: string): SoundPlan {

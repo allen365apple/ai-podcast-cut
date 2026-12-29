@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 05:48（台北時間）
+// 最後更新：2026-12-29 15:46（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：註明壓縮器估算對過真錄音的誤差
+// 修改摘要：新增：自動調整挑大小聲差距的規則（夠平就不指定，不夠指定 6，要壓很兇的放寬到 8）
 // 大小聲差距：每一秒看一次「最近 3 秒多大聲」，只看有人說話的地方，取最大聲減最小聲。
 // 逐段平衡是一段一段（最長 15 秒）補的，拿它自己的那幾段來量會以為都拉齊了；
 // 這把尺比較細，一段裡面的忽大忽小也看得到 —— 那一部分要靠壓縮器。
@@ -129,6 +129,26 @@ const LOWER_DB = 3;
 const LOWER_TIMES = 3;
 
 type Range = readonly [min: number, max: number, step: number];
+
+/** 說話的大小聲差在這以內就算平穩：不用一直調音量，又不到死板。 */
+export const COMFY_DB = 6;
+/** 壓縮比超過這個就聽得出在壓：寧可差距放寬一點。 */
+const HEAVY_RATIO = 4;
+/** 最多放寬到這裡。 */
+const LOOSEST_DB = 8;
+
+/**
+ * 自動調整挑的大小聲差距。nowDb：不指定時調完差多少；ratioFor：指定某個差距時壓縮器要用多大的比（null = 用不到壓縮器）。
+ * 已經夠平回 0（不指定）；不夠就指定 6，要壓很兇才到得了的放寬到 7、8。
+ */
+export function comfyRange(nowDb: number, ratioFor: (wantDb: number) => number | null): number {
+  if (nowDb <= COMFY_DB + CLOSE_DB) return 0;
+  for (let want = COMFY_DB; want < LOOSEST_DB; want++) {
+    const ratio = ratioFor(want);
+    if (ratio === null || ratio <= HEAVY_RATIO) return want;
+  }
+  return LOOSEST_DB;
+}
 
 /**
  * 壓縮器要多用力，說話的大小聲才會只差 wantDb。逐段平衡自己就到了回 null。

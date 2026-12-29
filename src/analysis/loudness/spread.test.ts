@@ -1,11 +1,11 @@
-// 最後更新：2026-12-29 05:40（台北時間）
+// 最後更新：2026-12-29 15:46（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：大小聲差距的尺、壓縮器估算、壓縮器該多用力的測試（資料是編的）
+// 修改摘要：補自動調整挑大小聲差距的測試
 import { describe, expect, it } from "vitest";
 import type { Keep } from "../../tracks/derive";
 import type { LocalAnalysis } from "../peaks";
 import { levelPlan, planGains, DEFAULT_GAIN_OPTIONS } from "./plan";
-import { aimSqueeze, spreadDb, squeezeDb, squeezed, voiced } from "./spread";
+import { aimSqueeze, comfyRange, spreadDb, squeezeDb, squeezed, voiced } from "./spread";
 
 const PPS = 200;
 const HOP = 100;
@@ -30,6 +30,24 @@ const blocks = (levels: number[], secsEach = 15) => levels.flatMap((v) => Array<
 const whole = (secs: number) => [{ id: 0, keepId: 0, startMs: 0, endMs: secs * 1000 }];
 const LIMITS = { threshold: [-50, 0, 0.5], ratio: [1, 10, 0.5] } as const;
 const TIMES = { attackMs: 10, releaseMs: 300 };
+
+describe("自動調整挑的大小聲差距", () => {
+  it("已經夠平就不指定", () => {
+    expect(comfyRange(5.8, () => 10)).toBe(0);
+    expect(comfyRange(6.5, () => 10)).toBe(0);
+  });
+
+  it("不夠平就指定 6：用不到壓縮器、或壓得不兇都算到得了", () => {
+    expect(comfyRange(12, () => null)).toBe(6);
+    expect(comfyRange(12, () => 3)).toBe(6);
+    expect(comfyRange(12, () => 4)).toBe(6);
+  });
+
+  it("要壓很兇才到得了的放寬，最多到 8", () => {
+    expect(comfyRange(20, (want) => (want >= 7 ? 3.5 : 6))).toBe(7);
+    expect(comfyRange(20, () => 9)).toBe(8);
+  });
+});
 
 describe("量大小聲差距的尺", () => {
   it("每一秒一點；沒人說話的、比中間值小 20 dB 以上的不算", () => {

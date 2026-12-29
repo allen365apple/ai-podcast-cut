@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 04:30（台北時間）
+// 最後更新：2026-12-29 15:36（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補上行距的圖示
+// 修改摘要：補上大小聲拉齊、照原本的圖示
 // lucide 沒有、或不夠好認的圖示，用同一個 24 格畫法自己補。
 import { createLucideIcon } from "lucide-react";
 
@@ -25,6 +25,24 @@ export const FxIcon = createLucideIcon("Fx", [
   ["path", { d: "M3.5 11h6", key: "bar" }],
   ["path", { d: "m13.5 11 7 8", key: "x1" }],
   ["path", { d: "m20.5 11-7 8", key: "x2" }],
+]);
+
+/** 大小聲拉齊：每一根一樣高。 */
+export const EvenIcon = createLucideIcon("Even", [
+  ["path", { d: "M4 8v8", key: "a" }],
+  ["path", { d: "M8 8v8", key: "b" }],
+  ["path", { d: "M12 8v8", key: "c" }],
+  ["path", { d: "M16 8v8", key: "d" }],
+  ["path", { d: "M20 8v8", key: "e" }],
+]);
+
+/** 大小聲照原本：有高有低。 */
+export const UnevenIcon = createLucideIcon("Uneven", [
+  ["path", { d: "M4 10v4", key: "a" }],
+  ["path", { d: "M8 4v16", key: "b" }],
+  ["path", { d: "M12 9v6", key: "c" }],
+  ["path", { d: "M16 3v18", key: "d" }],
+  ["path", { d: "M20 10v4", key: "e" }],
 ]);
 
 /** 行距：左邊上下拉開的箭頭，右邊三行字（文書軟體慣用的畫法）。 */

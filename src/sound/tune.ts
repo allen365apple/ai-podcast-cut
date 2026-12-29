@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 07:44（台北時間）
+// 最後更新：2026-12-29 15:46（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：自動調整時記下聽到的音色
+// 修改摘要：自動調整也管逐段平衡和大小聲差距：先打開逐段平衡，再照整集量到的挑一個差距
 // 聲音面板的動作：改設定、自動調整。每一次拖曳是一筆復原。
 import { api, errMessage } from "../api";
 import { withUndoToast } from "../commands/undoToast";
@@ -10,7 +10,7 @@ import { useProject } from "../store/project";
 import { useSound } from "../store/sound";
 import { useSoundPanel } from "../store/soundPanel";
 import { toast } from "../ui";
-import { aimFor, jobOf, levelOf } from "./live";
+import { aimFor, jobOf, levelOf, rangeFor } from "./live";
 import { ownComp, START, suggest, toneAdvice, toneOff, withAim, withRange, type SoundSpec } from "./spec";
 
 let grab = 0;
@@ -58,12 +58,15 @@ export function clearSound(): void {
 
 /** 聽一遍整集，給一組設定。 */
 export async function autoSound(): Promise<void> {
-  const { activeMediaId: id, leveling } = useProject.getState();
+  const { activeMediaId: id, leveling: was } = useProject.getState();
   if (!id || useSound.getState().listening) return;
   useSoundPanel.getState().show("sound");
   useSound.setState({ listening: true });
+  // 逐段平衡也歸它管：先打開再聽，壓縮器的臨界值才是照拉齊之後的音量抓的
+  if (!was) useProject.getState().setLeveling(true);
+  let done = false;
   try {
-    const heard = await api.soundListen(jobOf(id, { params: [], level: leveling ? levelOf(id) : [] }));
+    const heard = await api.soundListen(jobOf(id, { params: [], level: levelOf(id, 0) }));
     if (!heard) toast.error(t("聽不到人聲，沒辦法自動調整"));
     else {
       regrab();
@@ -74,12 +77,15 @@ export async function autoSound(): Promise<void> {
         const { [id]: _old, ...rest } = s.tones;
         return { tones: off ? { ...rest, [id]: { ...toneAdvice(off), off } } : rest };
       });
-      // 有設大小聲差距的話留著：建議的壓縮器當成原本的樣子，再照差距算該多用力
+      // 大小聲差距也由它挑：照整集量到的，夠平就不指定，不夠就指定一個聽起來平穩的差距。
+      // 建議的壓縮器當成原本的樣子，再照差距算該多用力
       const apply = () =>
         tune("自動調整聲音", (s) => {
-          const next = withRange({ ...suggest(heard), ceilingDb: s.ceilingDb }, s.rangeDb);
+          const base = { ...suggest(heard), ceilingDb: s.ceilingDb };
+          const next = withRange(base, rangeFor(id, base));
           return withAim(next, aimFor(id, next));
         });
+      done = true;
       // 蓋掉手動調過的才講，而且一按就回得去；第一次用不必吵人
       if (useEdits.getState().sounds[id]) void withUndoToast(t("聲音換成自動的設定了"), apply);
       else apply();
@@ -87,6 +93,8 @@ export async function autoSound(): Promise<void> {
   } catch (e) {
     toast.error(errMessage(e));
   } finally {
+    // 沒調成（聽不到人聲、出錯、中途換了節目）：逐段平衡放回原本的樣子
+    if (!done && !was) useProject.getState().setLeveling(false);
     useSound.setState({ listening: false });
   }
 }

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 14:29（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：自動調整蓋掉手動設定時可以復原
+// 最後更新：2026-12-29 15:46（台北時間）
+// 誰幫忙的：Claude Code（Claude Fable 5.2）
+// 修改摘要：補：自動調整會打開逐段平衡、重新挑大小聲差距
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api";
 import { useEdits } from "../store/edits";
@@ -19,7 +19,29 @@ describe("自動調整", () => {
   beforeEach(() => {
     undo.mockClear();
     useEdits.setState({ timelines: {}, sounds: {}, past: [], future: [] });
-    useProject.setState({ activeMediaId: M });
+    useProject.setState({ activeMediaId: M, leveling: true });
+  });
+
+  it("逐段平衡關著的會先打開", async () => {
+    useProject.setState({ leveling: false });
+    await autoSound();
+    expect(useProject.getState().leveling).toBe(true);
+    expect(spec()?.comp.on).toBe(true);
+  });
+
+  it("聽不到人聲就不調，逐段平衡也放回原本關著的樣子", async () => {
+    useProject.setState({ leveling: false });
+    vi.spyOn(toast, "error").mockImplementation(() => undefined as never);
+    vi.mocked(api.soundListen).mockResolvedValueOnce(null as never);
+    await autoSound();
+    expect(useProject.getState().leveling).toBe(false);
+    expect(spec()).toBeUndefined();
+  });
+
+  it("原本自己設的大小聲差距不留：由它重新挑（還沒分析完就不指定）", async () => {
+    useEdits.getState().commit(M, "大小聲差距", { sound: { ...START, rangeDb: 12, compWas: { on: START.comp.on, threshold: START.comp.threshold, ratio: START.comp.ratio } } });
+    await autoSound();
+    expect([spec()?.rangeDb, spec()?.compWas]).toEqual([0, null]);
   });
 
   it("第一次用直接套，不出聲", async () => {
