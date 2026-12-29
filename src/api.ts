@@ -1,8 +1,8 @@
-// 最後更新：2026-12-29 17:50（台北時間）
+// 最後更新：2026-12-29 18:25（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：併入剪輯經驗上傳與更新提示
+// 修改摘要：接上讓 AI 聽片段；模型多一欄「聽得到聲音」
 import { invoke } from "@tauri-apps/api/core";
-import type { Heard } from "./sound/spec";
+import type { Heard as HeardTone } from "./sound/spec";
 import type { RenderFxRegion, RenderRangeFx } from "./analysis/fx/regions";
 import type { RenderFormat } from "./analysis/formats";
 import type { MixClip } from "./engine/mix";
@@ -15,6 +15,14 @@ export interface AiModel {
   name: string;
   efforts: string[];
   default_effort: string | null;
+  /** 聽得到聲音。舊的主程式沒有這一欄。 */
+  hears?: boolean;
+}
+
+/** 讓 AI 聽了一小段：它的回答，和本機在剪過的地方量到的東西。 */
+export interface Heard {
+  reply: unknown;
+  joins: { sec: number; before_db: number | null; after_db: number | null; gap_ms: number }[];
 }
 
 /** 帳號能用的模型，以及官方程式自己現在的設定。 */
@@ -527,7 +535,7 @@ export const api = {
   /** 要開多大聲才到目標（抽樣量，約一秒）。給了 gainDb 就只回會是多大聲。 */
   soundMeasure: (job: SoundJob, targetLufs: number, truePeakDbtp: number, gainDb: number | null) => invoke<SoundFit>("sound_measure", { job, targetLufs, truePeakDbtp, gainDb }),
   /** 自動調整前先聽一遍。沒有聲音回 null。 */
-  soundListen: (job: SoundJob) => invoke<Heard | null>("sound_listen", { job }),
+  soundListen: (job: SoundJob) => invoke<HeardTone | null>("sound_listen", { job }),
   /** 範圍濾波的 A/B 試聽：對來源檔切一段，dry / wet 各一份 mp3（快取在媒體目錄的 fx/）。 */
   fxPreview: (path: string, fingerprint: string, startMs: number, endMs: number, chain: RenderRangeFx[], key: string) =>
     invoke<{ dry: string; wet: string }>("fx_preview", { path, fingerprint, startMs, endMs, chain, key }),
@@ -598,6 +606,8 @@ export const api = {
    */
   claudeStructured: (prompt: string, schema: unknown, model: string | null, systemPrompt: string | null, timeoutMs?: number, backend?: string | null) =>
     invoke<unknown>("claude_structured", { prompt, schema, model, systemPrompt, timeoutMs: timeoutMs ?? null, backend: backend ?? null }),
+  /** 把快取裡做好的一小段聲音交給會聽的 AI。取消用 renderCancel(jobId)；聽完那個小檔會拿掉。 */
+  aiHear: (jobId: string, backend: string, model: string, path: string, prompt: string, schema: unknown, joins: readonly number[]) => invoke<Heard>("ai_hear", { jobId, backend, model, path, prompt, schema, joins }),
   // HTTP AI 後端（Anthropic / OpenAI 相容）：金鑰只進 OS keychain，前端只能寫入與查詢「有沒有」。
   llmKeySet: (kind: string, key: string) => invoke<void>("llm_key_set", { kind, key }),
   llmKeyStatus: (kind: string) => invoke<boolean>("llm_key_status", { kind }),

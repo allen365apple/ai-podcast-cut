@@ -42,7 +42,9 @@ describe("AI 的剪輯工具", () => {
   });
 
   it("每個工具的名字、說明、參數格式都有", () => {
-    expect(TOOLS.map((x) => x.name)).toEqual(["get_state", "read_transcript", "find_text", "seek", "suggest_cuts", "cut_sentences", "restore_sentences", "cut_text", "set_chapters", "add_marker", "undo_last"]);
+    const names = TOOLS.map((x) => x.name);
+    expect(new Set(names).size).toBe(names.length);
+    for (const x of ["get_state", "cut_sentences", "copy_part", "set_volume", "set_sound", "listen", "undo_last"]) expect(names).toContain(x);
     for (const x of TOOLS) expect(x.description.length > 10 && (x.inputSchema as { type: string }).type === "object").toBe(true);
   });
 

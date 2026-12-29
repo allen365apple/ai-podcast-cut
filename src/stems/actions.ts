@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 06:51（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：分軌拆開來修——選到的那一段只在那一條上靜音、加減音量、還原
+// 最後更新：2026-12-29 18:28（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：正在聽哪一條的判斷開給 AI 工具用
 // 分軌的操作：改名、音量、靜音、拿掉。都走剪輯的復原紀錄。
 import { t } from "../i18n";
 import { useEdits } from "../store/edits";
@@ -36,7 +36,7 @@ export function dropEmptyLanes(mediaId: string): number {
   return ids.length;
 }
 
-function listening(s: Stems, what: "mix" | "mics"): Stems {
+export function listening(s: Stems, what: "mix" | "mics"): Stems {
   let next = patchLane(s, MIX, { muted: what === "mics" });
   for (const x of s.list) next = patchLane(next, x.id, { muted: what === "mix" });
   return next;

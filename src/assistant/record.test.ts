@@ -1,8 +1,10 @@
-// 最後更新：2026-12-29 18:01（台北時間）
+// 最後更新：2026-12-29 18:25（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補：勾選清單的交接
+// 修改摘要：角色說明分聽得到、聽不到
 import { describe, expect, it } from "vitest";
 import { fitNotes, handovers, parseRound, pieces, recordOf, roundPrompt, systemPrompt, turnPrompt, type Msg } from "./record";
+
+const TOOLS = [{ name: "get_state" }, { name: "cut_sentences" }];
 
 const user = (text: string): Msg => ({ id: `u${text}`, role: "user", parts: [{ kind: "text", text }], ts: 0 });
 const ai = (text: string, by = "Claude", extra: Msg["parts"] = []): Msg => ({ id: `a${text}`, role: "assistant", parts: [...extra, { kind: "text", text }], by, ts: 0 });
@@ -91,8 +93,8 @@ describe("換 AI 的提示", () => {
 
 describe("可以用這台電腦上的工具時", () => {
   it("沒開：講明只有剪輯工具、不要執行指令；開了：改成可以，收不回來的事先講", () => {
-    expect(systemPrompt("")).toContain("不要執行指令");
-    const open = systemPrompt("", true);
+    expect(systemPrompt("", { tools: TOOLS })).toContain("不要執行指令");
+    const open = systemPrompt("", { tools: TOOLS, open: true });
     expect(open).not.toContain("不要執行指令");
     expect(open).not.toContain("都不存在");
     expect(open).toContain("cut_sentences");
@@ -141,8 +143,12 @@ describe("一輪一輪問的 AI", () => {
   });
 
   it("角色說明帶著語言那一行", () => {
-    expect(systemPrompt("請用繁體中文回答。").endsWith("請用繁體中文回答。")).toBe(true);
-    expect(systemPrompt("")).toContain("cut_sentences");
+    expect(systemPrompt("請用繁體中文回答。", { tools: TOOLS }).endsWith("請用繁體中文回答。")).toBe(true);
+    expect(systemPrompt("", { tools: TOOLS })).toContain("cut_sentences");
+    // 聽不到的要直說、講換哪一個；聽得到的才叫它去聽
+    expect(systemPrompt("", { tools: TOOLS })).toMatch(/你聽不到聲音.*Astra.*Neon/);
+    expect(systemPrompt("", { tools: TOOLS, ears: true })).toMatch(/用 listen 聽/);
+    expect(systemPrompt("", { tools: TOOLS, ears: true })).not.toContain("你聽不到聲音");
   });
 });
 

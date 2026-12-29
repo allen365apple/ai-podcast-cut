@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 22:58（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增 aiLabel：顯示現在是哪個 AI，名字不重複
+// 最後更新：2026-12-29 18:25（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：標出聽得到聲音的模型
 // 選單上的模型與推理強度。
 //
 // ChatGPT 與 Gemini 的清單跟著帳號走，由官方程式回報（Rust 的 `ai_models`）；
@@ -27,10 +27,10 @@ const CLAUDE_ALIAS: Record<string, string> = { opus: "claude-opus-5-6", sonnet: 
 
 /** 官方程式還沒回報清單時用的（剛裝好、還沒跑過第一次）。 */
 const FALLBACK: Record<string, AiModel[]> = {
-  codex: [all("gpt-6.3-astra", "GPT-6.3-Astra", EFFORTS, "low"), all("gpt-6.2-sol", "GPT-6.2-Sol"), all("gpt-6-luna", "GPT-6-Luna")],
+  codex: [{ ...all("gpt-6.3-astra", "GPT-6.3-Astra", EFFORTS, "low"), hears: true }, all("gpt-6.2-sol", "GPT-6.2-Sol"), all("gpt-6-luna", "GPT-6-Luna")],
   antigravity: [
     all("gemini-helium", "Gemini Helium", ["low", "medium", "high", "xhigh"]),
-    all("gemini-4-neon", "Gemini Neon", ["low", "medium", "high", "xhigh"]),
+    { ...all("gemini-4-neon", "Gemini Neon", ["low", "medium", "high", "xhigh"]), hears: true },
     all("gemini-4-carbon", "Gemini Carbon", ["low", "medium", "high"]),
   ],
 };

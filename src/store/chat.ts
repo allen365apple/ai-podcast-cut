@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:05（台北時間）
+// 最後更新：2026-12-29 18:25（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：勾選清單：記住勾了哪些、按下去就剪、告訴 AI
+// 修改摘要：AI 能用要等的工具（聽一段、自動調整），等的時候可以按停；工具清單照這一家用得到的給
 // AI 對話窗格的對話：一個錄音一串，窗格自己記（存在這台電腦的瀏覽器裡），不靠哪一家 AI 記。
 //
 // 兩種送法，畫面看起來一樣：
@@ -15,12 +15,15 @@ import { create } from "zustand";
 import { api, errMessage, type ClaudeStreamEvent, type McpToolCall } from "../api";
 import { pickRows } from "../assistant/pick";
 import { fitNotes, parseRound, pickLine, recordOf, roundPrompt, ROUND_SCHEMA, systemPrompt, textOf, turnPrompt, type Done, type Msg, type Part } from "../assistant/record";
-import { editsSince, runTool, screenLine, ToolError, TOOLS } from "../assistant/tools";
+import { hearerOf } from "../assistant/hear";
+import type { ToolOut, Wait } from "../assistant/kit";
+import { BRIDGE_TOOLS, editsSince, pastNow, runLater, runTool, screenLine, ToolError, toolOf, toolsFor } from "../assistant/tools";
 import { t, uiLanguageLine } from "../i18n";
 import { aiLabel, choiceOf } from "../llm/models";
 import { derivedOf } from "../tracks/current";
 import { useWebLink } from "../web/env";
 import { useEdits } from "./edits";
+import { useHear } from "./hear";
 import { agentBackend, aiName, isApiBackend, primaryModel, useSettings } from "./settings";
 import { useTranscript } from "./transcript";
 
@@ -41,7 +44,7 @@ const KEY = "aicut:chat";
 const MAX_MSGS = 80;
 const MAX_THREADS = 12;
 /** ChatGPT／Gemini 一次最多用幾輪工具。 */
-const MAX_ROUNDS = 8;
+const MAX_ROUNDS = 12;
 const ROUND_TIMEOUT_MS = 600_000;
 const EMPTY: Thread = { messages: [], sessions: {}, usedAt: 0 };
 
@@ -98,11 +101,17 @@ interface Running {
   resumed: boolean;
   ask: string;
   startedAt: number;
+  /** 這一次回答聽了幾段；使用者說過不要傳聲音就不再問。 */
+  heard: { n: number; no?: boolean };
+  /** 按停的時候要做的事。 */
+  onStop: (() => void)[];
 }
 
 interface ChatStore {
   threads: Record<string, Thread>;
   running: Running | null;
+  /** 正在做一件要等的事（在聽哪一段）。 */
+  doing: string | null;
   /** 還在回的時候又送出的，排著等。 */
   queue: Record<string, string[]>;
   send: (mediaId: string, text: string) => void;
@@ -157,22 +166,66 @@ export const useChat = create<ChatStore>((set, get) => {
     });
   const step = (r: Pick<Running, "mediaId" | "msgId">, part: Part) => patch(r.mediaId, r.msgId, (m) => ({ ...m, parts: [...m.parts, part] }));
 
-  /** 替 AI 跑一個工具，對話裡多一行。回給 AI 看的文字。 */
+  /** 工具做完了：記下可以復原的那幾筆，對話裡多一行。 */
+  const landed = (r: Pick<Running, "mediaId" | "msgId">, out: ToolOut, edits: readonly object[]) => {
+    // 它自己復原掉、或併進下一筆的，已經不在紀錄裡了
+    const past = new Set(pastNow());
+    const mine = [...(made.get(r.msgId) ?? []), ...edits].filter((p) => past.has(p));
+    if (mine.length || made.has(r.msgId)) made.set(r.msgId, mine);
+    const { pick } = out;
+    // 同一則裡重列一次：換掉前一份，不要疊兩份清單
+    if (pick) patch(r.mediaId, r.msgId, (m) => ({ ...m, parts: [...m.parts.filter((p) => p.kind !== "pick"), pick] }));
+    else step(r, { kind: "step", label: out.label, ok: true, ...(out.edit ? { edit: true } : {}), ...(out.ear ? { ear: true } : {}) });
+    return { text: out.text, ok: true };
+  };
+  const failed = (r: Pick<Running, "mediaId" | "msgId">, e: unknown) => {
+    const why = e instanceof ToolError ? e.message : errMessage(e);
+    step(r, { kind: "step", label: why, ok: false });
+    return { text: why, ok: false };
+  };
+
+  /** 替 AI 跑一個工具。回給 AI 看的文字。 */
   const call = (r: Pick<Running, "mediaId" | "msgId">, name: string, args: unknown): { text: string; ok: boolean } => {
-    const before = useEdits.getState().past.length;
+    const before = pastNow();
     try {
       const out = runTool(r.mediaId, name, args);
-      const edits = editsSince(before);
-      if (edits.length) made.set(r.msgId, [...(made.get(r.msgId) ?? []), ...edits]);
-      const { pick } = out;
-      // 同一則裡重列一次：換掉前一份，不要疊兩份清單
-      if (pick) patch(r.mediaId, r.msgId, (m) => ({ ...m, parts: [...m.parts.filter((p) => p.kind !== "pick"), pick] }));
-      else step(r, { kind: "step", label: out.label, ok: true, ...(out.edit ? { edit: true } : {}) });
-      return { text: out.text, ok: true };
+      return landed(r, out, editsSince(before));
     } catch (e) {
-      const why = e instanceof ToolError ? e.message : errMessage(e);
-      step(r, { kind: "step", label: why, ok: false });
-      return { text: why, ok: false };
+      return failed(r, e);
+    }
+  };
+
+  /** 要等的工具（聽一段、自動調整）也能跑。等到一半被按停就不在對話裡多寫一行。 */
+  const callAny = async (r: Running, name: string, args: unknown): Promise<{ text: string; ok: boolean }> => {
+    let later = false;
+    try {
+      later = !!toolOf(name).later;
+    } catch {
+      /* 沒有這個工具：下面會照樣講 */
+    }
+    if (!later) return call(r, name, args);
+    const live = () => get().running?.reqId === r.reqId;
+    const wait: Wait = {
+      backend: r.backend,
+      heard: r.heard,
+      live,
+      busy: (doing) => live() && set({ doing }),
+      onStop: (fn) => void r.onStop.push(fn),
+      mayHear: async () => {
+        if (r.heard.no) return false;
+        const yes = await useHear.getState().ask(r.backend);
+        if (!yes) r.heard.no = true;
+        return yes;
+      },
+    };
+    try {
+      const out = await runLater(r.mediaId, name, args, wait);
+      return live() ? landed(r, out, out.made ?? []) : { text: out.text, ok: true };
+    } catch (e) {
+      return live() ? failed(r, e) : { text: errMessage(e), ok: false };
+    } finally {
+      r.onStop.length = 0;
+      if (live()) set({ doing: null });
     }
   };
 
@@ -186,7 +239,7 @@ export const useChat = create<ChatStore>((set, get) => {
       const known = th.messages.length - (done.stopped ? 2 : 0);
       return { ...th, usedAt: Date.now(), sessions: s && !done.error ? { ...th.sessions, [r.backend]: { ...s, known: Math.max(s.known, known) } } : th.sessions };
     });
-    set({ running: null });
+    set({ running: null, doing: null });
     save(get().threads);
     const next = get().queue[r.mediaId]?.[0];
     if (next !== undefined && !done.stopped && !done.error) {
@@ -201,7 +254,7 @@ export const useChat = create<ChatStore>((set, get) => {
     // 最後兩則是這一次的問與答，不算在要補給它的紀錄裡
     const prompt = turnPrompt(th.messages.slice(0, -2), known, extra(r.mediaId), r.ask);
     try {
-      await api.claudeSend(r.reqId, prompt, sessionId, primaryModel(), "agent", systemPrompt(uiLanguageLine() + habits(), openTools(r.backend)));
+      await api.claudeSend(r.reqId, prompt, sessionId, primaryModel(), "agent", systemPrompt(uiLanguageLine() + habits(), { tools: BRIDGE_TOOLS, open: openTools(r.backend) }));
     } catch (e) {
       finish(r, { error: errMessage(e) });
     }
@@ -215,8 +268,9 @@ export const useChat = create<ChatStore>((set, get) => {
     const screen = extra(r.mediaId);
     try {
       for (let i = 0; i <= MAX_ROUNDS; i++) {
-        const prompt = roundPrompt({ tools: TOOLS, record, screen, notes: fitNotes(notes.get(r.mediaId) ?? []), done, left: MAX_ROUNDS - i });
-        const raw = await api.claudeStructured(prompt, ROUND_SCHEMA, primaryModel(), systemPrompt(uiLanguageLine() + habits()), ROUND_TIMEOUT_MS, r.backend);
+        const tools = toolsFor(r.mediaId, r.backend);
+        const prompt = roundPrompt({ tools, record, screen, notes: fitNotes(notes.get(r.mediaId) ?? []), done, left: MAX_ROUNDS - i });
+        const raw = await api.claudeStructured(prompt, ROUND_SCHEMA, primaryModel(), systemPrompt(uiLanguageLine() + habits(), { tools, ears: !!hearerOf(r.backend) }), ROUND_TIMEOUT_MS, r.backend);
         if (!live()) return;
         const round = parseRound(raw);
         if (!round) throw new Error(t("AI 沒有照格式回答，再問一次看看"));
@@ -226,7 +280,10 @@ export const useChat = create<ChatStore>((set, get) => {
           say(r, t("（這一次用的工具太多，先停在這裡。要它繼續就再說一聲。）"));
           break;
         }
-        for (const c of round.calls) done.push({ call: c, result: call(r, c.tool, c.args).text });
+        for (const c of round.calls) {
+          done.push({ call: c, result: (await callAny(r, c.tool, c.args)).text });
+          if (!live()) return;
+        }
       }
       notes.set(r.mediaId, fitNotes([...(notes.get(r.mediaId) ?? []), ...done]));
       finish(r);
@@ -281,7 +338,7 @@ export const useChat = create<ChatStore>((set, get) => {
     const th = thread(mediaId);
     const s = th.sessions[backend];
     const alive = !retry && !!s && s.epoch === epochOf(backend);
-    const r: Running = { reqId, mediaId, backend, msgId, resumed: alive, ask, startedAt: now };
+    const r: Running = { reqId, mediaId, backend, msgId, resumed: alive, ask, startedAt: now, heard: { n: 0 }, onStop: [] };
     set({ running: r });
     if (byRounds(backend)) void rounds(r);
     else void stream(r, alive ? Math.min(s.known, th.messages.length - 2) : 0, alive ? s.id : null);
@@ -332,8 +389,15 @@ export const useChat = create<ChatStore>((set, get) => {
     const r = get().running;
     // 沒有人在問卻有工具進來：不是這個窗格發起的，不替它動剪輯
     if (!r || byRounds(r.backend)) return void api.mcpToolResult(c.id, null, "現在沒有進行中的對話，不能動剪輯。").catch(() => {});
-    const out = call(r, c.name, c.args);
-    void api.mcpToolResult(c.id, out.ok ? out.text : null, out.ok ? null : out.text).catch(() => {});
+    const reply = (out: { text: string; ok: boolean }) => void api.mcpToolResult(c.id, out.ok ? out.text : null, out.ok ? null : out.text).catch(() => {});
+    let later = false;
+    try {
+      later = !!toolOf(c.name).later;
+    } catch {
+      /* 沒有這個工具：call 會講 */
+    }
+    if (later) void callAny(r, c.name, c.args).then(reply);
+    else reply(call(r, c.name, c.args));
   };
 
   let installed = false;
@@ -342,12 +406,13 @@ export const useChat = create<ChatStore>((set, get) => {
     installed = true;
     void listen<ClaudeStreamEvent>("claude-stream", (e) => onStream(e.payload)).catch(() => {});
     void listen<McpToolCall>("mcp-tool-call", (e) => onTool(e.payload)).catch(() => {});
-    void api.mcpSetTools(TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema }))).catch(() => {});
+    void api.mcpSetTools(BRIDGE_TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema }))).catch(() => {});
   };
 
   return {
     threads: load(),
     running: null,
+    doing: null,
     queue: {},
     send: (mediaId, text) => {
       const ask = text.trim();
@@ -360,7 +425,11 @@ export const useChat = create<ChatStore>((set, get) => {
       const r = get().running;
       if (!r) return;
       if (!byRounds(r.backend)) void api.claudeCancel(r.reqId).catch(() => {});
+      const stops = r.onStop.splice(0);
       finish(r, { stopped: true });
+      // 先收掉這一則，再叫停正在等的事：它們收尾時就知道不用再寫東西進來
+      useHear.getState().answer(null);
+      for (const fn of stops) fn();
     },
     clear: (mediaId) => {
       if (get().running?.mediaId === mediaId) get().stop();

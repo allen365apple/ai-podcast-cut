@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:00（台北時間）
+// 最後更新：2026-12-29 18:25（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新工具：把可以剪的段落列成清單給使用者勾
+// 修改摘要：剪輯、軌道、聲音的功能都開給 AI 用，也能聽片段；共用的部分搬到 kit.ts
 // AI 對話窗格裡，AI 能用的剪輯工具：看現在的狀態、讀逐字稿、找字、剪掉／放回幾句、改章節、下標記、跳過去聽。
 // 句子一律用編號（從 0 開始，跟「分析章節」給 AI 看的編號同一套）；時間一律是成品時間（時間軸上看到的）。
 // 每個會改東西的工具都是一筆復原。兩條路共用：Claude 走內建的工具橋接，ChatGPT／Gemini 由對話那邊直接呼叫。
@@ -15,33 +15,21 @@ import { shownChapters } from "../store/chapters";
 import { useEdits } from "../store/edits";
 import { freeOutlineOf, outlineOf, outlineSide, useOutline } from "../store/outline";
 import { useProject } from "../store/project";
+import { activeRange } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { formatDuration } from "../time";
 import { cutRanges, restoreRange, selectedSource } from "../timeline/actions";
 import { withOrigin } from "../journal/store";
-import { derivedOf, timelineOf } from "../tracks/current";
+import { derivedOf } from "../tracks/current";
 import { toOut, toSrc, type Derived } from "../tracks/derive";
 import { GONE, outAfter, pickRows } from "./pick";
-import type { CutItem, Part } from "./record";
+import { EDIT_TOOLS } from "./editTools";
+import { HEAR_TOOL } from "./hear";
+import { editsSince, lengthLine, locked, mergeSince, need, NUM, obj, open, pastNow, sentence, sentenceAt, spanText, text, ToolError, type ToolOut, type ToolSpec, type Wait } from "./kit";
+import type { CutItem } from "./record";
+import { SOUND_TOOLS } from "./soundTools";
 
-/** 工具跑完：`text` 給 AI 看，`label` 是對話裡那一行給人看的，`edit` = 有改到剪輯（可以復原）。 */
-export interface ToolOut {
-  text: string;
-  label: string;
-  edit?: boolean;
-  /** 列一份清單給使用者勾（對話裡畫成勾選框，不是一行字）。 */
-  pick?: Extract<Part, { kind: "pick" }>;
-}
-
-export interface ToolSpec {
-  name: string;
-  description: string;
-  inputSchema: Record<string, unknown>;
-  run: (mediaId: string, args: Record<string, unknown>) => ToolOut;
-}
-
-/** 講得出原因的失敗：原樣回給 AI，它才知道怎麼換個做法。 */
-export class ToolError extends Error {}
+export { editsSince, pastNow, sentenceAt, ToolError, type ToolOut };
 
 /** 一次最多回這麼多字的逐字稿，再多就請它分次讀。 */
 const READ_MAX = 60_000;
@@ -50,38 +38,8 @@ const FIND_MAX = 40;
 const CHAPTER_MAX = 60;
 const PICK_MAX = 80;
 
-const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
-const int = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? Math.round(v) : typeof v === "string" && /^\d+$/.test(v.trim()) ? Number(v.trim()) : null);
-const text = (v: unknown, max: number): string => (typeof v === "string" ? v.trim().slice(0, max) : "");
-
-function need(mediaId: string): { t: Transcript; d: Derived } {
-  if (useProject.getState().activeMediaId !== mediaId) throw new ToolError("使用者已經換到別的錄音了，這段對話講的那一份現在沒開著。");
-  const t = useTranscript.getState().byMedia[mediaId];
-  if (!t?.sentences.length) throw new ToolError("這個錄音還沒有逐字稿，請使用者先轉出逐字稿。");
-  return { t, d: derivedOf(mediaId) };
-}
-
-/** 第幾句（檢查過範圍）。 */
-function sentence(t: Transcript, v: unknown, name: string): number {
-  const i = int(v);
-  if (i === null || i < 0 || i >= t.sentences.length) throw new ToolError(`${name} 要是 0 到 ${t.sentences.length - 1} 之間的句子編號。`);
-  return i;
-}
-
 /** 這一句現在聽不聽得到。 */
 const gone = (t: Transcript, d: Derived, i: number): boolean => coverage(d.cuts, spanOf(t, i, i)) >= GONE;
-
-/** 來源時間落在第幾句（落在兩句中間算後面那一句）。 */
-export function sentenceAt(t: Transcript, srcMs: number): number {
-  let lo = 0;
-  let hi = t.sentences.length - 1;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (t.sentences[mid].endMs <= srcMs) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo;
-}
 
 const at = (d: Derived, srcMs: number) => formatDuration(toOut(d, srcMs));
 
@@ -143,7 +101,9 @@ export function screenLine(mediaId: string): string {
     .map((r) => sentencesIn(t, r))
     .filter((x): x is [number, number] => !!x)
     .map(([a, b]) => (a === b ? `第 ${a} 句` : `第 ${a}–${b} 句`));
-  return `〔畫面〕播放頭在成品 ${formatDuration(heardMs())}（第 ${head} 句）${picked.length ? `；選取的是${picked.join("、")}` : "；沒有選取"}。`;
+  const span = activeRange();
+  const where = span ? `（成品 ${formatDuration(span.startMs)}–${formatDuration(span.endMs)}）` : "";
+  return `〔畫面〕播放頭在成品 ${formatDuration(heardMs())}（第 ${head} 句）${picked.length ? `；選取的是${picked.join("、")}${where}` : span ? `；選取的是${where}` : "；沒有選取"}。`;
 }
 
 function ranges(t: Transcript, args: Record<string, unknown>): { from: number; to: number }[] {
@@ -157,13 +117,7 @@ function ranges(t: Transcript, args: Record<string, unknown>): { from: number; t
   });
 }
 
-const spanText = (list: readonly { from: number; to: number }[]) => list.map((r) => (r.from === r.to ? `${r.from}` : `${r.from}–${r.to}`)).join("、");
-const lengthLine = (d: Derived) => `成品現在長 ${formatDuration(d.outMs)}。`;
-const locked = (mediaId: string) => (timelineOf(mediaId).tracks[0].locked ? "主軌鎖住了，請使用者先解鎖。" : null);
-
-const NUM = { type: "integer", minimum: 0 } as const;
-
-export const TOOLS: ToolSpec[] = [
+const TEXT_TOOLS: ToolSpec[] = [
   {
     name: "get_state",
     description: "看現在的狀態：錄音多長、剪掉多少、播放頭在哪、使用者選了哪幾句、章節清單（第幾句到第幾句、名字）、標記。使用者隨時會自己動手剪，動手改之前先看一次。",
@@ -171,7 +125,7 @@ export const TOOLS: ToolSpec[] = [
     run: (mediaId) => {
       const { t, d } = need(mediaId);
       const name = useProject.getState().media.find((m) => m.id === mediaId)?.name ?? "";
-      const markers = (useEdits.getState().markers[mediaId] ?? []).map((m) => `第 ${sentenceAt(t, m.ms)} 句（${at(d, m.ms)}）「${m.title}」`);
+      const markers = (useEdits.getState().markers[mediaId] ?? []).map((m, i) => `${i + 1}. 第 ${sentenceAt(t, m.ms)} 句（${at(d, m.ms)}）「${m.title}」`);
       const cutMs = d.cuts.reduce((s, c) => s + c.endMs - c.startMs, 0);
       return {
         label: tr("看現在的狀態"),
@@ -278,7 +232,7 @@ export const TOOLS: ToolSpec[] = [
     run: (mediaId, args) => {
       const { t, d } = need(mediaId);
       const list = ranges(t, args);
-      const before = useEdits.getState().past.length;
+      const before = pastNow();
       const start = d.outMs;
       // 一段一段放：放回來要照每一刀原本的樣子，不能併成一個大範圍
       const done = list.filter((r) => restoreRange(mediaId, cutRangeOf(t, r.from, r.to)));
@@ -347,7 +301,7 @@ export const TOOLS: ToolSpec[] = [
     description: "復原你自己在這段對話裡做的最後一個修改。最上面那一步如果是使用者自己做的，不會動它。",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     run: (mediaId) => {
-      need(mediaId);
+      open(mediaId);
       const { past, undo } = useEdits.getState();
       const last = past[past.length - 1];
       if (!last || !mine.has(last)) throw new ToolError("最上面那一步不是你在這段對話裡做的（可能使用者自己又改了東西），不能替他復原。請使用者自己按 ⌘Z。");
@@ -357,17 +311,22 @@ export const TOOLS: ToolSpec[] = [
   },
 ];
 
+const REDO: ToolSpec = {
+  name: "redo_last",
+  description: "把你剛剛用 undo_last 復原的那一步再做回來。",
+  inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  run: (mediaId) => {
+    open(mediaId);
+    const { future, redo } = useEdits.getState();
+    const next = future[future.length - 1];
+    if (!next || !mine.has(next)) throw new ToolError("沒有你復原過、可以重做的步驟。");
+    redo();
+    return { edit: true, label: tr("重做「{what}」", { what: next.label }), text: `重做了「${next.label}」。${lengthLine(derivedOf(mediaId))}` };
+  },
+};
+
 /** AI 在這段對話裡做的修改（復原紀錄裡的那幾筆）。只在記憶體裡：重新整理之後就不再替它復原。 */
 const mine = new WeakSet<object>();
-
-/** 一個工具裡連做了好幾筆修改：併成一筆，使用者按一次復原就全部回去。 */
-function mergeSince(count: number, label: string): void {
-  const { past } = useEdits.getState();
-  if (past.length - count < 2) return;
-  const made = past.slice(count);
-  const merged = { ...made[made.length - 1], label, before: made[0].before };
-  useEdits.setState({ past: [...past.slice(0, count), merged] });
-}
 
 function suggestCuts(mediaId: string, args: Record<string, unknown>): ToolOut {
   const { t, d } = need(mediaId);
@@ -443,17 +402,39 @@ function setChapters(mediaId: string, args: Record<string, unknown>): ToolOut {
   return { edit: true, label: tr("章節重新分成 {n} 段", { n }), text: `章節現在是 ${n} 段，時間軸已經照著切開上色。使用者自己取過名字、而且範圍沒變的段落會留著他取的名字；要改那幾段的名字就再呼叫一次（分段不變、只換 title）。\n${chapterLines(mediaId, t, derivedOf(mediaId))}` };
 }
 
+/** AI 能用的每一個工具。 */
+export const TOOLS: ToolSpec[] = [...TEXT_TOOLS.slice(0, -1), ...EDIT_TOOLS, ...SOUND_TOOLS, HEAR_TOOL, ...TEXT_TOOLS.slice(-1), REDO];
+/** Claude 那條路一開始就登記好、之後不換；它收不了聲音，所以不放「聽」。 */
+export const BRIDGE_TOOLS = TOOLS.filter((x) => x !== HEAR_TOOL);
+/** 這個錄音、這一家 AI 現在用得到的。 */
+export const toolsFor = (mediaId: string, backend: string): ToolSpec[] => TOOLS.filter((x) => !x.when || x.when(mediaId, backend));
+
 const BY_NAME = new Map(TOOLS.map((x) => [x.name, x]));
+
+/** 找工具；沒有就丟 ToolError，講有哪些。 */
+export function toolOf(name: string): ToolSpec {
+  const tool = BY_NAME.get(name.replace(/^mcp__aicut__/, ""));
+  if (!tool) throw new ToolError(`沒有 ${name} 這個工具。能用的只有：${TOOLS.map((x) => x.name).join("、")}。`);
+  return tool;
+}
+
+/** 記下這幾筆是 AI 做的，之後它才能自己復原。 */
+const own = (edits: readonly object[]) => edits.forEach((p) => mine.add(p));
 
 /** 跑一個工具。失敗（包含參數不對、沒有變化、鎖住）丟 ToolError，訊息原樣給 AI。 */
 export function runTool(mediaId: string, name: string, args: unknown): ToolOut {
-  const tool = BY_NAME.get(name.replace(/^mcp__aicut__/, ""));
-  if (!tool) throw new ToolError(`沒有 ${name} 這個工具。能用的只有：${TOOLS.map((x) => x.name).join("、")}。`);
-  const before = useEdits.getState().past.length;
-  const out = withOrigin("ai", () => tool.run(mediaId, obj(args)));
-  for (const p of useEdits.getState().past.slice(before)) mine.add(p);
-  return out;
+  const tool = toolOf(name);
+  const before = pastNow();
+  try {
+    return withOrigin("ai", () => tool.run(mediaId, obj(args)));
+  } finally {
+    own(editsSince(before));
+  }
 }
 
-/** 這個工具這次留下的復原紀錄（給對話那一則的「復原」用）。 */
-export const editsSince = (count: number): object[] => useEdits.getState().past.slice(count);
+/** 跑一個要等的工具。等的時候使用者照樣可以剪，所以只認它自己講做了的那幾筆。 */
+export async function runLater(mediaId: string, name: string, args: unknown, wait: Wait): Promise<ToolOut> {
+  const out = await toolOf(name).later!(mediaId, obj(args), wait);
+  own(out.made ?? []);
+  return out;
+}

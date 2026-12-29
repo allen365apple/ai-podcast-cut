@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:00（台北時間）
+// 最後更新：2026-12-29 18:25（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：回覆裡可以有勾選清單，勾要剪的段落
+// 修改摘要：AI 要聽聲音時先問一次；選單裡可以開關
 // AI 對話窗格：跟自己接的 AI（Claude、ChatGPT、Gemini、API 金鑰）聊這一集，也能請它動手剪。
 // 預設開在最右邊，跟其他面板一樣可以拖走或浮著。右上角的機器人就是它的開關。
 //
@@ -8,19 +8,21 @@
 // 回覆一路跟到最下面，往上捲去看前面的就不再自動捲；AI 做的修改列在回覆裡，可以整則復原。
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { ArrowDown, ArrowRight, ArrowUp, Bot, Check, ChevronDown, ChevronRight, Copy, Lock, LockOpen, RotateCcw, Scissors, Square, SquarePen, Terminal, Undo2, X } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUp, Bot, Check, ChevronDown, ChevronRight, Copy, Ear, Lock, LockOpen, RotateCcw, Scissors, Square, SquarePen, Terminal, Undo2, X } from "lucide-react";
 import AiBackendSettings from "../dialogs/AiBackendSettings";
 import { useT } from "../i18n";
 import { aiLabel, choiceOf, EFFORT_LABEL } from "../llm/models";
 import { DockFrame, DockHeader } from "../shell/DockPanel";
 import { byRounds, canUndo, useChat, who } from "../store/chat";
 import { useEdits } from "../store/edits";
+import { useHear } from "../store/hear";
 import { selectActiveMedia, useProject } from "../store/project";
 import { aiName, aiState, isApiBackend, useSettings } from "../store/settings";
 import { useTranscript } from "../store/transcript";
 import { useUi } from "../store/ui";
 import { copyToClipboard } from "../ui";
 import { BrandIcon, brandOf, Button, Icon, IconButton, Spinner, Switch } from "../ui/index";
+import { hearerOf } from "./hear";
 import PickList from "./PickList";
 import Rich from "./Rich";
 import { handovers, sameAi, textOf, type Handover, type Msg, type Part } from "./record";
@@ -199,6 +201,7 @@ export default function AiPanel() {
               ))}
             </ul>
           )}
+          {busy && <HearAsk />}
           <div className="rounded-lg border border-fg/12 bg-fg/[0.03] focus-within:border-fg/30">
             <textarea
               ref={box}
@@ -259,7 +262,7 @@ function Steps({ steps, live }: { steps: Extract<Part, { kind: "step" }>[]; live
       className={`flex items-start gap-1.5 text-xs leading-relaxed ${(s.edit || s.outside) && s.ok ? "text-fg/80" : "text-fg/50"} ${s.undone ? "line-through decoration-fg/40" : ""}`}
       data-testid={s.outside ? "ai-outside" : s.edit ? "ai-edit" : "ai-look"}
     >
-      <Icon icon={!s.ok ? X : s.outside ? Terminal : s.edit ? Scissors : Check} size={12} className={`mt-[3px] shrink-0 ${!s.ok ? "text-danger" : ""}`} />
+      <Icon icon={!s.ok ? X : s.outside ? Terminal : s.ear ? Ear : s.edit ? Scissors : Check} size={12} className={`mt-[3px] shrink-0 ${!s.ok ? "text-danger" : ""}`} />
       <span className="min-w-0 break-words">{s.label}</span>
     </li>
   );
@@ -349,6 +352,7 @@ function Handoff({ h, pending = false }: { h: Handover; pending?: boolean }) {
 /** 還在回：文字已經在跑就只留一個小轉圈，還沒有字的時候講已經等了多久。 */
 function Thinking({ since, quiet }: { since: number; quiet: boolean }) {
   const t = useT();
+  const doing = useChat((s) => s.doing);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000);
@@ -357,8 +361,32 @@ function Thinking({ since, quiet }: { since: number; quiet: boolean }) {
   return (
     <p className="flex items-center gap-1.5 text-xs text-fg/50" data-testid="ai-thinking">
       <Spinner size={12} />
-      {!quiet && t("想一下… {n} 秒", { n: Math.max(0, Math.round((now - since) / 1000)) })}
+      {doing ?? (!quiet && t("想一下… {n} 秒", { n: Math.max(0, Math.round((now - since) / 1000)) }))}
     </p>
+  );
+}
+
+/** AI 想聽聲音、這一家還沒說過可以：問一次。沒按之前什麼都不會傳。 */
+function HearAsk() {
+  const t = useT();
+  const backend = useHear((s) => s.asking);
+  const { answer } = useHear.getState();
+  if (!backend) return null;
+  return (
+    <div className="mb-1.5 rounded-lg border border-fg/12 bg-fg/[0.03] p-2.5" role="group" aria-label={t("AI 想聽聲音")} data-testid="ai-hear-ask">
+      <p className="flex items-start gap-1.5 text-xs leading-relaxed text-fg/80">
+        <Icon icon={Ear} size={13} className="mt-[3px] shrink-0" />
+        <span>{t("要把這一段剪好的聲音傳給 {ai} 聽嗎？只傳這一段，不傳整集。", { ai: t(aiName(backend)) })}</span>
+      </p>
+      <div className="mt-2 flex justify-end gap-1.5">
+        <Button variant="secondary" onClick={() => answer(false)} data-testid="ai-hear-no">
+          {t("不要")}
+        </Button>
+        <Button variant="accent" onClick={() => answer(true)} title={t("之後這一家就不再問。要關掉：按下面 AI 的名字")} data-testid="ai-hear-yes">
+          {t("可以")}
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -378,6 +406,9 @@ function AiPicker() {
   const wide = !!s.ai_open_tools;
   const wideTip = `${t("關（預設）：AI 只看得到逐字稿、只能動剪輯。")}\n${t("開：Claude 還能執行指令、讀寫檔案、用你在 Claude Code 接的連接器。照你 Claude Code 的允許清單直接做，不會再問你；這些事「復原」收不回來。每一句也會慢很多。")}\n${t("只管 Claude，ChatGPT、Gemini 不受影響。")}`;
   const { model, effort } = choiceOf(backend, s, live);
+  const ears = !!hearerOf(backend);
+  const hearOk = useHear((x) => !!x.ok[backend]);
+  const hearTip = `${t("開：你請它聽的時候，直接把那一段剪好的聲音傳給它。")}\n${t("關：每次要傳之前先問你。")}\n${t("只傳那一段，不傳整集。")}`;
   const picked = aiLabel(t(aiName(backend)), isApiBackend(backend) ? null : model?.name, effort ? t(EFFORT_LABEL[effort] ?? effort) : null);
 
   useLayoutEffect(() => {
@@ -435,6 +466,14 @@ function AiPicker() {
         createPortal(
           <div ref={menu} role="dialog" aria-label={t("選 AI")} style={at} className="fixed z-50 max-h-[80vh] overflow-y-auto rounded-md border border-fg/10 bg-elevated shadow-e3" data-testid="ai-picker-menu">
             <AiBackendSettings />
+            {/* 聽得到聲音的模型才有 */}
+            {ears && (
+              <div className="flex items-center gap-2 border-t border-fg/8 px-3 py-2" title={hearTip} data-testid="ai-hear">
+                <Icon icon={Ear} size={14} className="shrink-0 text-fg/50" />
+                <span className="min-w-0 flex-1 text-xs text-fg/75">{t("讓 {ai} 聽聲音片段", { ai: t(aiName(backend)) })}</span>
+                <Switch label={t("讓 {ai} 聽聲音片段", { ai: t(aiName(backend)) })} on={hearOk} onChange={(on) => useHear.getState().allow(backend, on)} title={hearTip} />
+              </div>
+            )}
             {/* 這個開關只管 Claude，選別家的時候不出現 */}
             {backend === "claude" && (
               <div className="flex items-center gap-2 border-t border-fg/8 px-3 py-2" title={wideTip} data-testid="ai-open-tools">
