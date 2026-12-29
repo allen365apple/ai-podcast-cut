@@ -1,9 +1,9 @@
-// 最後更新：2026-12-29 17:42（台北時間）
+// 最後更新：2026-12-29 17:50（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：看得到表格、一層一層的清單、引用、分隔線、連結、斜體、刪除線、待辦
 // AI 回覆的排版：Markdown，加上可以點的位置（12:34、第 88 句，點了跳過去聽）。
 // AI 的回覆是資料：裡面的 HTML 照原樣顯示成文字，圖片只給連結。
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useMemo, type ReactNode } from "react";
 import { Check } from "lucide-react";
 import { seek, seekSrc } from "../engine/player";
 import { useT } from "../i18n";
@@ -153,5 +153,7 @@ function Table({ table }: { table: Tokens.Table }) {
 }
 
 export default function Rich({ text }: { text: string }) {
-  return <div className="space-y-2 break-words text-[13px] leading-relaxed text-fg/85">{all(markdown(text))}</div>;
+  // 打字時整個窗格會一直重畫，沒變的回覆不用重切
+  const tokens = useMemo(() => markdown(text), [text]);
+  return <div className="space-y-2 break-words text-[13px] leading-relaxed text-fg/85">{all(tokens)}</div>;
 }
