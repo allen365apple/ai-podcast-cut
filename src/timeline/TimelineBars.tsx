@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:50（台北時間）
+// 最後更新：2026-12-29 21:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：播放、時間、剪完的長度移到最左邊，剪輯的按鈕接在後面
+// 修改摘要：復原、重做移走，剪刀拿掉
 import { useLayoutEffect, useRef, useState } from "react";
 import { Ellipsis } from "lucide-react";
 import { commandToMenuItem } from "../commands/menuModel";
@@ -17,7 +17,7 @@ import { EditTools, ViewTools } from "./TimelineToolbar";
  * 時間軸那一塊多寬，決定哪些按鈕留在列上。只看寬度，不看有沒有選東西、是不是在快轉：
  * 選取、播放的時候版面不會變，按鈕不會跑。越少用的越先收：
  * 縮放拉桿 → 縮小／放大 → 磁吸、自動接合、畫面跟隨 → 響度表和總長。
- * 復原、切、剪掉、交叉淡化、上色、播放、時間、符合畫面一直都在。
+ * 切、交叉淡化、上色、播放、時間、符合畫面一直都在。
  */
 export const TIERS = { slider: 1400, zoom: 1240, toggles: 1090, meter: 960 } as const;
 

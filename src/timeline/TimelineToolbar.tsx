@@ -1,14 +1,13 @@
-// 最後更新：2026-12-29 19:41（台北時間）
+// 最後更新：2026-12-29 21:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：「剪掉」的圖示從垃圾桶改成剪刀
-import { Maximize2, Minus, Plus, Scissors } from "lucide-react";
+// 修改摘要：復原、重做移到最上面那一列；拿掉剪刀
+import { Maximize2, Minus, Plus } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { commandLabel } from "../commands/menuModel";
 import { command, runCommand, useCommandTick } from "../commands/registry";
 import { formatShortcut } from "../commands/shortcut";
 import { useT } from "../i18n";
-import { useEdits } from "../store/edits";
 import { MAX_PX_PER_SEC, pxPerSecOf, useTimeline, ZOOM_STEP } from "../store/timeline";
 import { Icon, IconButton, Slider } from "../ui/index";
 import { Line } from "./SelectionBar";
@@ -21,17 +20,13 @@ const STEPS = 100;
 function useCmdButton() {
   const t = useT();
   useCommandTick();
-  // 接下來會復原／重做哪一個動作
-  const undo = useEdits((s) => s.past[s.past.length - 1]?.label);
-  const redo = useEdits((s) => s.future[s.future.length - 1]?.label);
-  return (id: string, icon = command(id)?.icon) => {
+  return (id: string) => {
     const c = command(id);
-    if (!c || !icon) return null;
+    if (!c?.icon) return null;
     const en = c.enabled();
     const on = c.checked?.();
-    const what = id === "edit.undo" ? undo : id === "edit.redo" ? redo : undefined;
-    const label = `${commandLabel(c)}${what ? `：${t(what)}` : ""}${c.shortcuts?.length ? `（${formatShortcut(c.shortcuts[0])}）` : ""}${id === "edit.autoJoin" ? `\n${t("刪掉、搬走片段之後，後面自動補上")}` : ""}${en.ok ? "" : `\n${t(en.why)}`}`;
-    return <IconButton icon={icon} label={label} disabled={!en.ok} active={on} aria-pressed={on} className={on ? "!bg-accent/15 !text-accent" : ""} data-cmd={id} onClick={() => void runCommand(id, "toolbar")} />;
+    const label = `${commandLabel(c)}${c.shortcuts?.length ? `（${formatShortcut(c.shortcuts[0])}）` : ""}${id === "edit.autoJoin" ? `\n${t("刪掉、搬走片段之後，後面自動補上")}` : ""}${en.ok ? "" : `\n${t(en.why)}`}`;
+    return <IconButton icon={c.icon} label={label} disabled={!en.ok} active={on} aria-pressed={on} className={on ? "!bg-accent/15 !text-accent" : ""} data-cmd={id} onClick={() => void runCommand(id, "toolbar")} />;
   };
 }
 
@@ -117,16 +112,12 @@ function XfadeButton() {
   );
 }
 
-/** 剪輯那一組：復原、切、剪掉、交叉淡化、上色。加軌在軌道那一欄的左上角，分軌拆開來修在右鍵選單。 */
+/** 剪輯那一組：切、交叉淡化、上色。復原、重做在最上面那一列；剪掉按 Delete 或右鍵選單。加軌在軌道那一欄的左上角，分軌拆開來修在右鍵選單。 */
 export function EditTools() {
   const button = useCmdButton();
   return (
     <>
-      {button("edit.undo")}
-      {button("edit.redo")}
-      <Line />
       {button("edit.blade")}
-      {button("edit.cut", Scissors)}
       <XfadeButton />
       {button("edit.chapter")}
     </>

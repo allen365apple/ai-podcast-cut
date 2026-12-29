@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:05（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：頂列的專案名稱點一下可以改；存檔改成按旁邊的存檔狀態
+// 最後更新：2026-12-29 21:38（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：復原、重做放在存檔狀態旁邊
 import { commandLabel } from "../commands/menuModel";
 import { command, runCommand, useCommandTick } from "../commands/registry";
 import { formatShortcut } from "../commands/shortcut";
@@ -9,6 +9,7 @@ import { STUDIO_LOGO, STUDIO_NAME } from "../brand";
 import { useEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
 import { NAME_MAX } from "../project/format";
+import { useEdits } from "../store/edits";
 import { useProject } from "../store/project";
 import Icon from "../ui/Icon";
 import { Input } from "../ui/Input";
@@ -38,6 +39,9 @@ export default function Toolbar() {
   // 專案名稱：自己取過就用取的，沒有就是音檔的名字
   const named = useProject((s) => s.name);
   const shown = named ?? (episode ? bare(episode) : "");
+  // 接下來會復原／重做哪一個動作
+  const undo = useEdits((s) => s.past[s.past.length - 1]?.label);
+  const redo = useEdits((s) => s.future[s.future.length - 1]?.label);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const field = useRef<HTMLInputElement>(null);
@@ -62,7 +66,8 @@ export default function Toolbar() {
     const en = c.enabled();
     const key = c.shortcuts?.length ? `（${formatShortcut(c.shortcuts[0])}）` : "";
     if (!en.ok) return `${commandLabel(c)}${key}\n${t(en.why)}`;
-    if (c.id !== "file.save") return `${commandLabel(c)}${key}`;
+    const what = c.id === "edit.undo" ? undo : c.id === "edit.redo" ? redo : undefined;
+    if (c.id !== "file.save") return `${commandLabel(c)}${what ? `：${t(what)}` : ""}${key}`;
     const state = dirty ? t("未儲存") : isDraftPath(path) ? t("已自動暫存") : path;
     return `${commandLabel(c)}${key}${state ? `\n${state}` : ""}`;
   };
@@ -108,7 +113,7 @@ export default function Toolbar() {
 
   return (
     <div className="flex h-11 shrink-0 items-center gap-1 border-b border-fg/10 bg-bar px-1.5">
-      {/* 左邊照順序：選單、logo、剪輯台的名字；開了音檔才在後面接專案名稱（點一下改名）與存檔狀態（按它＝存檔）。開檔在媒體那一塊的「＋」和選單裡，這裡不重複 */}
+      {/* 左邊照順序：選單、logo、剪輯台的名字；開了音檔才在後面接專案名稱（點一下改名）、存檔狀態（按它＝存檔）、復原和重做。開檔在媒體那一塊的「＋」和選單裡，這裡不重複 */}
       <MenuBar />
       <span className="flex shrink-0 items-center gap-2 pl-0.5 pr-1" data-testid="brand">
         <img src={STUDIO_LOGO} alt="" draggable={false} className="h-7 w-7 shrink-0 rounded-md" />
@@ -144,12 +149,20 @@ export default function Toolbar() {
               {shown}
             </button>
           )}
-          {state && (
-            <button type="button" title={tipOf(save)} aria-label={`${state} · ${commandLabel(save)}`} data-cmd="file.save" data-testid="save-state" onClick={() => void runCommand("file.save", "toolbar")} className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-1 text-[11px] transition-colors duration-150 hover:bg-fg/10 active:bg-fg/[0.14] focus-visible:outline-2 focus-visible:outline-accent/60 ${dirty ? "text-warning" : "text-fg/55"}`}>
-              {dirty && <span className="h-1.5 w-1.5 rounded-full bg-warning" aria-hidden />}
-              {state}
-            </button>
-          )}
+          {/* 存檔狀態會換字、會消失：位子固定留最長的那麼寬，後面的復原、重做才不會跑來跑去 */}
+          <span className="grid shrink-0 items-center justify-items-start">
+            {[`● ${t("未儲存")}`, t("已自動暫存")].map((x) => (
+              <span key={x} aria-hidden className="invisible col-start-1 row-start-1 whitespace-nowrap px-1.5 text-[11px]">{x}</span>
+            ))}
+            {state && (
+              <button type="button" title={tipOf(save)} aria-label={`${state} · ${commandLabel(save)}`} data-cmd="file.save" data-testid="save-state" onClick={() => void runCommand("file.save", "toolbar")} className={`col-start-1 row-start-1 flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-1 text-[11px] transition-colors duration-150 hover:bg-fg/10 active:bg-fg/[0.14] focus-visible:outline-2 focus-visible:outline-accent/60 ${dirty ? "text-warning" : "text-fg/55"}`}>
+                {dirty && <span className="h-1.5 w-1.5 rounded-full bg-warning" aria-hidden />}
+                {state}
+              </button>
+            )}
+          </span>
+          {button("edit.undo")}
+          {button("edit.redo")}
         </>
       )}
       <span className="ml-auto flex shrink-0 items-center gap-1">

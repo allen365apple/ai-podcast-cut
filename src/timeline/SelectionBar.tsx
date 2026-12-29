@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:50（台北時間）
+// 最後更新：2026-12-29 21:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拿掉「只輸出這一段」：改用入點、出點
+// 修改摘要：說明更新：剪掉在右鍵選單
 import { useMemo, useRef } from "react";
 import { ArchiveRestore, VolumeX, X } from "lucide-react";
 import { useT } from "../i18n";
@@ -19,7 +19,7 @@ import { laneLabel } from "./TrackHeaders";
 export const Line = () => <span className="mx-1.5 h-4 w-px shrink-0 bg-fg/10" aria-hidden />;
 
 /**
- * 接在工具列左邊那排後面，選了東西才出現。剪掉、上色、播放旁邊本來就有，這裡不重複
+ * 接在工具列左邊那排後面，選了東西才出現。上色、播放旁邊本來就有，剪掉按 Delete 或右鍵選單，這裡不重複
  * （只播選的這段：右鍵選單或 ⌥/）。淡入淡出拉片段角落的圓點、縮放到選取按 Z，也不放在這裡。
  * 長度放最後面：它的寬度會變，放前面會把按鈕推來推去。
  * `compact`：位置不夠寬的時候先把字收掉（名字、起訖時間），按鈕和長度留著。
