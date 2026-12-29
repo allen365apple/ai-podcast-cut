@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 05:05（台北時間）
+// 最後更新：2026-12-29 16:07（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：多一個 setXfade：在接點加交叉淡化、定長度
+// 修改摘要：多一個 setLap：重疊出來的交叉淡化也能定長度、拿掉（兩邊一起伸縮，中間那一點不動）
 // 時間軸能做的事，一律是「舊的進、新的出」：不碰 store、不改原本的物件，沒有變化就回同一個物件。
 // 鎖住的軌道在這一層就動不了，介面只負責講原因。
 import type { CutRange } from "../analysis/cuts";
@@ -193,6 +193,40 @@ export function setXfade(tl: Timeline, id: string, ms: number | null): Timeline 
     const next: Clip = ms === null ? rest : { ...rest, xfade: { src: prev.mediaId, out: prev.outMs, in: c.inMs, ms: Math.max(0, Math.round(ms)) } };
     return t.clips.map((x) => (x === c ? next : x));
   });
+}
+
+/**
+ * 定這一段跟前一段疊多長（疊著的地方就是交叉淡化）。兩邊一起伸縮：疊的正中間那一點不動，別的片段也不動；
+ * 0 = 不疊了，兩段各修到正中間直接接。來源沒有那麼多聲音、會碰到再隔壁的重疊，就停在放得下的地方。
+ * 本來沒疊著的不動（那種接點的交叉淡化是 setXfade）。
+ */
+export function setLap(tl: Timeline, id: string, ms: number, durationOf: (mediaId: string) => number): Timeline {
+  const f = findClip(tl, id);
+  const a = f?.track.clips[f.index - 1];
+  if (!f || !a || f.track.locked) return tl;
+  const b = f.clip;
+  const cur = endOf(a) - b.startMs;
+  if (cur <= 0) return tl;
+  const { clips } = f.track;
+  const before = f.index > 1 ? Math.max(0, endOf(clips[f.index - 2]) - a.startMs) : 0;
+  const after = clips[f.index + 1] ? Math.max(0, endOf(b) - clips[f.index + 1].startMs) : 0;
+  // 一邊最多再長多少：來源的頭尾、疊的地方不能碰到再隔壁那一塊重疊
+  const grow = Math.max(0, Math.floor(Math.min(durationOf(a.mediaId) - a.outMs, b.inMs, lenOf(a) - before - cur, lenOf(b) - after - cur)));
+  const total = Math.min(grow * 2, Math.max(-cur, Math.round(ms) - cur));
+  if (!total) return tl;
+  const da = Math.round(total / 2);
+  const db = total - da;
+  return mapTracks(tl, (t) =>
+    t.id !== f.track.id
+      ? t.clips
+      : t.clips.map((c) => {
+          if (c === a) return { ...a, outMs: a.outMs + da };
+          if (c !== b) return c;
+          // 接點動過就不再是 AI 接順的那個樣子
+          const { join: _drop, ...rest } = b;
+          return { ...rest, inMs: b.inMs - db, startMs: b.startMs - db };
+        }),
+  );
 }
 
 /** 記下（或拿掉）這一段前面的接點調過。 */

@@ -1,18 +1,18 @@
-// 最後更新：2026-12-29 15:58（台北時間）
+// 最後更新：2026-12-29 16:22（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：時間尺補上 0.01、0.02、0.05 秒的刻度，放到很大時才有東西可看
+// 修改摘要：交叉淡化的記號重畫：蓋滿整個片段高度、每條分軌各一組淡化曲線，拖過來時直接預告放下去的樣子，兩段疊出來的也是同一個記號
 // 時間軸的畫面：時間尺、字幕、每條軌的片段與波形、接點、選取。只負責畫，不碰 store。
 import type { CutRange } from "../analysis/cuts";
 import { effectLabel, type AudioEffect } from "../analysis/effects";
 import type { Transcript } from "../analysis/types";
-import { seamOf } from "../engine/mix";
+import { XFADE_MS, xfadeRoom } from "../engine/mix";
 import { cssRgb } from "../theme";
 import { formatMs } from "../time";
 import { colorOf } from "../tracks/colors";
 import { endOf, gainOf, lastStartingBy, lenOf, type Clip, type Timeline, type Track } from "../tracks/model";
 import type { Section } from "../tracks/sections";
 import type { Patch } from "../stems/model";
-import { CAPTION_H, DOT_Y, fadeDots, laneBand, RULER_H, seamBand, seamBox, type Grip, type Row } from "./geometry";
+import { CAPTION_H, DOT_Y, fadeDots, laneBand, RULER_H, seamBand, seamBox, seamSpan, type Grip, type Row } from "./geometry";
 import { levelFor, peakIn, scaleOf, type Wave } from "./wave";
 
 const STEPS_S = [0.01, 0.02, 0.05, 0.1, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
@@ -87,8 +87,8 @@ export interface Scene {
   /** 選著的交叉淡化（接點後面那一段的 id），以及滑鼠停在哪一個的哪一邊。 */
   seam: string | null;
   seamHot: { right: string; edge: "l" | "r" | null } | null;
-  /** 正拖著交叉淡化要放上去的接點（接點後面那一段的 id）。 */
-  seamDrop: string | null;
+  /** 正拖著交叉淡化要放上去的接點（接點後面那一段的 id）；每條軌同一個位置的會一起加，所以可能不只一個。 */
+  seamDrop: ReadonlySet<string> | null;
   range: CutRange | null;
   inMs: number | null;
   outMs: number | null;
@@ -415,65 +415,110 @@ function hatch(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: 
   g.stroke();
 }
 
-/** 前後兩段聲音交疊的地方：畫一個叉。 */
+/**
+ * 接點。自己加的交叉淡化、兩段疊出來的交叉淡化是同一個記號；選著還沒加的接點、正拖著交叉淡化要放上來也在這裡畫。
+ */
 function seam(g: CanvasRenderingContext2D, s: Scene, a: Clip, b: Clip, top: number, rowH: number, x: (ms: number) => number) {
-  const join = seamOf(a, b, s.lengthOf);
-  // 自己加的交叉淡化：小小一塊，位置跟點得到的範圍是同一個算法
-  const box = join?.halfMs ? seamBox(a, b, s.pxPerMs, s.lengthOf) : null;
-  // 還沒加交叉淡化的接點：點選了、或正拖著交叉淡化要放上來，標出來
-  if (!box && (s.seam === b.id || s.seamDrop === b.id)) plainJoin(g, x(b.startMs), top, rowH, s.seamDrop === b.id);
-  if (!join || join.linear || !join.fadeMs) return;
-  if (join.halfMs && !box) return;
-  const l = box ? box.l - s.scroll : x(b.startMs);
-  const r = box ? box.r - s.scroll : l + join.fadeMs * s.pxPerMs;
-  if (r - l < 6 || r < 0 || l > s.w) return;
-  // 自己拉出來的重疊畫滿整條
   const band = seamBand(rowH);
-  const h = box ? band.h : rowH - 5;
-  const y = box ? top + band.y : top + 2;
-  const picked = !!box && s.seam === b.id;
-  const hot = box && s.seamHot?.right === b.id ? s.seamHot : null;
+  const [y, h] = [top + band.y, band.h];
+  // 有分軌的片段每一條都有淡：曲線一條畫一組。沒有分軌就是整塊一組
+  const n = b.mediaId === s.mediaId ? s.lanes.length : 0;
+  const cells = n
+    ? s.lanes.map((_, i) => {
+        const ln = laneBand(rowH, n, i);
+        const [a0, a1] = [Math.max(y, top + ln.y), Math.min(y + h, top + ln.y + ln.h)];
+        return { y: a0, h: a1 - a0 };
+      })
+    : [{ y, h }];
+  const box = seamBox(a, b, s.pxPerMs, s.lengthOf);
+  if (!box) {
+    if (s.seamDrop?.has(b.id)) {
+      // 正拖著交叉淡化要放上來：直接畫出放下去的樣子
+      const to = seamSpan(b.startMs, Math.min(XFADE_MS, xfadeRoom(a, b, s.lengthOf)), s.pxPerMs);
+      xfadeMark(g, to.l - s.scroll, to.r - s.scroll, y, h, cells, "drop", null);
+    } else if (s.seam === b.id) plainJoin(g, x(b.startMs), top, rowH);
+    return;
+  }
+  const [l, r] = [box.l - s.scroll, box.r - s.scroll];
+  if (r < -8 || l > s.w + 8) return;
+  const hot = s.seamHot?.right === b.id ? s.seamHot : null;
+  xfadeMark(g, l, r, y, h, cells, s.seam === b.id ? "picked" : hot ? "hot" : "idle", hot?.edge ?? null);
+}
+
+/** 記號寬到這裡才畫得下兩條淡化曲線；再窄就畫一個小領結。 */
+const CURVE_MIN_PX = 20;
+
+/** 一組曲線最矮、最高畫多高：再矮看不出是曲線，再高就被拉成一個沙漏。 */
+const CURVE_MIN_H = 12;
+const CURVE_MAX_H = 44;
+
+/**
+ * 交叉淡化的記號：一塊半透明的深色蓋在兩段交接的地方，裡面是前一段淡出、後一段淡入的兩條曲線；
+ * 太窄畫不下曲線時，是一個小領結（跟工具列那顆同一個造型）。cells = 曲線畫在哪幾格（有分軌就一條一格）。
+ * drop = 還沒放開，預告放下去的樣子。
+ */
+function xfadeMark(
+  g: CanvasRenderingContext2D,
+  l: number,
+  r: number,
+  y: number,
+  h: number,
+  cells: readonly { y: number; h: number }[],
+  state: "idle" | "hot" | "picked" | "drop",
+  edge: "l" | "r" | null,
+) {
+  const w = r - l;
   g.beginPath();
-  g.roundRect(l, y, r - l, h, 3);
-  g.fillStyle = ink("--c-well", picked ? 0.8 : join.halfMs ? 0.55 : 0.35);
+  g.roundRect(l, y, w, h, Math.min(4, w / 2));
+  g.fillStyle = state === "drop" ? ink("--c-accent", 0.3) : ink("--c-well", state === "idle" ? 0.5 : 0.64);
   g.fill();
-  g.strokeStyle = picked ? ink("--c-accent") : `rgb(255 255 255 / ${hot ? 1 : 0.85})`;
-  g.lineWidth = picked ? PICK_PX : 1;
+  g.strokeStyle = state === "picked" || state === "drop" ? ink("--c-accent") : `rgb(255 255 255 / ${state === "hot" ? 1 : 0.8})`;
+  g.lineWidth = state === "picked" ? PICK_PX : state === "drop" ? 1.5 : 1;
   g.stroke();
-  g.strokeStyle = "rgb(255 255 255 / 0.85)";
-  g.lineWidth = 1;
+  const [cx, cy] = [(l + r) / 2, y + h / 2];
+  g.strokeStyle = g.fillStyle = "rgb(255 255 255 / 0.92)";
+  g.lineWidth = 1.25;
+  g.lineCap = "round";
   g.beginPath();
-  g.moveTo(l, y);
-  g.lineTo(r, y + h);
-  g.moveTo(l, y + h);
-  g.lineTo(r, y);
-  g.stroke();
-  // 選著、或滑鼠在上面：兩邊各一根把手，可以拉長拉短
-  if (picked || hot) {
-    handle(g, l - 5, y, h, hot?.edge === "l");
-    handle(g, r + 1, y, h, hot?.edge === "r");
+  for (const c of cells) {
+    const mid = c.y + c.h / 2;
+    if (w >= CURVE_MIN_PX && c.h >= CURVE_MIN_H + 6) {
+      // 高度跟著寬度走：寬的記號曲線才拉高，不會又窄又長
+      const k = Math.min(c.h - 6, CURVE_MAX_H, Math.max(CURVE_MIN_H, w * 0.9)) / 2;
+      const [x0, x1] = [l + 4, r - 4];
+      g.moveTo(x0, mid - k);
+      g.bezierCurveTo(cx, mid - k, cx, mid + k, x1, mid + k);
+      g.moveTo(x0, mid + k);
+      g.bezierCurveTo(cx, mid + k, cx, mid - k, x1, mid - k);
+    } else if (c.h >= 8) {
+      const k = Math.min(4, (w - 4) / 2, (c.h - 4) / 2);
+      g.moveTo(cx - k, mid - k);
+      g.lineTo(cx, mid);
+      g.lineTo(cx - k, mid + k);
+      g.closePath();
+      g.moveTo(cx + k, mid - k);
+      g.lineTo(cx, mid);
+      g.lineTo(cx + k, mid + k);
+      g.closePath();
+    }
+  }
+  if (w >= CURVE_MIN_PX) g.stroke();
+  else g.fill();
+  g.lineCap = "butt";
+  // 選著、或滑鼠在上面：兩邊各一根把手，可以拉長拉短。高的軌道把手不用跟著拉那麼長
+  if (state === "picked" || state === "hot") {
+    const hh = Math.min(h, 28);
+    handle(g, l - 5, cy - hh / 2, hh, edge === "l");
+    handle(g, r + 1, cy - hh / 2, hh, edge === "r");
   }
 }
 
-/**
- * 選著的接點（還沒有交叉淡化）：一條直線加中間一顆菱形。drop = 正要把交叉淡化放上來，畫出放下去會出現的那一塊。
- */
-function plainJoin(g: CanvasRenderingContext2D, at: number, top: number, rowH: number, drop: boolean) {
+/** 選著的接點（還沒有交叉淡化）：一條直線加中間一顆菱形。 */
+function plainJoin(g: CanvasRenderingContext2D, at: number, top: number, rowH: number) {
   const mid = Math.round(at);
-  const band = seamBand(rowH);
   g.fillStyle = ink("--c-accent");
   g.fillRect(mid - PICK_PX / 2, top + 1, PICK_PX, rowH - 3);
-  if (drop) {
-    g.beginPath();
-    g.roundRect(mid - 9, top + band.y, 18, band.h, 3);
-    g.fillStyle = ink("--c-accent", 0.3);
-    g.fill();
-    g.strokeStyle = ink("--c-accent");
-    g.lineWidth = 2;
-    g.stroke();
-    return;
-  }
-  const cy = top + band.y + band.h / 2;
+  const cy = top + rowH / 2;
   g.beginPath();
   g.moveTo(mid, cy - 7);
   g.lineTo(mid + 7, cy);

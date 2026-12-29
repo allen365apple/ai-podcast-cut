@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 05:05（台北時間）
+// 最後更新：2026-12-29 16:07（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補 setXfade 的測試
+// 修改摘要：補 setLap 的測試，並放進一萬次隨機操作裡
 import { describe, expect, it } from "vitest";
 import { clipAtMs, durationOf, endOf, gapAtMs, lenOf, newTimeline, type Clip, type Timeline } from "./model";
 import { seamOf } from "../engine/mix";
@@ -296,7 +296,7 @@ describe("不變的規則", () => {
       const track = t.tracks[rnd(t.tracks.length)].id;
       const src = rnd(D);
       const prev = t;
-      switch (rnd(14)) {
+      switch (rnd(15)) {
         case 0:
         case 1:
         case 2: {
@@ -319,10 +319,49 @@ describe("不變的規則", () => {
         case 11: t = O.cutRange(t, at, at + rnd(200)); break;
         case 12: t = t.tracks.length < 4 ? O.addTrack(t).tl : t; break;
         case 13: t = O.setClip(t, [id], { fadeInMs: rnd(800), fadeOutMs: rnd(800) }); break;
+        case 14: t = O.setLap(t, id, rnd(3) ? rnd(1200) : 0, () => D); break;
       }
       if (t !== prev) check(t);
     }
   }, 30_000);
+});
+
+describe("定重疊多長（重疊出來的交叉淡化）", () => {
+  /** a 0–1000、b 疊 200 毫秒（800–1800，用的是來源 5000–6000）、c 接在後面。 */
+  const lapped = (autoJoin = false): Timeline => ({
+    autoJoin,
+    tracks: [{ id: "main", kind: "main", clips: [c("a", 0, 1000, 0), c("b", 5000, 6000, 800), c("c", 8000, 9000, 1800)] }],
+  });
+  const main = (t: Timeline) => t.tracks[0].clips.map((x) => [x.id, x.inMs, x.outMs, x.startMs]);
+  const dur = () => D;
+
+  it("拉長：兩邊各多一半，正中間那一點和後面的片段都不動", () => {
+    expect(main(O.setLap(lapped(), "b", 400, dur))).toEqual([["a", 0, 1100, 0], ["b", 4900, 6000, 700], ["c", 8000, 9000, 1800]]);
+  });
+  it("縮短也一樣", () => {
+    expect(main(O.setLap(lapped(), "b", 100, dur))).toEqual([["a", 0, 950, 0], ["b", 5050, 6000, 850], ["c", 8000, 9000, 1800]]);
+  });
+  it("0 = 不疊了：兩段各修到正中間，直接接", () => {
+    expect(main(O.setLap(lapped(), "b", 0, dur))).toEqual([["a", 0, 900, 0], ["b", 5100, 6000, 900], ["c", 8000, 9000, 1800]]);
+  });
+  it("主軌開著自動接合，後面的片段也不會被推走", () => {
+    for (const ms of [0, 100, 400]) expect(main(O.setLap(lapped(true), "b", ms, dur))[2]).toEqual(["c", 8000, 9000, 1800]);
+  });
+  it("來源沒有那麼多聲音就停在放得下的地方", () => {
+    // a 後面只剩 50 毫秒：一邊最多長 50
+    expect(main(O.setLap(lapped(), "b", 900, () => 1050))).toEqual([["a", 0, 1050, 0], ["b", 4950, 6000, 750], ["c", 8000, 9000, 1800]]);
+  });
+  it("奇數也接得剛好，不留 1 毫秒的縫或重疊", () => {
+    const odd: Timeline = { autoJoin: false, tracks: [{ id: "main", kind: "main", clips: [c("a", 0, 1000, 0), c("b", 5000, 6000, 795)] }] };
+    const [x, y] = O.setLap(odd, "b", 0, dur).tracks[0].clips;
+    expect(endOf(x)).toBe(y.startMs);
+  });
+  it("本來沒疊著的、鎖住的軌道不動", () => {
+    const plain = three();
+    expect(O.setLap(plain, "b", 300, dur)).toBe(plain);
+    const locked = { ...lapped(), tracks: lapped().tracks.map((k) => ({ ...k, locked: true })) };
+    expect(O.setLap(locked, "b", 0, dur)).toBe(locked);
+  });
 });
 
 describe("定接點的交叉淡化", () => {

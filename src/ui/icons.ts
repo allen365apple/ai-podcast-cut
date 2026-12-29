@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 15:49（台北時間）
+// 最後更新：2026-12-29 16:10（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補上行距的圖示
+// 修改摘要：補上交叉淡化的圖示（領結形）
 // lucide 沒有、或不夠好認的圖示，用同一個 24 格畫法自己補。
 import { createLucideIcon } from "lucide-react";
 
@@ -25,6 +25,12 @@ export const FxIcon = createLucideIcon("Fx", [
   ["path", { d: "M3.5 11h6", key: "bar" }],
   ["path", { d: "m13.5 11 7 8", key: "x1" }],
   ["path", { d: "m20.5 11-7 8", key: "x2" }],
+]);
+
+/** 交叉淡化：兩個尖端相對的三角形（領結形），前一段收進來、後一段放出去。 */
+export const XfadeIcon = createLucideIcon("Xfade", [
+  ["path", { d: "M3.5 6.5v11L12 12Z", key: "l" }],
+  ["path", { d: "M20.5 6.5v11L12 12Z", key: "r" }],
 ]);
 
 /** 行距：左邊上下拉開的箭頭，右邊三行字（文書軟體慣用的畫法）。 */

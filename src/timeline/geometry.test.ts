@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 06:54（台北時間）
+// 最後更新：2026-12-29 16:10（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補分軌裡滑鼠在第幾條的測試
+// 修改摘要：交叉淡化記號的位置改了，測試跟著改；補疊出來的交叉淡化
 import { describe, expect, it } from "vitest";
 import type { Clip, Timeline } from "../tracks/model";
 import { clipsIn, dividerAt, fadeDots, hitAt, joinNear, LANE_MIN_H, layoutRows, mainMinH, MIN_ROW_H, pullDivider, rowAt, seamBand, seamBox, snapBy, snapPoints, laneAt, laneBand } from "./geometry";
@@ -166,8 +166,10 @@ describe("交叉淡化的記號", () => {
   it("只在記號的高度裡算；上面還是抓得到接縫", () => {
     expect(seam(1000, rows[0].top + band.y - 2)).toBeUndefined();
     expect(at(1000, rows[0].top + 10)[1]).not.toBeNull();
-    expect(band.y).toBeGreaterThan(rows[0].h / 2);
-    expect(seamBand(24)).toEqual({ y: 11, h: 8 });
+    // 從名字那一條底下一路蓋到片段的底：有分軌的片段每一條都蓋到
+    expect(band).toEqual({ y: 16, h: rows[0].h - 19 });
+    // 矮的軌道蓋下面六成
+    expect(seamBand(24)).toEqual({ y: 7, h: 14 });
   });
   it("沒給來源長度（舊的呼叫方式）就不判", () => {
     expect(hitAt(tl2, rows, 1000, y, PX, null).seam).toBeUndefined();
@@ -179,6 +181,20 @@ describe("交叉淡化的記號", () => {
     expect(seamBox(a, own(200), 0.02, len)).toEqual({ l: 14, r: 26 });
     expect(seamBox(a, own(0), PX, len)).toBeNull();
     expect(seamBox(a, own(600), PX, len)).toEqual({ l: 70, r: 130 });
+  });
+  it("兩段疊出來的交叉淡化也有記號：蓋在疊著的那一塊，一樣點得到、拉得動", () => {
+    // a 0–1000、q 從 800 開始：疊 200 毫秒（80–100 px）
+    const q = c("q", 5000, 6000, 800);
+    expect(seamBox(a, q, PX, len)).toEqual({ l: 80, r: 100 });
+    // 疊得很短也看得到：正中間 12 px
+    expect(seamBox(a, c("q", 5000, 6000, 990), PX, len)).toEqual({ l: 93.5, r: 105.5 });
+    const lapped: Timeline = { autoJoin: false, tracks: [{ id: "main", kind: "main", clips: [a, q] }, tl.tracks[1]] };
+    expect(seam(900, y, lapped)).toMatchObject({ left: { id: "a" }, right: { id: "q" }, edge: null });
+    expect(seam(805, y, lapped)?.edge).toBe("l");
+    expect(seam(995, y, lapped)?.edge).toBe("r");
+    expect(seam(700, y, lapped)).toBeUndefined();
+    // 靜音的那一段不算
+    expect(seamBox(a, { ...q, muted: true }, PX, len)).toBeNull();
   });
   it("只是切開的接點沒有記號", () => {
     expect(seamBox(c("p", 0, 1000, 0), c("q", 1000, 2000, 1000), PX, len)).toBeNull();

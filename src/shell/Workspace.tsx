@@ -1,8 +1,8 @@
-// 最後更新：2026-12-29 07:06（台北時間）
+// 最後更新：2026-12-29 16:10（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：分軌拆開來修：在其中一條上按右鍵，是那一條的靜音與還原，切一刀與下標記也還在
+// 修改摘要：右鍵接點：疊出來的交叉淡化也可以拿掉；圖示換成領結形
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArchiveRestore, AudioLines, Blend, Eraser, Flag, FoldHorizontal, ListPlus, Palette, Play, Slice, SquareDashed, Trash, Undo2, VolumeX, WandSparkles, ZoomIn } from "lucide-react";
+import { ArchiveRestore, AudioLines, Eraser, Flag, FoldHorizontal, ListPlus, Palette, Play, Slice, SquareDashed, Trash, Undo2, VolumeX, WandSparkles, ZoomIn } from "lucide-react";
 import { clearSelectedLane, dropEmptyLanes, laneState, patchSelectedLane } from "../stems/actions";
 import { emptyStems } from "../stems/model";
 import { errMessage } from "../api";
@@ -33,6 +33,7 @@ import WaveContextMenu, { type MenuItem } from "../timeline/WaveContextMenu";
 import { sourceMs, useDerived } from "../tracks/current";
 import { toSrc } from "../tracks/derive";
 import { continuous, endOf, findClip, type Clip } from "../tracks/model";
+import { XfadeIcon } from "../ui/icons";
 import { pickOpenFile, toast } from "../ui";
 
 const EMPTY_E: AudioEffect[] = [];
@@ -91,11 +92,13 @@ export default function Workspace() {
     const hear: MenuItem = { label: t("聽接起來的樣子"), icon: Play, onClick: () => playRange(Math.max(0, ms - AROUND_MS), Math.min(d.outMs, ms + AROUND_MS)) };
     if (continuous(left, right)) return [hear, { label: t("接回去"), icon: Undo2, onClick: () => void T.mergeClips(left.id) }];
     // 交叉淡化：沒有就可以加，加過的可以拿掉
-    const fade: MenuItem[] = !xfadeRoom(left, right, sourceMs)
+    const fade: MenuItem[] = endOf(left) > right.startMs
+      ? [{ label: t("拿掉交叉淡化"), icon: Eraser, shortcut: useTimeline.getState().seam === right.id ? "Delete" : undefined, onClick: () => void T.setXfade(right.id, null) }]
+      : !xfadeRoom(left, right, sourceMs)
       ? []
       : ownXfade(left, right)
         ? [{ label: t("拿掉交叉淡化"), icon: Eraser, shortcut: useTimeline.getState().seam === right.id ? "Delete" : undefined, onClick: () => void T.setXfade(right.id, null) }]
-        : [{ label: t("加上交叉淡化"), icon: Blend, shortcut: "T", onClick: () => void T.addXfade([right.id]) }];
+        : [{ label: t("加上交叉淡化"), icon: XfadeIcon, shortcut: "T", onClick: () => void T.addXfade([right.id]) }];
     const cut = f.trackIndex === 0 && left.mediaId === mediaId && right.mediaId === mediaId ? d.cuts.find((c) => c.startMs === left.outMs && c.endMs === right.inMs) : undefined;
     if (!cut) return [hear, ...fade];
     return [

@@ -1,11 +1,11 @@
-// 最後更新：2026-12-29 06:52（台北時間）
+// 最後更新：2026-12-29 16:22（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：分軌拆開來修：在其中一條上拖是選那一條的一段，點一下選那一條在這個片段裡的全部
+// 修改摘要：交叉淡化：拖過來時在接點上直接預告、放開就加；兩段疊出來的也能選、拉長短、刪掉
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { CutRange } from "../analysis/cuts";
 import type { AudioEffect } from "../analysis/effects";
 import type { Marker, Transcript } from "../analysis/types";
-import { seamOf, xfadeRoom } from "../engine/mix";
+import { joinsNear, seamOf, xfadeRoom } from "../engine/mix";
 import { scrub, seek } from "../engine/player";
 import { useT } from "../i18n";
 import { useChapters } from "../store/chapters";
@@ -93,7 +93,7 @@ interface Live {
   marquee: Scene["marquee"];
   tip: Scene["tip"];
   seamHot: Scene["seamHot"];
-  seamDrop: string | null;
+  seamDrop: ReadonlySet<string> | null;
 }
 
 const IDLE: Live = { dragging: false, draft: null, picked: null, grip: null, divider: null, ghosts: [], snapMs: null, marquee: null, tip: null, seamHot: null, seamDrop: null };
@@ -188,13 +188,14 @@ export default function Timeline(props: TimelineProps) {
         effects: p.effects,
         sections: v.sections,
         picked: new Set(m.picked ?? s.clips),
-        grip: m.grip,
+        // 正拖著交叉淡化要放上來：只畫預告，接點上原本的提示先不畫
+        grip: m.seamDrop ? null : m.grip,
         divider: m.divider,
         gap: s.gap,
         seam: s.seam,
         unlinked: s.unlinked,
         lanePick: s.lane,
-        seamHot: m.seamHot,
+        seamHot: m.seamDrop ? null : m.seamHot,
         seamDrop: m.seamDrop,
         // 選的字畫在它現在的位置；那幾個字剪掉了就沒有寬度
         range: s.range ?? (s.words ? { startMs: toOut(p.d, s.words.startMs), endMs: toOut(p.d, s.words.endMs, "prev") } : null),
@@ -393,14 +394,18 @@ export default function Timeline(props: TimelineProps) {
     );
   };
 
-  /** 交叉淡化的記號：點一下選起來（Delete 拿掉），抓兩邊拉長拉短。只改淡化多長，接點不動。 */
+  /**
+   * 交叉淡化的記號：點一下選起來（Delete 拿掉），抓兩邊拉長拉短。只改淡化多長，中間那一點和別的片段不動。
+   * 自己加的、兩段疊出來的都一樣：前一種改的是記在接點上的長度，後一種是兩段各伸縮一半。
+   */
   const seamDrag = (e: ReactPointerEvent, h: SeamHit) => {
     useTimeline.getState().setSeam(h.right.id);
     const { edge } = h;
     if (!edge) return;
     const p0 = at(e);
+    const lap = endOf(h.left) - h.right.startMs;
     const room = xfadeRoom(h.left, h.right, sourceMs);
-    const from = seamOf(h.left, h.right, sourceMs)?.fadeMs ?? 0;
+    const from = lap > 0 ? lap : (seamOf(h.left, h.right, sourceMs)?.fadeMs ?? 0);
     let next = tl;
     track(
       e,
@@ -410,8 +415,15 @@ export default function Timeline(props: TimelineProps) {
         if (next === tl && Math.abs(p.x - p0.x) < 2) return;
         // 兩邊一起長：這一邊拉出去多少，另一邊也多那麼多
         const by = (p.out - p0.out) * (edge === "r" ? 2 : -2);
-        const ms = Math.min(room, Math.max(XFADE_MIN_MS, Math.round((from + by) / 2) * 2));
-        next = ops.setXfade(tl, h.right.id, ms);
+        const want = Math.max(XFADE_MIN_MS, Math.round((from + by) / 2) * 2);
+        let ms = Math.min(room, want);
+        if (lap > 0) {
+          // 疊出來的：放不放得下由 setLap 決定，實際疊了多長再量回來
+          next = ops.setLap(tl, h.right.id, want, sourceMs);
+          const now = findClip(next, h.right.id);
+          const prev = now?.track.clips[now.index - 1];
+          ms = now && prev ? endOf(prev) - now.clip.startMs : lap;
+        } else next = ops.setXfade(tl, h.right.id, ms);
         live.current.draft = next;
         live.current.tip = { text: `${(ms / 1000).toFixed(2)}s`, x: p.x, y: p.y };
         redraw();
@@ -423,13 +435,17 @@ export default function Timeline(props: TimelineProps) {
     live.current.seamHot = { right: h.right.id, edge };
   };
 
-  /** 工具列的交叉淡化拖過來：滑鼠附近放得上去的接點亮起來，放開就加在那裡。 */
+  /**
+   * 工具列的交叉淡化拖過來：滑鼠附近放得上去的接點直接畫出放下去的樣子，放開就加在那裡。
+   * 每條軌同一個位置的接點會一起加，所以預告也是一起亮。
+   */
   const dropXfade = useRef<XfadeDragTarget>(() => false);
   dropXfade.current = (phase, pt) => {
     const cv = canvasRef.current;
-    const show = (id: string | null) => {
-      if (live.current.seamDrop === id) return;
-      live.current = { ...live.current, seamDrop: id };
+    const show = (ids: readonly string[] | null) => {
+      const key = (v: Iterable<string> | null) => (v ? [...v].join("|") : "");
+      if (key(live.current.seamDrop) === key(ids)) return;
+      live.current = { ...live.current, seamDrop: ids?.length ? new Set(ids) : null };
       redraw();
     };
     if (phase === "cancel" || !cv) return show(null), false;
@@ -439,7 +455,7 @@ export default function Timeline(props: TimelineProps) {
     const line = inside ? tl.tracks[rowAt(rows, p.rowY)] : undefined;
     const near = (ok?: (a: Clip, b: Clip) => boolean) => (line && !line.locked ? joinNear(line, p.out, DROP_PX / p.pxPerMs, ok) : null);
     const to = near((a, b) => xfadeRoom(a, b, sourceMs) > 0);
-    if (phase === "move") return show(to?.id ?? null), !!to;
+    if (phase === "move") return show(to ? joinsNear(tl, to.startMs, 1, sourceMs) : null), !!to;
     show(null);
     if (!to) {
       if (line?.locked) sayLocked();
@@ -447,7 +463,11 @@ export default function Timeline(props: TimelineProps) {
       return false;
     }
     const done = addXfadeAt(to.id);
-    if (done) useTimeline.getState().setSeam(to.id);
+    if (done) {
+      useTimeline.getState().setSeam(to.id);
+      // 接點變成交叉淡化了，剛才滑過去留下的「滾動剪輯點」提示不留
+      live.current = { ...live.current, grip: null };
+    }
     return done;
   };
   useEffect(() => onXfadeDrag((phase, pt) => dropXfade.current(phase, pt)), []);

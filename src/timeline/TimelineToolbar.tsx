@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 07:48（台北時間）
+// 最後更新：2026-12-29 16:10（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：播放列固定排成一行：這裡只留剪輯、縮放兩組按鈕，窄的時候哪幾顆收起來由 TimelineBars 決定
+// 修改摘要：交叉淡化拖到接點上時，跟著滑鼠的圖示收起來，改由接點上直接顯示套用後的樣子
 import { Maximize2, Minus, Plus, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
@@ -41,7 +41,7 @@ const DRAG_PX = 5;
 
 /**
  * 交叉淡化：按一下加在選著的接點（沒選就是播放線旁邊的接點），或直接把圖示拖到接點上放開。
- * 拖的時候圖示跟著滑鼠走，放得上去的接點在時間軸上亮起來。
+ * 拖的時候圖示跟著滑鼠走；拖到放得上去的接點，圖示就不見，接點上直接畫出放下去的樣子，放開就加上去。
  */
 function XfadeButton() {
   const t = useT();
@@ -102,10 +102,11 @@ function XfadeButton() {
         }}
       />
       {ghost &&
+        !ghost.ok &&
         createPortal(
           <span
             data-testid="xfade-ghost"
-            className={`pointer-events-none fixed z-[130] grid h-7 w-7 place-items-center rounded border shadow-lg ${ghost.ok ? "border-accent bg-accent text-on-accent" : "border-fg/25 bg-panel text-fg/60"}`}
+            className="pointer-events-none fixed z-[130] grid h-7 w-7 place-items-center rounded border border-fg/25 bg-panel text-fg/60 shadow-lg"
             style={{ left: ghost.x + 8, top: ghost.y + 8 }}
             aria-hidden
           >

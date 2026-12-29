@@ -1,7 +1,7 @@
-// 最後更新：2026-12-29 07:42（台北時間）
+// 最後更新：2026-12-29 16:10（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：章節、AI 對話的開關：被別的分頁蓋住時按一下是翻到前面
-import { Send, Unlink2, ArchiveRestore, Blend, PanelBottom, ArrowLeftToLine, BookMarked, Bot, ListChecks, ArrowRightToLine, AppWindow, PanelTop, Captions, ChevronsLeft, ChevronsRight, Cog, Crop, FileInput, FileMusic, FilePlus, FileText, Flag, FolderOpen, History, Info, Keyboard, Languages, Layers, LayoutPanelTop, ListOrdered, MoveHorizontal, Music, Palette, Play, Redo2, Save, Scissors, Search, FileDown, Copy, CopyPlus, ClipboardPaste, ArrowUpToLine, ArrowDownToLine, ListPlus, SkipBack, SkipForward, Slice, SquareDashed, Undo2, Volume2, ScanText, ZoomIn, ZoomOut, AudioLines } from "lucide-react";
+// 修改摘要：交叉淡化的圖示換成領結形
+import { Send, Unlink2, ArchiveRestore, PanelBottom, ArrowLeftToLine, BookMarked, Bot, ListChecks, ArrowRightToLine, AppWindow, PanelTop, Captions, ChevronsLeft, ChevronsRight, Cog, Crop, FileInput, FileMusic, FilePlus, FileText, Flag, FolderOpen, History, Info, Keyboard, Languages, Layers, LayoutPanelTop, ListOrdered, MoveHorizontal, Music, Palette, Play, Redo2, Save, Scissors, Search, FileDown, Copy, CopyPlus, ClipboardPaste, ArrowUpToLine, ArrowDownToLine, ListPlus, SkipBack, SkipForward, Slice, SquareDashed, Undo2, Volume2, ScanText, ZoomIn, ZoomOut, AudioLines } from "lucide-react";
 import { LANGUAGES, useLang } from "../i18n";
 import { importTimeline } from "../interchange/import";
 import { playAround, playRange, seek, togglePlayback } from "../engine/player";
@@ -18,7 +18,7 @@ import { useTheme } from "../theme";
 import { THEMES } from "../themes";
 import * as T from "../timeline/actions";
 import { toast } from "../ui";
-import { JoinIcon, SnapIcon } from "../ui/icons";
+import { JoinIcon, SnapIcon, XfadeIcon } from "../ui/icons";
 import { isWeb } from "../web/env";
 import { canSwitchWindow, isAppWindow } from "../web/window";
 import { t } from "../i18n";
@@ -187,7 +187,7 @@ export const CORE_COMMANDS: Command[] = [
   { id: "edit.blade", title: "在播放線切一刀", group: "edit", section: "剪輯", icon: Slice, shortcuts: ["Ctrl+B", "B", "S"], enabled: needsMedia, run: () => A.bladeWithToast() },
   { id: "edit.trimStart", title: "剪掉播放線前面（到上一刀）", group: "edit", section: "剪輯", icon: ArrowLeftToLine, shortcuts: ["Ctrl+[", "Q", "Ctrl+Shift+["], keywords: ["trim start", "ripple"], enabled: needsMedia, run: () => A.cutToEditPointWithToast("before") },
   { id: "edit.trimEnd", title: "剪掉播放線後面（到下一刀）", group: "edit", section: "剪輯", icon: ArrowRightToLine, shortcuts: ["Ctrl+]", "W", "Ctrl+Shift+]"], keywords: ["trim end", "ripple"], enabled: needsMedia, run: () => A.cutToEditPointWithToast("after") },
-  { id: "edit.xfade", title: "在接點加上交叉淡化", group: "edit", section: "剪輯", icon: Blend, shortcuts: ["T"], keywords: ["crossfade", "transition"], enabled: needsMedia, run: () => T.addXfadeWithToast() },
+  { id: "edit.xfade", title: "在接點加上交叉淡化", group: "edit", section: "剪輯", icon: XfadeIcon, shortcuts: ["T"], keywords: ["crossfade", "transition"], enabled: needsMedia, run: () => T.addXfadeWithToast() },
   { id: "edit.copy", title: "複製", group: "edit", section: "剪輯", icon: Copy, shortcuts: ["Ctrl+C"], surfaces: ["menu", "palette", "context"], enabled: needsClipsOrRange, run: () => void T.copySelected() },
   { id: "edit.paste", title: "貼上", group: "edit", section: "剪輯", icon: ClipboardPaste, shortcuts: ["Ctrl+V"], surfaces: ["menu", "palette", "context"], enabled: () => (T.canPaste() ? needsMedia() : { ok: false, why: "還沒有複製東西" }), run: () => void T.pasteAtPlayhead() },
   { id: "edit.duplicate", title: "再放一份", group: "edit", section: "剪輯", icon: CopyPlus, shortcuts: ["Ctrl+D"], surfaces: ["menu", "palette", "context"], enabled: needsClipsOrRange, run: () => void T.duplicateSelected() },

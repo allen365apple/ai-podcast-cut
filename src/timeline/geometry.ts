@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 06:51（台北時間）
+// 最後更新：2026-12-29 16:09（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：分軌的片段裡，滑鼠落在第幾條
+// 修改摘要：交叉淡化的記號蓋滿片段的高度（上面留一條抓接縫）；疊出來的交叉淡化也有記號、點得到
 // 時間軸的版面：每條軌在哪裡、滑鼠指著什麼、磁吸貼到哪。純函式。
 import type { CutRange } from "../analysis/cuts";
 import { seamOf } from "../engine/mix";
@@ -86,26 +86,39 @@ export interface SeamHit {
   edge: "l" | "r" | null;
 }
 
-/** 交叉淡化的記號在這條軌的哪個高度（從軌道上緣算）。矮的軌道縮小，上面還抓得到接縫。 */
+/** 片段最上面留這麼高給接縫本身（修剪、滾動剪輯點），片段的名字也寫在這一條。 */
+const SEAM_GRIP_H = 16;
+
+/**
+ * 交叉淡化的記號在這條軌的哪個高度（從軌道上緣算）。從名字那一條底下一路蓋到片段的底：
+ * 有分軌的片段每一條都蓋到，不會看起來像只加在最下面那一條。矮的軌道蓋下面六成，上面還抓得到接縫。
+ */
 export function seamBand(rowH: number): { y: number; h: number } {
-  const h = Math.min(20, Math.floor(rowH / 3));
-  return { y: rowH - 5 - h, h };
+  if (rowH >= SEAM_GRIP_H * 3) return { y: SEAM_GRIP_H, h: rowH - 3 - SEAM_GRIP_H };
+  const h = Math.max(8, Math.floor(rowH * 0.6));
+  return { y: rowH - 3 - h, h };
 }
 
 /** 再短也畫這麼寬，才看得到、點得到。 */
-const SEAM_OWN_PX = 12;
+export const SEAM_MIN_PX = 12;
 const SEAM_EDGE_PX = 5;
 
+/** 淡化的正中間在 midMs、總長 fadeMs 的記號，左右緣在哪（px，從時間軸開頭算）。 */
+export function seamSpan(midMs: number, fadeMs: number, pxPerMs: number): { l: number; r: number } {
+  const half = Math.max(fadeMs * pxPerMs, SEAM_MIN_PX) / 2;
+  return { l: midMs * pxPerMs - half, r: midMs * pxPerMs + half };
+}
+
 /**
- * 接點上交叉淡化記號的左右緣（px，從時間軸開頭算）。只有人自己加的交叉淡化有記號；
- * 剪接點本來那一點點防爆音的淡化、重疊出來的都沒有。畫的和點的用同一個，看不到的就點不到。
+ * 接點上交叉淡化記號的左右緣（px，從時間軸開頭算）。人自己加的、兩段疊出來的都有，是同一種東西；
+ * 剪接點本來那一點點防爆音的淡化沒有。畫的和點的用同一個，看不到的就點不到。
  */
 export function seamBox(a: Clip, b: Clip, pxPerMs: number, lengthOf: (mediaId: string) => number): { l: number; r: number } | null {
+  if (a.muted || b.muted) return null;
+  const lap = endOf(a) - b.startMs;
+  if (lap > 0) return seamSpan(b.startMs + lap / 2, lap, pxPerMs);
   const join = seamOf(a, b, lengthOf);
-  if (!join?.own) return null;
-  const half = Math.max(join.fadeMs * pxPerMs, SEAM_OWN_PX) / 2;
-  const mid = b.startMs * pxPerMs;
-  return { l: mid - half, r: mid + half };
+  return join?.own ? seamSpan(b.startMs, join.fadeMs, pxPerMs) : null;
 }
 
 /**

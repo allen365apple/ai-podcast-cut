@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 07:06（台北時間）
+// 最後更新：2026-12-29 16:10（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：分軌拆開時：Delete 只靜音選到的那一條、R 還原、C 塗的是那一段時間
+// 修改摘要：拿掉交叉淡化時，兩段疊出來的也拿得掉（各修到正中間直接接）
 // 在時間軸上做的每一件事：剪、切、修、搬、貼、音量、接點、標記。
 // 直接操作 store，滑鼠、快捷鍵、選單、逐字稿、章節共用。鎖住的軌道動不了時講一聲。
 import { baseOf, coverage, cutWordIds, wordCut, wordRestore, type Cut, type CutRange } from "../analysis/cuts";
@@ -105,8 +105,8 @@ export function deleteSelected(): boolean {
   // 分軌拆開時選的是其中一條的一段：只有那一條在那裡沒聲音，片段不動、後面不補上來
   if (s.lane) return muteSelectedLane();
   let done: boolean;
-  // 選著交叉淡化：拿掉的是淡化，兩邊的片段不動
-  if (s.seam) done = change("拿掉交叉淡化", (x) => ops.setXfade(x, s.seam!, null), false, tracksWith(tl, [s.seam]));
+  // 選著交叉淡化：拿掉的是淡化。自己加的把記號拿掉；疊出來的兩段各修到正中間，直接接
+  if (s.seam) done = change("拿掉交叉淡化", (x) => dropXfade(x, s.seam!), false, tracksWith(tl, [s.seam]));
   else if (s.gap) done = change("收掉空白", (x) => ops.closeGap(x, s.gap!.track, s.gap!), true, tl.tracks.filter((x) => x.id === s.gap!.track));
   else if (s.words) done = cutWords(id, s.words);
   else if (s.range) done = change("剪掉", (x) => ops.cutRange(x, s.range!.startMs, s.range!.endMs), true, tl.tracks);
@@ -319,9 +319,12 @@ export function dropClips(base: Timeline, ids: readonly string[], lead: string, 
 }
 
 /** 拖曳放開：把拖的時候看到的樣子存起來。拖到一半剪輯被別的動作改掉了就不算。 */
+/** 拿掉接點上的交叉淡化，不管是自己加的還是兩段疊出來的。後面的片段不動。 */
+const dropXfade = (tl: Timeline, id: string): Timeline => ops.setLap(ops.setXfade(tl, id, null), id, 0, sourceMs);
+
 /** 接點的交叉淡化：定長度，null = 拿掉。id 是接點後面那一段。 */
 export function setXfade(id: string, ms: number | null): boolean {
-  return change(ms ? "交叉淡化" : "拿掉交叉淡化", (x) => ops.setXfade(x, id, ms || null), false);
+  return change(ms ? "交叉淡化" : "拿掉交叉淡化", (x) => (ms ? ops.setXfade(x, id, ms) : dropXfade(x, id)), false);
 }
 
 /** 播放線離接點這麼近以內，按一下就加在那個接點。 */
