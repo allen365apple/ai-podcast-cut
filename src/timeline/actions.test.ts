@@ -1,12 +1,13 @@
 // 最後更新：2026-12-29 21:23（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：測試：選取播放線前後的所有片段，鎖住的軌不選
+// 修改摘要：測試：往後全選之後整群搬
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const info = vi.fn();
+let action: { label: string; onClick: () => void } | undefined;
 let at = 0;
 vi.mock("../api", () => ({ api: {}, errMessage: String }));
-vi.mock("../ui", () => ({ toast: { error: vi.fn(), info: (m: string) => info(m), success: vi.fn(), undo: vi.fn() } }));
+vi.mock("../ui", () => ({ toast: { error: vi.fn(), info: (m: string, a?: typeof action) => (info(m), (action = a)), success: vi.fn(), undo: vi.fn() } }));
 vi.mock("../engine/player", () => ({ heardMs: () => at, seek: (ms: number) => void (at = ms), seekSrc: vi.fn() }));
 
 import type { Transcript } from "../analysis/types";
@@ -701,6 +702,35 @@ describe("選取播放線前後的所有片段", () => {
     expect([...sel().clips].sort()).toEqual([main[0], main[1], fx[0]].sort());
     T.selectFromClip(bgm[0], 1);
     expect([...sel().clips].sort()).toEqual([bgm[0], main[1], main[2], fx[1]].sort());
+  });
+
+  it("整群往右搬：自動接合開著就都不動，按「關掉再搬」一起搬，一次復原全部回來", () => {
+    const main = ids(0);
+    T.selectFromClip(main[1], 1);
+    const before = timelineOf(M);
+    const shown = rows();
+    expect(T.moveGroup(before, sel().clips, main[1], 5000)).toMatchObject({ tl: before, stuck: true });
+    expect(T.dropGroup(before, sel().clips, main[1], 5000)).toBe(false);
+    expect(rows()).toEqual(shown);
+    const n = undos();
+    action?.onClick();
+    expect(rows()).toEqual(["0-10000@0 10000-20000@15000 20000-60000@25000", "ding:0-2000@2000 ding:0-2000@35000"]);
+    expect(timelineOf(M).autoJoin).toBe(false);
+    expect(sel().clips).toHaveLength(3);
+    expect(undos()).toBe(n + 1);
+    useEdits.getState().undo();
+    expect(rows()).toEqual(shown);
+    expect(timelineOf(M).autoJoin).toBe(true);
+  });
+
+  it("整群搬：從別軌的片段抓也一樣；主軌鎖住時別軌照搬", () => {
+    const fx = ids(1);
+    T.selectFromClip(fx[0], 1);
+    expect(T.moveGroup(timelineOf(M), sel().clips, fx[0], 3000).stuck).toBe(true);
+    locks(0, true);
+    T.selectFromClip(fx[0], 1);
+    expect(T.dropGroup(timelineOf(M), sel().clips, fx[0], 3000)).toBe(true);
+    expect(rows()[1]).toBe("ding:0-2000@5000 ding:0-2000@33000");
   });
 
   it("點的那一段在鎖住的軌上：說一聲，選取不動", () => {
