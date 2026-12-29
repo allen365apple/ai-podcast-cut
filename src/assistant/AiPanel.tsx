@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 07:52（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：「接上 AI」改成描邊：粉紅實心只留給輸出
+// 最後更新：2026-12-29 17:40（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：「讓 Claude 用這台電腦上的工具」只在選 Claude 時出現
 // AI 對話窗格：跟自己接的 AI（Claude、ChatGPT、Gemini、API 金鑰）聊這一集，也能請它動手剪。
 // 預設開在最右邊，跟其他面板一樣可以拖走或浮著。右上角的機器人就是它的開關。
 //
@@ -433,11 +433,14 @@ function AiPicker() {
         createPortal(
           <div ref={menu} role="dialog" aria-label={t("選 AI")} style={at} className="fixed z-50 max-h-[80vh] overflow-y-auto rounded-md border border-fg/10 bg-elevated shadow-e3" data-testid="ai-picker-menu">
             <AiBackendSettings />
-            <div className="flex items-center gap-2 border-t border-fg/8 px-3 py-2" title={wideTip}>
-              <Icon icon={wide ? LockOpen : Lock} size={14} className={`shrink-0 ${wide ? "text-warning" : "text-fg/50"}`} />
-              <span className="min-w-0 flex-1 text-xs text-fg/75">{t("讓 Claude 用這台電腦上的工具")}</span>
-              <Switch label={t("讓 Claude 用這台電腦上的工具")} on={wide} onChange={(on) => void save({ ai_open_tools: on })} title={wideTip} />
-            </div>
+            {/* 這個開關只管 Claude，選別家的時候不出現 */}
+            {backend === "claude" && (
+              <div className="flex items-center gap-2 border-t border-fg/8 px-3 py-2" title={wideTip} data-testid="ai-open-tools">
+                <Icon icon={wide ? LockOpen : Lock} size={14} className={`shrink-0 ${wide ? "text-warning" : "text-fg/50"}`} />
+                <span className="min-w-0 flex-1 text-xs text-fg/75">{t("讓 Claude 用這台電腦上的工具")}</span>
+                <Switch label={t("讓 Claude 用這台電腦上的工具")} on={wide} onChange={(on) => void save({ ai_open_tools: on })} title={wideTip} />
+              </div>
+            )}
           </div>,
           document.body,
         )}

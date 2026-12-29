@@ -1,9 +1,8 @@
-// 最後更新：2026-12-28 23:48（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補：模型清單載入前後不算換 AI
+// 最後更新：2026-12-29 18:00（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：排版的測試搬到 Rich.test.tsx
 import { describe, expect, it } from "vitest";
 import { fitNotes, handovers, parseRound, pieces, recordOf, roundPrompt, systemPrompt, turnPrompt, type Msg } from "./record";
-import { blocksOf } from "./Rich";
 
 const user = (text: string): Msg => ({ id: `u${text}`, role: "user", parts: [{ kind: "text", text }], ts: 0 });
 const ai = (text: string, by = "Claude", extra: Msg["parts"] = []): Msg => ({ id: `a${text}`, role: "assistant", parts: [...extra, { kind: "text", text }], by, ts: 0 });
@@ -164,15 +163,5 @@ describe("回覆裡可以點的位置", () => {
     expect(pieces(said).map((p) => p.text).join("")).toBe(said);
     expect(pieces("剪掉 12:34 到 12:40，現在 5:00 那句接得上").filter((p) => p.kind === "time").length).toBe(3);
     expect(pieces("少了一段，在 0:06 那裡").filter((p) => p.kind === "time").length).toBe(1);
-  });
-
-  it("段落、清單、小標、程式碼", () => {
-    expect(blocksOf("# 重點\n第一段\n接著\n\n- 甲\n- 乙\n1. 一\n2. 二\n```\ncode\n```")).toEqual([
-      { kind: "head", text: "重點" },
-      { kind: "p", lines: ["第一段", "接著"] },
-      { kind: "list", ordered: false, items: ["甲", "乙"] },
-      { kind: "list", ordered: true, items: ["一", "二"] },
-      { kind: "code", text: "code" },
-    ]);
   });
 });

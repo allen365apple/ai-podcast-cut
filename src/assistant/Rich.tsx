@@ -1,13 +1,16 @@
-// 最後更新：2026-12-28 22:58（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：AI 回覆的排版（粗體、清單、程式碼、可點的時間與句子）
-// AI 回覆的排版：段落、清單、粗體、程式碼，還有可以點的位置（12:34、第 88 句，點了跳過去聽）。
-// 只認這幾種，其餘照原樣顯示：AI 的回覆是資料，不當成 HTML。
+// 最後更新：2026-12-29 17:42（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：看得到表格、一層一層的清單、引用、分隔線、連結、斜體、刪除線、待辦
+// AI 回覆的排版：Markdown，加上可以點的位置（12:34、第 88 句，點了跳過去聽）。
+// AI 的回覆是資料：裡面的 HTML 照原樣顯示成文字，圖片只給連結。
 import { Fragment, type ReactNode } from "react";
+import { Check } from "lucide-react";
 import { seek, seekSrc } from "../engine/player";
 import { useT } from "../i18n";
 import { useProject } from "../store/project";
 import { useTranscript } from "../store/transcript";
+import { Icon } from "../ui/index";
+import { markdown, type Token, type Tokens } from "./markdown";
 import { pieces } from "./record";
 
 function jumpTo(index: number): void {
@@ -16,116 +19,139 @@ function jumpTo(index: number): void {
   if (s) seekSrc(s.startMs);
 }
 
-const INLINE = /(\*\*[^*\n]+\*\*|`[^`\n]+`)/g;
-
-function Inline({ text }: { text: string }) {
+/** 一般文字：裡面的時間、句子點得到。 */
+function Refs({ text }: { text: string }) {
   const t = useT();
-  const refs = (s: string, key: string): ReactNode =>
-    pieces(s).map((p, i) =>
-      p.kind === "text" ? (
-        <Fragment key={`${key}-${i}`}>{p.text}</Fragment>
-      ) : (
-        <button
-          key={`${key}-${i}`}
-          type="button"
-          title={t("跳到這裡聽")}
-          onClick={() => (p.kind === "time" ? seek(p.ms) : jumpTo(p.index))}
-          className="rounded px-0.5 font-medium tabular-nums text-fg underline decoration-fg/30 underline-offset-2 hover:bg-fg/10 hover:decoration-fg/60"
-        >
-          {p.text}
-        </button>
-      ),
-    );
   return (
     <>
-      {text.split(INLINE).map((x, i) =>
-        x.startsWith("**") && x.endsWith("**") && x.length > 4 ? (
-          <strong key={i} className="font-semibold text-fg">
-            {refs(x.slice(2, -2), `b${i}`)}
-          </strong>
-        ) : x.startsWith("`") && x.endsWith("`") && x.length > 2 ? (
-          <code key={i} className="rounded bg-fg/8 px-1 py-px font-mono text-[0.92em]">
-            {x.slice(1, -1)}
-          </code>
+      {pieces(text).map((p, i) =>
+        p.kind === "text" ? (
+          <Fragment key={i}>{p.text}</Fragment>
         ) : (
-          <Fragment key={i}>{refs(x, `t${i}`)}</Fragment>
+          <button
+            key={i}
+            type="button"
+            title={t("跳到這裡聽")}
+            onClick={() => (p.kind === "time" ? seek(p.ms) : jumpTo(p.index))}
+            className="-mx-0.5 whitespace-nowrap rounded px-0.5 font-medium tabular-nums text-fg underline decoration-fg/30 underline-offset-2 hover:bg-fg/10 hover:decoration-fg/60"
+          >
+            {p.text}
+          </button>
         ),
       )}
     </>
   );
 }
 
-type Block = { kind: "p"; lines: string[] } | { kind: "list"; ordered: boolean; items: string[] } | { kind: "head"; text: string } | { kind: "code"; text: string };
+const all = (tokens: readonly Token[] | undefined): ReactNode => tokens?.map((x, i) => <One key={i} token={x} />);
 
-const ITEM = /^\s*(?:[-*•]|(\d+)[.、)])\s+(.*)$/;
+const HEAD = ["text-[15px]", "text-[14px]"];
 
-/** 把回覆切成段落、清單、小標、程式碼。 */
-export function blocksOf(text: string): Block[] {
-  const out: Block[] = [];
-  let code: string[] | null = null;
-  for (const line of text.replace(/\r/g, "").split("\n")) {
-    if (line.trimStart().startsWith("```")) {
-      if (code) out.push({ kind: "code", text: code.join("\n") });
-      code = code ? null : [];
-      continue;
-    }
-    if (code) {
-      code.push(line);
-      continue;
-    }
-    const last = out[out.length - 1];
-    const item = ITEM.exec(line);
-    const head = /^\s*#{1,6}\s+(.*)$/.exec(line);
-    if (!line.trim()) out.push({ kind: "p", lines: [] });
-    else if (head) out.push({ kind: "head", text: head[1] });
-    else if (item) {
-      const ordered = item[1] !== undefined;
-      if (last?.kind === "list" && last.ordered === ordered) last.items.push(item[2]);
-      else out.push({ kind: "list", ordered, items: [item[2]] });
-    } else if (last?.kind === "p" && last.lines.length) last.lines.push(line);
-    else out.push({ kind: "p", lines: [line] });
+/** 一塊 Markdown。不認得的照原樣顯示。 */
+function One({ token }: { token: Token }): ReactNode {
+  switch (token.type) {
+    case "space":
+    case "def":
+      return null;
+    case "heading":
+      return <p className={`pt-1 font-semibold text-fg ${HEAD[token.depth - 1] ?? ""}`}>{all(token.tokens)}</p>;
+    case "paragraph":
+      return <p>{all(token.tokens)}</p>;
+    case "strong":
+      return <strong className="font-semibold text-fg">{all(token.tokens)}</strong>;
+    case "em":
+      return <em>{all(token.tokens)}</em>;
+    case "del":
+      return <del className="text-fg/50">{all(token.tokens)}</del>;
+    case "codespan":
+      return <code className="rounded bg-fg/8 px-1 py-px font-mono text-[0.92em]">{token.text}</code>;
+    case "code":
+      return <pre className="overflow-x-auto rounded bg-fg/6 px-2.5 py-2 font-mono text-[12px] leading-snug">{token.text}</pre>;
+    case "br":
+      return <br />;
+    case "hr":
+      return <hr className="border-fg/10" />;
+    case "blockquote":
+      return <blockquote className="space-y-2 border-l-2 border-fg/20 pl-3 text-fg/65">{all(token.tokens)}</blockquote>;
+    case "link":
+    case "image":
+      return /^(https?:|mailto:)/i.test(token.href) ? (
+        <a href={token.href} target="_blank" rel="noreferrer noopener" title={token.href} className="break-all text-fg underline decoration-fg/30 underline-offset-2 hover:decoration-fg/60">
+          {token.type === "image" ? token.text || token.href : all(token.tokens)}
+        </a>
+      ) : (
+        token.raw
+      );
+    case "list":
+      return <List list={token as Tokens.List} />;
+    case "table":
+      return <Table table={token as Tokens.Table} />;
+    case "escape":
+      return token.text;
+    case "text":
+      return "tokens" in token && token.tokens ? all(token.tokens) : <Refs text={token.text} />;
+    default:
+      return <span className="whitespace-pre-wrap">{token.raw.trimEnd()}</span>;
   }
-  // 還在串流中、沒收尾的程式碼區塊
-  if (code) out.push({ kind: "code", text: code.join("\n") });
-  return out.filter((b) => b.kind !== "p" || b.lines.length);
+}
+
+function List({ list }: { list: Tokens.List }) {
+  const items = list.items.map((x, i) => (
+    <li key={i} className={x.task ? "flex list-none gap-1.5" : "space-y-1"}>
+      {x.task ? (
+        <>
+          <span aria-hidden className={`-ml-5 mt-[3px] grid h-3.5 w-3.5 shrink-0 place-items-center rounded-[3px] border ${x.checked ? "border-transparent bg-fg/25 text-fg" : "border-fg/30"}`}>
+            {x.checked && <Icon icon={Check} size={10} />}
+          </span>
+          <div className="min-w-0 space-y-1">{all(x.tokens.filter((k) => k.type !== "checkbox"))}</div>
+        </>
+      ) : (
+        all(x.tokens)
+      )}
+    </li>
+  ));
+  return list.ordered ? (
+    <ol start={list.start || 1} className="list-decimal space-y-1 pl-5 marker:text-fg/45">
+      {items}
+    </ol>
+  ) : (
+    <ul className="list-disc space-y-1 pl-5 marker:text-fg/35">{items}</ul>
+  );
+}
+
+const ALIGN = { left: "text-left", center: "text-center", right: "text-right" } as const;
+
+/** 表格：面板窄的時候字會折行，真的放不下才左右捲。 */
+function Table({ table }: { table: Tokens.Table }) {
+  const side = (i: number) => ALIGN[table.align[i] ?? "left"];
+  return (
+    <div className="overflow-x-auto rounded-md border border-fg/10">
+      <table className="w-full border-collapse text-[12px] leading-snug">
+        <thead className="bg-fg/5 text-fg/55">
+          <tr>
+            {table.header.map((c, i) => (
+              <th key={i} scope="col" className={`whitespace-nowrap px-2 py-1.5 font-medium ${side(i)}`}>
+                {all(c.tokens)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {table.rows.map((r, k) => (
+            <tr key={k} className="border-t border-fg/8">
+              {r.map((c, i) => (
+                <td key={i} className={`min-w-[3.5em] px-2 py-1.5 align-top ${side(i)}`}>
+                  {all(c.tokens)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
 }
 
 export default function Rich({ text }: { text: string }) {
-  return (
-    <div className="space-y-2 break-words text-[13px] leading-relaxed text-fg/85">
-      {blocksOf(text).map((b, i) =>
-        b.kind === "head" ? (
-          <p key={i} className="pt-1 font-semibold text-fg">
-            <Inline text={b.text} />
-          </p>
-        ) : b.kind === "code" ? (
-          <pre key={i} className="overflow-x-auto rounded bg-fg/6 px-2.5 py-2 font-mono text-[12px] leading-snug">
-            {b.text}
-          </pre>
-        ) : b.kind === "list" ? (
-          b.ordered ? (
-            <ol key={i} className="list-decimal space-y-1 pl-5 marker:text-fg/45">
-              {b.items.map((x, k) => (
-                <li key={k}>
-                  <Inline text={x} />
-                </li>
-              ))}
-            </ol>
-          ) : (
-            <ul key={i} className="list-disc space-y-1 pl-5 marker:text-fg/35">
-              {b.items.map((x, k) => (
-                <li key={k}>
-                  <Inline text={x} />
-                </li>
-              ))}
-            </ul>
-          )
-        ) : (
-          <p key={i} className="whitespace-pre-wrap">
-            <Inline text={b.lines.join("\n")} />
-          </p>
-        ),
-      )}
-    </div>
-  );
+  return <div className="space-y-2 break-words text-[13px] leading-relaxed text-fg/85">{all(markdown(text))}</div>;
 }
