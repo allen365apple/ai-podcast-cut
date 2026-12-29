@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 19:09（台北時間）
+// 最後更新：2026-12-29 19:18（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：第一次存檔直接放在錄音旁邊，不問；可以回到舊版本；重開同一個錄音的專案時剪輯一定放回來
+// 修改摘要：第一次存檔直接放在錄音旁邊，不問；可以回到舊版本；重開同一個錄音的專案時全部換成檔案裡的
 import { api, errMessage } from "../api";
 import { MEDIA_EXTENSIONS } from "../brand";
 import { t } from "../i18n";
@@ -29,6 +29,9 @@ import { useJournal } from "../journal/store";
 import { earlierProject, isDraftPath } from "../web/session";
 import { openPublishPage } from "../web/publish";
 import { useChat } from "../store/chat";
+import { useNoisePrint } from "../store/noisePrint";
+import { useOutline } from "../store/outline";
+import { usePublish } from "../store/shownotes";
 import { needsIdle } from "./guards";
 import { switchWindow } from "../web/window";
 
@@ -156,6 +159,9 @@ async function readProject(path: string): Promise<void> {
       useTranscript.getState().setTranscript(m.id, null);
       useEdits.getState().clear(m.id);
       useJournal.getState().clear(m.id);
+      useNoisePrint.getState().load(m.id, null);
+      useOutline.getState().load(m.id, null, null);
+      usePublish.getState().load(m.id, undefined);
     }
   });
   // 同一個錄音（回到舊版本、開它的另一份專案）畫面看不出換過了，要自己把剪輯放回來，
@@ -230,7 +236,7 @@ async function saveBeside(dir: string, name: string): Promise<boolean> {
     return false;
   }
   rememberRecent(dir + name);
-  toast.success(t("已存在錄音旁邊：{name}", { name }));
+  toast.success(t("已存到錄音旁邊：{name}", { name }));
   return true;
 }
 

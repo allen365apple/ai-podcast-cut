@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 19:08（台北時間）
+// 最後更新：2026-12-29 19:18（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：專案的舊版本（每 10 分鐘留一份，可以回到之前的樣子）
+// 修改摘要：專案的舊版本：每 10 分鐘留一份，隔天回來的第一次存檔也會留
 //! 自動儲存會一直蓋同一個檔，剪壞了又關掉頁面就回不去。所以蓋掉之前，隔一段時間把舊的那份壓縮留下來。
 //!
 //! 放在設定資料夾的 `versions/<媒體 id>/<存檔時間>_<成品長度>.json.gz`。用媒體 id 而不是檔名分：
@@ -98,15 +98,16 @@ fn mtime(p: &Path) -> AppResult<u64> {
     Ok(t.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64))
 }
 
-/// 把 project 現在的內容留一份。離上一份不到 10 分鐘就不留；now = 馬上留（要換成別的版本之前）。
-pub fn keep(root: &Path, key: &str, project: &Path, now: bool) -> AppResult<bool> {
+/// 把 project 現在的內容留一份。離上一份不到 10 分鐘就不留；now = 現在幾點，None = 馬上留（要換成別的版本之前）。
+/// 跟現在比、不跟檔案的時間比：隔天回來第一次存檔，前一天收工的樣子才留得下來。
+pub fn keep(root: &Path, key: &str, project: &Path, now: Option<u64>) -> AppResult<bool> {
     if !project.is_file() {
         return Ok(false);
     }
     let dir = dir_of(root, key)?;
     let at = mtime(project)?;
     let newest = list(root, key)?.first().map_or(0, |v| v.at);
-    if at <= newest || (!now && at - newest < EVERY_MS) {
+    if at <= newest || now.is_some_and(|n| n.saturating_sub(newest) < EVERY_MS) {
         return Ok(false);
     }
     let bytes = std::fs::read(project).map_err(io("讀不到專案檔"))?;
@@ -140,7 +141,7 @@ pub fn restore(root: &Path, key: &str, name: &str, project: &Path) -> AppResult<
     if key_of(&doc).as_deref() != Some(key) {
         return Err(AppError::Invalid("這個版本不是這一集的".into()));
     }
-    keep(root, key, project, true)?;
+    keep(root, key, project, None)?;
     let tmp = PathBuf::from(format!("{}.tmp", project.to_string_lossy()));
     std::fs::write(&tmp, &bytes).map_err(io("寫入專案失敗"))?;
     std::fs::rename(&tmp, project).map_err(io("更新專案檔失敗"))
@@ -160,6 +161,9 @@ mod tests {
         let t = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000 + mins * 60);
         std::fs::File::options().write(true).open(p).unwrap().set_modified(t).unwrap();
     }
+    fn at(mins: u64) -> Option<u64> {
+        Some((1_700_000_000 + mins * 60) * 1000)
+    }
     fn setup() -> (PathBuf, PathBuf) {
         let root = std::env::temp_dir().join(format!("aicut-ver-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
@@ -170,13 +174,13 @@ mod tests {
     #[test]
     fn 十分鐘留一份_換回去之前先留現在的() {
         let (root, p) = setup();
-        assert!(!keep(&root, "m1", &p, false).unwrap(), "還沒有檔");
+        assert!(!keep(&root, "m1", &p, at(0)).unwrap(), "還沒有檔");
         write(&p, &doc("m1", 9000), 0);
-        assert!(keep(&root, "m1", &p, false).unwrap());
+        assert!(keep(&root, "m1", &p, at(0)).unwrap());
         write(&p, &doc("m1", 8000), 9);
-        assert!(!keep(&root, "m1", &p, false).unwrap(), "不到十分鐘");
+        assert!(!keep(&root, "m1", &p, at(9)).unwrap(), "不到十分鐘");
         write(&p, &doc("m1", 7000), 10);
-        assert!(keep(&root, "m1", &p, false).unwrap());
+        assert!(keep(&root, "m1", &p, at(10)).unwrap());
         write(&p, &doc("m1", 100), 12);
         let l = list(&root, "m1").unwrap();
         assert_eq!(l.iter().map(|v| v.out_ms).collect::<Vec<_>>(), [7000, 9000]);
@@ -191,11 +195,22 @@ mod tests {
     }
 
     #[test]
+    fn 隔天回來_前一天收工的樣子要留() {
+        let (root, p) = setup();
+        write(&p, &doc("m1", 9000), 0);
+        assert!(keep(&root, "m1", &p, at(1)).unwrap());
+        write(&p, &doc("m1", 8000), 9); // 又剪了九分鐘就收工
+        assert!(keep(&root, "m1", &p, at(900)).unwrap());
+        assert!(!keep(&root, "m1", &p, at(900)).unwrap(), "同一份不重複留");
+        assert_eq!(list(&root, "m1").unwrap()[0].out_ms, 8000);
+    }
+
+    #[test]
     fn 別集的不混進來_怪檔名不碰() {
         let (root, p) = setup();
         write(&p, &doc("m2", 9000), 0);
-        assert!(!keep(&root, "m1", &p, false).unwrap());
-        assert!(keep(&root, "m2", &p, false).unwrap());
+        assert!(!keep(&root, "m1", &p, at(0)).unwrap());
+        assert!(keep(&root, "m2", &p, at(0)).unwrap());
         assert!(list(&root, "m1").unwrap().is_empty());
         std::fs::write(root.join("versions/m2/筆記.txt"), "x").unwrap();
         assert_eq!(list(&root, "m2").unwrap().len(), 1);

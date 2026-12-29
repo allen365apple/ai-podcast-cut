@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 19:09（台北時間）
+// 最後更新：2026-12-29 19:18（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：補「回到舊版本」、存檔的字串
 import type { Catalog } from "../i18n";
@@ -2413,7 +2413,7 @@ const en: Catalog = {
   "剪的時候每 10 分鐘留一份。現在的成品長 {len}。": "A copy is kept every 10 minutes while you edit. The current cut is {len}.",
   "還沒有舊版本，剪一陣子就會有": "No earlier versions yet. They appear as you edit",
   "已回到 {time} 的樣子，剛才的也留了一份": "Back to {time}. What you had is kept too",
-  "已存在錄音旁邊：{name}": "Saved next to the recording: {name}",
+  "已存到錄音旁邊：{name}": "Saved next to the recording: {name}",
   "載入中…": "Loading…",
   "備份": "Backup",
   "還沒剪": "Not cut yet",

@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 19:09（台北時間）
+// 最後更新：2026-12-29 19:18（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：存檔前每十分鐘留一份舊版本，可以回到某一版
 //! Tauri command 薄層：`AppState` + 設定 / ffmpeg / 媒體 / 專案 / 開啟路徑。
@@ -578,7 +578,7 @@ pub async fn project_save(app: AppHandle, path: String, doc: serde_json::Value) 
     // 蓋掉之前先留舊的（十分鐘一份）。留不成只記下來，不能擋住存檔
     if let (Some(key), Ok(root)) = (crate::versions::key_of(&doc), store::app_config_dir(&app)) {
         let p = std::path::PathBuf::from(&path);
-        match tokio::task::spawn_blocking(move || crate::versions::keep(&root, &key, &p, false)).await {
+        match tokio::task::spawn_blocking(move || crate::versions::keep(&root, &key, &p, Some(chrono::Utc::now().timestamp_millis() as u64))).await {
             Ok(Ok(_)) => {}
             Ok(Err(e)) => eprintln!("[versions] {e}"),
             Err(e) => eprintln!("[versions] {e}"),
