@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 19:22（台北時間）
+// 最後更新：2026-12-29 20:51（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：複製到最前面的那一份自動取名「開頭精華」，時間軸上的一段可以取名字
+// 修改摘要：在精華的逐字稿剪字只動精華那一份；放回來只對正片
 // 在時間軸上做的每一件事：剪、切、修、搬、貼、音量、接點、標記。
 // 直接操作 store，滑鼠、快捷鍵、選單、逐字稿、章節共用。鎖住的軌道動不了時講一聲。
 import { baseOf, coverage, cutWordIds, wordCut, wordRestore, type Cut, type CutRange } from "../analysis/cuts";
@@ -8,7 +8,8 @@ import type { JoinPlan } from "../analysis/join";
 import { joinsNear, ownXfade, sameThrough, xfadeFit } from "../engine/mix";
 import { heardMs, seek, seekSrc } from "../engine/player";
 import { t } from "../i18n";
-import { cutRuns, textOfSelection } from "../transcript/paragraphs";
+import { allText, COPY_AT, copyCut, shownOf } from "../transcript/copies";
+import { cutRuns, textOfSelection, type Marked } from "../transcript/paragraphs";
 import { seamOf } from "../transcript/seam";
 import { useEdits } from "../store/edits";
 import { useProject } from "../store/project";
@@ -128,6 +129,14 @@ export function restoreRange(mediaId: string, range: CutRange, { words = false, 
   return done;
 }
 
+/** 剪掉精華（複製出來的那一份）裡的幾個字：只剪那一份，正片不動；其他軌跟著內容移。r 是成品時間。 */
+function cutCopied(mediaId: string, r: CutRange): boolean {
+  const tr = transcriptOf(mediaId);
+  const d = derivedOf(mediaId);
+  const c = tr ? copyCut(shownOf(tr, d), d, r) : r;
+  return withOrigin("words", () => change("剪掉", (x) => ops.cutOnTrack(x, x.tracks[0].id, c.startMs, c.endMs), true, d.tl.tracks.slice(0, 1)));
+}
+
 /** Delete：剪掉選到的字、範圍或片段；選的是空白就收掉。 */
 export function deleteSelected(): boolean {
   const id = active();
@@ -141,6 +150,7 @@ export function deleteSelected(): boolean {
   if (s.seam) done = change("拿掉交叉淡化", (x) => dropXfade(x, s.seam!), false, tracksWith(tl, [s.seam]));
   else if (s.gap) done = change("收掉空白", (x) => ops.closeGap(x, s.gap!.track, s.gap!), true, tl.tracks.filter((x) => x.id === s.gap!.track));
   else if (s.words) done = cutWords(id, s.words);
+  else if (s.range?.word) done = cutCopied(id, s.range);
   else if (s.range) done = change("剪掉", (x) => ops.cutRange(x, s.range!.startMs, s.range!.endMs), true, tl.tracks);
   else done = s.clips.length > 0 && change("剪掉", (x) => ops.removeClips(x, s.clips), true, tracksWith(tl, s.clips));
   if (done) sel().clearSelection();
@@ -164,14 +174,16 @@ export function keepOnly(): boolean {
 /**
  * 選到的地方在主錄音的哪裡。選範圍時，順序沒有被調換過就是連續的一段（中間剪掉的也算在內）；
  * 選片段時一段算一段，前後連著選的才併在一起。
+ * bodyOnly：不算複製出來的那一份（精華）。
  */
-export function selectedSource(): CutRange[] {
+export function selectedSource(bodyOnly = false): CutRange[] {
   const id = active();
   const s = sel();
   if (!id) return [];
   if (s.words) return [s.words];
   if (s.clips.length) {
-    const want = new Set(s.clips);
+    const { copies } = derivedOf(id);
+    const want = new Set(bodyOnly ? s.clips.filter((c) => !copies.has(c)) : s.clips);
     const out: CutRange[] = [];
     for (const x of timelineOf(id).tracks) {
       let last: CutRange | null = null;
@@ -184,23 +196,45 @@ export function selectedSource(): CutRange[] {
     return out;
   }
   const r = activeRange(s);
-  const list = r ? srcRanges(derivedOf(id), r) : [];
+  const list = r ? srcRanges(derivedOf(id), r, bodyOnly) : [];
   if (list.every((x, i) => !i || x.startMs >= list[i - 1].endMs)) return list.length ? [{ startMs: list[0].startMs, endMs: list[list.length - 1].endMs }] : [];
   return list;
 }
 
-export function selectionHasCut(): boolean {
+/** 選到的地方在逐字稿上標哪裡。跳著選好幾段的不標；選到精華就標精華自己的那一段字，不標正片。 */
+export function markedInText(): Marked | null {
   const id = active();
-  return !!id && selectedSource().some((r) => coverage(derivedOf(id).cuts, r) > 0);
+  const s = sel();
+  if (s.words) return s.words;
+  if (!id || !(s.clips.length || s.range)) return null;
+  const src = selectedSource(true);
+  const body = src.length === 1 ? src[0] : null;
+  const d = derivedOf(id);
+  if (!d.copies.size) return body;
+  let r: CutRange | null = s.range;
+  if (s.clips.length) {
+    const row = d.tl.tracks[0].clips;
+    const at = row.flatMap((c, i) => (d.copies.has(c.id) && s.clips.includes(c.id) ? [i] : []));
+    const [a, b] = [at[0], at[at.length - 1]];
+    r = at.length && b - a === at.length - 1 ? { startMs: row[a].startMs, endMs: endOf(row[b]) } : null;
+  }
+  if (!r || !d.keeps.some((k) => d.copies.has(k.clipId) && k.outStartMs < r.endMs && k.outEndMs > r.startMs)) return body;
+  const also = { startMs: COPY_AT + r.startMs, endMs: COPY_AT + r.endMs };
+  return body ? { ...body, also } : also;
 }
 
-/** 把選取裡剪掉的放回來。 */
+export function selectionHasCut(): boolean {
+  const id = active();
+  return !!id && selectedSource(true).some((r) => coverage(derivedOf(id).cuts, r) > 0);
+}
+
+/** 把選取裡剪掉的放回來。只對正片：精華裡剪掉的要用復原。 */
 export function restoreSelected(): boolean {
   const id = active();
   const words = !!sel().words;
   if (!id) return false;
   if (sel().lane) return clearSelectedLane();
-  const done = selectedSource().reduce((d, r) => restoreRange(id, r, { words }) || d, false);
+  const done = selectedSource(true).reduce((d, r) => restoreRange(id, r, { words }) || d, false);
   if (done) sel().clearSelection();
   return done;
 }
@@ -298,10 +332,12 @@ export function copySelected(): boolean {
 export function copyWithText(): void {
   copySelected();
   const id = active();
-  const words = sel().words;
+  const { words, range } = sel();
   const tr = id ? transcriptOf(id) : null;
-  if (!id || !words || !tr) return;
-  const text = textOfSelection(tr, words, new Set(derivedOf(id).cuts.flatMap((c) => c.wordIds)), useUi.getState().textView === "para");
+  const marked = words || range?.word ? markedInText() : null;
+  if (!id || !marked || !tr) return;
+  const d = derivedOf(id);
+  const text = textOfSelection(allText(tr, shownOf(tr, d)), marked, new Set(d.cuts.flatMap((c) => c.wordIds)), useUi.getState().textView === "para");
   if (text) void copyToClipboard(text);
 }
 

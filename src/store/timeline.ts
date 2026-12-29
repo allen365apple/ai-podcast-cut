@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:50（台北時間）
+// 最後更新：2026-12-29 20:51（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：入點、出點跟選取分開記：點片段不會洗掉，剪輯改了跟著內容走；輸出照它、可以一次清掉
+// 修改摘要：在精華的逐字稿選字：記成剪完之後的範圍，並註明是選字
 import { create } from "zustand";
 import type { CutRange } from "../analysis/cuts";
 import { derivedOf, timelineOf } from "../tracks/current";
@@ -27,6 +27,11 @@ export interface LaneSelection extends CutRange {
   track: string;
 }
 
+/** 一段時間。word：在逐字稿上複製出來的那一份（精華）選的字，剪掉時照剪字的規矩，只動那一份。 */
+export interface RangeSelection extends CutRange {
+  word?: boolean;
+}
+
 /** 選取的東西，六種只會有一種。 */
 interface Selection {
   /** 片段的 id。 */
@@ -34,8 +39,8 @@ interface Selection {
   /** 兩段之間的空白。 */
   gap: GapSelection | null;
   /** 一段時間：剛標好入點和出點、或選了一章。 */
-  range: CutRange | null;
-  /** 逐字稿選的字（主錄音的時間）。 */
+  range: RangeSelection | null;
+  /** 逐字稿正片選的字（主錄音的時間）。 */
   words: CutRange | null;
   /** 接點上的交叉淡化：接點後面那一段的 id。 */
   seam: string | null;
@@ -116,7 +121,7 @@ interface TimelineStore extends Selection {
   /** 分軌拆開來修：開著的時候在其中一條上拖，選的是那一條，不是整個片段。不存進專案，每次開都是連著的。 */
   unlinked: boolean;
   toggleUnlinked: () => void;
-  setRange: (r: CutRange | null) => void;
+  setRange: (r: CutRange | null, word?: boolean) => void;
   setWords: (r: CutRange) => void;
   clearSelection: () => void;
   setViewWidth: (px: number) => void;
@@ -312,10 +317,10 @@ export const useTimeline = create<TimelineStore>((set, get) => ({
   },
   unlinked: false,
   toggleUnlinked: () => set((s) => ({ unlinked: !s.unlinked, lane: null })),
-  setRange: (r) => {
+  setRange: (r, word = false) => {
     const a = r ? Math.max(0, Math.round(Math.min(r.startMs, r.endMs))) : 0;
     const b = r ? Math.round(Math.max(r.startMs, r.endMs)) : 0;
-    set({ ...NOTHING, range: b - a < MIN_RANGE_MS ? null : { startMs: a, endMs: b } });
+    set({ ...NOTHING, range: b - a < MIN_RANGE_MS ? null : { startMs: a, endMs: b, ...(word ? { word } : {}) } });
   },
   setWords: (words) => set({ ...NOTHING, words }),
   clearSelection: () => set({ ...NOTHING }),

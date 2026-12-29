@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 19:22（台北時間）
+// 最後更新：2026-12-29 20:51（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：沒有章節、但有取過名字的一段時，也顯示名條
+// 修改摘要：在精華的字幕上按兩下，選到的是精華那一句
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { CutRange } from "../analysis/cuts";
 import type { AudioEffect } from "../analysis/effects";
@@ -33,6 +33,7 @@ import PlayheadOverlay from "./PlayheadOverlay";
 import TimelinePlaceholder from "./TimelinePlaceholder";
 import TrackHeaders from "./TrackHeaders";
 import { onXfadeDrag, type XfadeDragTarget } from "./xfadeDrag";
+import { COPY_AT, shownOf } from "../transcript/copies";
 import { toast } from "../ui";
 import { waveOf } from "./wave";
 
@@ -732,6 +733,8 @@ export default function Timeline(props: TimelineProps) {
     const line = inRows(p.y) ? dividerAt(rows, p.rowY) : null;
     if (line !== null) return dividerReset(line);
     if (p.y < RULER_H || p.y >= stripTop || !props.transcript) return;
+    const copy = sentenceAt(shownOf(props.transcript, d).copies.flatMap((x) => x.sentences), COPY_AT + p.out);
+    if (copy) return useTimeline.getState().setRange({ startMs: copy.startMs - COPY_AT, endMs: copy.endMs - COPY_AT }, true);
     const q = sentenceAt(props.transcript.sentences, toSrc(d, p.out));
     if (q) useTimeline.getState().setWords({ startMs: q.startMs, endMs: q.endMs });
   };

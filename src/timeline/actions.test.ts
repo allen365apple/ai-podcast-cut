@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:26（台北時間）
+// 最後更新：2026-12-29 20:52（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：測試：只是切開、檔案頭尾的接點也加得了交叉淡化
+// 修改摘要：測試：在精華的逐字稿選字、剪字只動精華
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const info = vi.fn();
@@ -15,6 +15,7 @@ import { useProject } from "../store/project";
 import { useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { derivedOf, timelineOf } from "../tracks/current";
+import { COPY_AT } from "../transcript/copies";
 import * as T from "./actions";
 
 const M = "m";
@@ -578,5 +579,55 @@ describe("塗顏色分章節", () => {
     for (const ms of [11_000, 12_000, 13_000]) T.dragSectionEdge(M, T.sectionsOf(M)[0].id, "end", ms, "x");
     expect(list()).toEqual([[0, 13_000, ""], [13_000, 25_000, ""]]);
     expect(undos()).toBe(n + 1);
+  });
+});
+
+describe("精華有自己的逐字稿", () => {
+  beforeEach(() => {
+    const sentences = Array.from({ length: 12 }, (_, i) => ({ id: i, wordIds: [0, 1, 2, 3, 4].map((x) => i * 5 + x), startMs: i * 5000, endMs: i * 5000 + 4800 }));
+    useTranscript.setState({ byMedia: { [M]: { ...TR, sentences } as unknown as Transcript } });
+    T.copyToFront(M, [{ startMs: 40_000, endMs: 45_000 }], "精華");
+  });
+
+  it("在精華選字按 Delete：正片不動，也沒有字算剪掉；復原一次就回來", () => {
+    const was = rows()[0];
+    expect(was).toBe("40000-45000@0 0-60000@5000");
+    sel().setRange({ startMs: 2000, endMs: 2800 }, true);
+    expect(T.markedInText()).toEqual({ startMs: COPY_AT + 2000, endMs: COPY_AT + 2800 });
+    expect(T.deleteSelected()).toBe(true);
+    const [head, tail, body] = timelineOf(M).tracks[0].clips;
+    expect([body.inMs, body.outMs]).toEqual([0, 60_000]);
+    expect(head.outMs).toBeLessThanOrEqual(42_000);
+    expect(tail.inMs).toBeGreaterThanOrEqual(42_800);
+    expect(derivedOf(M).cuts).toEqual([]);
+    expect(sel().range).toBeNull();
+    useEdits.getState().undo();
+    expect(rows()[0]).toBe(was);
+  });
+
+  it("點精華那一段：只標精華的字；點正片：只標正片的", () => {
+    sel().setClips([ids()[0]]);
+    expect(T.markedInText()).toEqual({ startMs: COPY_AT, endMs: COPY_AT + 5000 });
+    sel().setClips([ids()[1]]);
+    expect(T.markedInText()).toEqual({ startMs: 0, endMs: 60_000 });
+    sel().setRange({ startMs: 3000, endMs: 8000 });
+    expect(T.markedInText()).toEqual({ startMs: 0, endMs: 3000, also: { startMs: COPY_AT + 3000, endMs: COPY_AT + 8000 } });
+  });
+
+  it("選著精華按「放回來」不會動到正片剪掉的地方", () => {
+    sel().setRange({ startMs: 47_000, endMs: 48_000 });
+    T.deleteSelected();
+    const was = rows()[0];
+    sel().setClips([ids()[0]]);
+    expect(T.selectionHasCut()).toBe(false);
+    expect(T.restoreSelected()).toBe(false);
+    expect(rows()[0]).toBe(was);
+  });
+
+  it("主軌鎖住：講一聲，不剪", () => {
+    T.setTrack(timelineOf(M).tracks[0].id, { locked: true }, "鎖住");
+    sel().setRange({ startMs: 2000, endMs: 2800 }, true);
+    expect(T.deleteSelected()).toBe(false);
+    expect(info).toHaveBeenCalledOnce();
   });
 });

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:11（台北時間）
+// 最後更新：2026-12-29 20:51（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：選到的字可以變成文字複製出去
+// 修改摘要：一段可以是複製出來的那一份；選取可以同時標兩個地方
 // 逐字稿的排版資料。純函式，不碰 DOM。
 import type { Sentence, Transcript, Word } from "../analysis/types";
 
@@ -13,6 +13,15 @@ export interface Para {
   endMs: number;
   /** 一句一行的時候才有：這一句是不是一段的開頭。 */
   lead?: boolean;
+  /** 複製出來的那一份（開頭精華）才有：它的名字，只寫在第一段，後面幾段是空的。 */
+  copy?: string;
+}
+
+/** 逐字稿上標出來的範圍。also：複製的那一份裡也有選到（時間見 copies.ts）。 */
+export interface Marked {
+  startMs: number;
+  endMs: number;
+  also?: { startMs: number; endMs: number };
 }
 
 /** 一段的字數。用「幾個字」而不是文字長度：改錯字的時候分段才不會跟著跑掉。 */
@@ -53,7 +62,7 @@ export function paragraphs(sentences: readonly Sentence[]): Para[] {
 
 /** 一句一行。原本一段的開頭記著，畫面上留一點空隙。 */
 export function lines(paras: readonly Para[]): Para[] {
-  return paras.flatMap((p) => p.sentences.map((s, i) => ({ id: s.id, key: String(s.id), sentences: [s], startMs: s.startMs, endMs: s.endMs, lead: i === 0 })));
+  return paras.flatMap((p) => p.sentences.map((s, i) => ({ id: s.id, key: String(s.id), sentences: [s], startMs: s.startMs, endMs: s.endMs, lead: i === 0, ...(p.copy === undefined ? {} : { copy: i ? "" : p.copy }) })));
 }
 
 /** 這個字級的一行多高：字愈大，行距的比例愈小。gap 是使用者再調鬆調緊的百分比，再緊也不會讓上下兩行疊在一起。 */
@@ -131,7 +140,8 @@ export function caretAt(words: readonly Word[], idx: number, ms: number, cut: Re
 }
 
 /** 選到的字：一半以上在範圍裡，跟「剪掉哪些字」同一個標準，反白的就是會剪掉的。 */
-export function picked(w: Word, sel: { startMs: number; endMs: number } | null): boolean {
+export function picked(w: Pick<Word, "startMs" | "endMs">, sel: Marked | null): boolean {
+  if (sel?.also && picked(w, sel.also)) return true;
   return !!sel && 2 * (Math.min(w.endMs, sel.endMs) - Math.max(w.startMs, sel.startMs)) >= w.endMs - w.startMs && w.endMs > sel.startMs && w.startMs < sel.endMs;
 }
 
@@ -148,7 +158,7 @@ export function spaced(text: string, next: string | undefined): string {
  * 選到的字變成可以貼到別處的文字：跟畫面上一樣分行（byPara＝併成段落，否則一句一行），段落裡句子之間空一格（有標點就不用）。
  * 剪掉的字不帶；選的全部都是剪掉的，就照樣給那些字。
  */
-export function textOfSelection(t: Pick<Transcript, "words" | "sentences">, sel: { startMs: number; endMs: number }, cut: ReadonlySet<number>, byPara: boolean): string {
+export function textOfSelection(t: Pick<Transcript, "words" | "sentences">, sel: Marked, cut: ReadonlySet<number>, byPara: boolean): string {
   const chosen = t.words.filter((w) => picked(w, sel));
   const kept = chosen.filter((w) => !cut.has(w.id));
   const ids = new Set((kept.length ? kept : chosen).map((w) => w.id));

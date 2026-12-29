@@ -1,10 +1,10 @@
-// 最後更新：2026-12-29 18:19（台北時間）
+// 最後更新：2026-12-29 20:51（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：選字之後旁邊出現小工具列：問 AI、複製、剪掉
+// 修改摘要：複製出來的精華有自己的一段逐字稿，播到精華時亮的是那一段
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LocateFixed, Play } from "lucide-react";
 import { coverage, type Cut } from "../analysis/cuts";
-import type { Transcript } from "../analysis/types";
+import type { Sentence, Transcript } from "../analysis/types";
 import { isPlaying, pause, playRange, seek, seekSrc, togglePlayback } from "../engine/player";
 import { t, useLang } from "../i18n";
 import { usePlayback } from "../store/playback";
@@ -12,9 +12,10 @@ import { useUi } from "../store/ui";
 import { wordIndexAt } from "../store/transcript";
 import { formatMs } from "../time";
 import { derivedOf } from "../tracks/current";
-import { toOut, type Derived } from "../tracks/derive";
+import type { Derived } from "../tracks/derive";
 import CutBar, { type CutBarInfo, type NudgeCut } from "./CutBar";
-import { around, caretAt, cutRuns, idsOf, keepOpen, lineHeight, lines, paragraphs, picked, spaced, stillOpen, type CutRun, type Para } from "./paragraphs";
+import { COPY_AT, nowInShown, outOfShown, withCopies, type Shown } from "./copies";
+import { around, caretAt, cutRuns, idsOf, keepOpen, lineHeight, lines, paragraphs, picked, spaced, stillOpen, type CutRun, type Marked, type Para } from "./paragraphs";
 import { sameRow, type RowProps } from "./rowEquals";
 import { hearRange, seamOf } from "./seam";
 import PickBar from "./PickBar";
@@ -39,7 +40,9 @@ function spotIn(box: HTMLElement | null, now: string | null): { sid: string; y: 
 const HOLD_MS = 300;
 
 export interface TranscriptEditorProps {
-  transcript: Transcript | null;
+  transcript: Transcript;
+  /** 正片的字，加上複製出來的那幾份。下面的字縫、字的編號都是照這裡的。 */
+  shown: Shown;
   d: Derived;
   /** 從第 from 個字縫拖到第 to 個字縫（往左拖 to 比較小）；第 n 個字縫＝第 n 個字的前面。 */
   onSelect: (from: number, to: number) => void;
@@ -54,7 +57,7 @@ export interface TranscriptEditorProps {
   /** 剪的開頭或結尾早一點、晚一點；回傳調完的那一刀，沒動到回 null。 */
   onNudge: (r: CutRun, side: "start" | "end", dir: 1 | -1) => Cut | null;
   /** 目前的時間選取（標出落在範圍內的字）。 */
-  selection: { startMs: number; endMs: number } | null;
+  selection: Marked | null;
   /** 搜尋命中的字（畫底色）；目前跳到的那一筆另外標起來。 */
   hitWordIds?: Set<number>;
   activeHitWordIds?: Set<number>;
@@ -67,6 +70,7 @@ export interface TranscriptEditorProps {
 /** 逐字稿：跟編輯文件一樣，按住拖過去選字，Delete 剪掉。剪掉的字收成一個記號，點開可以放回來。 */
 export default function TranscriptEditor({
   transcript,
+  shown,
   d,
   selection,
   onSelect,
@@ -81,7 +85,7 @@ export default function TranscriptEditor({
   showHit = 0,
   onAsk,
 }: TranscriptEditorProps) {
-  const currentMs = usePlayback((s) => s.currentMs);
+  const currentMs = usePlayback((s) => nowInShown(shown, s.outMs, s.currentMs));
   const playing = usePlayback((s) => s.playing);
   const lang = useLang((s) => s.lang);
   /** 點開來看的那一段剪掉的字。 */
@@ -89,7 +93,7 @@ export default function TranscriptEditor({
   /** 打開之後微調多了或少了的字。 */
   const nudged = useRef<Set<number>>(new Set());
 
-  const words = useMemo(() => transcript?.words ?? [], [transcript]);
+  const { words } = shown;
   const cutWordIds = useMemo(() => new Set(d.cuts.flatMap((c) => c.wordIds)), [d.cuts]);
   // 播放中＝正在唸的字；停著＝游標後面的那個字
   const activeIdx = useMemo(() => {
@@ -112,7 +116,7 @@ export default function TranscriptEditor({
     return out;
   }, [runs, opened, activeHitWordIds]);
 
-  const bars = useMemo(() => new Map(runs.filter((r) => !hidden.has(r.from)).map((r): [number, CutBarInfo] => [r.from, { run: r, ...around(words, cutWordIds, r), nudge: !!seamOf(d, r) }])), [runs, hidden, words, cutWordIds, d]);
+  const bars = useMemo(() => new Map(runs.filter((r) => !hidden.has(r.from)).map((r): [number, CutBarInfo] => [r.from, { run: r, ...around(transcript.words, cutWordIds, r), nudge: !!seamOf(d, r) }])), [runs, hidden, transcript.words, cutWordIds, d]);
 
   // 復原、換檔之後那一段已經不在了：忘掉它，下次剪同一段才不會一剪就是打開的
   useEffect(() => {
@@ -123,17 +127,20 @@ export default function TranscriptEditor({
   const size = useUi((s) => s.textSize);
   const view = useUi((s) => s.textView);
   const gap = useUi((s) => s.textGap);
-  const blocks = useMemo(() => paragraphs(transcript?.sentences ?? []), [transcript?.sentences]);
+  const body = useMemo(() => paragraphs(transcript.sentences), [transcript.sentences]);
+  const blocks = useMemo(() => (shown.copies.length ? withCopies(body, shown, d) : body), [body, shown, d]);
   const paras = useMemo(() => (view === "para" ? blocks : lines(blocks)), [blocks, view]);
-  const { sentenceOf, paraOf } = useMemo(() => {
+  const { sentenceOf, paraOf, sentenceBy } = useMemo(() => {
     const sentenceOf = new Map<number, number>();
+    const sentenceBy = new Map<number, Sentence>();
     const paraOf = new Map<string, string>();
     for (const p of paras)
       for (const s of p.sentences) {
         paraOf.set(String(s.id), p.key);
+        sentenceBy.set(s.id, s);
         for (const id of s.wordIds) sentenceOf.set(id, s.id);
       }
-    return { sentenceOf, paraOf };
+    return { sentenceOf, paraOf, sentenceBy };
   }, [paras]);
   const activeSentence = activeWordId >= 0 ? (sentenceOf.get(activeWordId) ?? -1) : -1;
 
@@ -170,7 +177,7 @@ export default function TranscriptEditor({
   );
   // 停頓的時候沒有正在唸的字：回到剛唸完的那一句
   const nowKey = () => {
-    const list = transcript?.sentences ?? [];
+    const list = currentMs >= COPY_AT ? shown.copies.flatMap((p) => p.sentences) : transcript.sentences;
     const i = list.findIndex((s) => s.startMs > currentMs);
     const at = list[i < 0 ? list.length - 1 : Math.max(0, i - 1)];
     return at ? String(at.id) : null;
@@ -210,9 +217,10 @@ export default function TranscriptEditor({
   );
   // 每一列前面的小播放鈕：從那裡開始播，畫面留在原地
   const onPlayAt = useCallback(
-    (srcMs: number) =>
+    (ms: number) =>
       quietly(() => {
-        seekSrc(srcMs);
+        if (ms >= COPY_AT) seek(ms - COPY_AT);
+        else seekSrc(ms);
         if (!isPlaying()) togglePlayback();
       }),
     [quietly],
@@ -287,8 +295,6 @@ export default function TranscriptEditor({
     [onNudge, hear, words, mediaId],
   );
 
-  if (!transcript) return null;
-
   const wordAt = (e: React.MouseEvent) => {
     const id = (e.target as Element).closest<HTMLElement>("[data-wid]")?.dataset.wid;
     return id == null ? null : Number(id);
@@ -301,7 +307,7 @@ export default function TranscriptEditor({
       onPointerDown={drag.onPointerDown}
       onDoubleClick={(e) => {
         const id = wordAt(e);
-        const s = id === null ? undefined : transcript.sentences.find((x) => x.id === sentenceOf.get(id));
+        const s = id === null ? undefined : sentenceBy.get(sentenceOf.get(id) ?? -1);
         if (s) quietly(() => onPickRange(s.wordIds[0], s.wordIds[s.wordIds.length - 1]));
       }}
       onContextMenu={(e) => {
@@ -327,8 +333,8 @@ export default function TranscriptEditor({
             para={p}
             size={size}
             lineH={lineH}
-            dim={view === "focus" && nowSentence !== null && paraOf.get(nowSentence) !== p.key && !(selection && p.startMs < selection.endMs && p.endMs > selection.startMs)}
-            atMs={toOut(d, p.startMs)}
+            dim={view === "focus" && nowSentence !== null && paraOf.get(nowSentence) !== p.key && ![selection, selection?.also].some((x) => x && p.startMs < x.endMs && p.endMs > x.startMs)}
+            atMs={outOfShown(d, p.startMs)}
             words={words}
             activeWordId={playing ? here : -1}
             caretWordId={playing || selection ? -1 : here}
@@ -406,7 +412,14 @@ const ParaRow = memo(function ParaRow({
   // 開頭的字剪掉了，就從第一個留著的字開始
   const from = para.sentences.flatMap((s) => s.wordIds).find((id) => words[id] && !cutWordIds.has(id));
   return (
-    <div ref={rowRef} data-pid={para.id} className={`group flex gap-2 ${line ? (para.lead ? "pt-3 pb-0.5" : "py-0.5") : "py-2"} ${dim ? "opacity-35 hover:opacity-100" : ""}`}>
+    <div
+      ref={rowRef}
+      data-pid={para.id}
+      data-copy={para.copy}
+      // 複製出來的那一份墊一層底。淡下去的時候底也會跟著淡，所以先加深，整塊看起來才一樣
+      className={`group relative flex gap-2 ${para.copy === undefined ? "" : dim ? "-mx-2 bg-fg/[0.14] px-2 hover:bg-fg/[0.05]" : "-mx-2 bg-fg/[0.05] px-2"} ${para.copy ? "!pt-8" : ""} ${line ? (para.lead ? "pt-3 pb-0.5" : "py-0.5") : "py-2"} ${dim ? "opacity-35 hover:opacity-100" : ""}`}
+    >
+      {para.copy && <span className="absolute top-2 left-[5.5rem] text-[11px] text-fg/60">{para.copy}</span>}
       <button
         type="button"
         onMouseDown={keepFocus}

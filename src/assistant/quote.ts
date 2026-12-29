@@ -1,9 +1,9 @@
-// 最後更新：2026-12-29 18:13（台北時間）
+// 最後更新：2026-12-29 20:51（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：把逐字稿上選的一段引用給 AI
+// 修改摘要：從精華的逐字稿引用：時間是精華的，句子編號還是原本那幾句
 // 引用就寫在那一句話的開頭（Markdown 的 >），所以排隊、再問一次、交接給別的 AI 都不用另外處理。
-import { picked, textOfSelection } from "../transcript/paragraphs";
-import type { CutRange } from "../analysis/cuts";
+import { allText, COPY_AT, sentenceIn, shownOf } from "../transcript/copies";
+import { picked, textOfSelection, type Marked } from "../transcript/paragraphs";
 import type { Transcript } from "../analysis/types";
 import { formatDuration } from "../time";
 import { toOut, type Derived } from "../tracks/derive";
@@ -23,11 +23,14 @@ const TAIL = 200;
 const GAP = "……（中間省略）……";
 const CUT = "已剪掉";
 
-export function quoteOf(t: Transcript, d: Derived, sel: CutRange): Quote | null {
-  const has = t.sentences.flatMap((s, i) => (s.wordIds.some((id) => t.words[id] && picked(t.words[id], sel)) ? [i] : []));
-  const all = textOfSelection(t, sel, new Set(d.cuts.flatMap((c) => c.wordIds)), true);
+export function quoteOf(t: Transcript, d: Derived, sel: Marked): Quote | null {
+  const seen = allText(t, shownOf(t, d));
+  const ids = new Set(seen.sentences.flatMap((s) => (s.wordIds.some((id) => seen.words[id] && picked(seen.words[id], sel)) ? [sentenceIn(s.id)] : [])));
+  const has = t.sentences.flatMap((s, i) => (ids.has(s.id) ? [i] : []));
+  const all = textOfSelection(seen, sel, new Set(d.cuts.flatMap((c) => c.wordIds)), true);
   if (!has.length || !all) return null;
-  const [a, b] = [toOut(d, sel.startMs), toOut(d, sel.endMs, "prev")];
+  const copy = sel.also ?? (sel.startMs >= COPY_AT ? sel : null);
+  const [a, b] = copy ? [copy.startMs - COPY_AT, copy.endMs - COPY_AT] : [toOut(d, sel.startMs), toOut(d, sel.endMs, "prev")];
   return {
     at: b > a ? `${formatDuration(a)}–${formatDuration(b)}` : CUT,
     from: has[0],

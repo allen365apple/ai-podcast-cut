@@ -1,10 +1,11 @@
-// 最後更新：2026-12-29 18:47（台北時間）
+// 最後更新：2026-12-29 20:47（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：同一段有兩份時，來源時間對到正片那一份，不是複製出來的精華
+// 修改摘要：分得出哪些片段是複製出來的一份：來源時間一律對到正片，剪掉哪些也只看正片
 // 由時間軸算出來的唯讀資料：主錄音留下哪些段、剪掉哪些、來源時間與成品時間怎麼對照。
 // 逐字稿、章節、字幕、輸出都看這一份，沒有第二份要同步。
 import { cutWordIds, type Cut, type CutRange } from "../analysis/cuts";
 import type { Word } from "../analysis/types";
+import { copiesOf } from "./copies";
 import { holesOf } from "./ops";
 import { durationOf, endOf, lastStartingBy, type Timeline } from "./model";
 
@@ -23,12 +24,15 @@ export interface Derived {
   mediaId: string;
   /** 聽得到的段落，依成品順序。 */
   keeps: Keep[];
+  /** 正片裡剪掉的。只有精華還留著的也算。 */
   cuts: Cut[];
+  /** 哪些片段是複製出來的一份（精華）。 */
+  copies: ReadonlySet<string>;
   /** 成品長度、來源長度、留下的長度。 */
   outMs: number;
   srcMs: number;
   keptMs: number;
-  /** 依來源時間排；reach 是到這一筆為止最晚結束到哪，往回找時知道何時可以停。 */
+  /** 依來源時間排，不含複製出來的；reach 是到這一筆為止最晚結束到哪，往回找時知道何時可以停。 */
   bySrc: { k: Keep; main: boolean; body: number }[];
   reach: number[];
 }
@@ -59,7 +63,8 @@ export function derive(tl: Timeline, mediaId: string, srcMs: number, words: read
   all.sort((a, b) => a.c.startMs - b.c.startMs || Number(b.main) - Number(a.main));
   const list = all.map(({ c, main }, id) => ({ main, k: { id, clipId: c.id, srcStartMs: c.inMs, srcEndMs: c.outMs, outStartMs: c.startMs, outEndMs: endOf(c) } }));
   const body = bodyOf(list.filter((x) => x.main).map((x) => x.k));
-  const bySrc = list.map((x) => ({ ...x, body: body.get(x.k) ?? 0 })).sort((a, b) => a.k.srcStartMs - b.k.srcStartMs || Number(a.main) - Number(b.main));
+  const copies = copiesOf(tl, mediaId);
+  const bySrc = list.filter((x) => !copies.has(x.k.clipId)).map((x) => ({ ...x, body: body.get(x.k) ?? 0 })).sort((a, b) => a.k.srcStartMs - b.k.srcStartMs || Number(a.main) - Number(b.main));
   let far = 0;
   const reach = bySrc.map(({ k }) => (far = Math.max(far, k.srcEndMs)));
   const joins = new Map(tl.tracks[0].clips.flatMap((c) => (c.join && c.mediaId === mediaId ? [[c.inMs, c.join] as const] : [])));
@@ -67,7 +72,7 @@ export function derive(tl: Timeline, mediaId: string, srcMs: number, words: read
     const join = joins.get(r.endMs);
     return { id: `cut:${r.startMs}`, ...r, wordIds: cutWordIds(words, r), ...(join ? { join } : {}) };
   });
-  return { tl, mediaId, keeps: list.map((x) => x.k), cuts, outMs: durationOf(tl), srcMs: Math.round(srcMs), keptMs: list.reduce((s, { k }) => s + k.srcEndMs - k.srcStartMs, 0), bySrc, reach };
+  return { tl, mediaId, keeps: list.map((x) => x.k), cuts, copies, outMs: durationOf(tl), srcMs: Math.round(srcMs), keptMs: list.reduce((s, { k }) => s + k.srcEndMs - k.srcStartMs, 0), bySrc, reach };
 }
 
 /** 來源時間 → 成品時間。被剪掉的：next = 後面最近留下的開頭，prev = 前面最近留下的結尾。 */
@@ -108,10 +113,11 @@ export function toSrc(d: Derived, outMs: number): number {
   return last ? last.srcEndMs : (d.keeps[0]?.srcStartMs ?? 0);
 }
 
-/** 成品的一段對應到主錄音的哪幾段（依成品順序，前後接得起來的併成一段）。 */
-export function srcRanges(d: Derived, out: CutRange): CutRange[] {
+/** 成品的一段對應到主錄音的哪幾段（依成品順序，前後接得起來的併成一段）。bodyOnly：不算複製出來的。 */
+export function srcRanges(d: Derived, out: CutRange, bodyOnly = false): CutRange[] {
   const res: CutRange[] = [];
   for (const k of d.keeps) {
+    if (bodyOnly && d.copies.has(k.clipId)) continue;
     const a = Math.max(k.outStartMs, out.startMs);
     const b = Math.min(k.outEndMs, out.endMs);
     if (b <= a) continue;
