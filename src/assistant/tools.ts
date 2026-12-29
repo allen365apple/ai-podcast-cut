@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:47（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：AI 動手剪的標成 AI 剪的（給剪輯紀錄用，行為不變）
+// 最後更新：2026-12-29 18:00（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：新工具：把可以剪的段落列成清單給使用者勾
 // AI 對話窗格裡，AI 能用的剪輯工具：看現在的狀態、讀逐字稿、找字、剪掉／放回幾句、改章節、下標記、跳過去聽。
 // 句子一律用編號（從 0 開始，跟「分析章節」給 AI 看的編號同一套）；時間一律是成品時間（時間軸上看到的）。
 // 每個會改東西的工具都是一筆復原。兩條路共用：Claude 走內建的工具橋接，ChatGPT／Gemini 由對話那邊直接呼叫。
@@ -21,12 +21,16 @@ import { cutRanges, restoreRange, selectedSource } from "../timeline/actions";
 import { withOrigin } from "../journal/store";
 import { derivedOf, timelineOf } from "../tracks/current";
 import { toOut, toSrc, type Derived } from "../tracks/derive";
+import { GONE, outAfter, pickRows } from "./pick";
+import type { CutItem, Part } from "./record";
 
 /** 工具跑完：`text` 給 AI 看，`label` 是對話裡那一行給人看的，`edit` = 有改到剪輯（可以復原）。 */
 export interface ToolOut {
   text: string;
   label: string;
   edit?: boolean;
+  /** 列一份清單給使用者勾（對話裡畫成勾選框，不是一行字）。 */
+  pick?: Extract<Part, { kind: "pick" }>;
 }
 
 export interface ToolSpec {
@@ -39,13 +43,12 @@ export interface ToolSpec {
 /** 講得出原因的失敗：原樣回給 AI，它才知道怎麼換個做法。 */
 export class ToolError extends Error {}
 
-/** 剪掉九成以上就當作這一句不在了。 */
-const GONE = 0.9;
 /** 一次最多回這麼多字的逐字稿，再多就請它分次讀。 */
 const READ_MAX = 60_000;
 const STAMP_EVERY_MS = 30_000;
 const FIND_MAX = 40;
 const CHAPTER_MAX = 60;
+const PICK_MAX = 80;
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const int = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? Math.round(v) : typeof v === "string" && /^\d+$/.test(v.trim()) ? Number(v.trim()) : null);
@@ -226,6 +229,25 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
+    name: "suggest_cuts",
+    description:
+      "把你建議可以剪掉的段落列成勾選清單給使用者：他看得到每段的時間、長度和剪完多長，勾好自己按剪掉。使用者問哪裡可以剪、想縮短到多長時用這個；它本身不會剪。先把要考慮的範圍用 read_transcript 讀完再列。items 每一段給 from、to（句子編號，含頭含尾，挑前後接得起來的地方）、title（這段在講什麼，15 字以內）、why（為什麼可以剪，一句話，可以不給）；段落不要重疊，已經剪掉的不要列。使用者講了想剪到多長，就給 target_minutes，而且列的總長要比需要剪的多一些，讓他有得挑。回覆會告訴你全部剪掉剩多長；同一次回答裡再呼叫一次，會換掉剛剛那份清單。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        items: {
+          type: "array",
+          minItems: 1,
+          items: { type: "object", properties: { from: NUM, to: NUM, title: { type: "string" }, why: { type: "string" } }, required: ["from", "to", "title"], additionalProperties: false },
+        },
+        target_minutes: { type: "number", minimum: 0, description: "使用者想要的成品長度（分鐘）" },
+      },
+      required: ["items"],
+      additionalProperties: false,
+    },
+    run: (mediaId, args) => suggestCuts(mediaId, args),
+  },
+  {
     name: "cut_sentences",
     description: "把幾段句子從成品剪掉，後面自動接上（一筆復原）。ranges 裡每一段給句子編號 from、to（含頭含尾）；一次可以給很多段。剪之前要確定使用者要剪的是這幾句。",
     inputSchema: {
@@ -345,6 +367,36 @@ function mergeSince(count: number, label: string): void {
   const made = past.slice(count);
   const merged = { ...made[made.length - 1], label, before: made[0].before };
   useEdits.setState({ past: [...past.slice(0, count), merged] });
+}
+
+function suggestCuts(mediaId: string, args: Record<string, unknown>): ToolOut {
+  const { t, d } = need(mediaId);
+  const asked = (Array.isArray(args.items) ? args.items : []).map(obj);
+  if (!asked.length) throw new ToolError("要給 items：[{from, to, title}]，至少一段。");
+  if (asked.length > PICK_MAX) throw new ToolError(`一次最多列 ${PICK_MAX} 段，把相鄰的併起來。`);
+  const spans = ranges(t, { ranges: asked });
+  const list = asked
+    .map((x, i): CutItem => {
+      const title = text(x.title, 60);
+      if (!title) throw new ToolError("每一段都要有 title。");
+      const why = text(x.why, 160);
+      return { ...spans[i], title, ...(why ? { why } : {}), at: t.sentences[spans[i].from].startMs };
+    })
+    .sort((a, b) => a.from - b.from);
+  const clash = list.findIndex((x, i) => i > 0 && x.from <= list[i - 1].to);
+  if (clash > 0) throw new ToolError(`第 ${spanText([list[clash - 1]])} 句和第 ${spanText([list[clash]])} 句重疊了，段落不要重疊。`);
+  const rows = pickRows(list, t, d);
+  const items = list.filter((_, i) => rows[i].state === "open");
+  if (!items.length) throw new ToolError("這幾段本來就都剪掉了。");
+  const after = outAfter(mediaId, rows, d);
+  const min = typeof args.target_minutes === "number" ? args.target_minutes : Number(args.target_minutes);
+  const targetMs = Number.isFinite(min) && min > 0 ? Math.round(min * 60_000) : 0;
+  const short = targetMs && after > targetMs ? `離目標 ${formatDuration(targetMs)} 還多 ${formatDuration(after - targetMs)}：還找得到能剪的，就把完整的清單（含這次的）再列一次；找不到就照實跟使用者說。` : "";
+  return {
+    label: tr("列了 {n} 段可以剪的", { n: items.length }),
+    pick: { kind: "pick", items, picked: [], ...(targetMs ? { targetMs } : {}) },
+    text: `清單已經顯示給使用者（${items.length} 段${items.length < list.length ? `，另外 ${list.length - items.length} 段本來就剪掉了、沒列` : ""}）。現在長 ${formatDuration(d.outMs)}，全部剪掉剩 ${formatDuration(after)}。${short}他會自己勾、自己按剪掉；你不要動手剪，也不要在回答裡再列一次，用一兩句總結就好。`,
+  };
 }
 
 function setChapters(mediaId: string, args: Record<string, unknown>): ToolOut {

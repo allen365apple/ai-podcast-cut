@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:50（台北時間）
+// 最後更新：2026-12-29 18:02（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：併入剪輯經驗上傳與更新提示
+// 修改摘要：補勾選清單的字串
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2408,6 +2408,20 @@ const en: Catalog = {
   "排在後面送出": "Send after this reply",
   "送出": "Send",
   "查了 {n} 次資料": "Looked things up {n} times",
+  "列了 {n} 段可以剪的": "Listed {n} parts that could go",
+  "AI 還在回，等它說完": "The AI is still replying. Wait until it finishes",
+  "主軌鎖住了，先解鎖": "The main track is locked. Unlock it first",
+  "先切回這個錄音": "Switch back to this recording first",
+  "先勾要剪掉的段落": "Tick the parts to cut first",
+  "剪掉勾起來的段落\n⌘Z 可以復原": "Cut the ticked parts\n⌘Z to undo",
+  "逐字稿換過，這一段對不上了": "The transcript changed, so this part no longer matches",
+  "這一段的長度": "Length of this part",
+  "剪完 {len}": "{len} after cutting",
+  "現在 {len}": "{len} now",
+  "（少 {len}）": " ({len} shorter)",
+  "離目標 {len} 還多 {more}": "{more} over the {len} target",
+  "到目標 {len} 了": "Within the {len} target",
+  "剪掉 {n} 段": "Cut {n}",
   "已停止": "Stopped",
   "{n} 秒": "{n}s",
   "把這一則做的修改全部復原": "Undo every change made in this reply",

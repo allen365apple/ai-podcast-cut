@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:40（台北時間）
+// 最後更新：2026-12-29 18:00（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：「讓 Claude 用這台電腦上的工具」只在選 Claude 時出現
+// 修改摘要：回覆裡可以有勾選清單，勾要剪的段落
 // AI 對話窗格：跟自己接的 AI（Claude、ChatGPT、Gemini、API 金鑰）聊這一集，也能請它動手剪。
 // 預設開在最右邊，跟其他面板一樣可以拖走或浮著。右上角的機器人就是它的開關。
 //
@@ -21,6 +21,7 @@ import { useTranscript } from "../store/transcript";
 import { useUi } from "../store/ui";
 import { copyToClipboard } from "../ui";
 import { BrandIcon, brandOf, Button, Icon, IconButton, Spinner, Switch } from "../ui/index";
+import PickList from "./PickList";
 import Rich from "./Rich";
 import { handovers, sameAi, textOf, type Handover, type Msg, type Part } from "./record";
 
@@ -283,10 +284,11 @@ function Reply({ m, live, startedAt, mediaId, onRetry }: { m: Msg; live: boolean
   const undoable = !live && canUndo(m.id, past);
   // 連在一起的動作排成一組，中間夾的文字照原本的順序
   const groups = useMemo(() => {
-    const out: ({ kind: "text"; text: string } | { kind: "steps"; steps: Extract<Part, { kind: "step" }>[] })[] = [];
+    const out: ({ kind: "text"; text: string } | Extract<Part, { kind: "pick" }> | { kind: "steps"; steps: Extract<Part, { kind: "step" }>[] })[] = [];
     for (const p of m.parts) {
       const last = out[out.length - 1];
       if (p.kind === "text") out.push({ kind: "text", text: p.text });
+      else if (p.kind === "pick") out.push(p);
       else if (last?.kind === "steps") last.steps.push(p);
       else out.push({ kind: "steps", steps: [p] });
     }
@@ -295,7 +297,7 @@ function Reply({ m, live, startedAt, mediaId, onRetry }: { m: Msg; live: boolean
   const said = textOf(m);
   return (
     <li className="group space-y-2" data-testid="ai-reply">
-      {groups.map((g, i) => (g.kind === "text" ? <Rich key={i} text={g.text} /> : <Steps key={i} steps={g.steps} live={live} />))}
+      {groups.map((g, i) => (g.kind === "text" ? <Rich key={i} text={g.text} /> : g.kind === "pick" ? <PickList key={i} part={g} mediaId={mediaId} msgId={m.id} /> : <Steps key={i} steps={g.steps} live={live} />))}
       {live && <Thinking since={startedAt} quiet={m.parts[m.parts.length - 1]?.kind === "text"} />}
       {m.error && (
         <p className="text-xs leading-relaxed text-danger" data-testid="ai-error">
