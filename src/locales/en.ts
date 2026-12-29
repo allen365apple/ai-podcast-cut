@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 15:57（台北時間）
+// 最後更新：2026-12-29 16:05（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：EQ 現成設定的名字改成「問題 → 選了會變怎樣」
+// 修改摘要：補自動調整打開逐段平衡的提示；小聲拉大的提示改寫
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2177,6 +2177,7 @@ const en: Catalog = {
   "刪掉、搬走片段之後，後面自動補上": "After you delete or move a clip, the rest closes up automatically",
   "手動增益": "Manual gain",
   "聲音換成自動的設定了": "Sound switched to the automatic settings",
+  "聲音換成自動的設定了，逐段平衡也打開了": "Sound switched to the automatic settings, and section leveling was turned on",
   "拖片段": "Drag a clip",
   "換位置、換軌；按住 Alt 是複製一份": "Move it or change tracks; hold Alt to copy",
   "拖片段邊緣": "Drag a clip's edge",
@@ -2603,7 +2604,7 @@ const en: Catalog = {
   "這個接點前後沒有多的聲音可以疊，加不了交叉淡化": "There's no spare audio on either side of this edit point, so a crossfade can't be added",
   "先點一下接點再按這顆，或直接把它拖到接點上": "Click an edit point, then press this — or drag it onto an edit point",
   "播放線旁邊沒有剪接點": "No edit point near the playhead",
-  "小聲拉大\n把說話小聲的地方再拉大幾 dB（大小聲的差距就少幾 dB）\n0＝不另外拉，只做逐段平衡\n先靠逐段平衡，不夠的由壓縮器補上（會改壓縮器的設定）\n拉太多，換氣聲和底噪也會跟著變大\n（下面那行每 3 秒量一次；特別大、特別小的頭尾各 5% 不算）": "Lift quiet parts\nHow many more dB to raise the quiet speech (the gap between quiet and loud shrinks by that much)\n0 = no extra lift, section leveling only\nSection leveling does what it can; the compressor covers the rest (this changes the compressor settings)\nLift too far and breaths and background noise come up with it\n(the line below is measured every 3 seconds; the top and bottom 5% are ignored)",
+  "小聲拉大\n往右：說話小聲的地方拉得越大\n0＝不另外拉，只做逐段平衡\n實際拉了多少看下面那行（原本差多少、調完約差多少）\n先靠逐段平衡，不夠的由壓縮器補上（會改壓縮器的設定）\n拉太多，換氣聲和底噪也會跟著變大": "Lift quiet parts\nFurther right = quiet speech is raised more\n0 = no extra lift, section leveling only\nThe line below shows what it actually did (the gap before, and roughly after)\nSection leveling does what it can; the compressor covers the rest (this changes the compressor settings)\nLift too far and breaths and background noise come up with it",
   "小聲拉大": "Lift quiet parts",
   "原本差 {a} dB，調完約差 {b} dB": "Was {a} dB, now about {b} dB",
   "原本差 {a} dB": "Was {a} dB",

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 15:49（台北時間）
+// 最後更新：2026-12-29 16:05（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：大小聲差距在畫面上改叫「小聲拉大」，復原紀錄的名字跟著改
+// 修改摘要：自動調整替人打開逐段平衡時給一顆復原，按了連逐段平衡一起關回去
 // 聲音面板的動作：改設定、自動調整。每一次拖曳是一筆復原。
 import { api, errMessage } from "../api";
 import { withUndoToast } from "../commands/undoToast";
@@ -86,8 +86,10 @@ export async function autoSound(): Promise<void> {
           return withAim(next, aimFor(id, next));
         });
       done = true;
-      // 蓋掉手動調過的才講，而且一按就回得去；第一次用不必吵人
-      if (useEdits.getState().sounds[id]) void withUndoToast(t("聲音換成自動的設定了"), apply);
+      // 蓋掉手動調過的才講，而且一按就回得去；第一次用不必吵人。
+      // 逐段平衡是整個專案的開關、不在復原紀錄裡：替他打開的話也要講，按復原時一起關回去
+      if (!was) void withUndoToast(t("聲音換成自動的設定了，逐段平衡也打開了"), apply, () => useProject.getState().setLeveling(false));
+      else if (useEdits.getState().sounds[id]) void withUndoToast(t("聲音換成自動的設定了"), apply);
       else apply();
     }
   } catch (e) {

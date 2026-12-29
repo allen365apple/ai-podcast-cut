@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 15:49（台北時間）
+// 最後更新：2026-12-29 16:05（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：大小聲差距換成「小聲拉大」：往右＝小聲的地方拉越多，0＝不另外拉
+// 修改摘要：小聲拉大的提示改成「往右拉越大，實際拉多少看下面那行」
 import { useRef } from "react";
 import { LOUDNESS_TARGETS } from "../../analysis/exportPresets";
 import { SILENCE_LUFS } from "../../analysis/meter";
@@ -152,7 +152,7 @@ function LevelRange({ mediaId }: { mediaId: string }) {
   return (
     <div
       data-testid="sound-range"
-      title={t("小聲拉大\n把說話小聲的地方再拉大幾 dB（大小聲的差距就少幾 dB）\n0＝不另外拉，只做逐段平衡\n先靠逐段平衡，不夠的由壓縮器補上（會改壓縮器的設定）\n拉太多，換氣聲和底噪也會跟著變大\n（下面那行每 3 秒量一次；特別大、特別小的頭尾各 5% 不算）")}
+      title={t("小聲拉大\n往右：說話小聲的地方拉得越大\n0＝不另外拉，只做逐段平衡\n實際拉了多少看下面那行（原本差多少、調完約差多少）\n先靠逐段平衡，不夠的由壓縮器補上（會改壓縮器的設定）\n拉太多，換氣聲和底噪也會跟著變大")}
     >
       {/* 每抓一次滑桿是一筆復原 */}
       <div onPointerDownCapture={regrab} className={`grid h-7 grid-cols-[5.5rem_minmax(0,1fr)_3.75rem] items-center gap-2 transition-opacity ${can ? "" : "pointer-events-none opacity-45"}`}>

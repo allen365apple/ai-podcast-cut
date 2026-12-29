@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 15:49（台北時間）
+// 最後更新：2026-12-29 16:05（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：復原紀錄的名字改成「小聲拉大」
+// 修改摘要：補：自動調整打開逐段平衡之後按復原，逐段平衡也關回去
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api";
 import { useEdits } from "../store/edits";
@@ -22,11 +22,15 @@ describe("自動調整", () => {
     useProject.setState({ activeMediaId: M, leveling: true });
   });
 
-  it("逐段平衡關著的會先打開", async () => {
+  it("逐段平衡關著的會先打開；給一顆復原，按了設定和逐段平衡都回到原本", async () => {
     useProject.setState({ leveling: false });
     await autoSound();
     expect(useProject.getState().leveling).toBe(true);
     expect(spec()?.comp.on).toBe(true);
+    expect(undo).toHaveBeenCalledTimes(1);
+    undo.mock.calls[0][1]();
+    expect(spec()).toBeUndefined();
+    expect(useProject.getState().leveling).toBe(false);
   });
 
   it("聽不到人聲就不調，逐段平衡也放回原本關著的樣子", async () => {
