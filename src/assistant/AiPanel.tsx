@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 21:02（台北時間）
+// 最後更新：2026-12-29 21:49（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：常用指令只寫短的、按下去放完整的一段；多一個「回報 Bug」
+// 修改摘要：常用指令改用共用選單，鍵盤上下鍵也能選
 // AI 對話窗格：跟自己接的 AI（Claude、ChatGPT、Gemini、API 金鑰）聊這一集，也能請它動手剪。
 // 預設開在最右邊，跟其他面板一樣可以拖走或浮著。右上角的機器人就是它的開關。
 //
@@ -21,7 +21,8 @@ import { aiName, aiState, isApiBackend, useSettings } from "../store/settings";
 import { useTranscript } from "../store/transcript";
 import { useUi } from "../store/ui";
 import { copyToClipboard } from "../ui";
-import { BrandIcon, brandOf, Button, Icon, IconButton, Popover, Spinner, Switch } from "../ui/index";
+import { BrandIcon, brandOf, Button, Icon, IconButton, Spinner, Switch } from "../ui/index";
+import MenuPanel from "../ui/MenuPanel";
 import { hearerOf } from "./hear";
 import PickList from "./PickList";
 import ReportCard from "./ReportCard";
@@ -396,8 +397,12 @@ function Reply({ m, live, startedAt, mediaId, onRetry }: { m: Msg; live: boolean
 /** 輸入框下面的「常用指令」：按了列出來，選一個放進輸入框。 */
 function Commands({ disabled, onPick }: { disabled: boolean; onPick: (say: string) => void }) {
   const t = useT();
-  const [at, setAt] = useState<DOMRect | null>(null);
-  const close = useCallback(() => setAt(null), []);
+  const [at, setAt] = useState<{ btn: HTMLElement; rect: DOMRect } | null>(null);
+  // 收起來時焦點回到這顆鈕，鍵盤才接得下去；選了指令的話，onPick 會再移到輸入框
+  const close = useCallback(() => {
+    at?.btn.focus({ preventScroll: true });
+    setAt(null);
+  }, [at]);
   return (
     <>
       <IconButton
@@ -406,32 +411,22 @@ function Commands({ disabled, onPick }: { disabled: boolean; onPick: (say: strin
         iconSize={14}
         active={!!at}
         disabled={disabled}
-        aria-haspopup="dialog"
+        aria-haspopup="menu"
         aria-expanded={!!at}
-        onClick={(e) => setAt(at ? null : e.currentTarget.getBoundingClientRect())}
+        onClick={(e) => (at ? close() : setAt({ btn: e.currentTarget, rect: e.currentTarget.getBoundingClientRect() }))}
         data-testid="ai-commands"
       />
-      {at && (
-        <Popover anchor={at} label={t("常用指令")} onClose={close}>
-          <ul className="min-w-40 p-1" data-testid="ai-commands-menu">
-            {STARTERS.map((s) => (
-              <li key={s.label}>
-                <button
-                  type="button"
-                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[13px] text-fg/80 hover:bg-fg/10 hover:text-fg"
-                  onClick={() => {
-                    close();
-                    onPick(t(s.say));
-                  }}
-                >
-                  <Icon icon={s.icon} size={14} className="shrink-0 text-fg/50" />
-                  {t(s.label)}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </Popover>
-      )}
+      {at &&
+        createPortal(
+          <MenuPanel
+            anchor={{ rect: at.rect, side: "bottom" }}
+            items={STARTERS.map((s) => ({ icon: s.icon, label: t(s.label), onClick: () => onPick(t(s.say)) }))}
+            minWidthClass="min-w-40"
+            autoFocus
+            onClose={close}
+          />,
+          document.body,
+        )}
     </>
   );
 }
