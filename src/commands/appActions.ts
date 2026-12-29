@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 07:15（台北時間）
+// 最後更新：2026-12-29 16:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：分軌拆開來修：打開前先跳視窗講清楚 Delete 這些鍵的差別
+// 修改摘要：第一次存檔的預設檔名改用專案名稱（有取的話）
 import { api, errMessage } from "../api";
 import { MEDIA_EXTENSIONS } from "../brand";
 import { t } from "../i18n";
@@ -191,7 +191,7 @@ export async function saveProject(opts?: { as?: boolean }): Promise<void> {
     let target = opts?.as || isDraftPath(st.path) ? null : st.path;
     if (!target) {
       const media = selectActiveMedia(st);
-      const name = defaultProjectFileName(media?.name ?? null);
+      const name = defaultProjectFileName(media?.name ?? null, st.name);
       const dir = media?.path.match(/^.*[\\/]/)?.[0] ?? "";
       target = await pickSaveFile(dir + name, [{ name: t("AI Podcast Cut 專案"), extensions: ["json"] }]);
       if (!target) return;
