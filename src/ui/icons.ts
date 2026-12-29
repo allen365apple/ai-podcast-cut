@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:10（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補上交叉淡化的圖示（領結形）
+// 最後更新：2026-12-29 17:04（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：交叉淡化的圖示換成兩條交叉的曲線
 // lucide 沒有、或不夠好認的圖示，用同一個 24 格畫法自己補。
 import { createLucideIcon } from "lucide-react";
 
@@ -27,10 +27,10 @@ export const FxIcon = createLucideIcon("Fx", [
   ["path", { d: "m20.5 11-7 8", key: "x2" }],
 ]);
 
-/** 交叉淡化：兩個尖端相對的三角形（領結形），前一段收進來、後一段放出去。 */
+/** 交叉淡化：一條往下、一條往上的曲線交叉，跟時間軸上的記號同一個造型。 */
 export const XfadeIcon = createLucideIcon("Xfade", [
-  ["path", { d: "M3.5 6.5v11L12 12Z", key: "l" }],
-  ["path", { d: "M20.5 6.5v11L12 12Z", key: "r" }],
+  ["path", { d: "M3 6c9 0 9 12 18 12", key: "out" }],
+  ["path", { d: "M3 18c9 0 9-12 18-12", key: "in" }],
 ]);
 
 /** 行距：左邊上下拉開的箭頭，右邊三行字（文書軟體慣用的畫法）。 */

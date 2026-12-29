@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 07:40（台北時間）
+// 最後更新：2026-12-29 17:11（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：停用的分頁在標題做記號；回報這一頁有沒有焦點（後端用來決定切過去時帶回哪裡）
+// 修改摘要：通知有新版之前先確認首頁真的換了
 
 // 瀏覽器版的 Tauri 替身：`@tauri-apps/api` 的 invoke / listen / convertFileSrc 與 dialog 外掛
 // 全部都走 `window.__TAURI_INTERNALS__`，所以在這裡補上這個物件，其他程式碼一行都不用改。
@@ -17,6 +17,18 @@ interface InvokeOptions {
 }
 
 const RETRY_MS = 1000;
+/** 首頁現在指的主程式檔跟這一頁跑的不一樣，才是真的有新版（剛好在換版時打開的頁面已經是新的了）。 */
+async function isNewer(): Promise<boolean> {
+  const main = document.querySelector<HTMLScriptElement>('script[type="module"][src]')?.getAttribute("src");
+  if (!main) return true;
+  try {
+    const r = await fetch("/", { cache: "no-store" });
+    return !r.ok || !(await r.text()).includes(`"${main}"`);
+  } catch {
+    return true;
+  }
+}
+
 /** 被別頁接手的分頁，標題前面加的記號：後端找「原本那一頁」時最後才考慮它（src-tauri/src/web_focus.rs 的 PAUSED_MARK）。 */
 const PAUSED_MARK = "⏸";
 
@@ -128,7 +140,7 @@ export function installWebBridge(): void {
         replaced();
         return;
       case "web-updated":
-        useWebLink.setState({ updated: true });
+        void isNewer().then((yes) => yes && useWebLink.setState({ updated: true }));
         return;
       default:
         dispatch(event, payload);
