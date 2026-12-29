@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 19:10（台北時間）
+// 最後更新：2026-12-29 21:36（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：選字之後的「剪掉」改用剪刀圖示，不用垃圾桶（剪掉的隨時能放回來）
+// 修改摘要：選字小工具列的順序改成 剪掉、複製、問 AI，剪刀用粉紅色
 // 放在選取的最後一個字旁邊沒有字的地方（place.ts），跟著逐字稿一起捲。還在拖的時候不出現。
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject, type SyntheticEvent } from "react";
 import { ArchiveRestore, Bot, Copy, Scissors } from "lucide-react";
@@ -63,10 +63,6 @@ export default function PickBar({ box, stamp, lineH, gone, dragging, onAsk }: { 
 
   return (
     <div ref={me} onPointerDown={hold} onDoubleClick={hold} className={`absolute z-20 flex w-max items-center gap-0.5 rounded-md border border-fg/10 bg-elevated p-0.5 shadow-e2 ${at ? "" : "invisible"}`} style={at ?? { left: 0, top: 0 }} data-testid="pick-bar">
-      <Button variant="ghost" icon={Bot} className="!h-6 !px-2" title={t("把選的這段交給 AI 助手，接著打字問它")} onMouseDown={keepFocus} onClick={onAsk} data-testid="ask-ai">
-        {t("問 AI")}
-      </Button>
-      <IconButton icon={Copy} iconSize={14} box="h-6 w-7" label={`${t("複製")}（${formatShortcut("Ctrl+C")}）`} onMouseDown={keepFocus} onClick={() => void runCommand("edit.copy")} data-testid="pick-copy" />
       <IconButton
         icon={gone ? ArchiveRestore : Scissors}
         iconSize={14}
@@ -74,8 +70,13 @@ export default function PickBar({ box, stamp, lineH, gone, dragging, onAsk }: { 
         label={`${gone ? t("放回來") : t("剪掉")}（${formatShortcut(gone ? "R" : "Delete")}）`}
         onMouseDown={keepFocus}
         onClick={() => void runCommand(gone ? "edit.restore" : "edit.cut")}
+        className={gone ? "" : "!text-accent"}
         data-testid="pick-cut"
       />
+      <IconButton icon={Copy} iconSize={14} box="h-6 w-7" label={`${t("複製")}（${formatShortcut("Ctrl+C")}）`} onMouseDown={keepFocus} onClick={() => void runCommand("edit.copy")} data-testid="pick-copy" />
+      <Button variant="ghost" icon={Bot} className="!h-6 !px-2" title={t("把選的這段交給 AI 助手，接著打字問它")} onMouseDown={keepFocus} onClick={onAsk} data-testid="ask-ai">
+        {t("問 AI")}
+      </Button>
     </div>
   );
 }
