@@ -1,9 +1,9 @@
-// 最後更新：2026-12-29 18:21（台北時間）
+// 最後更新：2026-12-29 19:10（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：逐字稿選字之後的小工具列（問 AI、複製、剪掉）
+// 修改摘要：選字之後的「剪掉」改用剪刀圖示，不用垃圾桶（剪掉的隨時能放回來）
 // 放在選取的最後一個字旁邊沒有字的地方（place.ts），跟著逐字稿一起捲。還在拖的時候不出現。
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject, type SyntheticEvent } from "react";
-import { ArchiveRestore, Bot, Copy, Trash2 } from "lucide-react";
+import { ArchiveRestore, Bot, Copy, Scissors } from "lucide-react";
 import { runCommand } from "../commands/registry";
 import { formatShortcut } from "../commands/shortcut";
 import { useT } from "../i18n";
@@ -68,7 +68,7 @@ export default function PickBar({ box, stamp, lineH, gone, dragging, onAsk }: { 
       </Button>
       <IconButton icon={Copy} iconSize={14} box="h-6 w-7" label={`${t("複製")}（${formatShortcut("Ctrl+C")}）`} onMouseDown={keepFocus} onClick={() => void runCommand("edit.copy")} data-testid="pick-copy" />
       <IconButton
-        icon={gone ? ArchiveRestore : Trash2}
+        icon={gone ? ArchiveRestore : Scissors}
         iconSize={14}
         box="h-6 w-7"
         label={`${gone ? t("放回來") : t("剪掉")}（${formatShortcut(gone ? "R" : "Delete")}）`}
