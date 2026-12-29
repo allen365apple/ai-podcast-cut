@@ -1,12 +1,11 @@
-// 最後更新：2026-12-29 20:26（台北時間）
+// 最後更新：2026-12-29 20:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：送出回報（對話裡的卡片和說明選單的視窗共用）
+// 修改摘要：送出回報、查 GitHub 上處理到哪了
 import { useState } from "react";
 import { api, errMessage } from "../api";
 import { t } from "../i18n";
 import { OUTCOME_TEXT } from "../journal/share";
-import { useProject } from "../store/project";
-import { machine } from "./compose";
+import { machine, type Kind, type ReportState } from "./compose";
 
 const NAME_KEY = "aicut:report-name";
 
@@ -32,22 +31,27 @@ export function useReporter(): [string, (v: string) => void] {
   ];
 }
 
-/** 專案和音檔的名字：多半就是集名，要遮掉。 */
-export const privateNames = (): string[] => {
-  const s = useProject.getState();
-  return [s.name ?? "", ...s.media.flatMap((m) => [m.name, m.name.replace(/\.[^.]+$/, "")])];
-};
-
 export const thisMachine = () => ({ version: `${__APP_VERSION__}（${__APP_COMMIT__}）`, machine: machine(navigator.userAgent) });
 
 /** 送出。成功回開成第幾號（收件口沒講就是 0）；失敗回原因。 */
-export async function sendReport(title: string, body: string): Promise<{ number: number } | { why: string }> {
+export async function sendReport(kind: Kind, title: string, body: string): Promise<{ number: number } | { why: string }> {
   try {
-    const r = await api.reportSend(title, body);
+    const r = await api.reportSend(kind, title, body);
     if (r.result === "ok") return { number: r.number ?? 0 };
     return { why: t(r.result === "full" ? "今天的回報太多了，明天再送" : OUTCOME_TEXT[r.result]) };
   } catch (e) {
     const m = errMessage(e);
     return { why: /not found|report_send/i.test(m) ? t("這個功能要先換上新版的程式") : m };
   }
+}
+
+/** 同一則十分鐘內問過就不再問：GitHub 不登入一小時只給問 60 次。 */
+const ASK_AGAIN_MS = 10 * 60_000;
+const asked = new Map<number, number>();
+
+/** 這一則在 GitHub 上處理到哪了；剛問過、問不到都回 null。 */
+export async function stateOf(number: number): Promise<ReportState | null> {
+  if (Date.now() - (asked.get(number) ?? 0) < ASK_AGAIN_MS) return null;
+  asked.set(number, Date.now());
+  return api.reportState(number).catch(() => null);
 }

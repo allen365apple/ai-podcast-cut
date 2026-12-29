@@ -1,22 +1,22 @@
-// 最後更新：2026-12-29 20:27（台北時間）
+// 最後更新：2026-12-29 20:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：多一種：回報卡片
 // 對話紀錄怎麼交給 AI（純函式）。
 //
 // 對話是窗格自己記的，不靠哪一家 AI 記：換 AI、對方的記憶過期、主程式重開，都把紀錄整理成一段文字交給接手的那一個，
 // 所以中途換模型接得上前文。太長的時候只帶最近的，並講明前面省略了。
-import type { Draft } from "../report/compose";
+import type { Kind, ReportState } from "../report/compose";
 
 /** 對話裡的一格：一段文字，或 AI 做的一件事。 */
 /** outside：剪輯台以外的工具（使用者打開「用這台電腦上的工具」才有），復原收不回來。 */
 /** 清單的用途：沒寫＝可以剪掉的；front＝精華，勾好複製到最前面。 */
 export type PickUse = "front";
-/** report：AI 寫好的回報。body＝一起附上去的（送出之後才有），number＝開成第幾號。 */
+/** report：AI 寫好的回報。extra＝自動附上的版本和錯誤，number＝開成第幾號，state＝GitHub 上處理到哪了。 */
 /** pick：AI 列給使用者勾的段落，picked 是勾了第幾項（從 0 開始）。 */
 export type Part =
   | { kind: "text"; text: string }
   | { kind: "pick"; items: CutItem[]; picked: number[]; targetMs?: number; use?: PickUse }
-  | { kind: "report"; id: string; draft: Draft; at: number; status: "pending" | "sent" | "declined"; body?: string; number?: number }
+  | { kind: "report"; id: string; type: Kind; title: string; text: string; extra: string; status: "pending" | "sent" | "declined"; number?: number; state?: ReportState }
   | { kind: "step"; label: string; ok: boolean; edit?: boolean; undone?: boolean; outside?: boolean; callId?: string; ear?: boolean };
 
 /** 清單裡的一段：第 from 到 to 句。at＝第一句的起點（來源毫秒），逐字稿換過就對不上。 */
@@ -63,7 +63,7 @@ export const pickLine = (items: readonly CutItem[], picked: readonly number[]): 
 function lineOf(m: Msg): string {
   if (m.role === "user") return `使用者：${textOf(m)}`;
   const did = m.parts.flatMap((p) =>
-    p.kind === "report" ? [`〔放了一張回報卡片：${p.draft.about}，${p.status === "pending" ? "使用者還沒決定" : p.status === "sent" ? "使用者送出了" : "使用者選了不送"}〕`] : p.kind === "pick" ? [`〔列了${p.use === "front" ? "精華" : "可以剪"}的清單讓使用者勾：${p.items.map(itemLine).join("、")}。${pickLine(p.items, p.picked)}〕`] : p.kind !== "step" ? [] : p.outside ? [`〔用了這台電腦上的工具${p.ok ? "" : "，沒做成"}〕${p.label}`] : p.edit && p.ok ? [`〔已經做了${p.undone ? "，後來又復原" : ""}〕${p.label}`] : [],
+    p.kind === "report" ? [`〔放了一張回報卡片：${p.title}，${p.status === "pending" ? "使用者還沒決定" : p.status === "sent" ? "使用者送出了" : "使用者選了不送"}〕`] : p.kind === "pick" ? [`〔列了${p.use === "front" ? "精華" : "可以剪"}的清單讓使用者勾：${p.items.map(itemLine).join("、")}。${pickLine(p.items, p.picked)}〕`] : p.kind !== "step" ? [] : p.outside ? [`〔用了這台電腦上的工具${p.ok ? "" : "，沒做成"}〕${p.label}`] : p.edit && p.ok ? [`〔已經做了${p.undone ? "，後來又復原" : ""}〕${p.label}`] : [],
   );
   const said = textOf(m) || (m.stopped ? "（回到一半被使用者按停）" : m.error ? "（這一次出錯，沒有回答）" : "");
   return [`AI${m.by ? `（${m.by}）` : ""}：${said}`, ...did].join("\n");

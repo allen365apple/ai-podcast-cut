@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 20:13（台北時間）
+// 最後更新：2026-12-29 20:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：多一個指令：回報問題；存檔前每十分鐘留一份舊版本
+// 修改摘要：回報問題：分問題和想法，也能查處理到哪了；存檔前每十分鐘留一份舊版本
 //! Tauri command 薄層：`AppState` + 設定 / ffmpeg / 媒體 / 專案 / 開啟路徑。
 use std::path::PathBuf;
 use std::collections::HashMap;
@@ -743,8 +743,14 @@ pub async fn notes_send(app: AppHandle, text: String) -> AppResult<crate::notes:
 
 /// 回報問題：經團隊的收件口開成公開的 issue。
 #[tauri::command]
-pub async fn report_send(app: AppHandle, title: String, body: String) -> AppResult<crate::notes::Reply> {
-    crate::notes::report(&crate::team::dir(&app)?, &title, &body).await
+pub async fn report_send(app: AppHandle, kind: String, title: String, body: String) -> AppResult<crate::notes::Reply> {
+    crate::notes::report(&crate::team::dir(&app)?, &kind, &title, &body).await
+}
+
+/// 回報的那一則在 GitHub 上處理到哪了；問不到就是 None。
+#[tauri::command]
+pub async fn report_state(number: u64) -> AppResult<Option<crate::notes::Progress>> {
+    Ok(crate::notes::report_state(number).await)
 }
 
 /// 剪輯守則。sync = 先去抓最新的。

@@ -221,13 +221,13 @@ describe("AI 對話", () => {
   });
 
   it("回報卡片：重放換掉還沒決定的那張；決定之後留著，重新整理還在，換 AI 也知道結果", () => {
-    const args = { kind: "bug", about: "分割", expected: "切開", actual: "沒反應", workaround: "" };
+    const args = { kind: "bug", title: "分割沒反應", text: "按了沒切開" };
     const cards = () => msgs()[1].parts.flatMap((p) => (p.kind === "report" ? [p] : []));
     chat().send(M, "我要回報");
     tool("report_bug", args);
-    tool("report_bug", { ...args, actual: "按了沒反應" }, "call2");
-    expect(cards().map((x) => [x.draft.actual, x.status])).toEqual([["按了沒反應", "pending"]]);
-    chat().report(M, msgs()[1].id, cards()[0].id, { status: "sent", number: 12, body: "全文" });
+    tool("report_bug", { ...args, title: "按分割沒反應" }, "call2");
+    expect(cards().map((x) => [x.title, x.status])).toEqual([["按分割沒反應", "pending"]]);
+    chat().report(M, msgs()[1].id, cards()[0].id, { status: "sent", number: 12 });
     tool("report_bug", args, "call3");
     expect(cards().map((x) => x.status)).toEqual(["sent", "pending"]);
     chat().report(M, msgs()[1].id, cards()[1].id, { status: "declined" });

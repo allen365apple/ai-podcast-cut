@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 20:15（台北時間）
+// 最後更新：2026-12-29 20:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：加上回報問題的測試
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -104,10 +104,14 @@ describe("收件口", () => {
     expect(seen.every((x) => x.url.startsWith("https://api.github.com/repos/someone/app/issues"))).toBe(true);
     expect(seen.every((x) => (x.init.headers as Record<string, string>).authorization === "Bearer other")).toBe(true);
     const sent = JSON.parse(seen[1].init.body as string);
-    expect(sent).toEqual({ title: "按了 沒反應", body: tame(good.body), labels: ["夥伴回報"] });
+    expect(sent).toEqual({ title: "按了 沒反應", body: tame(good.body), labels: ["夥伴回報", "bug"] });
     expect(sent.body).not.toMatch(/@someone|!\[|<img/);
 
     expect(tame("ming@example.com 在 /Users/ming/a 和 C:\\Users\\ming\\b")).toBe("〈信箱〉 在 /Users/〈使用者〉/a 和 C:\\Users\\〈使用者〉\\b");
+
+    seen = hub([200, []], [201, { number: 13 }]);
+    await handle(send({ ...good, kind: "idea" }), e, NOW);
+    expect(JSON.parse(seen[1].init.body as string).labels).toEqual(["夥伴回報", "enhancement"]);
 
     // 一天太多則；舊的不算
     seen = hub([200, Array.from({ length: 30 }, () => ({ created_at: "2026-01-02T00:00:00Z" }))]);

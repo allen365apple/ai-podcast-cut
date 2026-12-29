@@ -1,4 +1,4 @@
-// 最後更新：2026-12-29 20:26（台北時間）
+// 最後更新：2026-12-29 20:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：多一條路：回報問題，在公開的 repo 開 issue（另一把金鑰）
 //
@@ -129,7 +129,7 @@ async function report(req, env, now) {
   if (!list.ok) return refused(list);
   if ((await list.json()).filter((x) => new Date(x.created_at) >= day).length >= DAY_MAX) return say("full", 429);
 
-  const r = await ask(repo, token, ["issues"], { method: "POST", body: JSON.stringify({ title: tame(title), body: tame(body), labels: [LABEL] }) });
+  const r = await ask(repo, token, ["issues"], { method: "POST", body: JSON.stringify({ title: tame(title), body: tame(body), labels: [LABEL, v.kind === "idea" ? "enhancement" : "bug"] }) });
   if (!r.ok) return refused(r);
   return Response.json({ result: "ok", number: (await r.json()).number }, { headers: { "cache-control": "no-store" } });
 }

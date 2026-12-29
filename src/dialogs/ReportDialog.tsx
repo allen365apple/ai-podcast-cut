@@ -6,9 +6,9 @@ import { Bug, Check, Copy, ExternalLink, Send } from "lucide-react";
 import { api } from "../api";
 import { TEAM_ISSUES_URL } from "../brand";
 import { useT } from "../i18n";
-import { bodyOf, extras, TEXT_MAX, TITLE_MAX } from "../report/compose";
+import { bodyOf, extras, plain, TEXT_MAX, TITLE_MAX } from "../report/compose";
 import { troubles } from "../report/log";
-import { privateNames, sendReport, thisMachine, useReporter } from "../report/send";
+import { sendReport, thisMachine, useReporter } from "../report/send";
 import { copyToClipboard } from "../ui";
 import { Button, Field, Icon, Input, Modal, Textarea } from "../ui/index";
 
@@ -18,7 +18,6 @@ let draft = { title: "", text: "" };
 /** 自己填的回報（說明選單）。接了 AI 的人也可以直接跟它講，由它填成卡片（assistant/ReportCard）。 */
 export default function ReportDialog({ onClose }: { onClose: () => void }) {
   const t = useT();
-  const [names] = useState(privateNames);
   const [title, setTitle] = useState(draft.title);
   const [text, setText] = useState(draft.text);
   const [name, setName] = useReporter();
@@ -29,7 +28,7 @@ export default function ReportDialog({ onClose }: { onClose: () => void }) {
   const [sent, setSent] = useState<number | null>(null);
   const [why, setWhy] = useState("");
 
-  const extra = extras({ ...thisMachine(), name, troubles: attach ? errors : [], now, names });
+  const extra = extras({ ...thisMachine(), name, troubles: attach ? errors : [], now });
   const body = bodyOf(text, extra);
   const edit = (next: Partial<typeof draft>) => {
     draft = { title, text, ...next };
@@ -40,7 +39,7 @@ export default function ReportDialog({ onClose }: { onClose: () => void }) {
   const send = async () => {
     setBusy(true);
     setWhy("");
-    const r = await sendReport(title.trim(), body);
+    const r = await sendReport("bug", title.trim(), body);
     setBusy(false);
     if ("why" in r) return setWhy(r.why);
     draft = { title: "", text: "" };
@@ -88,7 +87,7 @@ export default function ReportDialog({ onClose }: { onClose: () => void }) {
       }
     >
       <p className="text-xs leading-relaxed text-warning" data-testid="report-public">
-        {t("會公開在 GitHub，誰都看得到。不要寫來賓名字和還沒上架的內容。")}
+        {t("會公開在 GitHub，誰都看得到。不要寫還沒上架的內容。")}
       </p>
       <Field label={t("哪裡壞了")}>
         <Input value={title} maxLength={TITLE_MAX} autoFocus={!title} onChange={(e) => edit({ title: e.target.value })} placeholder={t("例如：按分割沒有反應")} data-testid="report-title" />
@@ -110,7 +109,7 @@ export default function ReportDialog({ onClose }: { onClose: () => void }) {
           )}
         </div>
         <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md bg-inset px-3 py-2 text-xs leading-5 text-fg/70" data-testid="report-extra">
-          {extra}
+          {plain(extra)}
         </pre>
       </div>
     </Modal>
