@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 13:59（台北時間）
+// 最後更新：2026-12-30 14:14（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：AI 看得到、也能指定軌道屬於錄音還是音效配樂
+// 修改摘要：AI 放片尾音樂時對齊最後一段錄音的結尾，不只看主錄音
 // 時間軸上做得到的事，做成 AI 能用的工具。都走使用者自己按的時候同一批函式，每個工具一筆復原。
 // 不動使用者的選取：他可能正在選別的東西。
 import { placeBed } from "../analysis/bedPlacement";
@@ -391,9 +391,10 @@ function addAudio(mediaId: string, args: Args): ToolOut {
   const [inMs, cut] = [given(args.from_time) ? timeOf(args.from_time, "from_time") : 0, given(args.length) ? timeOf(args.length, "length") : full];
   const len = Math.min(cut, full - inMs);
   if (len < 20) throw new ToolError(`這個音檔只有 ${clock(full)}。`);
-  const main = trackEnd(tl.tracks[0]);
   const at = text(args.at, 20) || "start";
-  const bed = at === "end" ? placeBed("outro", len, main) : null;
+  // 節目最後＝錄音區最晚結束的那一條；補錄的可能比主錄音還後面
+  const over = Math.max(...tl.tracks.filter((x) => zoneOf(x) === "voice").map(trackEnd));
+  const bed = at === "end" ? placeBed("outro", len, over) : null;
   const startMs = at === "start" ? 0 : bed ? bed.outStartMs : timeOf(args.at, "at");
   const voice = zoneIn(args.zone) === "voice";
   const music = !voice && (isMusic(len) || at === "start" || at === "end");

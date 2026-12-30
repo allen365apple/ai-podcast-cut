@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 13:59（台北時間）
+// 最後更新：2026-12-30 14:16（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：AI 也分得出錄音區和音效配樂區
+// 修改摘要：片尾音樂要對齊最後一段錄音的結尾
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const played = vi.fn();
@@ -269,6 +269,17 @@ describe("AI 用整個剪輯台", () => {
     fails("set_track", { track: 2, position: 3 }, /錄音區/);
     fails("set_track", { track: 2, duck: true }, /錄音/);
     fails("timeline_option", { action: "add_track", zone: "廚房" }, /zone/);
+  });
+
+  it("片尾音樂：補錄的比主錄音晚結束，就收在補錄結束的那一刻", () => {
+    const at = () => timelineOf(M).tracks.flatMap((x) => x.clips).find((c) => c.mediaId === "song")!.startMs;
+    once("add_audio", { audio: "song", at: "end", length: "0:08" });
+    const alone = at();
+    undo();
+    once("timeline_option", { action: "add_track", zone: "voice", name: "電話" });
+    once("add_audio", { audio: "ding", at: "0:20", zone: "voice" });
+    once("add_audio", { audio: "song", at: "end", length: "0:08" });
+    expect(at() - alone).toBe(20_500 - 10_000);
   });
 
   it("自動接合、空白、新增與刪掉空軌", () => {
