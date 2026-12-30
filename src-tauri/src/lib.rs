@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 20:28（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：併入發給夥伴的安裝與更新
+// 最後更新：2026-12-30 16:55（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
+// 修改摘要：掛上「連接上架工作台」
 mod agent;
 mod agy;
 mod ai_setup;
@@ -30,6 +30,7 @@ mod sound;
 mod spectrum;
 mod stems;
 mod store;
+mod studio_link;
 mod notes;
 mod team;
 mod update;
@@ -74,6 +75,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::new())
+        .manage(studio_link::Link::default())
         .setup(move |app| {
             let handle = app.handle().clone();
             let loaded: store::AppSettings =
@@ -97,6 +99,7 @@ pub fn run() {
                     Err(e) => eprintln!("[mcp] failed to start: {e}"),
                 }
             }
+            studio_link::start(&handle);
             if web_mode {
                 let port = web::start(&handle)?;
                 eprintln!("[web] http://localhost:{port}/");
@@ -204,6 +207,10 @@ pub fn run() {
             mcp::mcp_set_tools,
             mcp::mcp_tool_result,
             mcp::mcp_info,
+            studio_link::studio_link_status,
+            studio_link::studio_link_connect,
+            studio_link::studio_link_disconnect,
+            studio_link::studio_link_handoff,
         ])
         .build(ctx)
         .expect("error while running tauri application")

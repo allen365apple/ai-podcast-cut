@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 01:14（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：領域詞那一欄改叫詞表
+// 最後更新：2026-12-30 16:55（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
+// 修改摘要：多一段「上架工作台」
 import { LOUDNESS_TARGETS } from "../analysis/exportPresets";
 import { useEffect, useRef, useState } from "react";
 import { BookMarked, ChevronRight, Cog } from "lucide-react";
@@ -15,6 +15,7 @@ import { parseHotwords } from "../analysis/hotwords";
 import HotwordsDialog from "./HotwordsDialog";
 import SpeechModelMenu from "../transcript/SpeechModelMenu";
 import AiBackendSettings from "./AiBackendSettings";
+import StudioLinkSettings, { useStudioLink } from "./StudioLinkSettings";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -37,6 +38,7 @@ export default function SettingsDialog({
   // 由 DialogHost 掛載：掛著就是開著
   const open = true;
   const t = useT();
+  const studio = useStudioLink();
   const ffmpegInputRef = useRef<HTMLInputElement>(null);
   const [hotwordsOpen, setHotwordsOpen] = useState(false);
   const [highlight, setHighlight] = useState<SettingsFocus>(null);
@@ -116,6 +118,12 @@ export default function SettingsDialog({
         <Section title={t("AI")}>
           <AiBackendSettings className="rounded-md border border-fg/10" />
         </Section>
+
+        {studio.link && (
+          <Section title={t("上架工作台")}>
+            <StudioLinkSettings link={studio.link} setLink={studio.setLink} />
+          </Section>
+        )}
 
         <Section title={t("輸出")}>
           <Field label={t("輸出資料夾")}>

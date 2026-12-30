@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 16:26（台北時間）
+// 最後更新：2026-12-30 16:56（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：用入出點輸出這一集、同名檔的字串
+// 修改摘要：併入連接上架工作台的字串
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2962,6 +2962,29 @@ const en: Catalog = {
   "只輸出一小段，不會傳": "exporting a short part only, so it won't be sent",
   "只輸出一小段，不會存": "exporting a short part only, so they won't be saved",
   "這裡已經有同名的檔，輸出會換掉它": "A file with this name is already here; exporting will replace it",
+  // 連接上架工作台
+  "上架工作台": "Publishing site",
+  "連線中": "Connecting",
+  "已連接": "Connected",
+  "連不上": "Can't connect",
+  "要重新連接": "Reconnect needed",
+  "中斷": "Disconnect",
+  "連接碼": "Connection code",
+  "連接": "Connect",
+  "連接 {host}": "Connect to {host}",
+  "這不是工作台的連接碼": "This isn't a connection code",
+  "在網頁版的上架工作台按「連接剪輯台」，把那一行貼過來。之後你在網頁上按的 AI 工作，就用這台電腦的 Claude 或 ChatGPT 訂閱做。在這裡按「上架」，會把這一集的字幕、章節和填過的資料帶過去。": "On the publishing site, choose “連接剪輯台” and paste the line here. AI work you start on that site will then run on this computer with your own Claude or ChatGPT subscription. Choosing Publish here sends this episode's subtitles, chapters and the details you filled in.",
+  "沒有帶到工作台，先用剪輯台裡的上架台：{why}": "Couldn't send it to the publishing site, so using the editor's own publishing page: {why}",
+  "上面選的 AI 還沒登入，登入後會自動開始": "The AI selected above isn't signed in. Work starts once it is",
+  "這裡只能用 Claude 或 ChatGPT 的訂閱，請在上面換一個": "Only Claude or ChatGPT subscriptions work here. Pick one above",
+  "剪輯台正在忙，忙完再接工作": "The editor is busy. It will take work when it's done",
+  "今天接的工作到上限了，明天繼續": "Today's limit is reached. It continues tomorrow",
+  "正在寫文案": "Writing copy",
+  "正在重寫文案": "Rewriting copy",
+  "正在排封面": "Laying out the cover",
+  "正在檢查封面": "Checking the cover",
+  "正在找連結": "Finding links",
+  "正在切標題": "Splitting the title",
 };
 
 

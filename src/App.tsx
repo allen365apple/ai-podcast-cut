@@ -1,6 +1,7 @@
-// 最後更新：2026-12-30 13:56（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拖到空的時間軸，放在哪一格就是什麼
+// 最後更新：2026-12-30 16:55（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
+// 修改摘要：打開時看一次有沒有連接網頁版工作台
+import { lookAtLink } from "./web/studioLink";
 import { useEffect } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { errMessage } from "./api";
@@ -59,6 +60,7 @@ function Editor() {
       void loadTeamDefaults();
       void loadGuide();
       checkForUpdate();
+      void lookAtLink();
       if (!isWeb() || webSessionResumed) return;
       webSessionResumed = true;
       // 分頁重新整理之後回到剛才剪的地方
