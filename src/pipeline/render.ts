@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 14:16（台北時間）
+// 最後更新：2026-12-30 16:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：可以選 mp3、m4a 的音質
+// 修改摘要：輸出時降噪取樣固定用主錄音
 // 輸出：時間軸 → 混音清單 → Rust（混音、聲音處理、響度、編碼）；進度與完成由事件回報。
 import { listen } from "@tauri-apps/api/event";
 import type { CutRange } from "../analysis/cuts";
@@ -10,7 +10,7 @@ import { fxRegionsToOut, type FxRegion } from "../analysis/fx/regions";
 import { TRUE_PEAK_DBTP } from "../analysis/loudness/compliance";
 import { levelCurve, planLevels, type UnitGain } from "../analysis/loudness/plan";
 import { api, type RenderDone, type RenderPlan, type RenderProgress } from "../api";
-import { mixInputOf } from "../engine/input";
+import { mixInputOf, sampleMain } from "../engine/input";
 import { fileSafe } from "../project/format";
 import { FRAMES_PER_MS, mixOf, sliceMix } from "../engine/mix";
 import { t } from "../i18n";
@@ -105,7 +105,7 @@ export function buildRenderPlan(mediaId: string, opts: RenderOptions): BuiltPlan
   const levels = opts.leveling && local ? planLevels(d.keeps, byMedia[mediaId]?.vad ?? [], local, useEdits.getState().sounds[mediaId]?.rangeDb ?? 0) : [];
   const mix = mixOf(tl, mixInputOf(mediaId, d), opts.only);
   const clips = from > 0 || to < d.outMs ? sliceMix(mix, from * FRAMES_PER_MS, to * FRAMES_PER_MS) : mix;
-  // 這一趟沒有主錄音的聲音（只輸出配樂軌）就不用處理
+  // 這一趟沒有錄音的聲音（只輸出配樂軌）就不用處理
   const voice = clips.some((c) => !c.bed);
 
   const effects = voice ? [...(useEdits.getState().effects[mediaId] ?? []), ...(opts.extraEffects ?? [])] : [];
@@ -118,7 +118,7 @@ export function buildRenderPlan(mediaId: string, opts: RenderOptions): BuiltPlan
 
   return {
     plan: {
-      clips,
+      clips: sampleMain(mediaId, clips),
       ...(opts.preview ? { preview: true } : {}),
       target_lufs: opts.targetLufs,
       out_ms: to - from,

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 13:51（台北時間）
+// 最後更新：2026-12-30 16:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：另外加的錄音也算有人在說話，配樂會跟著變小聲
+// 修改摘要：降噪取樣固定用主錄音，另外加的錄音排在前面也一樣
 // 混音要用的資料從 store 拿：每個音檔在哪裡、哪裡有人說話。
 import type { Region } from "./duck";
 import { mergeRegions, voiceOut } from "./duck";
@@ -51,6 +51,19 @@ export function mixInputOf(mediaId: string, d: Derived = derivedOf(mediaId), opt
     },
     ...(ducked ? { voice: mergeRegions([...voiceOut(speech(mediaId), d.keeps), ...others(d)], 0) } : {}),
   };
+}
+
+/**
+ * 後端拿清單裡第一個人聲片段的檔案當降噪的樣本。那一段不是主錄音時（另外加的錄音排在前面、這一段只有它），
+ * 前面放一個長度 0 的主錄音：不會有聲音，只是告訴後端要看哪個檔。
+ */
+export function sampleMain(mediaId: string, clips: MixClip[]): MixClip[] {
+  const first = clips.find((c) => !c.bed);
+  const src = mixInputOf(mediaId).source(mediaId);
+  if (!first || !src) return clips;
+  const paths = src.lanes?.length ? src.lanes.map((l) => l.path) : [src.path];
+  if (paths.includes(first.path)) return clips;
+  return [{ path: paths[0], src: 0, out: 0, len: 0, gain_db: 0, fade_in: 0, fade_out: 0, linear_in: true, linear_out: true, points: [], bed: false }, ...clips];
 }
 
 /** 目前剪輯的混音清單。 */

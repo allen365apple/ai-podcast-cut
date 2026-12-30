@@ -1,11 +1,12 @@
-// 最後更新：2026-12-30 13:59（台北時間）
+// 最後更新：2026-12-30 16:05（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新檔：開檔不會切走主要錄音；沒有錄音時先加的配樂等錄音開好才放進去
+// 修改摘要：一次開好幾個，讀不了的寫出檔名，其他照樣打開
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const LEN: Record<string, number> = { "/talk.wav": 60_000, "/mic.wav": 60_050, "/bgm.mp3": 30_000, "/ding.wav": 2000, "/long.wav": 90_000 };
 const picked = vi.hoisted(() => ({ list: [] as string[] }));
 const info = vi.hoisted(() => vi.fn());
+const error = vi.hoisted(() => vi.fn());
 vi.mock("../api", () => ({
   errMessage: String,
   api: {
@@ -15,7 +16,7 @@ vi.mock("../api", () => ({
     },
   },
 }));
-vi.mock("../ui", () => ({ toast: { error: vi.fn(), info, success: vi.fn(), undo: vi.fn() }, uiConfirm: async () => true, pickOpenFiles: async () => picked.list, pickOpenFile: vi.fn(), pickSaveFile: vi.fn() }));
+vi.mock("../ui", () => ({ toast: { error, info, success: vi.fn(), undo: vi.fn() }, uiConfirm: async () => true, pickOpenFiles: async () => picked.list, pickOpenFile: vi.fn(), pickSaveFile: vi.fn() }));
 vi.mock("../engine/player", () => ({ heardMs: () => 4000, seek: vi.fn(), seekBy: vi.fn(), seekSrc: vi.fn(), setShuttle: vi.fn(), pause: vi.fn(), playRange: vi.fn(), togglePlayback: vi.fn() }));
 
 import { couldLink, linkMedia } from "../stems/import";
@@ -34,6 +35,7 @@ const rows = () => timelineOf(project().activeMediaId!).tracks.map((x) => [x.kin
 
 beforeEach(() => {
   info.mockClear();
+  error.mockClear();
   picked.list = [];
   useEdits.setState({ timelines: {}, stems: {}, past: [], future: [] });
   useWaiting.getState().take();
@@ -58,6 +60,18 @@ describe("開檔", () => {
     expect([main(), paths()]).toEqual(["/talk.wav", ["/talk.wav", "/bgm.mp3", "/ding.wav"]]);
     await openPaths(["/long.wav", "/mic.wav"]);
     expect([main(), paths().length, info.mock.calls.length]).toEqual(["/talk.wav", 5, 1]);
+  });
+
+  it("一次開好幾個，有的讀不了：寫出是哪一個，其他照樣打開", async () => {
+    const said = () => error.mock.calls.map((c) => c[0]);
+    await openPaths(["/夾/壞的.wav", "/bgm.mp3", "/talk.wav"]);
+    expect([main(), paths(), said()]).toEqual(["/talk.wav", ["/talk.wav", "/bgm.mp3"], ["壞的.wav 沒開成：Error: 讀不到"]]);
+    // 只剩一個好的、已經有主要錄音
+    await openPaths(["/壞的.wav", "/ding.wav"]);
+    expect([main(), paths().length, said().length]).toEqual(["/talk.wav", 3, 2]);
+    // 全部都壞：什麼都不變
+    await openPaths(["/壞一.wav", "/壞二.wav"]);
+    expect([main(), paths().length, said().length]).toEqual(["/talk.wav", 3, 4]);
   });
 
   it("改當主要錄音要自己按；拿掉主要錄音就沒有主要錄音，不自己挑一個", async () => {

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 13:56（台北時間）
+// 最後更新：2026-12-30 16:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：已經有主要錄音時，再開的檔案只進媒體清單；空的時候可以先加音效配樂
+// 修改摘要：一次開好幾個檔時，讀不了的那個寫出檔名，其他照樣打開
 import { api, errMessage } from "../api";
 import { MEDIA_EXTENSIONS } from "../brand";
 import { t } from "../i18n";
@@ -66,6 +66,9 @@ export async function openMedia(path?: string): Promise<void> {
   await openPaths(path ? [path] : await pickAudio().catch((e) => (toast.error(errMessage(e)), [])));
 }
 
+/** 好幾個檔裡有一個開不了：寫出是哪一個，其他的照樣開。 */
+const notOpened = (p: string, e: unknown) => toast.error(t("{name} 沒開成：{why}", { name: p.split(/[\\/]/).pop() ?? p, why: errMessage(e) }));
+
 async function openOne(p: string): Promise<void> {
   if (isProject(p)) {
     await loadProject(p);
@@ -106,7 +109,7 @@ async function placeWaiting(main: string): Promise<void> {
       if (!fresh || id === main) continue;
       at = placeAt(id, at, null) ?? at;
     } catch (e) {
-      toast.error(errMessage(e));
+      notOpened(p, e);
     }
   }
 }
@@ -141,7 +144,7 @@ export async function addTo(zone: Zone, paths?: readonly string[]): Promise<void
     try {
       at = placeAt(await useProject.getState().openMedia(p, { activate: false }), at, zone === "voice" ? NEW_VOICE : null) ?? at;
     } catch (e) {
-      toast.error(errMessage(e));
+      notOpened(p, e);
     }
   }
 }
@@ -181,16 +184,29 @@ async function openStems(paths: string[]): Promise<boolean> {
 
 /** 一次選了好幾個：都是同一台錄音機的多聲道檔就接成一份，不然一個一個開；還沒有主要錄音時，最長的那個就是。 */
 async function openSeveral(paths: string[]): Promise<void> {
-  const multi = await Promise.all(paths.map((p) => (p.endsWith(".aicut.json") ? false : isMulti(p))));
-  if (multi.every(Boolean)) {
-    const list = byName(paths);
+  const long = new Map<string, number>();
+  const multi = await Promise.all(
+    paths.map(async (p) => {
+      if (isProject(p)) return void long.set(p, Infinity);
+      try {
+        const info = await api.mediaProbe(p);
+        long.set(p, info.duration_ms);
+        return (info.audio?.channels ?? 0) >= MULTI;
+      } catch (e) {
+        notOpened(p, e);
+      }
+    }),
+  );
+  const good = paths.filter((p) => long.has(p));
+  if (good.length < 2) return good.length ? openOne(good[0]) : undefined;
+  if (good.every((p) => multi[paths.indexOf(p)])) {
+    const list = byName(good);
     if (!mainId() && (await resume(outPaths(list).mix))) return;
     if (!(await uiConfirm(t("這 {n} 個檔會照檔名接成一份錄音。", { n: list.length }), { title: t("分軌錄音"), confirmText: t("接起來") }))) return;
     if (await openStems(list)) return;
   }
-  const long = new Map(await Promise.all(paths.map(async (p) => [p, isProject(p) ? Infinity : (await api.mediaProbe(p)).duration_ms] as const)));
-  const first = mainId() ? null : paths.reduce((a, b) => (long.get(b)! > long.get(a)! ? b : a));
-  for (const p of first ? [first, ...paths.filter((x) => x !== first)] : paths) await openOne(p);
+  const first = mainId() ? null : good.reduce((a, b) => (long.get(b)! > long.get(a)! ? b : a));
+  for (const p of first ? [first, ...good.filter((x) => x !== first)] : good) await openOne(p).catch((e) => notOpened(p, e));
 }
 
 /** 幫現在這份主錄音加上分軌（每支麥克風各一條）。 */

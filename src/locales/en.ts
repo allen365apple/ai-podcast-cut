@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 14:44（台北時間）
+// 最後更新：2026-12-30 16:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補手動總音量提醒的字串
+// 修改摘要：補「哪個檔沒開成」的字串
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2864,6 +2864,7 @@ const en: Catalog = {
   "主軌自動接合開著，整群搬不動": "Auto-join is on for the main track, so the group can't move",
   "關掉再搬": "Turn off and move",
   "加進媒體清單了，拖到時間軸的「錄音」或「音效配樂」": "Added to the media list. Drag it to Recordings or Music & effects on the timeline",
+  "{name} 沒開成：{why}": "Couldn’t open {name}: {why}",
   "新增錄音軌": "Add recording track",
   "主要錄音": "Main recording",
   "拖到時間軸的「錄音」或「音效配樂」": "Drag to Recordings or Music & effects on the timeline",

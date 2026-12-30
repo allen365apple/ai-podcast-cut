@@ -1,11 +1,11 @@
-// 最後更新：2026-12-29 17:25（台北時間）
+// 最後更新：2026-12-30 16:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：可以等量完響度、先把底噪量好（自動調整的進度視窗要用）
+// 修改摘要：量響度、量底噪時，降噪取樣固定用主錄音
 // 聲音設定 → 播放器與後端要的數字。設定變了就重量一次響度，總音量才會一直對著目標。
 import { api, errMessage, type SoundFit, type SoundJob, type SoundPlan } from "../api";
 import { levelCurve, levelPlan, type LevelPlan } from "../analysis/loudness/plan";
 import { aimSqueeze, comfyRange, spreadDb, squeezed, type Squeeze } from "../analysis/loudness/spread";
-import { mixFor } from "../engine/input";
+import { mixFor, sampleMain } from "../engine/input";
 import type { LocalAnalysis } from "../analysis/peaks";
 import { useEdits } from "../store/edits";
 import { useProject } from "../store/project";
@@ -136,7 +136,7 @@ function planOf(mediaId: string): SoundPlan {
   return { params: packSound(specOf(mediaId)), level: useProject.getState().leveling ? levelOf(mediaId) : [] };
 }
 
-export const jobOf = (mediaId: string, sound: SoundPlan = planOf(mediaId)): SoundJob => ({ clips: mixFor(mediaId), channels: channelsOf(mediaId), sound });
+export const jobOf = (mediaId: string, sound: SoundPlan = planOf(mediaId)): SoundJob => ({ clips: sampleMain(mediaId, mixFor(mediaId)), channels: channelsOf(mediaId), sound });
 
 // ---- 播放 ----
 
@@ -197,7 +197,7 @@ export function measureAll(): Promise<void> {
 
 /** 先把這個錄音讀好、量好底噪：聽整集之前最花時間的一步。之後同一份就不用再量。 */
 export async function readNoise(mediaId: string): Promise<void> {
-  const path = mixFor(mediaId).find((c) => !c.bed)?.path;
+  const path = jobOf(mediaId).clips.find((c) => !c.bed)?.path;
   if (path) await api.soundNoise(path, channelsOf(mediaId));
 }
 

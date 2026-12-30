@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:18（台北時間）
+// 最後更新：2026-12-30 16:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：交叉淡化多兩種接點可以加：只是切開的、檔案開頭結尾沒有多的聲音的
+// 修改摘要：錄音區的片段都當人聲處理，不再只看是不是主錄音
 // 軌道與片段 → 混音清單。播放（render.ts）與輸出（src-tauri/src/timeline.rs）吃同一份清單，
 // 所以剪接點、淡化、音量在兩邊是同一個樣子。
 import {
@@ -11,6 +11,7 @@ import {
   type Timeline,
   type Track,
 } from "../tracks/model";
+import { zoneOf } from "../tracks/zones";
 import { planDuck, type GainPoint, type Region } from "./duck";
 import { patchPoints, type Patch } from "../stems/model";
 
@@ -204,7 +205,7 @@ function mixTrack(t: Track, input: MixInput): MixClip[] {
       linear_in: head ? head.linear || (c.fadeInMs ?? 0) > head.fadeMs : true,
       linear_out: tail ? tail.linear || (c.fadeOutMs ?? 0) > tail.fadeMs : true,
       points: add(shift(duck), lane.patches?.length ? patchPoints(lane.patches, c.inMs - before, len) : []),
-      bed: c.mediaId !== input.mediaId,
+      bed: zoneOf(t) === "audio" && c.mediaId !== input.mediaId,
     }));
   });
 }
