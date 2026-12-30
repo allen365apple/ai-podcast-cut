@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:50（台北時間）
+// 最後更新：2026-12-30 13:34（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：分軌高度的測試：麥克風整組收起來、拉一條線下面的一起讓；寬的交叉淡化記號讓位給分軌
+// 修改摘要：淡入淡出的圓點在片段上面，旁邊還修剪得到
 import { describe, expect, it } from "vitest";
 import type { Clip, Timeline } from "../tracks/model";
 import { clipsIn, dividerAt, fadeDots, hitAt, joinNear, LANE_MIN_H, layoutRows, mainMinH, MIN_ROW_H, pullDivider, rowAt, seamBand, seamBox, snapBy, snapPoints, laneAt, laneBands, laneSizes, pullLane, seamYields } from "./geometry";
@@ -97,10 +97,15 @@ describe("滑鼠指著什麼", () => {
     expect(at(2970)).toEqual(["d", "head"]);
     expect(at(2100)).toEqual([null, null]);
   });
-  it("淡化圓點只有單獨選著的那一段才有，而且在底部", () => {
-    expect(at(1100, 115, "b")).toEqual(["b", "fadeIn"]);
-    expect(at(1900, 115, "b")).toEqual(["b", "fadeOut"]);
+  it("淡化圓點只有單獨選著的那一段才有，而且在上面", () => {
+    expect(at(1100, 10, "b")).toEqual(["b", "fadeIn"]);
+    expect(at(1900, 10, "b")).toEqual(["b", "fadeOut"]);
+    expect(at(1100, 10)).toEqual(["b", "head"]);
     expect(at(1100, 40, "b")).toEqual(["b", "head"]);
+    expect(at(1100, 115, "b")).toEqual(["b", "head"]);
+    // 圓點旁邊、靠片段邊緣的那幾格還是修剪
+    expect(at(1040, 10, "b")).toEqual(["b", "head"]);
+    expect(at(1960, 10, "b")).toEqual(["b", "tail"]);
     expect(fadeDots(c("z", 0, 300, 0), PX)).toBeNull();
   });
   it("鎖住的軌道抓不到邊", () => {
