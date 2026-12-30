@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 20:51（台北時間）
+// 最後更新：2026-12-30 13:36（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：複製出來的一份（開頭精華）有自己的一段逐字稿
+// 修改摘要：複製出來的每一段都記得是哪一份
 // 正片的字釘在錄音上，剪掉還看得到記號；複製出來的只列聽得到的字，時間是成品的。
 // 兩種時間放在同一個陣列裡：複製的字接在正片後面，時間寫成 COPY_AT＋成品時間，照樣一路往後，
 // 找「現在唸到哪個字」「選到哪些字」都不用分兩套。純函式，不碰 DOM。
@@ -177,8 +177,8 @@ export function copyCut(s: Shown, d: Derived, r: CutRange): CutRange {
 /** 把每一份的段落放進正片的段落中間，位置跟成品一樣：前面是比它早的正片，後面是比它晚的。 */
 export function withCopies(body: readonly Para[], s: Shown, d: Derived): Para[] {
   const out = body.slice();
-  for (const part of s.copies) {
-    const mine = paragraphs(part.sentences).map((p, i): Para => ({ ...p, copy: i ? "" : part.name }));
+  for (const [n, part] of s.copies.entries()) {
+    const mine = paragraphs(part.sentences).map((p, i): Para => ({ ...p, copy: { n, name: part.name, head: !i } }));
     let [row, at, best] = [-1, 0, Infinity];
     out.forEach((p, i) => {
       if (p.copy !== undefined) return;
