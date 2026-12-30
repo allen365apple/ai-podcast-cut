@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 20:59（台北時間）
+// 最後更新：2026-12-31 04:53（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：取名字不算剪了什麼（取了名字的一份會改算成精華，正片那裡看起來像少了一段）
+// 修改摘要：復原紀錄重新整理後接回來時，還對得到剪輯紀錄是哪幾筆
 // 剪輯紀錄的 store。不改 store/edits.ts：訂閱它，比對每一筆修改前後「剪掉的範圍」，有差才記。
 // 復原、重做、併進上一筆（同一次拖曳、連按早一點晚一點）靠復原紀錄的變化分辨。
 import { create } from "zustand";
@@ -68,8 +68,11 @@ const byLabel = (label: string): Origin => (TRIM_LABELS.has(label) ? "trim" : la
 type Edits = ReturnType<typeof useEdits.getState>;
 type Patch = Edits["past"][number];
 
-/** 復原紀錄裡的每一筆，對到剪輯紀錄的哪幾筆。重新整理之後兩邊都是空的，不會對錯。 */
+/** 復原紀錄裡的每一筆，對到剪輯紀錄的哪幾筆。 */
 const byPatch = new WeakMap<Patch, number[]>();
+/** 重新整理要把復原紀錄存起來再接回去：這個對照也跟著存（見 store/history.ts）。 */
+export const notesOf = (p: Patch): number[] | undefined => byPatch.get(p);
+export const linkNotes = (p: Patch, ns: number[]): void => void byPatch.set(p, ns);
 
 const sourceMs = (mediaId: string): number => useProject.getState().media.find((m) => m.id === mediaId)?.probe?.duration_ms ?? useTranscript.getState().byMedia[mediaId]?.durationMs ?? 0;
 

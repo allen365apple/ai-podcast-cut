@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 13:51（台北時間）
+// 最後更新：2026-12-31 04:53（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：專案檔認得錄音軌
+// 修改摘要：剪掉的片段留著原本的編號，開檔不會每次都換一個
 // 專案檔裡 `analysis` 那一段的防禦性解析。
 //
 // 專案檔會在機器之間複製、被手改、被不同版本寫過。壞掉的時間進了 store，會變成 NaN 一路傳到
@@ -182,6 +182,8 @@ export function sanitizeTimeline(v: unknown, r: SanitizeReport): Timeline | unde
   const removed = (Array.isArray(o.removed) ? o.removed : []).flatMap((x): Removed[] => {
     const e = rec(x);
     if (!e || !span(e) || !Array.isArray(e.clips)) return [];
+    // 剪掉的那幾段編號本來就會跟留著的一樣（同一段切開的），不能當成重複拿去換號
+    seen.clear();
     const clips = e.clips.map(clip).filter((c): c is Clip => !!c);
     const splits = (Array.isArray(e.splits) ? e.splits : []).filter(fin);
     return clips.length ? [{ startMs: e.startMs as number, endMs: e.endMs as number, clips, splits }] : [];

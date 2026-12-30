@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:07（台北時間）
+// 最後更新：2026-12-31 04:55（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：一句話做的寫出內容；連自己改的一起退之前先列清單；用 ⌘Z 退掉的也標出來
+// 修改摘要：復原到使用者自己做的那一步，卡片上寫明是他做的；紀錄沒了不自己亂放回
 // AI 對話窗格裡，AI 能用的剪輯工具：看現在的狀態、讀逐字稿、找字、剪掉／放回幾句、改章節、下標記、跳過去聽。
 // 句子一律用編號，從 1 開始（跟人講的「第幾句」同一種數法；「分析章節」另外問 AI，那邊的編號不給人看）；時間一律是成品時間（時間軸上看到的）。
 // 每個會改東西的工具都是一筆復原。兩條路共用：Claude 走內建的工具橋接，ChatGPT／Gemini 由對話那邊直接呼叫。
@@ -369,7 +369,7 @@ const TEXT_TOOLS: ToolSpec[] = [
 
 /** 復原紀錄只留最近的；更早的要靠自動留的舊版本。 */
 const VERSIONS = "要回到更早的樣子，可以打開「回到舊版本」（menu_command 的 file.versions）讓他自己挑一份。";
-const NO_MORE = `沒有可以復原的了。${VERSIONS}`;
+const NO_MORE = `沒有可以復原的了。不要自己改用「放回」去湊：現在剪掉的那幾段可能是他自己剪的。先跟他說復原紀錄裡沒有了、現在剪掉的有哪幾段，問他要放回哪一段。${VERSIONS}`;
 
 const whose = (p: object) => (isMine(p) ? "你" : "使用者自己");
 
@@ -390,7 +390,7 @@ function undoLast(mediaId: string): ToolOut {
   const rest = sinceFirst(mediaId)?.list.filter(isMine).length;
   return {
     edit: true,
-    label: tr("復原「{what}」", { what: last.label }),
+    label: isMine(last) ? tr("復原「{what}」", { what: last.label }) : tr("復原你自己做的「{what}」", { what: last.label }),
     text: `復原了${whose(last)}做的「${last.label}」。${lengthLine(derivedOf(mediaId))}${rest ? `你在這段對話做的還有 ${rest} 步沒退；他要的是全部退掉的話，用 scope "conversation"。` : ""}`,
   };
 }
@@ -419,7 +419,7 @@ const REDO: ToolSpec = {
     const next = future[future.length - 1];
     if (!next) throw new ToolError("沒有復原過、可以重做的步驟。");
     redo();
-    return { edit: true, label: tr("重做「{what}」", { what: next.label }), text: `重做了「${next.label}」。${lengthLine(derivedOf(mediaId))}` };
+    return { edit: true, label: tr("重做「{what}」", { what: next.label }), text: `重做了${whose(next)}做的「${next.label}」。${lengthLine(derivedOf(mediaId))}` };
   },
 };
 

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:23（台北時間）
+// 最後更新：2026-12-31 04:55（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補破音檢查的新文字
+// 修改摘要：卡片不能復原的原因、復原使用者自己的步驟
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -3074,6 +3074,11 @@ const en: Catalog = {
   "破音這次沒有查成，自己聽一下": "Couldn't check for clipping this time; have a listen yourself",
   "MP3、M4A 這類檔案的破音查不準，自己聽一下": "Clipping can't be checked reliably in files like MP3 or M4A; have a listen yourself",
   "在查有沒有破音…": "Checking for clipping…",
+  "復原你自己做的「{what}」": "Undid your own \"{what}\"",
+  "後面又改過": "Changed since",
+  "不能復原了": "Can't undo",
+  "這之後還改過別的，要先復原後面的，才退得到這裡\n按 ⌘Z 會從最新的一步一步退": "Other changes came after this, so undo those first\n⌘Z steps back from the newest",
+  "太久以前，或換過瀏覽器，復原紀錄裡沒有這幾步了\n要回到更早的樣子，用選單「檔案」的「回到舊版本」": "Too long ago, or a different browser: these steps are no longer in the undo history\nTo go further back, use File > Go back to an earlier version",
 };
 
 

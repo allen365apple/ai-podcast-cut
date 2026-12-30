@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:08（台北時間）
+// 最後更新：2026-12-31 04:55（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：測連自己改的一起退、⌘Z 之後卡片標已復原、復原紀錄的名字
+// 修改摘要：照新的復原規則測
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const claudeSend = vi.fn(async (..._a: unknown[]) => {});
@@ -194,7 +194,7 @@ describe("AI 對話", () => {
     answer("退了");
     const id = () => msgs()[msgs().length - 1].id;
     const card = () => msgs()[msgs().length - 1].parts.find((p) => p.kind === "undo");
-    const can = () => offerOf(id(), ed().past, ed().future);
+    const can = () => offerOf(id(), ed().past);
     expect([card(), can()]).toEqual([undefined, null]);
     chat().send(M, "你做的全部退掉");
     tool("undo_last", { scope: "conversation" }, "d");
@@ -266,15 +266,15 @@ describe("AI 對話", () => {
     expect(spotsOf(M, id).length).toBeGreaterThan(0);
     chat().undo(M, id);
     expect(spotsOf(M, id)).toEqual([]);
-    expect(canRedo(id, useEdits.getState().future)).toBe(true);
+    expect(canRedo(id, useEdits.getState().past)).toBe(true);
     chat().redo(M, id);
     expect(derivedOf(M).outMs).toBe(len);
-    expect(canRedo(id, useEdits.getState().future)).toBe(false);
+    expect(canRedo(id, useEdits.getState().past)).toBe(false);
     expect(canUndo(id, useEdits.getState().past)).toBe(true);
     expect(msgs()[1].parts.some((p) => p.kind === "step" && p.undone)).toBe(false);
     chat().undo(M, id);
     useEdits.getState().addMarker(M, 100, "x");
-    expect(canRedo(id, useEdits.getState().future)).toBe(false);
+    expect(canRedo(id, useEdits.getState().past)).toBe(false);
     chat().redo(M, id);
     expect(derivedOf(M).outMs).toBe(10_000);
     chat().send(M, "嗯");

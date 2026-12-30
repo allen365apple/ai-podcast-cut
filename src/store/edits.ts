@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:10（台北時間）
+// 最後更新：2026-12-31 04:53（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：復原紀錄重新整理之後還在：順手換掉的東西也說得出怎麼換回去
+// 修改摘要：復原和重做可以一次走好幾步，也能把上次的紀錄原樣接回來
 // 每個錄音的剪輯：軌道與片段、範圍效果（降噪…）、標記。每次修改是一筆可復原的動作。
 import { create } from "zustand";
 import type { AudioEffect } from "../analysis/effects";
@@ -11,7 +11,7 @@ import type { Timeline } from "../tracks/model";
 import type { Section } from "../tracks/sections";
 import { useProject } from "./project";
 
-interface Snapshot {
+export interface Snapshot {
   /** null = 還沒剪過，整份錄音原樣放在主軌。 */
   timeline: Timeline | null;
   /** 位置是來源時間。 */
@@ -76,6 +76,10 @@ export interface Patch {
 
 const MAX_HISTORY = 200;
 
+/** 退掉過的那幾筆。再做回來的還是同一筆，誰做的不會因此換人。 */
+const undone = new WeakSet<Patch>();
+export const wasUndone = (p: object): boolean => undone.has(p as Patch);
+
 interface EditsStore {
   timelines: Record<string, Timeline>;
   effects: Record<string, AudioEffect[]>;
@@ -100,6 +104,10 @@ interface EditsStore {
   removeEffect: (mediaId: string, id: string) => void;
   undo: () => void;
   redo: () => void;
+  /** 一次換掉最上面幾筆：off 退掉、on 做回來（都是由舊到新）。能不能這樣換由叫的人先確認。 */
+  shift: (off: readonly Patch[], on: readonly Patch[]) => void;
+  /** 重新整理之後：剪輯、復原紀錄都放回離開時的那一份。 */
+  resume: (mediaId: string, state: Snapshot, past: Patch[], future: Patch[]) => void;
   /** 專案載入：直接放入，不記復原。 */
   load: (mediaId: string, next: Partial<Snapshot>) => void;
   clear: (mediaId: string) => void;
@@ -149,6 +157,7 @@ export const useEdits = create<EditsStore>((set, get) => {
     const p = list[list.length - 1];
     if (!p) return;
     const to = from === "past" ? "future" : "past";
+    if (from === "past") undone.add(p);
     set((s) => ({ ...put(s, p.mediaId, from === "past" ? p.before : p.after), follow: p.follow, [from]: s[from].slice(0, -1), [to]: [...s[to], p] }));
     p.side?.[from === "past" ? "undo" : "redo"]();
     useProject.getState().markDirty();
@@ -203,6 +212,18 @@ export const useEdits = create<EditsStore>((set, get) => {
 
     undo: () => step("past"),
     redo: () => step("future"),
+    shift: (off, on) => {
+      for (let i = 0; i < off.length; i++) step("past");
+      if (!on.length) return;
+      set({ future: [...on].reverse() });
+      for (let i = 0; i < on.length; i++) step("future");
+    },
+    resume: (id, state, past, future) => {
+      future.forEach((p) => undone.add(p));
+      // 分兩次：先放剪輯再放紀錄，剪輯紀錄（journal）才不會當成剛剪了一刀
+      set((s) => put(s, id, state));
+      set({ past, future });
+    },
     load: (id, next) => set((s) => put(s, id, { timeline: null, effects: NONE, markers: NONE, sections: NONE, sound: null, stems: null, ...next })),
     clear: (id) =>
       set((s) => {

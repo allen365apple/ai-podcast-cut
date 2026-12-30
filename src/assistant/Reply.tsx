@@ -1,13 +1,13 @@
-// 最後更新：2026-12-31 04:07（台北時間）
+// 最後更新：2026-12-31 04:57（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：一句話做的寫出內容；連自己改的一起退之前先列清單；用 ⌘Z 退掉的也標出來
+// 修改摘要：不能復原的舊卡片講為什麼；復原照新的規則算
 // 怎麼拆在 bubbles.ts。回到一半時一則一則出現，中間是「正在輸入」；打開舊對話、窗格收起來再打開，直接全部顯示。
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronRight, Copy, Ear, Reply as ReplyIcon, RotateCcw, Terminal, X } from "lucide-react";
 import type { CutRange } from "../analysis/cuts";
 import { heardMs, pause, playRange, seek } from "../engine/player";
 import { useT } from "../i18n";
-import { canRedo, canUndo, offerOf, spotsOf, useChat } from "../store/chat";
+import { canRedo, canUndo, offerOf, spotsOf, useChat, whyStuck } from "../store/chat";
 import { useEdits } from "../store/edits";
 import { useHear } from "../store/hear";
 import { usePlayback } from "../store/playback";
@@ -161,11 +161,11 @@ const LINES = 6;
 function Changes({ edits, live, mediaId, msgId, fresh }: { edits: readonly Step[]; live: boolean; mediaId: string; msgId: string; fresh: boolean }) {
   const t = useT();
   const past = useEdits((s) => s.past);
-  const future = useEdits((s) => s.future);
   const [all, setAll] = useState(false);
   const undone = edits.every((s) => s.undone);
   const undoable = !live && !undone && canUndo(msgId, past);
-  const redoable = !live && undone && canRedo(msgId, future);
+  const redoable = !live && undone && canRedo(msgId, past);
+  const stuck = !live && !undoable && !redoable ? whyStuck(msgId) : null;
   const spots = useMemo(() => (undoable ? spotsOf(mediaId, msgId) : []), [undoable, mediaId, msgId, past]); // eslint-disable-line react-hooks/exhaustive-deps
   const n = edits.length;
   const list = all || n <= LINES + 1 ? edits : edits.slice(0, LINES);
@@ -185,6 +185,7 @@ function Changes({ edits, live, mediaId, msgId, fresh }: { edits: readonly Step[
               {t("再套用")}
             </button>
           )}
+          {stuck && <Stuck why={stuck} />}
         </span>
       </div>
       <ul className="text-[12.5px] text-fg/70">
@@ -203,13 +204,26 @@ function Changes({ edits, live, mediaId, msgId, fresh }: { edits: readonly Step[
   );
 }
 
+/** 舊卡片沒有「復原」是為什麼。 */
+function Stuck({ why }: { why: "later" | "gone" }) {
+  const t = useT();
+  return (
+    <span
+      className="px-1.5 text-[12px] text-fg/45"
+      title={why === "later" ? t("這之後還改過別的，要先復原後面的，才退得到這裡\n按 ⌘Z 會從最新的一步一步退") : t("太久以前，或換過瀏覽器，復原紀錄裡沒有這幾步了\n要回到更早的樣子，用選單「檔案」的「回到舊版本」")}
+      data-testid="ai-stuck"
+    >
+      {why === "later" ? t("後面又改過") : t("不能復原了")}
+    </span>
+  );
+}
+
 /** 要退就會連他自己改的一起退：先列出是哪幾步，看過再按。退了還能全部拿回來。 */
 function UndoAll({ part, live, mediaId, msgId, fresh }: { part: Extract<Part, { kind: "undo" }>; live: boolean; mediaId: string; msgId: string; fresh: boolean }) {
   const t = useT();
   const past = useEdits((s) => s.past);
-  const future = useEdits((s) => s.future);
   const [all, setAll] = useState(false);
-  const can = live ? null : offerOf(msgId, past, future);
+  const can = live ? null : offerOf(msgId, past);
   const n = part.steps.length;
   // 新的在上面：按下去先退的就是最上面那一步
   const steps = [...part.steps].reverse();
@@ -224,6 +238,7 @@ function UndoAll({ part, live, mediaId, msgId, fresh }: { part: Extract<Part, { 
             {can === "undo" ? t("全部復原") : t("拿回來")}
           </button>
         )}
+        {!can && !live && !done && <Stuck why="later" />}
       </div>
       <ul className="text-[12.5px] text-fg/70">
         {list.map((s, i) => (

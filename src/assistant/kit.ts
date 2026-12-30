@@ -1,12 +1,12 @@
-// 最後更新：2026-12-31 04:10（台北時間）
+// 最後更新：2026-12-31 04:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：改一樣不在剪輯內容裡的東西，重新整理之後也退得回去
+// 修改摘要：把使用者的步驟重做回來，不會變成算 AI 做的
 // 給 AI 用的工具共用的零件。工具本身在 tools.ts（逐字稿）、editTools.ts（時間軸）、soundTools.ts（聲音）、hear.ts（聽）。
 import { cutRangeOf } from "../analysis/outline";
 import type { CutRange } from "../analysis/cuts";
 import type { Transcript } from "../analysis/types";
 import { t as tr } from "../i18n";
-import { joinSides, keepable, useEdits, type Side } from "../store/edits";
+import { joinSides, keepable, useEdits, wasUndone, type Side } from "../store/edits";
 import { useProject } from "../store/project";
 import { activeRange } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
@@ -250,8 +250,10 @@ export function mergeSince(before: Past, label: string): void {
 
 /** AI 在這段對話裡做的修改（復原紀錄裡的那幾筆）。 */
 let mine = new WeakSet<object>();
-/** 記下這幾筆是 AI 做的。 */
-export const own = (edits: readonly object[]) => edits.forEach((p) => mine.add(p));
+/** 記下這幾筆是 AI 做的。重做回來的不算新的：本來是誰做的就還是誰做的。 */
+export const own = (edits: readonly object[]) => edits.forEach((p) => !wasUndone(p) && mine.add(p));
+/** 重新整理之後接回來的：存著的時候就是它做的。 */
+export const ownAgain = (edits: readonly object[]) => edits.forEach((p) => mine.add(p));
 export const isMine = (p: object): boolean => mine.has(p);
 /** 清空對話：之前做的不再算「這段對話做的」。 */
 export const disown = (): void => void (mine = new WeakSet());
