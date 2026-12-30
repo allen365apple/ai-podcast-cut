@@ -1,3 +1,6 @@
+// 最後更新：2026-12-30 13:54（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：摘要拿掉，改成全部列出來、要短清單再挑最嚴重的幾筆
 // 聲音體檢：逐字稿看不出來的毛病（Audition 的 Diagnostics / Auphonic 的分析那一層）。
 //
 // 這個 App 的判斷幾乎都建立在**文字**上：哪句是贅字、哪裡重講、章節該切在哪。
@@ -228,30 +231,8 @@ export function scanAudio(a: LocalAnalysis, keeps: readonly KeepRange[] | null =
   ].sort((x, y) => x.startMs - y.startMs);
 }
 
-/** 摘要成「幾個削波、最大跳變幾 LU」這種一行講得完的東西，給 preflight 用。 */
-export interface QcSummary {
-  clipping: number;
-  clippingMs: number;
-  levelJumps: number;
-  maxJumpLu: number;
-  dcPercent: number;
-  deadAir: number;
-  longestDeadAirMs: number;
-}
-
-export function summarizeQc(findings: readonly QcFinding[]): QcSummary {
-  const of = (k: QcKind) => findings.filter((f) => f.kind === k);
-  const clip = of("clipping");
-  const jumps = of("level_jump");
-  const dead = of("dead_air");
-  const dc = of("dc_offset")[0];
-  return {
-    clipping: clip.length,
-    clippingMs: clip.reduce((n, f) => n + f.value, 0),
-    levelJumps: jumps.length,
-    maxJumpLu: jumps.reduce((n, f) => Math.max(n, Math.abs(f.value)), 0),
-    dcPercent: dc ? dc.value : 0,
-    deadAir: dead.length,
-    longestDeadAirMs: dead.reduce((n, f) => Math.max(n, f.value), 0),
-  };
+/** 每一種只留最嚴重的幾筆（給 AI 看的清單）。 */
+export function worstOf(list: readonly QcFinding[], n: number = DEFAULT_QC.maxPerKind): QcFinding[] {
+  const kinds = [...new Set(list.map((f) => f.kind))];
+  return kinds.flatMap((k) => topBy(list.filter((f) => f.kind === k), n)).sort((x, y) => x.startMs - y.startMs);
 }

@@ -28,6 +28,8 @@ const TABLE_SOURCES = [
   "effects/",
   "dialogs/ShortcutsHelp.tsx",
   "analysis/types.ts",
+  "analysis/preflight.ts",
+  "dialogs/renderText.ts",
   "analysis/effects.ts",
   "analysis/overlays.ts",
   "analysis/snap.ts",

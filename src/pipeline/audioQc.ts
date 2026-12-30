@@ -1,20 +1,20 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-30 13:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：改用多軌時間軸的資料
-// 把聲音體檢接到 App 的狀態上：拿本機分析與目前的剪輯，回一份摘要給 preflight 用。
+// 修改摘要：全部都留著，輸出視窗才能照實說有幾處
+// 把聲音體檢接到 App 的狀態上：拿本機分析與目前的剪輯，回一份清單給輸出視窗和 AI 用。
 //
 // 掃描本身是純函式（analysis/audioQc.ts）。這裡只負責「找到資料」與「快取結果」——
 // 一次掃描要走過 57 分鐘 × 200 個桶 = 68 萬個桶，開一次輸出對話框掃一次還行，
 // 但輸出對話框每改一個欄位就重算一次 preflight，那就會變成每次打字都掃一遍。
-import { scanAudio, summarizeQc, DEFAULT_QC, type QcFinding, type QcSummary } from "../analysis/audioQc";
+import { DEFAULT_QC, scanAudio, worstOf, type QcFinding } from "../analysis/audioQc";
 import { useTranscript } from "../store/transcript";
 import { derivedOf } from "../tracks/current";
 
 export interface QcResult {
+  /** 全部，依來源時間排。 */
+  all: QcFinding[];
+  /** 每一種只留最嚴重的幾筆。 */
   findings: QcFinding[];
-  summary: QcSummary;
-  /** 各挑一個代表位置（最嚴重的那一筆），讓使用者點下去直接聽。 */
-  at: { clipping?: number; levelJump?: number; deadAir?: number };
 }
 
 const cache = new Map<string, { key: unknown[]; value: QcResult | null }>();
@@ -38,17 +38,8 @@ export function qcFor(mediaId: string | null | undefined): QcResult | null {
   const hit = cache.get(mediaId);
   if (hit && sameKey(hit.key, key)) return hit.value;
 
-  const findings = scanAudio(local, keeps, DEFAULT_QC);
-  const worst = (kind: QcFinding["kind"]) => {
-    let best: QcFinding | null = null;
-    for (const f of findings) if (f.kind === kind && (!best || Math.abs(f.value) > Math.abs(best.value))) best = f;
-    return best?.startMs;
-  };
-  const value: QcResult = {
-    findings,
-    summary: summarizeQc(findings),
-    at: { clipping: worst("clipping"), levelJump: worst("level_jump"), deadAir: worst("dead_air") },
-  };
+  const all = scanAudio(local, keeps, { ...DEFAULT_QC, maxPerKind: Infinity });
+  const value: QcResult = { all, findings: worstOf(all) };
   cache.set(mediaId, { key, value });
   return value;
 }

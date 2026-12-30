@@ -1,22 +1,11 @@
-// 最後更新：2026-12-29 18:17（台北時間）
+// 最後更新：2026-12-30 13:59（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：剪輯經驗傳送不用金鑰
-import { useEffect, useMemo, useState } from "react";
-import { useTranscript } from "../store/transcript";
-import { ArrowDownToLine, ArrowRight, FolderOpen, Play, Scissors, Send } from "lucide-react";
+// 修改摘要：整個輸出視窗精簡：一打開就能按輸出，少用的收進「進階」；輸出中、成功、失敗各有清楚的畫面
+import { useMemo, useState, type ReactNode } from "react";
+import { ArrowDownToLine, ChevronDown, ChevronRight, Folder, FolderOpen, Send, TriangleAlert } from "lucide-react";
 import { api, errMessage, type RenderDone, type RenderProgress } from "../api";
 import type { CutRange } from "../analysis/cuts";
-import { Button, Field, FormGrid, Input, Modal, Segmented, Select } from "../ui/index";
-import { pickSaveFile, toast, uiPrompt } from "../ui";
-import { useT } from "../i18n";
-import { openPublish } from "../commands/appActions";
-import { isWeb } from "../web/env";
-import { withUndoToast } from "../commands/undoToast";
-import { pause, seekSrc, togglePlayback } from "../engine/player";
-import { buildRenderPlan, defaultOutPath, runRender, withSuffix, type RenderFormat } from "../pipeline/render";
-import { FORMATS, RENDER_FORMATS } from "../analysis/formats";
-import { renderStems, stemsOf, type StemProgress } from "../pipeline/stems";
-import { useEdits } from "../store/edits";
+import type { AudioEffect } from "../analysis/effects";
 import {
   LOUDNESS_TARGETS,
   allPresets,
@@ -26,39 +15,47 @@ import {
   saveUserPreset,
   type ExportPreset,
 } from "../analysis/exportPresets";
-import { hasBlocker, preflight } from "../analysis/preflight";
-import { qcFor } from "../pipeline/audioQc";
+import { FORMATS, RENDER_FORMATS } from "../analysis/formats";
 import { alreadyRepaired, repairsForQc, type RepairPlan } from "../analysis/fx/repairs";
-import type { AudioEffect } from "../analysis/effects";
-import { usePlayback } from "../store/playback";
-import { useProject } from "../store/project";
-import { NotesOption, NotesResult } from "../journal/NotesShare";
+import { loudnessNote, TRUE_PEAK_DBTP } from "../analysis/loudness/compliance";
+import { hasBlocker, preflight, type PreflightFinding } from "../analysis/preflight";
+import { openPublish } from "../commands/appActions";
+import { withUndoToast } from "../commands/undoToast";
+import { pause } from "../engine/player";
+import { useT } from "../i18n";
+import { NotesOption } from "../journal/NotesShare";
 import { readKeep, rememberKeep, saveNotes, type SavedNotes } from "../journal/save";
 import { useShare } from "../journal/share";
-import { usePublish } from "../store/shownotes";
-import { useSettings } from "../store/settings";
-import { useSound } from "../store/sound";
+import { qcFor } from "../pipeline/audioQc";
+import { buildRenderPlan, defaultOutPath, runRender, withSuffix, type RenderFormat } from "../pipeline/render";
+import { renderStems, stemsOf, type StemProgress } from "../pipeline/stems";
+import { fileSafe } from "../project/format";
 import { outlook } from "../sound/spec";
-import { checkCompliance, explainMiss, TRUE_PEAK_DBTP } from "../analysis/loudness/compliance";
+import { useEdits } from "../store/edits";
+import { useJobs } from "../store/jobs";
+import { useProject } from "../store/project";
+import { useSettings } from "../store/settings";
+import { usePublish } from "../store/shownotes";
+import { useSound } from "../store/sound";
+import { useTranscript } from "../store/transcript";
 import { formatMs } from "../time";
 import { useDerived } from "../tracks/current";
-import { toOut } from "../tracks/derive";
-import { endOf, type Timeline } from "../tracks/model";
+import { pickSaveFile, toast, uiPrompt } from "../ui";
+import { Button, Field, FormGrid, Icon, Input, Modal, Segmented, Select } from "../ui/index";
+import { isWeb } from "../web/env";
+import RenderChecks from "./RenderChecks";
+import RenderResult from "./RenderResult";
+import { estimateBytes, failHelp, QUALITIES, sizeText, splitPath } from "./renderText";
 
 const NO_EFFECTS: AudioEffect[] = [];
-/** 比這短的是音效，不用變小聲。 */
-const MUSIC_MS = 10_000;
-
-/** 有幾條配樂軌跟人聲疊在一起、又沒開「說話時變小聲」。 */
-function loudMusic(tl: Timeline, mediaId: string): number {
-  const main = tl.tracks[0].clips;
-  return tl.tracks.slice(1).filter((x) => !x.muted && !x.duck && x.clips.some((c) => c.mediaId !== mediaId && !c.muted && c.outMs - c.inMs >= MUSIC_MS && main.some((m) => m.startMs < endOf(c) && endOf(m) > c.startMs))).length;
-}
+const CANCELED = "已取消";
 
 /** 前端的形狀 → 設定檔的形狀（Rust 端是 snake_case）。 */
 function toStored(p: ExportPreset) {
   return { id: p.id, label: p.label, format: p.format, target_lufs: p.targetLufs, leveling: p.leveling, stems: p.stems };
 }
+
+const clock = (ms: number) => formatMs(ms, { millis: false });
 
 export default function RenderDialog({
   mediaId,
@@ -74,75 +71,90 @@ export default function RenderDialog({
   const [part, setPart] = useState(!!marked);
   const range = part ? marked : null;
   const d = useDerived(mediaId);
-  const media = useProject((s) => s.media.find((m) => m.id === mediaId) ?? null);
+  const medias = useProject((s) => s.media);
+  const media = medias.find((m) => m.id === mediaId) ?? null;
   const ceiling = useEdits((s) => s.sounds[mediaId]?.ceilingDb) ?? TRUE_PEAK_DBTP;
-  const projTarget = useProject((s) => s.targetLufs);
   const projectName = useProject((s) => s.name);
   const settings = useSettings((s) => s.s);
-  const [format, setFormat] = useState<RenderFormat>("mp3");
-  const [outPath, setOutPath] = useState("");
+
+  // 一打開的樣子：MP3，響度和逐段平衡照這個專案的。進階裡跟它不一樣的，收起來也要看得到
+  const [base] = useState(() => ({ target: useProject.getState().targetLufs || settings.target_lufs || -16, leveling: useProject.getState().leveling }));
+  const [format, setFormat] = useState<RenderFormat>(QUALITIES[0].format);
+  const [target, setTarget] = useState<number>(base.target);
+  const [leveling, setLeveling] = useState(base.leveling);
   // 預設關：多數 podcast 要的是「打到目標」，被壓一點無所謂。
   // 訪談 / 有音樂的節目才會寧可小聲也要保住動態。
   const [preserveDynamics, setPreserveDynamics] = useState(false);
-  const [leveling, setLeveling] = useState(useProject.getState().leveling);
   const [stems, setStems] = useState(false);
-  const [stemStep, setStemStep] = useState<StemProgress | null>(null);
+  const [more, setMore] = useState(false);
   // 只有一條軌有聲音的話沒有東西可以分
   const stemNames = useMemo(() => stemsOf(d.tl).slice(1).map((x) => x.label), [d.tl]);
   const canSplit = stemNames.length > 0 && !range;
-  const [target, setTarget] = useState<number>(projTarget || settings.target_lufs || -16);
 
-  // 輸出預設集（Premiere / Audition 的 Export Presets）：每一集都要重複做的
-  // 四個決定（格式 / 響度 / 逐段平衡 / 分軌）其實只有幾種固定組合
+  // 輸出預設集：格式、響度、逐段平衡、分軌的固定組合
   const userPresets = useMemo(() => parseUserPresets(settings.export_presets), [settings.export_presets]);
   const presets = useMemo(() => allPresets(userPresets), [userPresets]);
   const shape = { format, targetLufs: target, leveling, stems };
   const active = matchPreset(shape, userPresets);
-  const suffix = active?.suffix ?? "";
-
+  /** 自己選了哪個預設：這時檔名才加平台的名字，同一集輸出兩個版本不會互相蓋掉。 */
+  const [picked, setPicked] = useState<string | null>(null);
+  const suffix = active && active.id === picked ? (active.suffix ?? "") : "";
   const applyPreset = (id: string) => {
     const p = presets.find((x) => x.id === id);
     if (!p) return;
+    setPicked(id);
     setFormat(p.format);
     setTarget(p.targetLufs);
     setLeveling(p.leveling);
     setStems(p.stems && canSplit);
   };
+
+  // 檔名和位置：沒動過就用算好的
+  const [typed, setTyped] = useState<string | null>(null);
+  const [folder, setFolder] = useState<string | null>(null);
+  const auto = splitPath(media ? withSuffix(defaultOutPath(media, format, settings.output_dir, projectName), `${suffix}${range ? "_clip" : ""}`) : "");
+  const dir = folder ?? auto.dir;
+  const stem = fileSafe(typed ?? auto.stem);
+  const outPath = stem ? `${dir}${dir ? auto.sep : ""}${stem}.${format}` : "";
+  // 成品絕對不能蓋掉原始錄音
+  const clash = medias.some((m) => m.path.toLowerCase() === outPath.toLowerCase());
+
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<RenderProgress | null>(null);
-  const [done, setDone] = useState<RenderDone | null>(null);
+  const [stemStep, setStemStep] = useState<StemProgress | null>(null);
+  const job = useJobs((s) => (busy ? s.jobs.find((j) => j.kind === "render" && j.mediaId === mediaId && j.status === "running") : undefined));
+  const [done, setDone] = useState<{ r: RenderDone; outMs: number; stems: string[]; whole: boolean } | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
   // 剪輯經驗：要不要存（每台電腦記得上次的選擇）、這次存出來的那一份
   const [keepNotes, setKeepNotes] = useState(readKeep);
   const [notes, setNotes] = useState<SavedNotes | null>(null);
   // 整集輸出好了、也有逐字稿：下一步就是上架（只輸出一段的不算）
   const hasWords = useTranscript((s) => (s.byMedia[mediaId]?.sentences.length ?? 0) > 0);
-  const next = isWeb() && !!done?.ok && !range && hasWords;
-
-  useEffect(() => {
-    if (!media) return;
-    const base = defaultOutPath(media, format, settings.output_dir, projectName);
-    setOutPath(withSuffix(base, `${suffix}${range ? "_clip" : ""}`));
-  }, [media, format, settings.output_dir, range, suffix, projectName]);
+  const next = isWeb() && !!done?.whole && hasWords;
 
   const built = useMemo(
     () => (media ? buildRenderPlan(mediaId, { format, outPath, leveling, targetLufs: target, rangeMs: range }) : null),
     [media, mediaId, format, outPath, leveling, target, range, d], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
-  // 輸出前檢查：驗收都在輸出之後，但有些問題按下輸出前就看得出來
-  // 聲音體檢（削波 / 音量突變 / 直流偏移 / 長空白）也在這裡一起報 —— 那些逐字稿看不出來
-  const qc = useMemo(() => qcFor(mediaId), [mediaId, d]); // eslint-disable-line react-hooks/exhaustive-deps
-  const findings = useMemo(() => preflight({ srcMs: d.srcMs, outMs: d.outMs, loudMusic: loudMusic(d.tl, mediaId), qc: qc?.summary, qcAt: qc?.at }), [d, mediaId, qc]);
+  // 輸出前可以先聽的地方：忽大忽小、破音、長空白這些，逐字稿看不出來
+  // 波形可能這時候才算好，算好了就補上
+  const wave = useTranscript((s) => s.local[mediaId]);
+  const qc = useMemo(() => qcFor(mediaId), [mediaId, d, wave]); // eslint-disable-line react-hooks/exhaustive-deps
+  const findings = useMemo(() => preflight(d, qc?.all ?? null, range), [d, qc, range]);
   const blocked = hasBlocker(findings);
   // 聲音體檢的一鍵修：削波 → 去削波效果、DC → 整檔 DC 修正（輸出時才套，可 undo）
+  const storedEffects = useEdits((s) => s.effects[mediaId] ?? NO_EFFECTS);
+  const repairPlans = useMemo(() => (qc ? repairsForQc(qc.all, media?.probe?.duration_ms ?? 0) : []), [qc, media]);
+  const applyRepair = (plan: RepairPlan) =>
+    void withUndoToast(t("已加修復：{label}（輸出時套用）", { label: plan.label }), () => useEdits.getState().addEffects(mediaId, plan.effects, plan.label));
+  const fixOf = (id: PreflightFinding["id"]) => {
+    const plan = repairPlans.find((p) => p.kind === (id === "qc-clipping" ? "clipping" : id === "qc-dc" ? "dc_offset" : null));
+    return plan ? { done: alreadyRepaired(plan.kind, plan, storedEffects), run: () => applyRepair(plan) } : null;
+  };
   const gainDb = useEdits((s) => s.sounds[mediaId]?.gainDb ?? null);
   const manual = gainDb !== null;
   const { lufs } = outlook(gainDb, useSound((s) => s.fits[mediaId]), target);
-  const storedEffects = useEdits((s) => s.effects[mediaId] ?? NO_EFFECTS);
-  const repairPlans = useMemo(() => (qc ? repairsForQc(qc.findings, media?.probe?.duration_ms ?? 0) : []), [qc, media]);
-  const repairFor = (id: string): RepairPlan | undefined => repairPlans.find((p) => (id === "qc-clipping" ? p.kind === "clipping" : id === "qc-dc" ? p.kind === "dc_offset" : false));
-  const applyRepair = (plan: RepairPlan) =>
-    void withUndoToast(t("已加修復：{label}（輸出時套用）", { label: plan.label }), () => useEdits.getState().addEffects(mediaId, plan.effects, plan.label));
 
   const gainRange = useMemo(() => {
     if (!built?.levels.length) return null;
@@ -150,22 +162,30 @@ export default function RenderDialog({
     return [Math.min(...gs), Math.max(...gs)] as const;
   }, [built]);
 
+  const ready = !!built && !blocked && !!outPath && !clash;
+
   const start = async () => {
-    if (!media || !outPath.trim()) return;
+    if (!ready || !built) return;
     setBusy(true);
     setDone(null);
+    setFailed(null);
     setNotes(null);
     useShare.getState().reset();
     pause();
     try {
-      const base = { format, outPath: outPath.trim(), leveling, targetLufs: target, rangeMs: range, preserveDynamics };
-      const split = stems && canSplit ? await renderStems(mediaId, d.tl, base, setStemStep) : null;
-      const r = split?.done ?? (await runRender(mediaId, base, setProgress));
-      setDone(r);
+      const opts = { format, outPath, leveling, targetLufs: target, rangeMs: range, preserveDynamics };
+      const split = stems && canSplit ? await renderStems(mediaId, d.tl, opts, setStemStep) : null;
+      const r = split?.done ?? (await runRender(mediaId, opts, setProgress));
+      if (!r.ok) {
+        // 自己按取消的，回到原本的畫面就好
+        if (r.error !== CANCELED) setFailed(r.error ?? t("未知錯誤"));
+        return;
+      }
+      setDone({ r, outMs: built.outMs, stems: split?.labels.slice(1) ?? [], whole: !range });
       // 整集的成品（不是只輸出一段、也不是分軌）：記下在哪裡，上架台可以直接帶人去找
-      if (r.ok && r.out_path && !range && !split) usePublish.getState().setOutput(mediaId, { path: r.out_path, at: new Date().toISOString(), outMs: d.outMs });
+      if (r.out_path && !range && !split) usePublish.getState().setOutput(mediaId, { path: r.out_path, at: new Date().toISOString(), outMs: d.outMs });
       // 整集輸出好了才存剪輯經驗；存不成功不算輸出失敗
-      if (r.ok && r.out_path && !range && keepNotes) {
+      if (r.out_path && !range && keepNotes) {
         try {
           const saved = await saveNotes(mediaId, r.out_path);
           setNotes(saved);
@@ -176,12 +196,8 @@ export default function RenderDialog({
           toast.error(t("剪輯經驗沒有存成功：{why}", { why: errMessage(e) }));
         }
       }
-      if (!r.ok) {
-        if (r.error !== "已取消") toast.error(r.error ?? t("輸出失敗"));
-      } else if (split) toast.success(t("分軌輸出完成：{files}", { files: split.labels.join("、") }));
-      else toast.success(t("輸出完成：{lufs} LUFS", { lufs: r.output_lufs?.toFixed(1) ?? "?" }));
     } catch (e) {
-      toast.error(errMessage(e));
+      setFailed(errMessage(e));
     } finally {
       setBusy(false);
       setProgress(null);
@@ -189,314 +205,275 @@ export default function RenderDialog({
     }
   };
 
-  const compliance = useMemo(
-    () =>
-      done?.ok
-        ? checkCompliance({
-            outputLufs: done.output_lufs,
-            outputTp: done.output_tp,
-            targetLufs: target,
-            truePeakDbtp: ceiling,
-          })
-        : null,
-    [done, target, ceiling],
-  );
-  const miss = useMemo(
-    () => (done?.ok ? explainMiss({ outputLufs: done.output_lufs, outputTp: done.output_tp, targetLufs: target, manual, truePeakDbtp: ceiling }) : null),
-    [done, target, manual, ceiling],
-  );
+  const openOut = () => void api.openPath(done?.r.out_path ?? "").catch(() => toast.error(t("成品檔不在原來的位置了。")));
+  const pickPlace = async () => {
+    const p = await pickSaveFile(outPath || `${dir}${auto.sep}${auto.stem}.${format}`, [{ name: format.toUpperCase(), extensions: [format] }]);
+    if (!p) return;
+    const at = splitPath(p);
+    setFolder(at.dir);
+    setTyped(at.stem);
+  };
 
-  const STAGE: Record<RenderProgress["stage"], string> = { cut: t("混音"), fx: t("範圍濾波"), measure: t("量測響度"), encode: t("編碼") };
-
-  // 量測響度要把整集聽一遍，ffmpeg 不回報進度：畫成跑動的條，不要停在 0% 像當掉
-  const waiting = busy && (!progress || (progress.stage === "measure" && progress.pct <= 0));
-
-  return (
-    <Modal
-      open
-      onClose={busy ? () => {} : onClose}
-      title={t("輸出")}
-      icon={ArrowDownToLine}
-      size="md"
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={busy}>
-            {t("關閉")}
-          </Button>
-          {done?.ok && done.out_path && (
-            <>
-              <Button icon={FolderOpen} onClick={() => void api.openPath(done.out_path!)}>
-                {t("開啟資料夾")}
-              </Button>
-            </>
-          )}
-          <Button variant={next ? "secondary" : "primary"} onClick={() => void start()} loading={busy} disabled={!built || blocked || !outPath.trim()} data-testid="render-go">
-            {t("輸出")}
-          </Button>
-          {next && (
-            <Button
-              variant="primary"
-              icon={Send}
-              title={t("成品存好了。下一步：寫標題、簡介、章節和貼文")}
-              onClick={() => {
-                onClose();
-                void openPublish();
-              }}
-              data-testid="render-publish"
-            >
-              {t("去上架")}
-            </Button>
-          )}
-        </>
-      }
+  const summary = media && built && (
+    <div
+      className="flex items-baseline gap-2"
+      data-testid="render-summary"
+      title={[
+        t("剪掉 {s} 秒、{n} 刀", { s: (d.cuts.reduce((s, c) => s + c.endMs - c.startMs, 0) / 1000).toFixed(1), n: d.cuts.length }),
+        ...(gainRange ? [t("響度平衡：{n} 段，增益 {a} ~ {b} dB", { n: built.levels.length, a: gainRange[0].toFixed(1), b: gainRange[1].toFixed(1) })] : []),
+      ].join("\n")}
     >
-      <div className="space-y-4 text-sm">
-        {marked && (
-          <Segmented
-            full
-            ariaLabel={t("輸出範圍")}
-            value={part ? "marks" : "all"}
-            onChange={(v) => !busy && setPart(v === "marks")}
-            options={[
-              { value: "marks", label: `${t("入點到出點")}　${formatMs(marked.startMs, { millis: false })}–${formatMs(marked.endMs, { millis: false })}` },
-              { value: "all", label: t("整集") },
-            ]}
-          />
-        )}
-        {media && built && (
-          <div
-            className="flex items-center gap-2"
-            data-testid="render-summary"
-            title={[
-              t("剪掉 {s} 秒、{n} 刀", { s: (d.cuts.reduce((s, c) => s + c.endMs - c.startMs, 0) / 1000).toFixed(1), n: d.cuts.length }),
-              ...(gainRange ? [t("響度平衡：{n} 段，增益 {a} ~ {b} dB", { n: built.levels.length, a: gainRange[0].toFixed(1), b: gainRange[1].toFixed(1) })] : []),
-            ].join("\n")}
-          >
-            <span className="mono tabular-nums text-fg/50">{formatMs(media.probe?.duration_ms ?? 0, { millis: false })}</span>
-            <ArrowRight size={14} className="text-fg/40" aria-label={t("剪後")} />
-            <span className="mono text-base font-medium tabular-nums text-fg">{formatMs(built.outMs, { millis: false })}</span>
-            <span className="mono ml-auto flex items-center gap-1.5 text-xs tabular-nums text-fg/55">
-              <Scissors size={14} aria-hidden />
-              {d.cuts.length}
-            </span>
+      <span className="text-fg/60">{t("成品長度")}</span>
+      <span className="mono text-base font-medium tabular-nums text-fg">{clock(built.outMs)}</span>
+      <span className="ml-auto text-xs tabular-nums text-fg/50">
+        {range
+          ? t("只輸出標起來的這一段")
+          : d.cuts.length
+            ? t("原本 {len}，剪了 {n} 刀", { len: clock(media.probe?.duration_ms ?? 0), n: d.cuts.length })
+            : t("原本 {len}", { len: clock(media.probe?.duration_ms ?? 0) })}
+      </span>
+    </div>
+  );
+
+  const quality = QUALITIES.find((q) => q.format === format);
+  const about = (f: RenderFormat) => (built ? `（${t("約 {size}", { size: sizeText(estimateBytes(f, built.outMs, built.plan.channels)) })}）` : "");
+  const targetText = `${String(target).replace("-", "−")} LUFS`;
+  /** 進階裡改過的，收起來時列在旁邊。 */
+  const changed = [
+    ...(quality ? [] : [FORMATS[format].label]),
+    ...(target !== base.target && !manual ? [targetText] : []),
+    ...(leveling !== base.leveling ? [leveling ? t("逐段音量平衡") : t("沒有逐段平衡")] : []),
+    ...(preserveDynamics ? [t("不壓縮")] : []),
+    ...(stems && canSplit ? [t("另存分軌")] : []),
+  ];
+
+  const form = (): ReactNode => (
+    <div className="space-y-4 text-sm">
+      {failed !== null && (
+        <div role="alert" className="flex gap-2 rounded-md border border-danger/40 px-3 py-2" data-testid="render-failed">
+          <Icon icon={TriangleAlert} size={14} className="mt-[3px] shrink-0 text-danger" />
+          <div className="min-w-0 space-y-0.5">
+            <div className="font-medium text-danger">{t("沒有輸出成功")}</div>
+            <div className="text-fg/85">{t(failHelp(failed))}</div>
+            <div className="select-text break-words text-xs text-fg/45">{failed}</div>
           </div>
-        )}
-        {findings.length > 0 && (
-          <div className="space-y-1.5" aria-label={t("輸出前檢查")}>
-            {findings.map((f) => (
-              <div key={f.id} className="flex items-start gap-2 text-xs leading-5">
-                <span
-                  aria-hidden
-                  className={`mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full ${
-                    f.severity === "blocker" ? "bg-danger" : f.severity === "warning" ? "bg-warning" : "bg-fg/25"
-                  }`}
-                />
-                <span className="min-w-0">
-                  <span title={f.detail ? `${t(f.title)}\n${t(f.detail)}` : undefined} className={f.severity === "note" ? "text-fg/60" : "text-fg/85"}>{t(f.title)}</span>
-                  {/*
-                    聲音的問題光看文字沒有用 —— 「3 處波形打到滿刻度」要能直接跳過去聽，
-                    不然使用者只能關掉對話框、自己在波形上找。
-                  */}
-                  {f.action === "listen" && f.atMs != null && (
-                    <button
-                      type="button"
-                      title={t("去聽")}
-                      className="mono ml-2 inline-flex items-center gap-1 text-[11px] tabular-nums text-fg/60 hover:text-fg"
-                      onClick={() => {
-                        seekSrc(Math.max(0, f.atMs! - 1500));
-                        onClose();
-                        // 本來就在播的話，跳過去會自己接著播
-                        if (!usePlayback.getState().playing) togglePlayback();
-                      }}
-                    >
-                      <Play size={12} aria-hidden />
-                      {formatMs(toOut(d, f.atMs), { millis: false })}
-                    </button>
-                  )}
-                  {(f.id === "qc-clipping" || f.id === "qc-dc") && repairFor(f.id) && (
-                    alreadyRepaired(f.id === "qc-clipping" ? "clipping" : "dc_offset", repairFor(f.id), storedEffects) ? (
-                      <span className="ml-1.5 text-[11px] text-success">{t("已加修復")}</span>
-                    ) : (
-                      <button type="button" className="ml-1.5 text-[11px] text-accent hover:underline" onClick={() => applyRepair(repairFor(f.id)!)} data-testid={`repair-${f.id}`}>
-                        {t("一鍵修")}
-                      </button>
-                    )
-                  )}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-        <>
-        <Field
-          label={t("輸出預設")}
-          hint={active?.note ? t(active.note) : undefined}
-        >
-          <div className="flex gap-2">
-            <Select
-              value={active?.id ?? ""}
-              disabled={busy}
-              onChange={(e) => e.target.value && applyPreset(e.target.value)}
-              className="flex-1"
-            >
-              {!active && <option value="">{t("自訂")}</option>}
-              {presets.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {t(p.label)}
-                </option>
-              ))}
-            </Select>
-            <Button
-              variant="ghost"
-              disabled={busy}
-              title={t("把目前的格式 / 響度 / 逐段平衡 / 分軌存成一個預設")}
-              onClick={async () => {
-                const name = await uiPrompt(t("預設名稱"), { defaultValue: active ? "" : t("我的預設") });
-                if (name == null) return;
-                const next = saveUserPreset(userPresets, name, shape);
-                if (next === userPresets) {
-                  toast.error(t("名稱空白或跟內建的重複"));
-                  return;
-                }
-                void useSettings.getState().save({ export_presets: next.map(toStored) });
-                toast.success(t("已存成預設「{name}」", { name: name.trim() }));
-              }}
-            >
-              {t("另存")}
-            </Button>
-            {active && !active.builtin && (
-              <Button
-                variant="ghost"
-                disabled={busy}
-                onClick={() => {
-                  void useSettings.getState().save({ export_presets: removeUserPreset(userPresets, active.id).map(toStored) });
-                  toast.info(t("已刪除預設「{name}」", { name: active.label }));
-                }}
-              >
-                {t("刪除")}
-              </Button>
-            )}
-          </div>
-        </Field>
-        <FormGrid>
-          <Field label={t("格式")}>
-            <Select value={format} onChange={(e) => setFormat(e.target.value as RenderFormat)} disabled={busy}>
-              {RENDER_FORMATS.map((f) => (
-                <option key={f} value={f}>
-                  {FORMATS[f].label}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label={t("目標響度")}>
-            {/* 增益是手動的就照它輸出，選目標沒有用 */}
-            <Select value={manual ? "" : String(target)} onChange={(e) => setTarget(Number(e.target.value))} disabled={busy || manual}>
-              {manual ? (
-                <option value="">{Number.isFinite(lufs) ? `${t("手動增益")}　${lufs.toFixed(1).replace("-", "−")}` : t("手動增益")}</option>
-              ) : (
-                LOUDNESS_TARGETS.map((x) => (
-                  <option key={x.value} value={x.value}>
-                    {t(x.label)}
-                  </option>
-                ))
-              )}
-            </Select>
-          </Field>
-        </FormGrid>
-        </>
-        <Field label={t("輸出檔案")}>
-          <div className="flex gap-2">
-            <Input value={outPath} onChange={(e) => setOutPath(e.target.value)} className="flex-1" spellCheck={false} disabled={busy} />
-            <Button
-              variant="ghost"
-              disabled={busy}
-              onClick={async () => {
-                const p = await pickSaveFile(outPath, [{ name: format.toUpperCase(), extensions: [format] }]);
-                if (p) setOutPath(p);
-              }}
-            >
-              …
-            </Button>
-          </div>
-        </Field>
-        <>
-        <label className="flex items-center gap-2" title={t("把忽大忽小的段落拉齊，再整體調到目標響度")}>
-          <input type="checkbox" checked={leveling} onChange={(e) => setLeveling(e.target.checked)} disabled={busy} />
-          {t("逐段音量平衡")}
-        </label>
-        <label className="flex items-center gap-2" title={t("到不了目標時寧可小聲一點，也不把尖峰壓下來")}>
-          <input type="checkbox" checked={preserveDynamics} onChange={(e) => setPreserveDynamics(e.target.checked)} disabled={busy} />
-          {t("不壓縮")}
-        </label>
-        <label className={`flex items-center gap-2 ${canSplit ? "" : "opacity-45"}`} title={stemNames.length ? stemNames.join("、") : t("只有一條軌有聲音，沒有東西可以分軌")}>
-          <input type="checkbox" checked={stems && canSplit} onChange={(e) => setStems(e.target.checked)} disabled={busy || !canSplit} />
-          {t("另存分軌")}
-        </label>
-        {!range && (
-          <NotesOption
-            on={keepNotes}
-            setOn={(v) => {
-              setKeepNotes(v);
-              rememberKeep(v);
-            }}
-            disabled={busy}
-          />
-        )}
-        </>
-        {notes && <NotesResult {...notes} />}
-        {stemStep && (
-          <div className="text-xs text-fg/60">
-            {t("分軌輸出 {i}/{n}：{label}", { i: stemStep.index + 1, n: stemStep.total, label: stemStep.label })}
-          </div>
-        )}
-        {(busy || progress) && (
-          <div className="space-y-1">
-            <div className="text-xs text-fg/60">{progress ? `${STAGE[progress.stage]}${waiting ? "" : ` ${Math.round(progress.pct)}%`}` : t("準備中…")}</div>
-            <div className="h-1.5 rounded-full bg-fg/10 overflow-hidden">
-              {waiting ? (
-                <div className="progress-track h-full">
-                  <div className="progress-thumb" />
+        </div>
+      )}
+      {marked && (
+        <Segmented
+          full
+          ariaLabel={t("輸出範圍")}
+          value={part ? "marks" : "all"}
+          onChange={(v) => setPart(v === "marks")}
+          options={[
+            { value: "marks", label: `${t("入點到出點")}　${clock(marked.startMs)}–${clock(marked.endMs)}` },
+            { value: "all", label: `${t("整集")}　${clock(d.outMs)}` },
+          ]}
+        />
+      )}
+      {summary}
+      <RenderChecks findings={findings} outMs={d.outMs} fix={fixOf} onClose={onClose} />
+      <Field label={t("音質")}>
+        <Select value={quality?.id ?? ""} onChange={(e) => setFormat(QUALITIES.find((q) => q.id === e.target.value)?.format ?? format)} aria-label={t("音質")} data-testid="render-quality">
+          {!quality && <option value="">{`${FORMATS[format].label}${about(format)}`}</option>}
+          {QUALITIES.map((q) => (
+            <option key={q.id} value={q.id}>
+              {`${t(q.label)}${about(q.format)}`}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <Field label={t("檔名")} error={clash ? t("這是原始錄音的檔名，換一個才不會蓋掉它") : undefined}>
+        <div className="flex items-center gap-2">
+          <Input value={typed ?? auto.stem} onChange={(e) => setTyped(e.target.value)} invalid={!stem || clash} className="min-w-0 flex-1" spellCheck={false} aria-label={t("檔名")} data-testid="render-name" />
+          <span className="mono text-xs text-fg/50">.{format}</span>
+          <Button variant="secondary" icon={Folder} title={`${dir}\n${t("按一下換位置")}`} onClick={() => void pickPlace()} data-testid="render-place">
+            <span className="max-w-36 truncate">{splitPath(dir).stem || dir || t("換位置")}</span>
+          </Button>
+        </div>
+      </Field>
+      <NotesOption
+        on={keepNotes}
+        setOn={(v) => {
+          setKeepNotes(v);
+          rememberKeep(v);
+        }}
+        disabled={!!range}
+        off={range ? t("輸出整集才會存") : undefined}
+      />
+      <div>
+        <button type="button" aria-expanded={more} onClick={() => setMore(!more)} className="flex h-7 max-w-full items-center gap-1.5 text-fg/70 hover:text-fg" data-testid="render-more">
+          <Icon icon={more ? ChevronDown : ChevronRight} size={14} />
+          {t("進階")}
+          {!more && changed.length > 0 && <span className="truncate text-xs text-accent">{t("改過：{what}", { what: changed.join("、") })}</span>}
+        </button>
+        {more && (
+          <div className="mt-2 space-y-4 border-l border-fg/10 pl-4" data-testid="render-advanced">
+            <Field label={t("輸出預設")} hint={active?.note ? t(active.note) : undefined}>
+              <div className="flex gap-2">
+                <div className="min-w-0 flex-1">
+                  <Select value={active?.id ?? ""} onChange={(e) => e.target.value && applyPreset(e.target.value)} aria-label={t("輸出預設")}>
+                    {!active && <option value="">{t("自訂")}</option>}
+                    {presets.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {t(p.label)}
+                      </option>
+                    ))}
+                  </Select>
                 </div>
-              ) : (
-                <div className="h-full bg-accent" style={{ width: `${progress ? progress.pct : 2}%` }} />
-              )}
+                <Button
+                  variant="ghost"
+                  title={t("把目前的格式 / 響度 / 逐段平衡 / 分軌存成一個預設")}
+                  onClick={async () => {
+                    const name = await uiPrompt(t("預設名稱"), { defaultValue: active ? "" : t("我的預設") });
+                    if (name == null) return;
+                    const saved = saveUserPreset(userPresets, name, shape);
+                    if (saved === userPresets) {
+                      toast.error(t("名稱空白或跟內建的重複"));
+                      return;
+                    }
+                    void useSettings.getState().save({ export_presets: saved.map(toStored) });
+                    toast.success(t("已存成預設「{name}」", { name: name.trim() }));
+                  }}
+                >
+                  {t("另存")}
+                </Button>
+                {active && !active.builtin && (
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      void useSettings.getState().save({ export_presets: removeUserPreset(userPresets, active.id).map(toStored) });
+                      toast.info(t("已刪除預設「{name}」", { name: active.label }));
+                    }}
+                  >
+                    {t("刪除")}
+                  </Button>
+                )}
+              </div>
+            </Field>
+            <FormGrid className="grid-cols-2">
+              <Field label={t("格式")} hint={t(FORMATS[format].note)}>
+                <Select value={format} onChange={(e) => setFormat(e.target.value as RenderFormat)} aria-label={t("格式")}>
+                  {RENDER_FORMATS.map((f) => (
+                    <option key={f} value={f}>
+                      {FORMATS[f].label}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label={t("目標響度")}>
+                {/* 增益是手動的就照它輸出，選目標沒有用 */}
+                <Select value={manual ? "" : String(target)} onChange={(e) => setTarget(Number(e.target.value))} disabled={manual} aria-label={t("目標響度")}>
+                  {manual ? (
+                    <option value="">{Number.isFinite(lufs) ? `${t("手動增益")}　${lufs.toFixed(1).replace("-", "−")}` : t("手動增益")}</option>
+                  ) : (
+                    <>
+                      {!LOUDNESS_TARGETS.some((x) => x.value === target) && <option value={String(target)}>{targetText}</option>}
+                      {LOUDNESS_TARGETS.map((x) => (
+                        <option key={x.value} value={x.value}>
+                          {t(x.label)}
+                        </option>
+                      ))}
+                    </>
+                  )}
+                </Select>
+              </Field>
+            </FormGrid>
+            <div className="space-y-2">
+              <label className="flex items-center gap-2" title={t("把忽大忽小的段落拉齊，再整體調到目標響度")}>
+                <input type="checkbox" checked={leveling} onChange={(e) => setLeveling(e.target.checked)} />
+                {t("逐段音量平衡")}
+              </label>
+              <label className="flex items-center gap-2" title={t("到不了目標時寧可小聲一點，也不把尖峰壓下來")}>
+                <input type="checkbox" checked={preserveDynamics} onChange={(e) => setPreserveDynamics(e.target.checked)} />
+                {t("不壓縮")}
+              </label>
+              <label className={`flex items-center gap-2 ${canSplit ? "" : "opacity-45"}`} title={stemNames.length ? stemNames.join("、") : t("只有一條軌有聲音，沒有東西可以分軌")}>
+                <input type="checkbox" checked={stems && canSplit} onChange={(e) => setStems(e.target.checked)} disabled={!canSplit} />
+                {t("另存分軌")}
+              </label>
             </div>
           </div>
         )}
-        {done && (
-          <div title={done.ok ? done.out_path ?? undefined : undefined} className={`rounded-md border p-3 text-xs ${done.ok ? "border-fg/15 text-fg/80" : "border-danger/40 text-danger"}`}>
-            {done.ok
-              ? `${t("完成")}　${done.output_lufs?.toFixed(1) ?? "?"} LUFS · ${done.output_tp?.toFixed(1) ?? "?"} dBTP`
-              : done.error}
+      </div>
+    </div>
+  );
+
+  const STAGE: Record<RenderProgress["stage"], string> = { cut: t("混合聲音"), fx: t("套用效果"), measure: t("調整音量"), encode: t("存成檔案") };
+  // 調整音量要把整集聽一遍，中途不回報進度：畫成跑動的條，不要停住像當掉
+  const waiting = !stemStep && (!progress || (progress.stage === "measure" && progress.pct <= 0));
+  const pct = job?.pct ?? 0;
+  const working = (): ReactNode => (
+    <div className="space-y-3 py-4 text-sm" data-testid="render-busy" role="status">
+      <div className="flex items-baseline gap-2">
+        <span className="font-medium text-fg">{t("正在輸出")}</span>
+        <span className="min-w-0 truncate text-fg/60">{`${stem ?? ""}.${format}`}</span>
+        {!waiting && <span className="mono ml-auto tabular-nums text-fg/70">{pct}%</span>}
+      </div>
+      <div className="h-1.5 overflow-hidden rounded-full bg-fg/10">
+        {waiting ? (
+          <div className="progress-track h-full">
+            <div className="progress-thumb" />
           </div>
-        )}
-        {/*
-          輸出完成之後**要講清楚有沒有打到目標**。原本只印一個數字，差了 1.3 LU 也
-          長得跟達標一模一樣 —— 而最常見的沒打到又不是 bug，是來源太小聲、峰值太尖，
-          被真實峰值上限擋住。不解釋的話使用者只會去改一個改不動的設定。
-        */}
-        {done?.ok && compliance && (
-          <div
-            className={`rounded-md border p-3 text-[11px] leading-relaxed ${
-              compliance.level === "ok" ? "border-success/30 text-success/90" : compliance.level === "warn" ? "border-warning/30 text-warning/90" : "border-danger/40 text-danger"
-            }`}
-          >
-            <div className="font-medium">{t(compliance.summary)}</div>
-            <ul className="mt-1 space-y-0.5 text-fg/55">
-              {compliance.checks.filter((c) => c.level !== "ok").map((c) => (
-                <li key={c.label}>
-                  {t(c.label)}：{c.detail}
-                </li>
-              ))}
-            </ul>
-            {miss && (
-              <div className="mt-1.5 text-fg/70">
-                <b>{t(miss.title)}</b>　{t(miss.detail)}
-              </div>
-            )}
-          </div>
+        ) : (
+          <div className="h-full bg-accent" style={{ width: `${pct}%` }} />
         )}
       </div>
+      <div className="text-xs text-fg/55">
+        {stemStep ? t("分軌輸出 {i}/{n}：{label}", { i: stemStep.index + 1, n: stemStep.total, label: stemStep.label }) : progress ? STAGE[progress.stage] : t("準備中…")}
+      </div>
+    </div>
+  );
+
+  const footer = busy ? (
+    <Button variant="ghost" onClick={() => job?.cancel?.()} disabled={!job?.cancel} data-testid="render-cancel">
+      {t("取消")}
+    </Button>
+  ) : done ? (
+    <>
+      <Button variant="ghost" className="mr-auto" onClick={() => setDone(null)} data-testid="render-again">
+        {t("再輸出一次")}
+      </Button>
+      <Button variant="ghost" onClick={onClose}>
+        {t("關閉")}
+      </Button>
+      {next && (
+        <Button
+          icon={Send}
+          title={t("成品存好了。下一步：寫標題、簡介、章節和貼文")}
+          onClick={() => {
+            onClose();
+            void openPublish();
+          }}
+          data-testid="render-publish"
+        >
+          {t("去上架")}
+        </Button>
+      )}
+      <Button variant="primary" icon={FolderOpen} onClick={openOut} data-testid="render-open">
+        {t("打開輸出位置")}
+      </Button>
+    </>
+  ) : (
+    <>
+      <Button variant="ghost" onClick={onClose}>
+        {t("關閉")}
+      </Button>
+      <Button variant="primary" onClick={() => void start()} disabled={!ready} data-testid="render-go">
+        {t("輸出")}
+      </Button>
+    </>
+  );
+
+  return (
+    <Modal open onClose={busy ? () => {} : onClose} title={t("輸出")} icon={ArrowDownToLine} size="md" footer={footer}>
+      {busy ? (
+        working()
+      ) : done ? (
+        <RenderResult done={done.r} outMs={done.outMs} stems={done.stems} notes={notes} loud={loudnessNote({ outputLufs: done.r.output_lufs, outputTp: done.r.output_tp, targetLufs: target, truePeakDbtp: ceiling, manual })} />
+      ) : (
+        form()
+      )}
     </Modal>
   );
 }
