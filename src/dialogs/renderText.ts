@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 14:16（台北時間）
+// 最後更新：2026-12-30 14:43（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：音質多「檔案小」，大小照音質估
+// 修改摘要：標準 MP3 的大小照真實節目重估
 import type { RenderFormat } from "../pipeline/render";
 import { FORMATS, isRenderFormat, rateKbps, type BitDepth, type Rate } from "../analysis/formats";
 
@@ -19,7 +19,7 @@ export const QUALITIES: readonly Quality[] = [
   { id: "lossless", label: "無損　WAV，給後製用", format: "wav", rate: "standard" },
 ];
 
-/** 一秒大約幾千位元。mp3 是變動的，用合成的說話聲實際編過；flac 約是 wav 的一半。 */
+/** 一秒大約幾千位元。mp3 是變動的：雙聲道照一集 82 分鐘的真實節目（82 MB），單聲道照合成的說話聲實際編過；flac 約是 wav 的一半。 */
 function kbps(format: RenderFormat, channels: number, depth: BitDepth, rate: Rate): number {
   const fixed = rateKbps(format, rate, channels);
   if (fixed) return fixed;
@@ -28,6 +28,7 @@ function kbps(format: RenderFormat, channels: number, depth: BitDepth, rate: Rat
   if (FORMATS[format].lossless) return pcm;
   // m4a 的位元率是固定的；其他會跟著聲道數變
   if (format === "m4a") return 192;
+  if (format === "mp3") return channels > 1 ? 134 : 88;
   return (format === "opus" ? 96 : 192) * (channels > 1 ? 1 : 0.6);
 }
 

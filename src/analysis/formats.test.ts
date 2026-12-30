@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 14:16（台北時間）
+// 最後更新：2026-12-30 14:43（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：測 mp3、m4a 的音質
+// 修改摘要：測「檔案小」是 96 kbps
 import { describe, expect, it } from "vitest";
 import { codecArgs, droppedOnExport, hasRates, rateKbps, FORMATS, formatOfCodec, formatOfExt, isRenderFormat, RENDER_FORMATS } from "./formats";
 
@@ -37,7 +37,7 @@ describe("formats", () => {
 
   it("音質：標準就是原本的；單聲道是雙聲道的一半，檔案小才會真的比較小", () => {
     expect(rateKbps("mp3", "standard", 2)).toBe(0);
-    expect([rateKbps("mp3", "small", 2), rateKbps("mp3", "small", 1), rateKbps("mp3", "best", 2)]).toEqual([128, 64, 320]);
+    expect([rateKbps("mp3", "small", 2), rateKbps("mp3", "small", 1), rateKbps("mp3", "best", 2)]).toEqual([96, 48, 320]);
     expect(rateKbps("m4a", "best", 2)).toBe(256);
     expect(rateKbps("wav", "small", 2)).toBe(0);
     expect(RENDER_FORMATS.filter(hasRates)).toEqual(["mp3", "m4a"]);

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 14:16（台北時間）
+// 最後更新：2026-12-30 14:43（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：測「檔案小」
+// 修改摘要：測重估過的大小
 import { describe, expect, it } from "vitest";
 import { estimateBytes, failHelp, QUALITIES, sizeText, splitPath } from "./renderText";
 
@@ -11,11 +11,11 @@ describe("音質選單", () => {
     expect(QUALITIES[0]).toMatchObject({ format: "mp3", rate: "standard" });
     expect(new Set(QUALITIES.map((q) => q.id)).size).toBe(QUALITIES.length);
   });
-  it("大約多大：82 分鐘的 mp3 約 118 MB，wav 是它的八倍", () => {
-    expect(sizeText(estimateBytes("mp3", 82 * MIN, 2))).toBe("118 MB");
+  it("大約多大：82 分鐘的 mp3 約 82 MB，「檔案小」再小三成", () => {
+    expect(sizeText(estimateBytes("mp3", 82 * MIN, 2))).toBe("82 MB");
     expect(sizeText(estimateBytes("wav", 82 * MIN, 2))).toBe("945 MB");
     expect(sizeText(estimateBytes("wav", 82 * MIN, 2, 24))).toBe("1.4 GB");
-    expect(sizeText(estimateBytes("mp3", 82 * MIN, 2, 16, "small"))).toBe("79 MB");
+    expect(sizeText(estimateBytes("mp3", 82 * MIN, 2, 16, "small"))).toBe("59 MB");
     // 單聲道也一樣要比標準小
     expect(estimateBytes("mp3", MIN, 1, 16, "small")).toBeLessThan(estimateBytes("mp3", MIN, 1));
     expect(sizeText(2_340_000)).toBe("2.3 MB");
