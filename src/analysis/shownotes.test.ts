@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 03:53（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補上剪輯台交過來的東西的測試（集數、章節時間軸、精華、詞表、成品檔）
+// 最後更新：2026-12-30 14:09（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：測成品記得範圍
 import { describe, expect, it } from "vitest";
 import type { Keep } from "../tracks/derive";
 import type { Cue } from "./captions";
@@ -13,6 +13,7 @@ import {
   episodeFromName,
   namesUsed,
   sanitizeChapterTitles,
+  isEpisode,
   sanitizeOutput,
   START_ID,
   teaserWords,
@@ -363,7 +364,19 @@ describe("剪輯台交過來的東西", () => {
     expect(sanitizeOutput({ path: "/out/a.mp3", at: "2026-01-05T00:00:00Z", outMs: 1000 })).toEqual({ path: "/out/a.mp3", at: "2026-01-05T00:00:00Z", outMs: 1000 });
     expect(sanitizeOutput({ path: "  " })).toBeNull();
     expect(sanitizeOutput({ path: "/out/a.mp3", outMs: "x" })).toEqual({ path: "/out/a.mp3", at: "", outMs: 0 });
+    expect(sanitizeOutput({ path: "/a", at: "", outMs: 9, range: { startMs: 1, endMs: 5 } })?.range).toEqual({ startMs: 1, endMs: 5 });
+    // 壞掉的範圍當成整集
+    expect(sanitizeOutput({ path: "/a", at: "", outMs: 9, range: { startMs: 5, endMs: 5 } })).toEqual({ path: "/a", at: "", outMs: 9 });
     expect(sanitizeChapterTitles({ a: "夜班", b: 3, c: "  " })).toEqual({ a: "夜班" });
     expect(sanitizeChapterTitles(["夜班"])).toEqual({});
   });
+});
+
+it("只輸出一段時，那一段是不是這一集", () => {
+  const min = 60_000;
+  expect(isEpisode({ startMs: 0, endMs: 80 * min }, 95 * min)).toBe(true);
+  // 一次錄兩集，各輸出一半
+  expect(isEpisode({ startMs: 90 * min, endMs: 170 * min }, 180 * min)).toBe(true);
+  expect(isEpisode({ startMs: 10 * min, endMs: 11 * min }, 90 * min)).toBe(false);
+  expect(isEpisode({ startMs: 0, endMs: 4 * min }, 6 * min)).toBe(true);
 });

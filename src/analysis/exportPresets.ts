@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 23:11（台北時間）
+// 最後更新：2026-12-30 14:16（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：照 2026-12-25 查到的平台規範更新預設，並讓各平台的檔名分開
+// 修改摘要：預設集也記得音質
 // 輸出預設集（Premiere / Audition 的 Export Presets）。
 //
 // 每一集輸出前都要重複做同樣四個決定：格式、目標響度、要不要逐段平衡、要不要分軌。
@@ -11,7 +11,8 @@
 // 舊使用者會被凍在舊版本而且完全無感 —— 跟提示詞覆寫、贅字詞表同一個道理。
 
 import type { RenderFormat } from "../pipeline/render";
-import { isRenderFormat } from "./formats";
+import { effectiveBitDepth } from "./convertPlan";
+import { hasRates, isRate, isRenderFormat, type BitDepth, type Rate } from "./formats";
 
 export interface ExportPreset {
   id: string;
@@ -22,6 +23,10 @@ export interface ExportPreset {
   leveling: boolean;
   /** 同時輸出分軌（沒有 overlay 時這個選項本來就不會生效）。 */
   stems: boolean;
+  /** mp3、m4a 的音質；沒有 = 標準。 */
+  rate?: Rate;
+  /** 無損格式的位元深度；沒有 = 16。 */
+  bitDepth?: BitDepth;
   /** 內建的（不可刪、不進設定檔）。 */
   builtin?: boolean;
   /** 為什麼是這些值 —— 使用者要判斷該選哪一個。 */
@@ -103,10 +108,13 @@ export const LOUDNESS_TARGETS: { value: number; label: string }[] = [
 ];
 
 /** 預設集的可比較部分 —— 用來判斷目前的設定跟哪一個預設一致。 */
-export type PresetShape = Pick<ExportPreset, "format" | "targetLufs" | "leveling" | "stems">;
+export type PresetShape = Pick<ExportPreset, "format" | "targetLufs" | "leveling" | "stems" | "rate" | "bitDepth">;
+
+/** 音質：只看這個格式用得到的那一個。 */
+const quality = (p: PresetShape): string => String(hasRates(p.format) ? (p.rate ?? "standard") : (effectiveBitDepth(p.format, p.bitDepth ?? 16) ?? ""));
 
 export function sameShape(a: PresetShape, b: PresetShape): boolean {
-  return a.format === b.format && a.targetLufs === b.targetLufs && a.leveling === b.leveling && a.stems === b.stems;
+  return a.format === b.format && a.targetLufs === b.targetLufs && a.leveling === b.leveling && a.stems === b.stems && quality(a) === quality(b);
 }
 
 /**
@@ -160,6 +168,7 @@ export function parseUserPresets(raw: unknown): ExportPreset[] {
     if (!isRenderFormat(p.format)) continue;
     const lufs = typeof p.targetLufs === "number" ? p.targetLufs : (x as { target_lufs?: unknown }).target_lufs;
     if (typeof lufs !== "number" || !Number.isFinite(lufs)) continue;
+    const depth = p.bitDepth ?? (x as { bit_depth?: unknown }).bit_depth;
     out.push({
       id: p.id,
       label: p.label,
@@ -167,6 +176,8 @@ export function parseUserPresets(raw: unknown): ExportPreset[] {
       targetLufs: lufs,
       leveling: p.leveling !== false,
       stems: p.stems === true,
+      ...(isRate(p.rate) && p.rate !== "standard" ? { rate: p.rate } : {}),
+      ...(depth === 24 || depth === 32 ? { bitDepth: depth } : {}),
     });
   }
   return out;

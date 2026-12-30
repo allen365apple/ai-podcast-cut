@@ -1,5 +1,8 @@
+// 最後更新：2026-12-30 13:54（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：摘要的測試換成「全部列得出來、短清單挑最嚴重的」
 import { describe, expect, it } from "vitest";
-import { DEFAULT_QC, findClipping, findDcOffset, findDeadAir, findLevelJumps, scanAudio, summarizeQc, type QcOptions } from "./audioQc";
+import { DEFAULT_QC, findClipping, findDcOffset, findDeadAir, findLevelJumps, scanAudio, worstOf, type QcOptions } from "./audioQc";
 import type { LocalAnalysis } from "./peaks";
 
 const PPS = 200; // 5 ms 一個桶
@@ -199,7 +202,7 @@ describe("findDeadAir", () => {
   });
 });
 
-describe("scanAudio / summarizeQc", () => {
+describe("scanAudio / worstOf", () => {
   it("全部一起跑，依時間排序", () => {
     const a = mk({
       durationMs: 30000,
@@ -212,22 +215,16 @@ describe("scanAudio / summarizeQc", () => {
     for (let i = 1; i < list.length; i++) expect(list[i].startMs).toBeGreaterThanOrEqual(list[i - 1].startMs);
   });
 
-  it("摘要把每一種收成數字", () => {
-    const s = summarizeQc([
-      { kind: "clipping", startMs: 0, endMs: 100, value: 100 },
-      { kind: "clipping", startMs: 500, endMs: 560, value: 60 },
-      { kind: "level_jump", startMs: 900, endMs: 1000, value: -11.5 },
-      { kind: "dc_offset", startMs: 0, endMs: 1000, value: 4.2 },
-      { kind: "dead_air", startMs: 2000, endMs: 8000, value: 6000 },
-    ]);
-    expect(s).toEqual({
-      clipping: 2, clippingMs: 160, levelJumps: 1, maxJumpLu: 11.5,
-      dcPercent: 4.2, deadAir: 1, longestDeadAirMs: 6000,
-    });
+  it("全部都列得出來；短清單每一種只留最嚴重的幾筆，照時間排", () => {
+    const a = mk({ durationMs: 20000, peak: (_i, ms) => (ms % 1000 < 30 + Math.floor(ms / 1000) * 10 ? [-127, 127] : [-40, 40]) });
+    const all = scanAudio(a, null, { ...DEFAULT_QC, maxPerKind: Infinity });
+    expect(all).toHaveLength(20);
+    const worst = worstOf(all);
+    expect(worst.map((f) => f.startMs)).toEqual([15000, 16000, 17000, 18000, 19000]);
+    expect(worst).toEqual(scanAudio(a, null));
   });
 
   it("乾淨的錄音掃出來是空的（不會硬湊毛病出來）", () => {
     expect(scanAudio(mk({ durationMs: 30000 }), null)).toHaveLength(0);
-    expect(summarizeQc([])).toEqual({ clipping: 0, clippingMs: 0, levelJumps: 0, maxJumpLu: 0, dcPercent: 0, deadAir: 0, longestDeadAirMs: 0 });
   });
 });

@@ -1,61 +1,40 @@
-// 最後更新：2026-12-26 07:54（台北時間）
+// 最後更新：2026-12-30 13:58（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：測手動增益的說明
+// 修改摘要：跟著白話說明改：對準、差一點、差很多，各自的原因
 import { describe, expect, it } from "vitest";
-import { checkCompliance, explainMiss } from "./compliance";
+import { loudnessNote, type LoudnessInput } from "./compliance";
 
-describe("compliance", () => {
-  it("達標 → ok", () => {
-    const r = checkCompliance({ outputLufs: -16.2, outputTp: -2.1, targetLufs: -16 });
-    expect(r.level).toBe("ok");
-    expect(r.summary).toContain("達標");
-  });
-  it("差 1 LU → warn；差 3 LU → fail", () => {
-    expect(checkCompliance({ outputLufs: -17, outputTp: -2.1, targetLufs: -16 }).level).toBe("warn");
-    expect(checkCompliance({ outputLufs: -19, outputTp: -2.1, targetLufs: -16 }).level).toBe("fail");
-  });
-  it("真實峰值超過 0 dBTP → fail", () => {
-    expect(checkCompliance({ outputLufs: -16, outputTp: 0.4, targetLufs: -16 }).level).toBe("fail");
-    expect(checkCompliance({ outputLufs: -16, outputTp: -0.5, targetLufs: -16 }).level).toBe("warn");
-  });
-  it("沒量到值 → warn 不當掉", () => {
-    expect(checkCompliance({ outputLufs: null, outputTp: null, targetLufs: -16 }).level).toBe("warn");
-  });
-});
+const note = (o: Partial<LoudnessInput> = {}) => loudnessNote({ outputLufs: -16.2, outputTp: -2.1, targetLufs: -16, ...o });
 
-describe("explainMiss", () => {
-  it("打到目標就不用解釋", () => {
-    expect(explainMiss({ outputLufs: -16.2, outputTp: -2.1, targetLufs: -16 })).toBeNull();
+describe("輸出完的音量說明", () => {
+  it("對準了：只有一句，不用解釋", () => {
+    expect(note()).toEqual({ cause: "ok", title: "音量對準了（{lufs} LUFS）", vars: { lufs: "−16.2", target: "−16.0" } });
   });
-
-  it("**偏小聲又貼著峰值上限 = 被上限擋住的**，不是工具沒拉", () => {
-    const r = explainMiss({ outputLufs: -17.3, outputTp: -2, targetLufs: -16 })!;
-    expect(r.cause).toBe("headroom");
-    expect(r.deltaLu).toBeCloseTo(-1.3, 5);
-    expect(r.detail).toContain("dBTP");
+  it("差一點、差不少，說法不一樣", () => {
+    expect(note({ outputLufs: -17 }).title).toContain("小聲一點");
+    expect(note({ outputLufs: -19 }).title).toContain("小聲不少");
+    expect(note({ outputLufs: -15 }).title).toContain("大聲一點");
+    expect(note({ outputLufs: -13 }).title).toContain("大聲不少");
   });
-
-  it("偏小聲但峰值還有空間 = 另一回事（不要都推給上限）", () => {
-    expect(explainMiss({ outputLufs: -19, outputTp: -8, targetLufs: -16 })!.cause).toBe("quiet");
+  it("偏小聲又貼著峰值上限 = 再拉會破音；峰值還有空間就是另一回事", () => {
+    expect(note({ outputLufs: -17.3, outputTp: -2 }).cause).toBe("headroom");
+    expect(note({ outputLufs: -19, outputTp: -8 }).cause).toBe("quiet");
+    expect(note({ outputLufs: -19, outputTp: null }).cause).toBe("quiet");
   });
-
-  it("比目標大聲", () => {
-    expect(explainMiss({ outputLufs: -13, outputTp: -2.1, targetLufs: -16 })!.cause).toBe("too_loud");
+  it("上限可以調", () => {
+    expect(note({ outputLufs: -25, outputTp: -2.1, targetLufs: -23, truePeakDbtp: -2 }).cause).toBe("headroom");
+    expect(note({ outputLufs: -25, outputTp: -2.1, targetLufs: -23, truePeakDbtp: -1 }).cause).toBe("quiet");
   });
-
-  it("沒量到響度就不猜原因", () => {
-    expect(explainMiss({ outputLufs: null, outputTp: -2, targetLufs: -16 })).toBeNull();
+  it("總音量是自己調的：不怪到別的頭上", () => {
+    expect(note({ outputLufs: -19, outputTp: -2, manual: true }).cause).toBe("manual");
   });
-
-  it("峰值沒量到時不會誤判成被上限擋住", () => {
-    expect(explainMiss({ outputLufs: -19, outputTp: null, targetLufs: -16 })!.cause).toBe("quiet");
+  it("超過 0 dBTP：響度對準了也要講", () => {
+    expect(note({ outputTp: 0.4 }).cause).toBe("peak");
   });
-
-  it("上限可調（廣播規範用 -1 或 -2）", () => {
-    expect(explainMiss({ outputLufs: -25, outputTp: -2.1, targetLufs: -23, truePeakDbtp: -2 })!.cause).toBe("headroom");
+  it("沒量到就說沒量到，不猜", () => {
+    expect(note({ outputLufs: null, outputTp: null }).cause).toBe("unknown");
   });
-
-  it("總音量是手動調的：講清楚，不怪到上限頭上", () => {
-    expect(explainMiss({ outputLufs: -19, outputTp: -2, targetLufs: -16, manual: true })!.cause).toBe("manual");
+  it("除了對準了，每一種都講得出可以怎麼辦", () => {
+    for (const o of [{ outputLufs: null }, { outputTp: 1 }, { outputLufs: -19 }, { outputLufs: -12 }]) expect(note(o).detail).toBeTruthy();
   });
 });
