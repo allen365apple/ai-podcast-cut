@@ -1,9 +1,9 @@
-// 最後更新：2026-12-30 14:13（台北時間）
+// 最後更新：2026-12-30 14:22（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：輸出、上架換圖示
+// 修改摘要：可以選聲音加字幕、只有聲音、只有字幕
 import { useMemo, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Folder, FolderOpen, TriangleAlert } from "lucide-react";
-import { api, errMessage, type RenderDone, type RenderProgress } from "../api";
+import { api, errMessage, type RenderProgress } from "../api";
 import type { CutRange } from "../analysis/cuts";
 import type { AudioEffect } from "../analysis/effects";
 import { isEpisode } from "../analysis/shownotes";
@@ -18,7 +18,7 @@ import {
 } from "../analysis/exportPresets";
 import { FORMATS, RENDER_FORMATS } from "../analysis/formats";
 import { alreadyRepaired, repairsForQc, type RepairPlan } from "../analysis/fx/repairs";
-import { loudnessNote, TRUE_PEAK_DBTP } from "../analysis/loudness/compliance";
+import { loudnessNote, TRUE_PEAK_DBTP, type LoudnessNote } from "../analysis/loudness/compliance";
 import { hasBlocker, preflight, type PreflightFinding } from "../analysis/preflight";
 import { openPublish } from "../commands/appActions";
 import { withUndoToast } from "../commands/undoToast";
@@ -50,6 +50,9 @@ import RenderChecks from "./RenderChecks";
 import RenderResult from "./RenderResult";
 import { estimateBytes, failHelp, QUALITIES, sizeText, splitPath } from "./renderText";
 
+/** 輸出什麼：聲音加字幕、只有聲音、只有字幕。 */
+type Want = "both" | "audio" | "srt";
+
 const NO_EFFECTS: AudioEffect[] = [];
 const CANCELED = "已取消";
 
@@ -57,6 +60,8 @@ const CANCELED = "已取消";
 function toStored(p: ExportPreset) {
   return { id: p.id, label: p.label, format: p.format, target_lufs: p.targetLufs, leveling: p.leveling, stems: p.stems };
 }
+
+const WANTS: [Want, string][] = [["both", "聲音＋字幕"], ["audio", "只有聲音"], ["srt", "只有字幕"]];
 
 const clock = (ms: number) => formatMs(ms, { millis: false });
 
@@ -120,7 +125,13 @@ export default function RenderDialog({
   const auto = splitPath(media ? withSuffix(defaultOutPath(media, format, settings.output_dir, projectName), `${suffix}${range ? "_clip" : ""}`) : "");
   const dir = folder ?? auto.dir;
   const stem = fileSafe(typed ?? auto.stem);
-  const outPath = stem ? `${dir}${dir ? auto.sep : ""}${stem}.${format}` : "";
+  // 輸出什麼。沒有逐字稿就只有聲音
+  const hasWords = useTranscript((s) => (s.byMedia[mediaId]?.sentences.length ?? 0) > 0);
+  const [want, setWant] = useState<Want>(() => (readSrt() ? "both" : "audio"));
+  const what: Want = hasWords ? want : "audio";
+  const onlySrt = what === "srt";
+  const ext = onlySrt ? "srt" : format;
+  const outPath = stem ? `${dir}${dir ? auto.sep : ""}${stem}.${ext}` : "";
   // 成品絕對不能蓋掉原始錄音
   const clash = medias.some((m) => m.path.toLowerCase() === outPath.toLowerCase());
 
@@ -128,14 +139,12 @@ export default function RenderDialog({
   const [progress, setProgress] = useState<RenderProgress | null>(null);
   const [stemStep, setStemStep] = useState<StemProgress | null>(null);
   const job = useJobs((s) => (busy ? s.jobs.find((j) => j.kind === "render" && j.mediaId === mediaId && j.status === "running") : undefined));
-  const [done, setDone] = useState<{ r: RenderDone; outMs: number; stems: string[]; episode: boolean; srt: string | null } | null>(null);
+  const [done, setDone] = useState<{ path: string; outMs: number; stems: string[]; episode: boolean; srt: string | null; loud: LoudnessNote | null } | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   // 剪輯經驗：要不要存（每台電腦記得上次的選擇）、這次存出來的那一份
   const [keepNotes, setKeepNotes] = useState(readKeep);
   const [notes, setNotes] = useState<SavedNotes | null>(null);
-  const [srt, setSrt] = useState(readSrt);
   // 這一集輸出好了、也有逐字稿：下一步就是上架（只剪一小段出去用的不算）
-  const hasWords = useTranscript((s) => (s.byMedia[mediaId]?.sentences.length ?? 0) > 0);
   const next = isWeb() && !!done?.episode && hasWords;
 
   const built = useMemo(
@@ -170,6 +179,20 @@ export default function RenderDialog({
 
   const ready = !!built && !blocked && !!outPath && !clash;
 
+  /** 只存字幕：不用混音，馬上就好。 */
+  const startSrt = async () => {
+    if (!ready || !built) return;
+    setFailed(null);
+    setNotes(null);
+    const text = srtOf(mediaId, range);
+    if (!text) return void toast.info(t("這一段沒有人說話，沒有存字幕檔"));
+    try {
+      setDone({ path: await saveSrt(outPath, text), outMs: built.outMs, stems: [], episode: false, srt: null, loud: null });
+    } catch (e) {
+      setFailed(errMessage(e));
+    }
+  };
+
   const start = async () => {
     if (!ready || !built) return;
     setBusy(true);
@@ -181,7 +204,7 @@ export default function RenderDialog({
     try {
       const opts = { format, outPath, leveling, targetLufs: target, rangeMs: range, preserveDynamics };
       // 這一刻的內容：輸出要一陣子，字幕要跟按下去的時候一樣
-      const captions = srt ? srtOf(mediaId, range) : null;
+      const captions = what === "both" ? srtOf(mediaId, range) : null;
       const split = stems && canSplit ? await renderStems(mediaId, d.tl, opts, setStemStep) : null;
       const r = split?.done ?? (await runRender(mediaId, opts, setProgress));
       if (!r.ok) {
@@ -194,7 +217,14 @@ export default function RenderDialog({
       if (r.out_path && captions) srtFile = await saveSrt(r.out_path, captions).catch((e) => (toast.error(t("字幕檔沒有存成功：{why}", { why: errMessage(e) })), null));
       else if (captions === "") toast.info(t("這一段沒有人說話，沒有存字幕檔"));
       const episode = !range || isEpisode(range, d.outMs);
-      setDone({ r, outMs: built.outMs, stems: split?.labels.slice(1) ?? [], episode, srt: srtFile });
+      setDone({
+        path: r.out_path ?? "",
+        outMs: built.outMs,
+        stems: split?.labels.slice(1) ?? [],
+        episode,
+        srt: srtFile,
+        loud: loudnessNote({ outputLufs: r.output_lufs, outputTp: r.output_tp, targetLufs: target, truePeakDbtp: ceiling, manual }),
+      });
       // 這一集的成品：記下在哪裡、是哪一段。上架台帶人去找檔案，也只讀那一段
       if (r.out_path && episode) usePublish.getState().setOutput(mediaId, { path: r.out_path, at: new Date().toISOString(), outMs: d.outMs, ...(range ? { range } : {}) });
       // 整集輸出好了才存剪輯經驗；存不成功不算輸出失敗
@@ -218,11 +248,11 @@ export default function RenderDialog({
     }
   };
 
-  const openOut = () => void api.openPath(done?.r.out_path ?? "").catch(() => toast.error(t("成品檔不在原來的位置了。")));
+  const openOut = () => void api.openPath(done?.path ?? "").catch(() => toast.error(t("成品檔不在原來的位置了。")));
   const pickPlace = async () => {
-    const p = await pickSaveFile(outPath || `${dir}${auto.sep}${auto.stem}.${format}`, [{ name: format.toUpperCase(), extensions: [format] }]);
+    const p = await pickSaveFile(outPath || `${dir}${auto.sep}${auto.stem}.${ext}`, [{ name: ext.toUpperCase(), extensions: [ext] }]);
     if (!p) return;
-    const at = splitPath(p);
+    const at = splitPath(p.replace(/\.srt$/i, ""));
     setFolder(at.dir);
     setTyped(at.stem);
   };
@@ -284,42 +314,41 @@ export default function RenderDialog({
           ]}
         />
       )}
+      <Segmented
+        full
+        ariaLabel={t("輸出什麼")}
+        value={what}
+        onChange={(v) => {
+          setWant(v);
+          // 只有字幕是偶爾一次，不記：下次打開照樣會有聲音
+          if (v !== "srt") rememberSrt(v === "both");
+        }}
+        options={WANTS.map(([value, label]) => ({ value, label: t(label), disabled: value !== "audio" && !hasWords, title: value === "audio" ? undefined : t(hasWords ? "字幕存成 .srt，時間照剪完的算，剪掉的話不會出現\n上架時可以給 AI 看，也能傳到 YouTube" : "還沒有逐字稿") }))}
+      />
       {summary}
-      <RenderChecks findings={findings} outMs={d.outMs} fix={fixOf} onClose={onClose} />
-      <Field label={t("音質")}>
-        <Select value={quality?.id ?? ""} onChange={(e) => setFormat(QUALITIES.find((q) => q.id === e.target.value)?.format ?? format)} aria-label={t("音質")} data-testid="render-quality">
-          {!quality && <option value="">{`${FORMATS[format].label}${about(format)}`}</option>}
-          {QUALITIES.map((q) => (
-            <option key={q.id} value={q.id}>
-              {`${t(q.label)}${about(q.format)}`}
-            </option>
-          ))}
-        </Select>
-      </Field>
+      {!onlySrt && <RenderChecks findings={findings} outMs={d.outMs} fix={fixOf} onClose={onClose} />}
+      {!onlySrt && (
+        <Field label={t("音質")}>
+          <Select value={quality?.id ?? ""} onChange={(e) => setFormat(QUALITIES.find((q) => q.id === e.target.value)?.format ?? format)} aria-label={t("音質")} data-testid="render-quality">
+            {!quality && <option value="">{`${FORMATS[format].label}${about(format)}`}</option>}
+            {QUALITIES.map((q) => (
+              <option key={q.id} value={q.id}>
+                {`${t(q.label)}${about(q.format)}`}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      )}
       <Field label={t("檔名")} error={clash ? t("這是原始錄音的檔名，換一個才不會蓋掉它") : undefined}>
         <div className="flex items-center gap-2">
           <Input value={typed ?? auto.stem} onChange={(e) => setTyped(e.target.value)} invalid={!stem || clash} className="min-w-0 flex-1" spellCheck={false} aria-label={t("檔名")} data-testid="render-name" />
-          <span className="mono text-xs text-fg/50">.{format}</span>
+          <span className="mono text-xs text-fg/50">.{ext}</span>
           <Button variant="secondary" icon={Folder} title={`${dir}\n${t("按一下換位置")}`} onClick={() => void pickPlace()} data-testid="render-place">
             <span className="max-w-36 truncate">{splitPath(dir).stem || dir || t("換位置")}</span>
           </Button>
         </div>
       </Field>
-      <div className="space-y-2">
-        <label className={`flex items-center gap-2 ${hasWords ? "" : "text-fg/45"}`} title={t("在成品旁邊多存一份同名的 .srt，時間照剪完的算，剪掉的話不會出現\n上架時可以給 AI 看，也能傳到 YouTube")}>
-          <input
-            type="checkbox"
-            checked={srt && hasWords}
-            disabled={!hasWords}
-            onChange={(e) => {
-              setSrt(e.target.checked);
-              rememberSrt(e.target.checked);
-            }}
-            data-testid="render-srt"
-          />
-          {t("一起輸出字幕檔")}
-          {!hasWords && <span className="text-xs">（{t("還沒有逐字稿")}）</span>}
-        </label>
+      {!onlySrt && (
         <NotesOption
           on={keepNotes}
           setOn={(v) => {
@@ -329,102 +358,104 @@ export default function RenderDialog({
           disabled={!!range}
           off={range ? t("輸出整集才會存") : undefined}
         />
-      </div>
-      <div>
-        <button type="button" aria-expanded={more} onClick={() => setMore(!more)} className="flex h-7 max-w-full items-center gap-1.5 text-fg/70 hover:text-fg" data-testid="render-more">
-          <Icon icon={more ? ChevronDown : ChevronRight} size={14} />
-          {t("進階")}
-          {!more && changed.length > 0 && <span className="truncate text-xs text-accent">{t("改過：{what}", { what: changed.join("、") })}</span>}
-        </button>
-        {more && (
-          <div className="mt-2 space-y-4 border-l border-fg/10 pl-4" data-testid="render-advanced">
-            <Field label={t("輸出預設")} hint={active?.note ? t(active.note) : undefined}>
-              <div className="flex gap-2">
-                <div className="min-w-0 flex-1">
-                  <Select value={active?.id ?? ""} onChange={(e) => e.target.value && applyPreset(e.target.value)} aria-label={t("輸出預設")}>
-                    {!active && <option value="">{t("自訂")}</option>}
-                    {presets.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {t(p.label)}
+      )}
+      {!onlySrt && (
+        <div>
+          <button type="button" aria-expanded={more} onClick={() => setMore(!more)} className="flex h-7 max-w-full items-center gap-1.5 text-fg/70 hover:text-fg" data-testid="render-more">
+            <Icon icon={more ? ChevronDown : ChevronRight} size={14} />
+            {t("進階")}
+            {!more && changed.length > 0 && <span className="truncate text-xs text-accent">{t("改過：{what}", { what: changed.join("、") })}</span>}
+          </button>
+          {more && (
+            <div className="mt-2 space-y-4 border-l border-fg/10 pl-4" data-testid="render-advanced">
+              <Field label={t("輸出預設")} hint={active?.note ? t(active.note) : undefined}>
+                <div className="flex gap-2">
+                  <div className="min-w-0 flex-1">
+                    <Select value={active?.id ?? ""} onChange={(e) => e.target.value && applyPreset(e.target.value)} aria-label={t("輸出預設")}>
+                      {!active && <option value="">{t("自訂")}</option>}
+                      {presets.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {t(p.label)}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    title={t("把目前的格式 / 響度 / 逐段平衡 / 分軌存成一個預設")}
+                    onClick={async () => {
+                      const name = await uiPrompt(t("預設名稱"), { defaultValue: active ? "" : t("我的預設") });
+                      if (name == null) return;
+                      const saved = saveUserPreset(userPresets, name, shape);
+                      if (saved === userPresets) {
+                        toast.error(t("名稱空白或跟內建的重複"));
+                        return;
+                      }
+                      void useSettings.getState().save({ export_presets: saved.map(toStored) });
+                      toast.success(t("已存成預設「{name}」", { name: name.trim() }));
+                    }}
+                  >
+                    {t("另存")}
+                  </Button>
+                  {active && !active.builtin && (
+                    <Button
+                      variant="ghost"
+                      onClick={() => {
+                        void useSettings.getState().save({ export_presets: removeUserPreset(userPresets, active.id).map(toStored) });
+                        toast.info(t("已刪除預設「{name}」", { name: active.label }));
+                      }}
+                    >
+                      {t("刪除")}
+                    </Button>
+                  )}
+                </div>
+              </Field>
+              <FormGrid className="grid-cols-2">
+                <Field label={t("格式")} hint={t(FORMATS[format].note)}>
+                  <Select value={format} onChange={(e) => setFormat(e.target.value as RenderFormat)} aria-label={t("格式")}>
+                    {RENDER_FORMATS.map((f) => (
+                      <option key={f} value={f}>
+                        {FORMATS[f].label}
                       </option>
                     ))}
                   </Select>
-                </div>
-                <Button
-                  variant="ghost"
-                  title={t("把目前的格式 / 響度 / 逐段平衡 / 分軌存成一個預設")}
-                  onClick={async () => {
-                    const name = await uiPrompt(t("預設名稱"), { defaultValue: active ? "" : t("我的預設") });
-                    if (name == null) return;
-                    const saved = saveUserPreset(userPresets, name, shape);
-                    if (saved === userPresets) {
-                      toast.error(t("名稱空白或跟內建的重複"));
-                      return;
-                    }
-                    void useSettings.getState().save({ export_presets: saved.map(toStored) });
-                    toast.success(t("已存成預設「{name}」", { name: name.trim() }));
-                  }}
-                >
-                  {t("另存")}
-                </Button>
-                {active && !active.builtin && (
-                  <Button
-                    variant="ghost"
-                    onClick={() => {
-                      void useSettings.getState().save({ export_presets: removeUserPreset(userPresets, active.id).map(toStored) });
-                      toast.info(t("已刪除預設「{name}」", { name: active.label }));
-                    }}
-                  >
-                    {t("刪除")}
-                  </Button>
-                )}
+                </Field>
+                <Field label={t("目標響度")}>
+                  {/* 增益是手動的就照它輸出，選目標沒有用 */}
+                  <Select value={manual ? "" : String(target)} onChange={(e) => setTarget(Number(e.target.value))} disabled={manual} aria-label={t("目標響度")}>
+                    {manual ? (
+                      <option value="">{Number.isFinite(lufs) ? `${t("手動增益")}　${lufs.toFixed(1).replace("-", "−")}` : t("手動增益")}</option>
+                    ) : (
+                      <>
+                        {!LOUDNESS_TARGETS.some((x) => x.value === target) && <option value={String(target)}>{targetText}</option>}
+                        {LOUDNESS_TARGETS.map((x) => (
+                          <option key={x.value} value={x.value}>
+                            {t(x.label)}
+                          </option>
+                        ))}
+                      </>
+                    )}
+                  </Select>
+                </Field>
+              </FormGrid>
+              <div className="space-y-2">
+                <label className="flex items-center gap-2" title={t("把忽大忽小的段落拉齊，再整體調到目標響度")}>
+                  <input type="checkbox" checked={leveling} onChange={(e) => setLeveling(e.target.checked)} />
+                  {t("逐段音量平衡")}
+                </label>
+                <label className="flex items-center gap-2" title={t("到不了目標時寧可小聲一點，也不把尖峰壓下來")}>
+                  <input type="checkbox" checked={preserveDynamics} onChange={(e) => setPreserveDynamics(e.target.checked)} />
+                  {t("不壓縮")}
+                </label>
+                <label className={`flex items-center gap-2 ${canSplit ? "" : "opacity-45"}`} title={stemNames.length ? stemNames.join("、") : t("只有一條軌有聲音，沒有東西可以分軌")}>
+                  <input type="checkbox" checked={stems && canSplit} onChange={(e) => setStems(e.target.checked)} disabled={!canSplit} />
+                  {t("另存分軌")}
+                </label>
               </div>
-            </Field>
-            <FormGrid className="grid-cols-2">
-              <Field label={t("格式")} hint={t(FORMATS[format].note)}>
-                <Select value={format} onChange={(e) => setFormat(e.target.value as RenderFormat)} aria-label={t("格式")}>
-                  {RENDER_FORMATS.map((f) => (
-                    <option key={f} value={f}>
-                      {FORMATS[f].label}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label={t("目標響度")}>
-                {/* 增益是手動的就照它輸出，選目標沒有用 */}
-                <Select value={manual ? "" : String(target)} onChange={(e) => setTarget(Number(e.target.value))} disabled={manual} aria-label={t("目標響度")}>
-                  {manual ? (
-                    <option value="">{Number.isFinite(lufs) ? `${t("手動增益")}　${lufs.toFixed(1).replace("-", "−")}` : t("手動增益")}</option>
-                  ) : (
-                    <>
-                      {!LOUDNESS_TARGETS.some((x) => x.value === target) && <option value={String(target)}>{targetText}</option>}
-                      {LOUDNESS_TARGETS.map((x) => (
-                        <option key={x.value} value={x.value}>
-                          {t(x.label)}
-                        </option>
-                      ))}
-                    </>
-                  )}
-                </Select>
-              </Field>
-            </FormGrid>
-            <div className="space-y-2">
-              <label className="flex items-center gap-2" title={t("把忽大忽小的段落拉齊，再整體調到目標響度")}>
-                <input type="checkbox" checked={leveling} onChange={(e) => setLeveling(e.target.checked)} />
-                {t("逐段音量平衡")}
-              </label>
-              <label className="flex items-center gap-2" title={t("到不了目標時寧可小聲一點，也不把尖峰壓下來")}>
-                <input type="checkbox" checked={preserveDynamics} onChange={(e) => setPreserveDynamics(e.target.checked)} />
-                {t("不壓縮")}
-              </label>
-              <label className={`flex items-center gap-2 ${canSplit ? "" : "opacity-45"}`} title={stemNames.length ? stemNames.join("、") : t("只有一條軌有聲音，沒有東西可以分軌")}>
-                <input type="checkbox" checked={stems && canSplit} onChange={(e) => setStems(e.target.checked)} disabled={!canSplit} />
-                {t("另存分軌")}
-              </label>
             </div>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
     </div>
   );
 
@@ -488,7 +519,7 @@ export default function RenderDialog({
       <Button variant="ghost" onClick={onClose}>
         {t("關閉")}
       </Button>
-      <Button variant="primary" onClick={() => void start()} disabled={!ready} data-testid="render-go">
+      <Button variant="primary" onClick={() => void (onlySrt ? startSrt() : start())} disabled={!ready} data-testid="render-go">
         {t("輸出")}
       </Button>
     </>
@@ -499,7 +530,7 @@ export default function RenderDialog({
       {busy ? (
         working()
       ) : done ? (
-        <RenderResult done={done.r} outMs={done.outMs} stems={done.stems} srt={done.srt} notes={notes} loud={loudnessNote({ outputLufs: done.r.output_lufs, outputTp: done.r.output_tp, targetLufs: target, truePeakDbtp: ceiling, manual })} />
+        <RenderResult path={done.path} outMs={done.outMs} stems={done.stems} srt={done.srt} notes={notes} loud={done.loud} />
       ) : (
         form()
       )}
