@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 16:55（台北時間）
+// 最後更新：2026-12-31 02:25（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
-// 修改摘要：問得到 claude 是不是要經過 cmd /C 才開得起來
+// 修改摘要：Gemini 問答改在自己的暫存資料夾裡跑，不再給它共用的工作目錄
 //! AI 助手 / AI 判讀：驅動本機 `claude` CLI（使用者的 Claude 訂閱登入）、`codex` CLI，
 //! 或直接以 HTTP 打 Anthropic / OpenAI 相容端點（見 `llm/`）。承襲 db-kit agent.rs。
 //!
@@ -701,8 +701,7 @@ pub async fn claude_structured(
         return crate::codex::structured(workspace, prompt, schema, model, Some(codex_effort), system_prompt, timeout_ms).await;
     }
     if backend.as_deref() == Some("antigravity") {
-        let workspace = workspace_dir(&app).await?;
-        return crate::agy::structured(workspace, prompt, schema, model, system_prompt, timeout_ms).await;
+        return crate::agy::structured(prompt, schema, model, system_prompt, timeout_ms).await;
     }
     // HTTP 供應商：走 llm::structured（Anthropic 強制 tool_choice、OpenAI response_format，各有降級鏈）。
     if let Some(kind) = backend.as_deref().and_then(crate::llm::LlmKind::parse) {
