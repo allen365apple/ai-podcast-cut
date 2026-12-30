@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 16:04（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：一次開好幾個檔時，讀不了的那個寫出檔名，其他照樣打開
+// 最後更新：2026-12-30 16:55（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
+// 修改摘要：連接了網頁版工作台時，按「上架」把這一集帶過去；沒連接照舊
 import { api, errMessage } from "../api";
 import { MEDIA_EXTENSIONS } from "../brand";
 import { t } from "../i18n";
@@ -33,6 +33,7 @@ import { isWeb } from "../web/env";
 import { useJournal } from "../journal/store";
 import { earlierProject, isDraftPath } from "../web/session";
 import { openPublishPage } from "../web/publish";
+import { sendToStudio } from "../web/studioHandoff";
 import { useChat } from "../store/chat";
 import { useNoisePrint } from "../store/noisePrint";
 import { useOutline } from "../store/outline";
@@ -286,13 +287,18 @@ export async function switchWebWindow(): Promise<void> {
   }
 }
 
-/** 開上架台（另一個分頁）。這一頁會先停住，從上架台按「剪輯台」或在這一頁按「回來剪輯」就接回來。 */
+/** 連接了網頁版的工作台，就把這一集帶過去那邊做（這一頁不用停）。沒連接、連不上就開剪輯台自己的上架台：另一個分頁，這一頁會先停住，從上架台按「剪輯台」或在這一頁按「回來剪輯」就接回來。 */
 export async function openPublish(): Promise<void> {
+  const { done, tab } = await sendToStudio(selectActiveMedia(useProject.getState())?.id ?? null);
+  if (done) return;
   // 這一頁一交棒，跑到一半的工作就沒有地方收結果了
   const idle = needsIdle();
-  if (!idle.ok) return void toast.error(t(idle.why));
+  if (!idle.ok) {
+    tab?.close();
+    return void toast.error(t(idle.why));
+  }
   try {
-    const r = await openPublishPage(flushProject);
+    const r = await openPublishPage(flushProject, tab);
     if (r === "blocked") toast.error(t("瀏覽器擋住了新分頁。請允許這個網站開新分頁，再按一次。"));
     else if (r === "unsaved") toast.error(t("還沒存好，請再按一次"));
   } catch (e) {

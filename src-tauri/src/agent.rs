@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 23:39（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：開關打開時不鎖 claude；剪輯台以外的工具呼叫回報給窗格
+// 最後更新：2026-12-30 16:55（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
+// 修改摘要：問得到 claude 是不是要經過 cmd /C 才開得起來
 //! AI 助手 / AI 判讀：驅動本機 `claude` CLI（使用者的 Claude 訂閱登入）、`codex` CLI，
 //! 或直接以 HTTP 打 Anthropic / OpenAI 相容端點（見 `llm/`）。承襲 db-kit agent.rs。
 //!
@@ -65,6 +65,13 @@ struct AgentEvent {
     duration_ms: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     code: Option<i32>,
+}
+
+impl ClaudeBin {
+    /// 要經過 `cmd /C` 才開得起來：參數會被它再解讀一次，不能放外面來的內容。
+    pub(crate) fn through_shell(&self) -> bool {
+        !self.prefix.is_empty()
+    }
 }
 
 fn classify(path: String) -> ClaudeBin {

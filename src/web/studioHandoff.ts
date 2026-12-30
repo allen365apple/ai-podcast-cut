@@ -1,0 +1,68 @@
+// 最後更新：2026-12-30 16:55（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
+// 修改摘要：新建。連接了網頁版工作台時，按「上架」把這一集的字幕、章節、填過的資料帶過去
+import { api, errMessage, type StudioEpisode } from "../api";
+import { titledHints, withEpisode } from "../analysis/shownotes";
+import { t } from "../i18n";
+import { handoffOf } from "../pipeline/shownotes";
+import { srtOf } from "../pipeline/subtitles";
+import { useProject } from "../store/project";
+import { publishOf } from "../store/shownotes";
+import { toast } from "../ui";
+import { isWeb } from "./env";
+import { PUBLISH_TAB } from "./publish";
+import { isLinked } from "./studioLink";
+
+/** 工作台一次最多收這麼多章節、標題最長這麼長。 */
+const CHAPTERS_MAX = 60;
+const TITLE_MAX = 120;
+
+/** 剪好的這一集，換成工作台看得懂的樣子。沒有逐字稿、或剪到一句都不剩是 null。只讀不寫。 */
+export function studioEpisode(mediaId: string): StudioEpisode | null {
+  const p = publishOf(mediaId);
+  const hand = handoffOf(mediaId);
+  const srt = srtOf(mediaId, p.output?.range ?? null);
+  if (!hand || !srt) return null;
+  const file = useProject.getState().media.find((m) => m.id === mediaId)?.name ?? "";
+  const m = withEpisode(p.meta, file);
+  return {
+    name: file.replace(/\.[^./\\]+$/, "").slice(0, 200),
+    srt,
+    duration_ms: Math.round(hand.outMs),
+    meta: { episode_no: m.episodeNo, guests: m.guests, sponsor: m.sponsor, links: m.links, notes: m.notes },
+    chapters: titledHints(hand.hints, p.chapterTitles)
+      .map((h) => ({ ms: Math.max(0, Math.round(h.ms)), title: h.title.trim().slice(0, TITLE_MAX) }))
+      .filter((c) => c.title)
+      .slice(0, CHAPTERS_MAX),
+  };
+}
+
+/**
+ * 帶到網頁版的工作台。done = 已經在那邊打開；不然就照舊開剪輯台自己的上架台
+ * （`tab` 是已經開好的空白分頁：瀏覽器只准在按下去的當下開）。
+ */
+export async function sendToStudio(mediaId: string | null): Promise<{ done: boolean; tab?: Window }> {
+  if (!mediaId || !isLinked()) return { done: false };
+  const tab = isWeb() ? window.open("", PUBLISH_TAB) : null;
+  if (isWeb() && !tab) return { done: false };
+  try {
+    const episode = studioEpisode(mediaId);
+    if (!episode) return { done: false, tab: tab ?? undefined };
+    const url = await api.studioLinkHandoff(episode);
+    if (!tab) {
+      await api.openExternal(url);
+      return { done: true };
+    }
+    try {
+      tab.opener = null; // 那一頁不需要碰得到剪輯台
+    } catch {
+      // 已經停在工作台的分頁，本來就碰不到
+    }
+    tab.location.href = url;
+    tab.focus();
+    return { done: true };
+  } catch (e) {
+    toast.error(t("沒有帶到工作台，先用剪輯台裡的上架台：{why}", { why: errMessage(e) }));
+    return { done: false, tab: tab ?? undefined };
+  }
+}
