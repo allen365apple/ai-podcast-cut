@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 05:21（台北時間）
+// 最後更新：2026-12-31 05:25（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新檔：畫面上有哪些按鈕、在哪裡、怎麼按，直接從畫面和選單讀；帶使用者過去並亮一下
+// 修改摘要：畫面對照講短：一句一句的時間、一章一章的名條併成一行；只有一列的不說「每一列都有」
 // 給 AI 助手講「按哪裡」用。沒有手寫的清單：按鈕讀畫面上真的有的，☰ 讀指令註冊表，右鍵選單讀登記的那一份，
 // 所以加了按鈕不用回來改這裡。只看、只指，從來不替人按。
 import { menuPaths, type MenuPath } from "../commands/menuModel";
@@ -69,7 +69,9 @@ function labelOf(el: HTMLElement): string {
 
 function nameOf(el: HTMLElement): string {
   const field = el.matches("input, select, textarea");
-  const own = el.getAttribute("aria-label") || (field ? "" : clean(el.innerText)) || el.getAttribute("title") || (field ? labelOf(el) || el.getAttribute("placeholder") : "") || "";
+  const text = field ? "" : clean(el.innerText);
+  // 逐字稿每一句前面的時間：字只有時間，它是做什麼的寫在提示裡
+  const own = el.getAttribute("aria-label") || (/^[\d:.]+$/.test(text) && el.title ? "" : text) || el.getAttribute("title") || (field ? labelOf(el) || el.getAttribute("placeholder") : "") || "";
   const group = el.getAttribute("role") === "radio" ? el.closest("[role=radiogroup]")?.getAttribute("aria-label") : null;
   const name = first(own);
   return group && name ? `${first(group)}：${name}` : name;
@@ -199,7 +201,9 @@ export function lineOf(s: Spot): string {
 /** 整份對照：一塊一塊列，同名的每一列都有就併成一行。 */
 export function guideText(list: readonly Spot[]): string {
   const areas = new Map<string, { s: Spot; rows: string[] }[]>();
-  for (const s of list) {
+  for (const one of list) {
+    // 名字就是那一列自己（章節清單、章節名條）：點的是那一列，不用一列一列列
+    const s = one.row && one.name.includes(one.row) ? { ...one, name: "點那一列", tip: undefined } : one;
     const at = s.path ? s.area : s.area.replace(/（[^（）]*）$/, "");
     const here = areas.get(at) ?? areas.set(at, []).get(at)!;
     const same = here.find((x) => x.s.name === s.name && !x.s.path === !s.path && (!s.path || x.s.path === s.path));
@@ -207,7 +211,7 @@ export function guideText(list: readonly Spot[]): string {
     else if (s.row && !same.rows.includes(s.row)) same.rows.push(s.row);
   }
   return [...areas]
-    .map(([area, items]) => `【${area}】\n${items.map(({ s, rows }) => `${lineOf(s) || "（沒有名字的按鈕）"}${rows.length ? `〔${rows.slice(0, 3).join("、")}${rows.length > 3 ? `…共 ${rows.length} 列` : ""} 每一列都有〕` : ""}`).join("\n")}`)
+    .map(([area, items]) => `【${area}】\n${items.map(({ s, rows }) => `${lineOf(s) || "（沒有名字的按鈕）"}${rows.length ? `〔${rows.slice(0, 3).join("、")}${rows.length > 3 ? `…共 ${rows.length} 列` : ""} ${rows.length > 1 ? "每一列都有" : "那一列"}〕` : ""}`).join("\n")}`)
     .join("\n\n");
 }
 

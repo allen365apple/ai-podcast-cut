@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 04:19（台北時間）
+// 最後更新：2026-12-31 05:25（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：開頭精華可以換顏色，名條上寫著是從哪一段複製來的，點一下跳過去
+// 修改摘要：名條帶上自己的名字，給 AI 助手認得是哪一章
 // 章節的名條：在字幕下面、片段上面。滑鼠指著看名字與剪完的長度，點一下改名換色，拉兩端改邊界。
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CornerDownRight, SquareDashed } from "lucide-react";
@@ -98,6 +98,7 @@ export default function ChapterStrip({ mediaId, d, sections, parts, top }: { med
             <button
               type="button"
               data-section={r.id}
+            data-row-name={name}
               title={`${name}\n${len}`}
               onClick={() => setNaming(r.id)}
               className="pointer-events-auto flex h-full w-full cursor-pointer items-center gap-1.5 overflow-hidden rounded-[3px] bg-fg/[0.07] px-1.5 text-left text-[11px] leading-none text-fg/85 hover:bg-fg/[0.13]"
@@ -125,6 +126,7 @@ export default function ChapterStrip({ mediaId, d, sections, parts, top }: { med
             key={p.ids[0]}
             type="button"
             data-part={p.ids[0]}
+            data-row-name={p.name}
             title={[p.name, len, ...(from.length ? [t("複製自 {from}", { from: from.join("、") })] : [])].join("\n")}
             onClick={() => {
               setNaming(null);

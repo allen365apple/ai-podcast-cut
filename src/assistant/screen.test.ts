@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 05:22（台北時間）
+// 最後更新：2026-12-31 05:25（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新檔：問按鈕在哪裡答得對：存檔、上架在 ☰ 裡列得到，找得到，講得清楚
+// 修改摘要：補：一列一列的章節併成一行，只有一列的不說每一列都有
 import { beforeAll, describe, expect, it } from "vitest";
 import { installCommands } from "../commands";
 import { MENU_GROUPS, menuPaths } from "../commands/menuModel";
@@ -57,5 +57,7 @@ describe("找一顆按鈕", () => {
     expect(text).toContain("叮一聲.mp3、片頭音樂.mp3 每一列都有");
     expect(text).toContain("【逐字稿的字上】");
     expect(text).toContain("（沒有名字的按鈕）");
+    const rows = guideText([btn("0:00 開場 0:09", { row: "開場" }), btn("0:09 營地 0:20", { row: "營地" }), btn("主要錄音", { row: "a.wav" })]);
+    expect(rows.split("\n").slice(1)).toEqual(["點那一列〔開場、營地 每一列都有〕", "主要錄音〔a.wav 那一列〕"]);
   });
 });
