@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 17:27（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
-// 修改摘要：個人規則不擋了，改測有沒有混進答案；多一種「想關鍵字」
+// 最後更新：2026-12-30 17:42（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：補測試：題目自己帶著修改標記時也抓得到
 use super::*;
 use axum::extract::State as Ax;
 use axum::http::{HeaderMap, StatusCode};
@@ -119,6 +119,10 @@ fn personal_codex_rules_do_not_get_into_the_answer() {
     assert!(leaked("修改摘要：寫好了", "題目", &[]));
     // 逐字稿裡本來就有的話不算
     assert!(!leaked(&say("修改摘要：今天的主題"), "他說「修改摘要：」很重要", &rules));
+    // 題目帶著寫作規則檔的標記，答案照抄一份標記還是要抓到
+    let asked = "最後更新：2026-01-01\n誰幫忙的：某個 AI\n修改摘要：改了標題規則";
+    assert!(leaked(&say("最後更新：2026-01-02\n誰幫忙的：某個 AI\n這集聊搬家"), asked, &rules));
+    assert!(!leaked(&say("這集聊搬家"), asked, &rules));
 }
 
 fn ran(lines: &[Value]) -> Ran {

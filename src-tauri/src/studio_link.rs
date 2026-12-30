@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 17:27（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
-// 修改摘要：Codex 有個人規則也能用：題目先說只做這一題，答案混進規則就重做一次、再有就不收；多收一種「想關鍵字」
+// 最後更新：2026-12-30 17:42（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：題目自己帶著修改標記時，答案混進標記也看得出來
 //! 連接網頁版的上架工作台。
 //!
 //! 工作台自己沒有 AI。使用者在網頁上按了「產文案」，題目由這裡領回來，
@@ -491,6 +491,10 @@ fn leaked(answer: &str, asked: &str, rules: &[String]) -> bool {
     match serde_json::from_str::<Value>(answer) {
         Ok(v) => flat(&v, &mut said),
         Err(_) => said.push_str(answer),
+    }
+    // 工作台送來的寫作規則自己就帶著這種標記，題目裡有也不能放過：一次出現兩種，不會是文案
+    if MARKS.iter().filter(|m| said.contains(**m)).count() >= 2 {
+        return true;
     }
     MARKS.iter().copied().chain(rules.iter().map(String::as_str)).any(|x| said.contains(x) && !asked.contains(x))
 }
