@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 20:52（台北時間）
+// 最後更新：2026-12-30 13:47（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：回覆 AI 的某一則：一次只回一則，換一則就取代前一則
+// 修改摘要：引用時間軸的片段：同一個音效放在不同地方算兩段
 // AI 對話窗格的對話：一個錄音一串，窗格自己記（存在這台電腦的瀏覽器裡），不靠哪一家 AI 記。
 //
 // 兩種送法，畫面看起來一樣：
@@ -428,7 +428,7 @@ export const useChat = create<ChatStore>((set, get) => {
       set((s) => {
         const had = s.quotes[mediaId] ?? [];
         // 同一段按兩次：不重複，換個新的陣列讓輸入框再拿到游標
-        return { quotes: { ...s.quotes, [mediaId]: [...had.filter((x) => (x.reply && q.reply ? false : x.from !== q.from || x.to !== q.to || x.text !== q.text)), q] } };
+        return { quotes: { ...s.quotes, [mediaId]: [...had.filter((x) => (x.reply && q.reply ? false : x.from !== q.from || x.to !== q.to || x.text !== q.text || x.at !== q.at)), q] } };
       }),
     unquote: (mediaId, index) => set((s) => ({ quotes: { ...s.quotes, [mediaId]: (s.quotes[mediaId] ?? []).filter((_, i) => i !== index) } })),
     send: (mediaId, text) => {

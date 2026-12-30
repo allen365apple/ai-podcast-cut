@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 13:41（台北時間）
+// 最後更新：2026-12-30 13:48（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：開頭精華的顏色與來源、逐字稿的「此為複製片段」；拿掉「放進音檔」
+// 修改摘要：時間軸右鍵「問 AI」的說明
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2465,6 +2465,7 @@ const en: Catalog = {
   "這一段的長度": "Length of this part",
   "剪完 {len}": "{len} after cutting",
   "問 AI": "Ask AI",
+  "把這一段交給 AI 助手，接著打字問它": "Hand this part to the AI assistant, then type your question",
   "把選的這段交給 AI 助手，接著打字問它": "Hand the selection to the AI assistant, then type your question",
   "不引用這段": "Remove this quote",
   "回覆這一則": "Reply to this answer",

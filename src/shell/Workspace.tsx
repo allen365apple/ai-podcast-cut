@@ -1,10 +1,11 @@
-// 最後更新：2026-12-30 13:37（台北時間）
+// 最後更新：2026-12-30 13:47（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：時間軸右鍵拿掉「放進音檔」（從媒體清單拖進來就好）
+// 修改摘要：時間軸的片段、接點、麥克風那一段，右鍵都有「問 AI」
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArchiveRestore, Eraser, Flag, FoldHorizontal, ListPlus, Palette, Play, Slice, SquareDashed, Trash, Undo2, VolumeX, WandSparkles, ZoomIn } from "lucide-react";
+import { ArchiveRestore, Bot, Eraser, Flag, FoldHorizontal, ListPlus, Palette, Play, Slice, SquareDashed, Trash, Undo2, VolumeX, WandSparkles, ZoomIn } from "lucide-react";
 import { clearSelectedLane, dropEmptyLanes, laneState, patchSelectedLane } from "../stems/actions";
-import { emptyStems } from "../stems/model";
+import { emptyStems, lanesOf } from "../stems/model";
+import { askClips, askLane, askSeam } from "../assistant/ask";
 import { effectLabel, type AudioEffect } from "../analysis/effects";
 import { joinSpot } from "../analysis/join";
 import type { Marker } from "../analysis/types";
@@ -26,6 +27,7 @@ import * as T from "../timeline/actions";
 import { chapterColorItems } from "../timeline/chapterMenu";
 import OverviewStrip from "../timeline/OverviewStrip";
 import Timeline, { type WaveMenuInfo } from "../timeline/Timeline";
+import { laneLabel } from "../timeline/TrackHeaders";
 import TimelineBars from "../timeline/TimelineBars";
 import WaveContextMenu, { type MenuItem } from "../timeline/WaveContextMenu";
 import { sourceMs, useDerived } from "../tracks/current";
@@ -110,6 +112,9 @@ export default function Workspace() {
     ];
   };
 
+  /** 「問 AI」：把點到的東西（時間碼、哪一軌、那裡的字幕）放進 AI 助手的輸入框。 */
+  const ask = (run: () => unknown): MenuItem[] => [{ label: t("問 AI"), icon: Bot, title: t("把這一段交給 AI 助手，接著打字問它"), dataId: "ask-ai", onClick: () => void run() }, { separator: true }];
+
   /** 每一種右鍵選單最後都有：有分軌的「拆開來修」、標著入點出點時的「清除」。 */
   const menuItems = (info: WaveMenuInfo): MenuItem[] => {
     const items = baseItems(info);
@@ -121,12 +126,15 @@ export default function Workspace() {
   };
   const baseItems = (info: WaveMenuInfo): MenuItem[] => {
     const seam = info.seam ? seamItems(info.seam) : [];
-    if (seam.length) return seam;
+    if (seam.length) return [...ask(() => askSeam(mediaId, info.seam!.id)), ...seam];
     // 分軌拆開來修，點在其中一條上：只有那一條的事
     const lane = info.lane ? useTimeline.getState().lane : null;
     if (lane) {
       const st = laneState(mediaId, lane);
+      const lanes = lanesOf(mediaId, stems);
+      const which = lanes.find((l) => l.id === lane.lane);
       return [
+        ...ask(() => askLane(mediaId, lane, which ? laneLabel(t, lanes, which) : "")),
         { label: st.muted ? t("這一段取消靜音") : t("只有這一條的這一段靜音"), icon: VolumeX, shortcut: st.muted ? undefined : "Delete", onClick: () => void patchSelectedLane(st.muted ? "clear" : null, st.muted ? "還原這一條的這一段" : "靜音這一條的這一段") },
         { label: t("這一段回到沒改過"), icon: ArchiveRestore, shortcut: "R", disabled: !st.any, onClick: () => void clearSelectedLane() },
         { label: t("只播這一段"), icon: Play, onClick: () => playRange(lane.startMs, lane.endMs) },
@@ -155,7 +163,10 @@ export default function Workspace() {
     }
     const clip = info.clip;
     const fx = info.effectId ? effects.find((x) => x.id === info.effectId) : undefined;
+    // 點在選起來的其中一段上，問的是選的全部
+    const picked = useTimeline.getState().clips;
     return [
+      ...ask(() => askClips(mediaId, picked.includes(clip.id) ? picked : [clip.id])),
       ...selectionMenuItems(),
       { separator: true },
       ...(T.selectedSource().length ? [{ label: t("章節顏色"), icon: Palette, children: chapterColorItems } as MenuItem] : []),
