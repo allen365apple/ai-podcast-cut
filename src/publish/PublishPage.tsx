@@ -1,8 +1,9 @@
-// 最後更新：2026-12-30 14:09（台北時間）
+// 最後更新：2026-12-30 14:13（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：只看輸出的那一段，標出是入點到出點
+// 修改摘要：上架換圖示
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, BookMarked, Copy, FileAudio, FolderOpen, ListTree, Quote, ScrollText, Send, Sparkles, TriangleAlert, Upload, X } from "lucide-react";
+import { ArrowLeft, BookMarked, Copy, FileAudio, FolderOpen, ListTree, Quote, ScrollText, Sparkles, TriangleAlert, Upload, X } from "lucide-react";
+import { PublishIcon } from "../ui/actionIcons";
 import { CHAPTER_TITLE_MAX, chapterLines, chapterText, EMPTY_META, episodeFromName, markerTime, META_MAX, type ChapterLine, type Meta } from "../analysis/shownotes";
 import { api, errMessage } from "../api";
 import { hideBootSplash } from "../bootSplash";
@@ -97,7 +98,7 @@ export default function PublishPage() {
         <div className="grid flex-1 place-items-center">
           {ready && (
             <EmptyState
-              icon={Send}
+              icon={PublishIcon}
               title={active ? t("這一集還沒有逐字稿") : t("還沒有打開哪一集")}
               hint={<>{t("先在剪輯台把這一集剪好，再從那裡按「上架台」過來。")}</>}
             />
@@ -266,7 +267,7 @@ function Desk({ mediaId, name }: { mediaId: string; name: string }) {
         {!result ? (
           <EmptyState
             className="h-full"
-            icon={Send}
+            icon={PublishIcon}
             title={running ? t("AI 正在寫上架文案") : t("還沒寫文案")}
             hint={running ? t("讀完整集大約一兩分鐘。這一頁先開著，寫好就會出現在這裡。") : t("左邊填好這一集的資料，按右上角的「寫文案」。AI 會讀剪好的整集，寫出標題、簡介、章節、貼文和封面文字。")}
           />

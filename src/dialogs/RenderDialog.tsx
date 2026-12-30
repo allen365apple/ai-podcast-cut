@@ -1,8 +1,8 @@
-// 最後更新：2026-12-30 14:12（台北時間）
+// 最後更新：2026-12-30 14:13（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：只輸出入點到出點時也能接著上架，上架台照同一段
+// 修改摘要：輸出、上架換圖示
 import { useMemo, useState, type ReactNode } from "react";
-import { ArrowDownToLine, ChevronDown, ChevronRight, Folder, FolderOpen, Send, TriangleAlert } from "lucide-react";
+import { ChevronDown, ChevronRight, Folder, FolderOpen, TriangleAlert } from "lucide-react";
 import { api, errMessage, type RenderDone, type RenderProgress } from "../api";
 import type { CutRange } from "../analysis/cuts";
 import type { AudioEffect } from "../analysis/effects";
@@ -43,6 +43,7 @@ import { useTranscript } from "../store/transcript";
 import { formatMs } from "../time";
 import { useDerived } from "../tracks/current";
 import { pickSaveFile, toast, uiPrompt } from "../ui";
+import { ExportIcon, PublishIcon } from "../ui/actionIcons";
 import { Button, Field, FormGrid, Icon, Input, Modal, Segmented, Select } from "../ui/index";
 import { isWeb } from "../web/env";
 import RenderChecks from "./RenderChecks";
@@ -467,7 +468,7 @@ export default function RenderDialog({
       </Button>
       {next && (
         <Button
-          icon={Send}
+          icon={PublishIcon}
           title={t("成品存好了。下一步：寫標題、簡介、章節和貼文")}
           onClick={() => {
             onClose();
@@ -494,7 +495,7 @@ export default function RenderDialog({
   );
 
   return (
-    <Modal open onClose={busy ? () => {} : onClose} title={t("輸出")} icon={ArrowDownToLine} size="md" footer={footer}>
+    <Modal open onClose={busy ? () => {} : onClose} title={t("輸出")} icon={ExportIcon} size="md" footer={footer}>
       {busy ? (
         working()
       ) : done ? (

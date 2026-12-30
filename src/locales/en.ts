@@ -2593,7 +2593,7 @@ const en: Catalog = {
   "AI 正在寫上架文案": "AI is writing the show notes",
   "AI 讀剪好的整集，寫標題、簡介、章節、貼文和封面文字。沒有匯入規則包，會照一般的寫法。": "The AI reads the edited episode and writes titles, a summary, chapters, a social post and cover text. No rule pack is imported, so it writes in a general style.",
   "AI 讀剪好的整集，照「{name}」的規則寫標題、簡介、章節、貼文和封面文字。": "The AI reads the edited episode and writes titles, a summary, chapters, a social post and cover text by the rules of \"{name}\".",
-  "上架": "publish",
+  "上架": "Publish",
   "上架台": "Publish desk",
   "上架台：寫標題、簡介、章節與貼文": "Publish desk: titles, summary, chapters and post",
   "上架文案": "Show notes",
