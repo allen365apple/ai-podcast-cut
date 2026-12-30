@@ -1,8 +1,8 @@
-// 最後更新：2026-12-30 13:39（台北時間）
+// 最後更新：2026-12-30 13:41（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：複製出來的那一份上面標示「複製內容」，捲下去也看得到
+// 修改摘要：複製出來的那一份上面標示「此為複製片段」，捲下去也看得到
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Copy, LocateFixed, Play } from "lucide-react";
+import { LocateFixed, Play } from "lucide-react";
 import { coverage, type Cut } from "../analysis/cuts";
 import type { Sentence, Transcript } from "../analysis/types";
 import { isPlaying, pause, playRange, seek, seekSrc, togglePlayback } from "../engine/player";
@@ -22,7 +22,7 @@ import PickBar from "./PickBar";
 import { useFollow } from "./useFollow";
 import { useWordDrag } from "./useWordDrag";
 import { topOf, useVirtual } from "../ui/useVirtual";
-import { Icon, IconButton } from "../ui/index";
+import { IconButton } from "../ui/index";
 
 /** 換字級、換排法的時候眼睛停在哪：現在這句看得到就是它，不然是畫面上第一句。 */
 function spotIn(box: HTMLElement | null, now: string | null): { sid: string; y: number } | null {
@@ -397,14 +397,13 @@ export default function TranscriptEditor({
 /** 按了不搶焦點：接著按空白鍵還是播放，不是再按一次這顆。 */
 const keepFocus = (e: React.MouseEvent) => e.preventDefault();
 
-/** 複製出來的那一份上面的標示。外面那層跟整份一樣高：標示捲到頂端就停住，到那一份的結尾才跟著走。-top-3 是抵掉外框上面的留白。 */
+/** 複製出來的那一份上面的標示。只有字：放複製的圖示會像「複製」按鈕。外面那層跟整份一樣高：標示捲到頂端就停住，到那一份的結尾才跟著走。-top-3 是抵掉外框上面的留白。 */
 function CopyLabel({ name }: { name: string }) {
   return (
     <div className="pointer-events-none absolute -inset-x-2 inset-y-0 z-[5]">
       <div className="pointer-events-auto sticky -top-3 cursor-default bg-app" onPointerDown={(e) => e.stopPropagation()} data-testid="copy-label">
         <div className="flex h-7 items-center gap-1.5 bg-fg/[0.05] pl-[5.5rem] text-[11px]">
-          <Icon icon={Copy} size={12} />
-          <span className="shrink-0 font-medium text-fg/80">{t("複製內容")}</span>
+          <span className="shrink-0 font-medium text-fg/80">{t("此為複製片段")}</span>
           {name && <span className="min-w-0 truncate text-fg/55">{name}</span>}
         </div>
       </div>

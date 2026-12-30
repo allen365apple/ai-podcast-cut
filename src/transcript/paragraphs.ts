@@ -1,6 +1,6 @@
 // 最後更新：2026-12-30 13:36（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：複製出來的每一段都記得是哪一份，上面才標得出「複製內容」
+// 修改摘要：複製出來的每一段都記得是哪一份，上面才標得出「此為複製片段」
 // 逐字稿的排版資料。純函式，不碰 DOM。
 import type { Sentence, Transcript, Word } from "../analysis/types";
 

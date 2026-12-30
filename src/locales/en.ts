@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 13:40（台北時間）
+// 最後更新：2026-12-30 13:41（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：開頭精華的顏色與來源、逐字稿的「複製內容」；拿掉「放進音檔」
+// 修改摘要：開頭精華的顏色與來源、逐字稿的「此為複製片段」；拿掉「放進音檔」
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -983,7 +983,7 @@ const en: Catalog = {
   "「{w}」已經在清單裡了": "“{w}” is already in the list",
   "領域詞": "Domain words",
   "複製整份": "Copy all",
-  "複製內容": "Copied section",
+  "此為複製片段": "This is a copied section",
   "批次貼上 / 編輯": "Bulk paste / edit",
   "回到清單": "Back to the list",
   "人名、產品名、公司名、技術術語 —— 辨識器聽不出來的那些。這是餵給辨識器的提示，影響逐字稿的內容；跟「贅字管理」（決定哪些字要剪掉）是相反的兩件事。": "Names, products, companies, technical terms — the ones the recogniser mishears. This is a hint fed to the recogniser and it changes what the transcript says; it is the opposite of “Filler words”, which decides what gets cut.",
