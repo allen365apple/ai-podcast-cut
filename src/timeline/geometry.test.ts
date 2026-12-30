@@ -1,9 +1,9 @@
-// 最後更新：2026-12-29 16:50（台北時間）
+// 最後更新：2026-12-30 14:11（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：分軌高度的測試：麥克風整組收起來、拉一條線下面的一起讓；寬的交叉淡化記號讓位給分軌
+// 修改摘要：兩區中間只有一道縫；拖素材時每一區多一格，新的軌長在格子裡，畫面不跳
 import { describe, expect, it } from "vitest";
 import type { Clip, Timeline } from "../tracks/model";
-import { clipsIn, dividerAt, fadeDots, hitAt, joinNear, LANE_MIN_H, layoutRows, mainMinH, MIN_ROW_H, pullDivider, rowAt, seamBand, seamBox, snapBy, snapPoints, laneAt, laneBands, laneSizes, pullLane, seamYields } from "./geometry";
+import { clipsIn, dividerAt, fadeDots, hitAt, joinNear, LANE_MIN_H, layoutRows, mainMinH, MIN_ROW_H, pullDivider, rowAt, seamBand, seamBox, snapBy, snapPoints, laneAt, laneBands, laneSizes, pullLane, seamYields, ZONE_GAP } from "./geometry";
 
 const c = (id: string, inMs: number, outMs: number, startMs: number): Clip => ({ id, mediaId: "m", inMs, outMs, startMs });
 /** 主軌 a 0–1000、b 1000–2000（相連）、d 3000–4000；第二軌 x 500–1500。0.1 px / ms → 每段 100 px。 */
@@ -17,7 +17,7 @@ const tl: Timeline = {
 const PX = 0.1;
 /** n 條分軌，都開著、一樣高。 */
 const even = (n: number): number[] => Array.from({ length: n }, () => 1);
-const { rows } = layoutRows(tl.tracks, 200, {});
+const { rows, zones } = layoutRows(tl.tracks, 200 + ZONE_GAP, {});
 const at = (ms: number, y = 10, solo: string | null = null, t = tl) => {
   const h = hitAt(t, rows, ms, y, PX, solo);
   return [h.clip?.id ?? null, h.grip];
@@ -40,7 +40,7 @@ describe("主錄音有分軌", () => {
 
 describe("layoutRows", () => {
   it("主軌吃剩下的高度，下面留一點空", () => {
-    expect(rows).toEqual([{ id: "main", top: 0, h: 124 }, { id: "t", top: 124, h: 58 }]);
+    expect(rows).toEqual([{ id: "main", top: 0, h: 124 }, { id: "t", top: 124 + ZONE_GAP, h: 58 }]);
   });
   it("放不下就往下長；太小的高度會被夾住", () => {
     const r = layoutRows(tl.tracks, 60, { t: 5 });
@@ -48,14 +48,39 @@ describe("layoutRows", () => {
     expect(r.height).toBeGreaterThan(60);
   });
   it("rowAt：上面 -1、下面是軌數", () => {
-    expect([-1, 0, 123, 124, 500].map((y) => rowAt(rows, y))).toEqual([-1, 0, 0, 1, 2]);
+    expect([-1, 0, 123, 124, 130, 500].map((y) => rowAt(rows, y))).toEqual([-1, 0, 0, 1, 1, 2]);
+  });
+  it("兩區各佔一塊，中間一道縫：指著縫不是任何一條軌", () => {
+    expect(zones).toEqual({ voice: { top: 0, h: 124 }, audio: { top: 130, h: 76 } });
+    expect(hitAt(tl, rows, 600, 127, PX, null)).toMatchObject({ row: -1, track: null, clip: null, gap: null });
+  });
+  it("音軌全刪掉，音效配樂那一塊還在，放得下名字和「＋」", () => {
+    const only = layoutRows([tl.tracks[0]], 300, {});
+    expect(only.zones.audio).toEqual({ top: only.rows[0].h + ZONE_GAP, h: MIN_ROW_H + 18 });
+    expect(only.height).toBe(300);
+  });
+  it("拖素材時每一區下面多一格；新的軌長在格子裡，其他的一條都不動", () => {
+    for (const box of [400, 120]) {
+      const base = layoutRows(tl.tracks, box, {}, undefined, "new");
+      const { voice, audio } = base.slots;
+      expect([voice!.top, audio!.top]).toEqual([base.rows[0].h, base.rows[1].top + base.rows[1].h]);
+      const v = layoutRows([tl.tracks[0], { id: "new", kind: "voice", clips: [] }, tl.tracks[1]], box, {}, undefined, "new");
+      expect(v.rows).toEqual([base.rows[0], { id: "new", ...voice }, base.rows[1]]);
+      const a = layoutRows([...tl.tracks, { id: "new", kind: "audio", clips: [] }], box, {}, undefined, "new");
+      expect(a.rows).toEqual([...base.rows, { id: "new", ...audio }]);
+      expect([v.height, a.height, v.slots.voice, a.slots.audio]).toEqual([base.height, base.height, undefined, undefined]);
+    }
+    // 一條音軌都沒有的時候也一樣
+    const none = layoutRows([tl.tracks[0]], 300, {}, undefined, "new");
+    expect(layoutRows([tl.tracks[0], { id: "new", kind: "audio", clips: [] }], 300, {}, undefined, "new").rows[1]).toEqual({ id: "new", ...none.slots.audio });
   });
 });
 
 describe("拉軌道的分隔線", () => {
   const four = [...tl.tracks, { id: "u", kind: "audio" as const, clips: [] }, { id: "v", kind: "audio" as const, clips: [] }];
   /** 拉完之後，那條分隔線跟主軌在哪裡。 */
-  const pull = (boxH: number, i: number, dy: number, tracks = four) => {
+  const pull = (inner: number, i: number, dy: number, tracks = four) => {
+    const boxH = inner + ZONE_GAP;
     const from = layoutRows(tracks, boxH, {});
     const { id, h } = pullDivider(from.rows, i, dy, from.height > boxH);
     const to = layoutRows(tracks, boxH, { [id]: h }).rows;
@@ -63,7 +88,7 @@ describe("拉軌道的分隔線", () => {
   };
 
   it("只有兩條軌中間才有，最後一條的下緣沒有", () => {
-    expect([119, 120, 124, 128, 129, 182].map((y) => dividerAt(rows, y))).toEqual([null, 0, 0, 0, null, null]);
+    expect([119, 120, 124, 128, 129, 188].map((y) => dividerAt(rows, y))).toEqual([null, 0, 0, 0, null, null]);
   });
   it("分隔線跟著滑鼠走，主軌讓出高度", () => {
     expect(pull(200, 0, -30, tl.tracks)).toEqual({ moved: -30, h: 88, main: 94 });
@@ -97,10 +122,15 @@ describe("滑鼠指著什麼", () => {
     expect(at(2970)).toEqual(["d", "head"]);
     expect(at(2100)).toEqual([null, null]);
   });
-  it("淡化圓點只有單獨選著的那一段才有，而且在底部", () => {
-    expect(at(1100, 115, "b")).toEqual(["b", "fadeIn"]);
-    expect(at(1900, 115, "b")).toEqual(["b", "fadeOut"]);
+  it("淡化圓點只有單獨選著的那一段才有，而且在上面", () => {
+    expect(at(1100, 10, "b")).toEqual(["b", "fadeIn"]);
+    expect(at(1900, 10, "b")).toEqual(["b", "fadeOut"]);
+    expect(at(1100, 10)).toEqual(["b", "head"]);
     expect(at(1100, 40, "b")).toEqual(["b", "head"]);
+    expect(at(1100, 115, "b")).toEqual(["b", "head"]);
+    // 圓點旁邊、靠片段邊緣的那幾格還是修剪
+    expect(at(1040, 10, "b")).toEqual(["b", "head"]);
+    expect(at(1960, 10, "b")).toEqual(["b", "tail"]);
     expect(fadeDots(c("z", 0, 300, 0), PX)).toBeNull();
   });
   it("鎖住的軌道抓不到邊", () => {
@@ -111,7 +141,7 @@ describe("滑鼠指著什麼", () => {
 
 it("框選：碰到的都算，鎖住的不算", () => {
   expect(clipsIn(tl, rows, [1500, 900], [150, 5])).toEqual(["a", "b", "x"]);
-  expect(clipsIn(tl, rows, [900, 1500], [130, 150])).toEqual(["x"]);
+  expect(clipsIn(tl, rows, [900, 1500], [135, 150])).toEqual(["x"]);
 });
 
 describe("磁吸", () => {
@@ -167,7 +197,7 @@ describe("交叉淡化的記號", () => {
   });
   it("只在記號的高度裡算；上面還是抓得到接縫", () => {
     expect(seam(1000, rows[0].top + band.y - 2)).toBeUndefined();
-    expect(at(1000, rows[0].top + 10)[1]).not.toBeNull();
+    expect(at(1000, 10)[1]).not.toBeNull();
     // 從名字那一條底下一路蓋到片段的底：有分軌的片段每一條都蓋到
     expect(band).toEqual({ y: 16, h: rows[0].h - 19 });
     // 矮的軌道蓋下面六成

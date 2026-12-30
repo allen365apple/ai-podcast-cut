@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 19:22（台北時間）
+// 最後更新：2026-12-30 13:51（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：片段的名字存得下來、讀得回來
+// 修改摘要：專案檔認得錄音軌
 // 專案檔裡 `analysis` 那一段的防禦性解析。
 //
 // 專案檔會在機器之間複製、被手改、被不同版本寫過。壞掉的時間進了 store，會變成 NaN 一路傳到
@@ -144,6 +144,7 @@ export function sanitizeTimeline(v: unknown, r: SanitizeReport): Timeline | unde
       outMs: Math.round(c.outMs as number),
       startMs: Math.round(c.startMs),
       ...(str(c.name) ? { name: c.name } : {}),
+      ...(Number.isInteger(c.color) && (c.color as number) >= 0 ? { color: c.color as number } : {}),
       ...(fin(c.gainDb) && c.gainDb ? { gainDb: c.gainDb } : {}),
       ...len(c.fadeInMs, "fadeInMs"),
       ...len(c.fadeOutMs, "fadeOutMs"),
@@ -164,7 +165,7 @@ export function sanitizeTimeline(v: unknown, r: SanitizeReport): Timeline | unde
     const main = t.kind === "main" && !tracks.some((y) => y.kind === "main");
     const track: Track = {
       id: id(t.id, trackId),
-      kind: main ? "main" : "audio",
+      kind: main ? "main" : t.kind === "voice" ? "voice" : "audio",
       ...(str(t.name) ? { name: t.name } : {}),
       ...(t.muted === true ? { muted: true } : {}),
       ...(t.locked === true ? { locked: true } : {}),
@@ -176,6 +177,8 @@ export function sanitizeTimeline(v: unknown, r: SanitizeReport): Timeline | unde
     else tracks.push(track);
   }
   if (tracks[0]?.kind !== "main") tracks.unshift({ id: id("main", trackId), kind: "main", clips: [] });
+  // 錄音區一定在音效配樂上面
+  const zones = [...tracks.filter((x) => x.kind !== "audio"), ...tracks.filter((x) => x.kind === "audio")];
   const removed = (Array.isArray(o.removed) ? o.removed : []).flatMap((x): Removed[] => {
     const e = rec(x);
     if (!e || !span(e) || !Array.isArray(e.clips)) return [];
@@ -183,7 +186,7 @@ export function sanitizeTimeline(v: unknown, r: SanitizeReport): Timeline | unde
     const splits = (Array.isArray(e.splits) ? e.splits : []).filter(fin);
     return clips.length ? [{ startMs: e.startMs as number, endMs: e.endMs as number, clips, splits }] : [];
   });
-  return tidy({ autoJoin: o.autoJoin !== false, tracks, ...(removed.length ? { removed } : {}) });
+  return tidy({ autoJoin: o.autoJoin !== false, tracks: zones, ...(removed.length ? { removed } : {}) });
 }
 
 export function sanitizeNoisePrint(v: unknown, r: SanitizeReport): NoisePrint | undefined {

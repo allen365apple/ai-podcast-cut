@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 20:52（台北時間）
+// 最後更新：2026-12-30 13:36（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增測試：精華有自己的一段逐字稿，選字剪字只動那一份
+// 修改摘要：新增測試：每一份的每一段都認得出是哪一份，只有第一段是開頭
 import { describe, expect, it } from "vitest";
 import type { Sentence, Word } from "../analysis/types";
 import { derive } from "../tracks/derive";
@@ -30,7 +30,7 @@ const said = (s: Shown) => s.copies.map((p) => p.sentences.map((x) => x.wordIds.
 const order = (x: Timeline) => {
   const d = at(x);
   const s = shownOf(t, d);
-  return lines(withCopies(paragraphs(sentences), s, d)).map((p) => (p.copy === undefined ? p.id : `${p.copy}*${originOf(s, p.sentences[0].wordIds[0])}`));
+  return lines(withCopies(paragraphs(sentences), s, d)).map((p) => (p.copy === undefined ? p.id : `${p.copy.name}*${originOf(s, p.sentences[0].wordIds[0])}`));
 };
 const FRONT = tl([40, 45, "開頭精華"], [0, 60]);
 
@@ -67,6 +67,11 @@ describe("放在正片的哪裡", () => {
   it("最後面", () => expect(order(tl([0, 60], [40, 45, "a"]))).toEqual([...all, "a*40"]));
   it("中間：那一段在句子的地方分成兩半", () => expect(order(tl([0, 10], [40, 45, "a"], [10, 60]))).toEqual([0, 1, "a*40", ...all.slice(2)]));
   it("前後各一份", () => expect(order(tl([40, 45, "a"], [0, 60], [20, 25, "b"]))).toEqual(["a*40", ...all, "b*20"]));
+  it("每一段都記得是第幾份，只有第一段是開頭；沒取名字的也算", () => {
+    const d = at(tl([30, 45], [0, 60], [20, 30, "b"]));
+    const rows = lines(withCopies(paragraphs(sentences), shownOf(t, d), d));
+    expect(rows.flatMap((p) => (p.copy ? [[p.copy.n, p.copy.name, p.copy.head]] : []))).toEqual([[0, "", true], [0, "", false], [0, "", false], [1, "b", true], [1, "b", false]]);
+  });
   it("名字不一樣的兩份排在一起，順序不變", () => expect(order(tl([40, 45, "a"], [20, 25, "b"], [0, 60]))).toEqual(["a*40", "b*20", ...all]));
 });
 

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:04（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：專案可以取名字（name），存檔、讀檔、開新專案都帶著
+// 最後更新：2026-12-30 13:56（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：拿掉主要錄音之後不自己找別的檔頂上，等使用者加
 import { create } from "zustand";
 import { useSettings } from "./settings";
 import { cleanName } from "../project/format";
@@ -118,7 +118,7 @@ export const useProject = create<ProjectStore>((set, get) => ({
       return {
         media,
         analysis,
-        activeMediaId: s.activeMediaId === id ? media[0]?.id ?? null : s.activeMediaId,
+        activeMediaId: s.activeMediaId === id ? null : s.activeMediaId,
         dirty: true,
       };
     }),

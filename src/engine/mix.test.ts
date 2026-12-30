@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:18（台北時間）
+// 最後更新：2026-12-30 16:05（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：只是切開、檔案頭尾的接點也加得了交叉淡化
+// 修改摘要：錄音區的片段都當人聲處理
 import { describe, expect, it } from "vitest";
 import type { Clip, Timeline, Track } from "../tracks/model";
 import { FRAMES_PER_MS, joinsNear, mixOf, ownXfade, seamOf, sliceMix, sameThrough, xfadeFit, xfadeRoom, type MixInput } from "./mix";
@@ -89,6 +89,10 @@ describe("mixOf", () => {
   it("靜音的軌道與片段、找不到檔案的不放；軌道音量加在片段上", () => {
     const list = mixOf(tl([c("a", 0, 5000, 0, { gainDb: 2 })], { muted: true, clips: [c("x", 0, 10, 0)] }, { gainDb: -6, clips: [c("y", 0, 100, 0, { mediaId: "bgm", gainDb: -3 }), c("z", 0, 100, 200, { mediaId: "gone" }), c("w", 0, 100, 400, { muted: true })] }), input);
     expect(list.map((x) => [x.path, x.gain_db, x.bed])).toEqual([["/m", 2, false], ["/bgm", -9, true]]);
+  });
+  it("錄音區的都當人聲處理，不管是哪個檔；音效配樂區照舊", () => {
+    const list = mixOf(tl([c("a", 0, 5000, 0), c("b", 0, 1000, 5000, { mediaId: "phone" })], { kind: "voice", clips: [c("v", 0, 1000, 7000, { mediaId: "phone" })] }, { clips: [c("x", 0, 1000, 9000, { mediaId: "bgm" })] }), input);
+    expect(list.map((x) => [x.path, x.bed])).toEqual([["/m", false], ["/phone", false], ["/phone", false], ["/bgm", true]]);
   });
   it("自動變小聲只動那一條軌", () => {
     const t = tl([c("a", 0, 5000, 0)], { duck: true, clips: [c("b", 0, 5000, 0, { mediaId: "bgm" })] });

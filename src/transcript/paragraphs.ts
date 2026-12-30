@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 20:51（台北時間）
+// 最後更新：2026-12-30 13:36（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：一段可以是複製出來的那一份；選取可以同時標兩個地方
+// 修改摘要：複製出來的每一段都記得是哪一份，上面才標得出「此為複製片段」
 // 逐字稿的排版資料。純函式，不碰 DOM。
 import type { Sentence, Transcript, Word } from "../analysis/types";
 
@@ -13,8 +13,8 @@ export interface Para {
   endMs: number;
   /** 一句一行的時候才有：這一句是不是一段的開頭。 */
   lead?: boolean;
-  /** 複製出來的那一份（開頭精華）才有：它的名字，只寫在第一段，後面幾段是空的。 */
-  copy?: string;
+  /** 複製出來的那一份（開頭精華）才有：是第幾份、它的名字、這一段是不是那一份的開頭。 */
+  copy?: { n: number; name: string; head: boolean };
 }
 
 /** 逐字稿上標出來的範圍。also：複製的那一份裡也有選到（時間見 copies.ts）。 */
@@ -62,7 +62,7 @@ export function paragraphs(sentences: readonly Sentence[]): Para[] {
 
 /** 一句一行。原本一段的開頭記著，畫面上留一點空隙。 */
 export function lines(paras: readonly Para[]): Para[] {
-  return paras.flatMap((p) => p.sentences.map((s, i) => ({ id: s.id, key: String(s.id), sentences: [s], startMs: s.startMs, endMs: s.endMs, lead: i === 0, ...(p.copy === undefined ? {} : { copy: i ? "" : p.copy }) })));
+  return paras.flatMap((p) => p.sentences.map((s, i) => ({ id: s.id, key: String(s.id), sentences: [s], startMs: s.startMs, endMs: s.endMs, lead: i === 0, ...(p.copy === undefined ? {} : { copy: { ...p.copy, head: p.copy.head && !i } }) })));
 }
 
 /** 這個字級的一行多高：字愈大，行距的比例愈小。gap 是使用者再調鬆調緊的百分比，再緊也不會讓上下兩行疊在一起。 */

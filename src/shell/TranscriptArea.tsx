@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 20:51（台北時間）
+// 最後更新：2026-12-30 13:47（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：複製出來的精華有自己的一段逐字稿，在那裡選字、剪字只動精華
+// 修改摘要：「問 AI」跟時間軸共用同一個做法
 import { useCallback, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, Copy, Pencil, Scissors } from "lucide-react";
 import { coverage } from "../analysis/cuts";
@@ -12,9 +12,8 @@ import { analyzeWithPreflight, importTranscript } from "../commands/appActions";
 import { formatShortcut } from "../commands/shortcut";
 import { seek, seekSrc } from "../engine/player";
 import { useT } from "../i18n";
+import { askAi } from "../assistant/ask";
 import { quoteOf } from "../assistant/quote";
-import { useChat } from "../store/chat";
-import { flipPanel, inFront } from "../store/dock";
 import { usePlayback } from "../store/playback";
 import { selectActiveMedia, useProject } from "../store/project";
 import { useSettings } from "../store/settings";
@@ -134,10 +133,7 @@ export default function TranscriptArea() {
     const id = mediaIdRef.current;
     const sel = pickedText();
     const q = id && sel && transcriptRef.current ? quoteOf(transcriptRef.current, derivedOf(id), sel) : null;
-    if (!id || !q) return;
-    useChat.getState().quote(id, q);
-    // 窗格關著就打開，疊在別的分頁後面就翻到前面
-    if (!inFront("ai", useUi.getState().aiOpen)) flipPanel("ai", useUi.getState().aiOpen, useUi.getState().setAiOpen);
+    if (id) askAi(id, q);
   }, []);
   const onSearchHits = useCallback((hits: TextHit[], at: number, show: number) => setSearchHits({ hits, at, show }), []);
 

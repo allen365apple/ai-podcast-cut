@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 03:53（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：剪輯台交過來的東西集中算一次（章節、精華、詞表、可疑字、集數），畫面和給 AI 的話用同一份
+// 最後更新：2026-12-30 14:09（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：只看輸出的那一段，時間跟成品檔一樣
 // 只在使用者按了、確認過用哪個 AI 才跑（讀完整集要花他的額度）；失敗不自動重試。
 import { api, errMessage } from "../api";
 import { buildCues } from "../analysis/captions";
@@ -19,6 +19,7 @@ import { agentBackend, aiName, primaryModel, useSettings } from "../store/settin
 import { packOrGeneric, publishOf, usePublish } from "../store/shownotes";
 import { useTranscript } from "../store/transcript";
 import { derivedOf } from "../tracks/current";
+import { span, type Keep } from "../tracks/derive";
 import { useUi as useToasts } from "../ui";
 import { glossary } from "./glossary";
 
@@ -27,15 +28,21 @@ const TIMEOUT_MS = 1_800_000;
 
 const busy = (mediaId: string, on: boolean) => usePublish.setState((s) => ({ running: { ...s.running, [mediaId]: on } }));
 
+/** 這一集是哪一段：照最近一次輸出的範圍，沒有就是整條時間軸。時間從那一段的開頭算起，才對得上成品檔。 */
+function episodeOf(mediaId: string): { keeps: Keep[]; outMs: number } {
+  const { from, to, keeps } = span(derivedOf(mediaId), publishOf(mediaId).output?.range);
+  return { keeps, outMs: Math.max(0, to - from) };
+}
+
 /** 剪輯時分好的章節（面板上現在列的那一份），換成成品時間。沒分析過就是空的。 */
-export function hintsOf(mediaId: string): ChapterHint[] {
+function hintsOf(mediaId: string, keeps: Keep[]): ChapterHint[] {
   const tr = useTranscript.getState().byMedia[mediaId];
   if (!tr) return [];
   const main = outlineOf(mediaId);
   const painted = useEdits.getState().sections[mediaId] ?? [];
   const view = useOutline.getState().view[mediaId] ?? "color";
   const { parts } = shownChapters(main, freeOutlineOf(mediaId), painted, view, applySections(main, painted, tr));
-  return chapterHints(parts, tr, derivedOf(mediaId).keeps);
+  return chapterHints(parts, tr, keeps);
 }
 
 const SUSPECTS_MAX = 40;
@@ -51,7 +58,7 @@ export interface Handoff {
   names: string[];
   /** 照詞表看可能聽錯、還留在成品裡的寫法。 */
   suspects: Suspect[];
-  /** 成品現在多長。 */
+  /** 這一集現在多長。 */
   outMs: number;
 }
 
@@ -59,9 +66,9 @@ export interface Handoff {
 export function handoffOf(mediaId: string): Handoff | null {
   const tr = useTranscript.getState().byMedia[mediaId];
   if (!tr?.sentences.length) return null;
-  const { keeps, outMs } = derivedOf(mediaId);
+  const { keeps, outMs } = episodeOf(mediaId);
   const cues = buildCues({ words: tr.words, sentences: tr.sentences, keeps });
-  const found = hintsOf(mediaId);
+  const found = hintsOf(mediaId, keeps);
   const timed = timedTranscript(cues, hintTimes(found));
   const head = teaserAtStart(keeps);
   const words = glossary();

@@ -1,8 +1,18 @@
-// 最後更新：2026-12-29 17:28（台北時間）
+// 最後更新：2026-12-30 14:44（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：測試：總音量只看錄音，不算外加的音效
+// 修改摘要：測手動總音量偏離目標的提醒
 import { describe, expect, it } from "vitest";
-import { EQ_PRESETS, eqPresetOf, FLATTEST_DB, liftMax, liftOf, LIMITS, outlook, ownComp, packSound, PARAM_LEN, rangeOfLift, readSound, sameBands, savedSound, START, suggest, TONE_MAX_DB, TONE_NORMAL, toneAdvice, toneOff, withAim, withRange } from "./spec";
+import { EQ_PRESETS, eqPresetOf, FLATTEST_DB, liftMax, liftOf, LIMITS, missesTarget, outlook, ownComp, packSound, PARAM_LEN, rangeOfLift, readSound, sameBands, savedSound, START, suggest, TONE_MAX_DB, TONE_NORMAL, toneAdvice, toneOff, withAim, withRange } from "./spec";
+
+it("手動的總音量偏離目標才提醒；還沒量到就只說不會自動調", () => {
+  const last = { gain_db: 6, lufs: -17, target: -14, auto: false };
+  expect(missesTarget(6, last, -14)).toEqual({ lufs: -17 });
+  expect(missesTarget(null, last, -14)).toBe(false);
+  expect(missesTarget(8.8, last, -14)).toBe(false);
+  // 錄音已經對準，整集比較大聲是配樂：改成自動也一樣，不提醒
+  expect(missesTarget(6, { ...last, lufs: -13.2, voice_lufs: -14 }, -14)).toBe(false);
+  expect(missesTarget(6, undefined, -14)).toEqual({ lufs: null });
+});
 
 describe("聲音設定", () => {
   it("給運算核心的順序固定，關掉的歸零", () => {

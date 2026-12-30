@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:17（台北時間）
+// 最後更新：2026-12-30 13:59（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拿掉貼金鑰的欄位：改由團隊的收件口存
+// 修改摘要：只輸出一段時不會存，寫清楚，不要整條不見
 import { useEffect } from "react";
 import { Check, Loader2, RotateCw } from "lucide-react";
 import { api } from "../api";
@@ -10,21 +10,22 @@ import { summaryLines, type CutNotes } from "./report";
 import { OUTCOME_TEXT, useShare } from "./share";
 
 /** 要不要傳（或存）這一集的剪輯經驗。 */
-export function NotesOption({ on, setOn, disabled }: { on: boolean; setOn: (v: boolean) => void; disabled: boolean }) {
+export function NotesOption({ on, setOn, disabled, off }: { on: boolean; setOn: (v: boolean) => void; disabled: boolean; /** 這次為什麼不會存。 */ off?: string }) {
   const t = useT();
   const { on: canSend, load } = useShare();
   useEffect(() => void load(), [load]);
   return (
     <label
-      className="flex items-center gap-2"
+      className={`flex items-center gap-2 ${off ? "text-fg/45" : ""}`}
       title={
         canSend
           ? t("輸出完，把這一集每一刀剪了什麼、怎麼剪的傳到團隊的私人 GitHub，成品旁邊也留一份\n會附上你電腦的使用者名稱和電腦名稱，讓人知道是誰剪的\n裡面有被剪掉的話，不要公開")
           : t("把這一集每一刀剪了什麼、怎麼剪的整理成一個檔案，放在成品旁邊\n裡面有被剪掉的話，不要公開")
       }
     >
-      <input type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} disabled={disabled} data-testid="keep-notes" />
+      <input type="checkbox" checked={on && !off} onChange={(e) => setOn(e.target.checked)} disabled={disabled} data-testid="keep-notes" />
       {canSend ? t("傳送本集剪輯經驗供 AI 學習") : t("存下這一集的剪輯經驗，供 AI 學習")}
+      {off && <span className="text-xs">（{off}）</span>}
     </label>
   );
 }

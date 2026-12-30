@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 21:27（台北時間）
+// 最後更新：2026-12-30 14:14（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：列分軌時寫出哪一條鎖住
+// 修改摘要：AI 放片尾音樂時對齊最後一段錄音的結尾，不只看主錄音
 // 時間軸上做得到的事，做成 AI 能用的工具。都走使用者自己按的時候同一批函式，每個工具一筆復原。
 // 不動使用者的選取：他可能正在選別的東西。
 import { placeBed } from "../analysis/bedPlacement";
@@ -23,8 +23,11 @@ import { addXfade, nudgeCut, placeAudio, revertJoin, setXfade, whyNoXfade } from
 import { derivedOf, editTimeline, sourceMs, timelineOf } from "../tracks/current";
 import { toOut, toSrc, type Derived } from "../tracks/derive";
 import { endOf, findClip, gapAtMs, trackEnd, type Clip, type Timeline, type Track } from "../tracks/model";
+import { COLORS } from "../tracks/colors";
 import { trackName } from "../tracks/names";
 import * as ops from "../tracks/ops";
+import { partColor } from "../tracks/parts";
+import { audioFrom, isMusic, zoneOf, type Zone } from "../tracks/zones";
 import { bool, carveOut, clock, colorIn, given, int, lengthLine, mergeSince, need, needMain, num, NUM, open, pastNow, sentence, text, timeOf, ToolError, where, WHERE, WHERE_HELP, type Args, type ToolOut, type ToolSpec } from "./kit";
 
 /** 一次最多列這麼多個片段。 */
@@ -42,6 +45,14 @@ export function change(mediaId: string, label: string, fn: (tl: Timeline) => Tim
   if (!editTimeline(mediaId, label, fn, follow)) throw new ToolError(why);
   if (useTimeline.getState().clips.length) useTimeline.getState().clearSelection();
   return derivedOf(mediaId);
+}
+
+/** 軌道屬於哪一區，寫給 AI 看的。 */
+const zoneName = (x: Track): string => (x.kind === "main" ? "主軌，錄音區" : x.kind === "voice" ? "錄音區" : "音效配樂區");
+function zoneIn(v: unknown): Zone | undefined {
+  if (!given(v)) return undefined;
+  if (v !== "voice" && v !== "audio") throw new ToolError("zone 要是 voice（錄音）或 audio（音效配樂）。");
+  return v;
 }
 
 /** 第幾條軌（從 1 算，1 是主軌）。 */
@@ -68,6 +79,7 @@ function clipLine(mediaId: string, x: Track, c: Clip, i: number): string {
     `  ${c.id} ${clock(c.startMs)}–${clock(endOf(c))}`,
     c.mediaId === mediaId ? "" : `「${nameOf(c.mediaId)}」`,
     c.name ? `名字「${c.name}」` : "",
+    c.color !== undefined ? `${COLORS[c.color % COLORS.length].name}色` : "",
     c.gainDb ? signed(c.gainDb) : "",
     c.muted ? "靜音" : "",
     c.fadeInMs ? `淡入 ${c.fadeInMs} ms` : "",
@@ -85,12 +97,12 @@ function timelineText(mediaId: string, args: Args): string {
   let left = CLIPS_MAX;
   let more = false;
   const rows = tl.tracks.flatMap((x, i) => {
-    const state = [x.gainDb ? signed(x.gainDb) : "", x.muted ? "靜音" : "", x.locked ? "鎖住" : "", x.duck ? "講話時自動變小聲" : ""].filter(Boolean).join("、");
+    const state = [zoneName(x), x.gainDb ? signed(x.gainDb) : "", x.muted ? "靜音" : "", x.locked ? "鎖住" : "", x.duck ? "講話時自動變小聲" : ""].filter(Boolean).join("、");
     const list = x.clips.map((c, n) => ({ c, n })).filter(({ c }) => endOf(c) > a && c.startMs < b);
     const shown = list.slice(0, left);
     more ||= shown.length < list.length;
     left -= shown.length;
-    return [`${i + 1}. 「${trackName(tl, x.id)}」${state ? `（${state}）` : ""}${x.clips.length} 個片段`, ...shown.map(({ c, n }) => clipLine(mediaId, x, c, n))];
+    return [`${i + 1}. 「${trackName(tl, x.id)}」（${state}）${x.clips.length} 個片段`, ...shown.map(({ c, n }) => clipLine(mediaId, x, c, n))];
   });
   const { effects, stems } = useEdits.getState();
   const fx = (effects[mediaId] ?? []).map((e) => `  ${e.id} ${EFFECT_LABEL[e.kind]} ${clock(toOut(d, e.startMs))}–${clock(toOut(d, e.endMs, "prev"))}`);
@@ -136,6 +148,7 @@ function copyPart(mediaId: string, args: Args): ToolOut {
   // 用句子講、又已經有好幾份：拿最完整的那一份；一樣完整就拿後面的（前面的多半是複製出來的精華）
   const run = p.runs.reduce((a, r) => (r.endMs - r.startMs >= a.endMs - a.startMs ? r : a));
   if (move && to.at > run.startMs && to.at < run.endMs) throw new ToolError("不能搬到它自己中間。");
+  const color = name ? partColor(useEdits.getState().sections[mediaId] ?? []) : undefined;
   let copied = 0;
   const now = change(
     mediaId,
@@ -153,8 +166,8 @@ function copyPart(mediaId: string, args: Args): ToolOut {
       const items = x.tracks[0].clips.flatMap((c) => {
         const [a, b] = [Math.max(run.startMs, c.startMs), Math.min(run.endMs, endOf(c))];
         if (b - a < 20) return [];
-        const { fadeInMs, fadeOutMs, xfade: _x, join: _j, name: _n, ...rest } = c;
-        return [{ ...rest, ...(name ? { name } : {}), inMs: c.inMs + a - c.startMs, outMs: c.inMs + b - c.startMs, ...(fadeInMs && a === c.startMs ? { fadeInMs } : {}), ...(fadeOutMs && b === endOf(c) ? { fadeOutMs } : {}) }];
+        const { fadeInMs, fadeOutMs, xfade: _x, join: _j, name: _n, color: _c, ...rest } = c;
+        return [{ ...rest, ...(name ? { name, color } : {}), inMs: c.inMs + a - c.startMs, outMs: c.inMs + b - c.startMs, ...(fadeInMs && a === c.startMs ? { fadeInMs } : {}), ...(fadeOutMs && b === endOf(c) ? { fadeOutMs } : {}) }];
       });
       copied = items.reduce((s, c) => s + c.outMs - c.inMs, 0);
       // 每一條軌一起往後推，配樂和音效才對得上
@@ -306,7 +319,9 @@ function setTrack(mediaId: string, args: Args): ToolOut {
   if (given(args.position)) {
     const to = int(args.position);
     if (x === tl.tracks[0]) throw new ToolError("主軌固定在最上面。");
-    if (to === null || to < 2 || to > tl.tracks.length) throw new ToolError(`position 要是 2 到 ${tl.tracks.length}（1 固定是主軌）。`);
+    const line = audioFrom(tl);
+    const [lo, hi] = zoneOf(x) === "voice" ? [2, line] : [line + 1, tl.tracks.length];
+    if (to === null || to < lo || to > hi) throw new ToolError(`position 要是 ${lo} 到 ${hi}：「${name}」只能在${zoneName(x)}裡換順序。`);
     change(mediaId, "調整軌道順序", (y) => ops.reorderTrack(y, x.id, to - 1), "沒有變化：本來就在那裡。", false);
     return { edit: true, label: tr("把「{track}」移到第 {n} 條", { track: name, n: to }), text: `移好了，「${name}」現在是第 ${to} 條。` };
   }
@@ -319,7 +334,7 @@ function setTrack(mediaId: string, args: Args): ToolOut {
     ...(bool(args.duck) !== undefined ? { duck: bool(args.duck) } : {}),
   };
   if (!Object.keys(patch).length) throw new ToolError("要給一樣要改的：name、gain_db、muted、locked、duck、position 或 delete。");
-  if (patch.duck && x === tl.tracks[0]) throw new ToolError("主軌是人聲，不用自動變小聲。");
+  if (patch.duck && zoneOf(x) === "voice") throw new ToolError("這一條是錄音，不用自動變小聲。");
   const what = [patch.name ? `改名「${patch.name}」` : "", patch.gainDb !== undefined ? `音量 ${signed(patch.gainDb)}` : "", patch.muted !== undefined ? (patch.muted ? "靜音" : "取消靜音") : "", patch.locked !== undefined ? (patch.locked ? "鎖住" : "解鎖") : "", patch.duck !== undefined ? `講話時自動變小聲${patch.duck ? "打開" : "關掉"}` : ""].filter(Boolean).join("、");
   change(mediaId, "調整音軌", (y) => ops.setTrack(y, x.id, patch), "沒有變化：本來就是這樣。", false);
   return { edit: true, label: tr("「{track}」：{what}", { track: name, what }), text: `「${name}」：${what}。` };
@@ -348,11 +363,14 @@ function timelineOption(mediaId: string, args: Args): ToolOut {
     return { edit: true, label: tr("收掉主軌的空白"), text: `收掉了。${lengthLine(now)}` };
   }
   if (act === "add_track") {
+    const zone = zoneIn(args.zone) ?? "audio";
+    let made = "";
     const now = change(mediaId, "新增音軌", (x) => {
-      const r = ops.addTrack(x);
+      const r = ops.addTrack(x, undefined, undefined, zone);
+      made = r.id;
       return given(args.name) ? ops.setTrack(r.tl, r.id, { name: text(args.name, 40) }) : r.tl;
     }, "沒有變化。", false);
-    return { edit: true, label: tr("多開一條音軌"), text: `多了一條，是第 ${now.tl.tracks.length} 條。` };
+    return { edit: true, label: tr("多開一條音軌"), text: `在${zone === "voice" ? "錄音" : "音效配樂"}區多了一條，是第 ${now.tl.tracks.findIndex((x) => x.id === made) + 1} 條。` };
   }
   if (act === "remove_empty_tracks") {
     change(mediaId, "刪除空的音軌", ops.removeEmptyTracks, "沒有空的音軌。", false);
@@ -361,9 +379,7 @@ function timelineOption(mediaId: string, args: Args): ToolOut {
   throw new ToolError("action 要是 auto_join_on、auto_join_off、close_gaps、add_track 或 remove_empty_tracks。");
 }
 
-/** 片頭片尾、配樂、音效的起點音量（跟使用者自己放的時候一樣）。 */
-const MUSIC_MS = 20_000;
-
+/** 起點音量跟使用者自己放的時候一樣：錄音原音量，配樂、音效小聲。 */
 function addAudio(mediaId: string, args: Args): ToolOut {
   const { tl } = open(mediaId);
   const { media } = useProject.getState();
@@ -375,16 +391,18 @@ function addAudio(mediaId: string, args: Args): ToolOut {
   const [inMs, cut] = [given(args.from_time) ? timeOf(args.from_time, "from_time") : 0, given(args.length) ? timeOf(args.length, "length") : full];
   const len = Math.min(cut, full - inMs);
   if (len < 20) throw new ToolError(`這個音檔只有 ${clock(full)}。`);
-  const main = trackEnd(tl.tracks[0]);
   const at = text(args.at, 20) || "start";
-  const bed = at === "end" ? placeBed("outro", len, main) : null;
+  // 節目最後＝錄音區最晚結束的那一條；補錄的可能比主錄音還後面
+  const over = Math.max(...tl.tracks.filter((x) => zoneOf(x) === "voice").map(trackEnd));
+  const bed = at === "end" ? placeBed("outro", len, over) : null;
   const startMs = at === "start" ? 0 : bed ? bed.outStartMs : timeOf(args.at, "at");
-  const music = len >= MUSIC_MS || at === "start" || at === "end";
+  const voice = zoneIn(args.zone) === "voice";
+  const music = !voice && (isMusic(len) || at === "start" || at === "end");
   const fade = Math.round(Math.max(0, Math.min(num(args.fade_ms, "fade_ms") ?? (music ? 2000 : 0), len / 3)));
-  const duck = bool(args.duck) ?? music;
-  const gainDb = round1(Math.max(-60, Math.min(24, num(args.gain_db, "gain_db") ?? (at === "start" || at === "end" ? -12 : music ? -18 : -6))));
+  const duck = !voice && (bool(args.duck) ?? music);
+  const gainDb = round1(Math.max(-60, Math.min(24, num(args.gain_db, "gain_db") ?? (voice ? 0 : at === "start" || at === "end" ? -12 : music ? -18 : -6))));
   const before = pastNow();
-  placeAudio(mediaId, { mediaId: item.id, inMs, outMs: inMs + len, startMs, gainDb, ...(fade ? { fadeInMs: fade, fadeOutMs: fade } : {}) }, { name: tr(music ? "配樂" : "音效"), duck });
+  placeAudio(mediaId, { mediaId: item.id, inMs, outMs: inMs + len, startMs, ...(gainDb ? { gainDb } : {}), ...(fade ? { fadeInMs: fade, fadeOutMs: fade } : {}) }, voice ? "voice" : { name: tr(music ? "配樂" : "音效"), duck });
   if (pastNow() === before) throw new ToolError("放不進去。");
   const long = at === "end" && bed?.longerThanEpisode ? "這個音樂比節目還長，會從頭蓋到尾，記得跟使用者說。" : "";
   return { edit: true, label: tr("把「{name}」放在 {at}", { name: item.name, at: formatDuration(startMs) }), text: `放好了：${clock(startMs)}–${clock(startMs + len)}，${signed(gainDb)}${fade ? `，頭尾淡化 ${fade} ms` : ""}${duck ? "，講話時自動變小聲" : ""}。${long}${lengthLine(derivedOf(mediaId))}` };
@@ -453,6 +471,7 @@ function fixWords(mediaId: string, args: Args): ToolOut {
 }
 
 const S = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, ...(required.length ? { required } : {}), additionalProperties: false });
+const ZONE = { type: "string", enum: ["voice", "audio"] } as const;
 const AT = { type: "string", description: 'm:ss' } as const;
 const FLAG = { type: "boolean" } as const;
 const DB = { type: "number" } as const;
@@ -460,7 +479,7 @@ const DB = { type: "number" } as const;
 export const EDIT_TOOLS: ToolSpec[] = [
   {
     name: "get_timeline",
-    description: "看時間軸：每條軌道（音量、靜音、鎖）、上面的片段（id、成品起訖、音量、淡化）、加過的效果、分軌麥克風、專案裡其他音檔。片段很多時給 start、end 只看一段。",
+    description: "看時間軸：每條軌道（屬於錄音區還是音效配樂區、音量、靜音、鎖）、上面的片段（id、成品起訖、音量、淡化）、加過的效果、分軌麥克風、專案裡其他音檔。片段很多時給 start、end 只看一段。",
     inputSchema: S({ start: AT, end: AT }),
     run: (id, args) => ({ label: tr("看時間軸"), text: timelineText(id, args) }),
   },
@@ -479,7 +498,7 @@ export const EDIT_TOOLS: ToolSpec[] = [
   { name: "split_at", description: "只切一刀，不剪掉東西。at 給成品時間，或給 before_sentence；track 是第幾條軌，不給就是主軌。", inputSchema: S({ at: AT, before_sentence: NUM, track: NUM }), run: split },
   {
     name: "edit_clip",
-    description: "動一個片段（clip 是 get_timeline 列的 id）。action：delete 拿掉；trim 修頭尾（head_ms、tail_ms，正的剪短、負的拉長）；move 移到 at 或別條 track（配樂、音效用這個）；join 把只是切開的地方跟後一段接回去。",
+    description: "動一個片段（clip 是 get_timeline 列的 id）。action：delete 拿掉；trim 修頭尾（head_ms、tail_ms，正的剪短、負的拉長）；move 移到 at 或別條 track（配樂、音效、另外加的錄音用這個；搬到另一區，沒調過的音量和淡化會照那一區的樣子換）；join 把只是切開的地方跟後一段接回去。",
     inputSchema: S({ clip: { type: "string" }, action: { type: "string", enum: ["delete", "trim", "move", "join"] }, head_ms: DB, tail_ms: DB, at: AT, track: NUM }, ["clip", "action"]),
     run: editClip,
   },
@@ -492,20 +511,20 @@ export const EDIT_TOOLS: ToolSpec[] = [
   { name: "crossfade", description: "在 at 旁邊兩段接起來的地方加交叉淡化，或改長度；ms 是總長（預設 200），給 0 是拿掉。使用者沒要就不要自己加。", inputSchema: S({ at: AT, ms: { type: "number", minimum: 0 } }, ["at"]), run: crossfade },
   {
     name: "set_track",
-    description: "改一整條軌（track 從 1 算，1 是主軌）：name、gain_db（整條的音量，不是再加多少）、muted、locked、duck（有人講話時自動變小聲，配樂用）、position 移到第幾條、delete 刪掉整條。鎖是使用者上的，他說要解才解。",
+    description: "改一整條軌（track 從 1 算，1 是主軌）：name、gain_db（整條的音量，不是再加多少）、muted、locked、duck（有人講話時自動變小聲，配樂用）、position 移到第幾條（只能在自己那一區裡）、delete 刪掉整條。鎖是使用者上的，他說要解才解。",
     inputSchema: S({ track: NUM, name: { type: "string" }, gain_db: DB, muted: FLAG, locked: FLAG, duck: FLAG, position: NUM, delete: FLAG }, ["track"]),
     run: setTrack,
   },
   {
     name: "timeline_option",
-    description: "整條時間軸的動作：auto_join_on／auto_join_off（剪掉後要不要自動補上）、close_gaps（收掉主軌空白；給 at 就只收那一處，track 是第幾條軌）、add_track（可以給 name）、remove_empty_tracks。",
-    inputSchema: S({ action: { type: "string", enum: ["auto_join_on", "auto_join_off", "close_gaps", "add_track", "remove_empty_tracks"] }, name: { type: "string" }, at: AT, track: NUM }, ["action"]),
+    description: "整條時間軸的動作：auto_join_on／auto_join_off（剪掉後要不要自動補上）、close_gaps（收掉主軌空白；給 at 就只收那一處，track 是第幾條軌）、add_track（可以給 name；zone 給 voice 是加錄音軌，不給是音效配樂軌）、remove_empty_tracks。",
+    inputSchema: S({ action: { type: "string", enum: ["auto_join_on", "auto_join_off", "close_gaps", "add_track", "remove_empty_tracks"] }, name: { type: "string" }, zone: ZONE, at: AT, track: NUM }, ["action"]),
     run: timelineOption,
   },
   {
     name: "add_audio",
-    description: '把專案裡已經有的音檔（配樂、片頭片尾、音效）放進時間軸。audio 是 get_timeline 列的 id 或檔名；at 給 "start"（片頭）、"end"（片尾，結束在節目最後）或 m:ss。可以不給：gain_db、fade_ms、duck（講話時變小聲）、from_time（從音檔的哪裡開始）、length（用多長，m:ss）。專案裡沒有的檔要使用者自己加。',
-    inputSchema: S({ audio: { type: "string" }, at: { type: "string" }, gain_db: DB, fade_ms: DB, duck: FLAG, from_time: AT, length: AT }, ["audio"]),
+    description: '把專案裡已經有的音檔放進時間軸：預設當配樂、片頭片尾、音效；是另外錄的人聲就給 zone: voice，放進錄音區、原音量（沒有逐字稿，不會跟著主錄音一起剪）。audio 是 get_timeline 列的 id 或檔名；at 給 "start"（片頭）、"end"（片尾，結束在節目最後）或 m:ss。可以不給：gain_db、fade_ms、duck（講話時變小聲）、from_time（從音檔的哪裡開始）、length（用多長，m:ss）。專案裡沒有的檔要使用者自己加。',
+    inputSchema: S({ audio: { type: "string" }, at: { type: "string" }, gain_db: DB, fade_ms: DB, duck: FLAG, from_time: AT, length: AT, zone: ZONE }, ["audio"]),
     run: addAudio,
   },
   { name: "edit_marker", description: "改標記的名字、顏色、位置（at 或 before_sentence），或拿掉（marker 是第幾個，照 get_state 列的順序，從 1 算）。", inputSchema: S({ marker: NUM, title: { type: "string" }, color: { type: "string" }, at: AT, before_sentence: NUM, delete: FLAG }, ["marker"]), run: editMarker },

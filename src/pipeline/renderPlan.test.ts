@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 20:42（台北時間）
+// 最後更新：2026-12-30 16:05（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加一條：結尾靜音、分軌輸出的長度都跟時間軸一樣
+// 修改摘要：另外加的錄音也走人聲處理，降噪取樣還是主錄音
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../api", () => ({ api: {}, errMessage: String }));
@@ -13,13 +13,21 @@ import { START } from "../sound/spec";
 import { useEdits } from "../store/edits";
 import { useProject } from "../store/project";
 import { useTranscript } from "../store/transcript";
-import { cutRanges, placeMedia } from "../timeline/actions";
+import { commitMedia, cutRanges } from "../timeline/actions";
+import { planMedia } from "../timeline/mediaPlan";
 import { timelineOf } from "../tracks/current";
 import { durationOf } from "../tracks/model";
 import * as ops from "../tracks/ops";
 import { buildRenderPlan, type RenderOptions } from "./render";
 
 const M = "m1";
+
+/** 把一個檔案放進時間軸並存起來，跟從媒體清單拖進來走同一條路。 */
+function placeMedia(id: string, ms: number, track: string | null): void {
+  const tl = timelineOf(M);
+  const placed = planMedia(tl, { id, ms: 30_000 }, ms, track);
+  if (placed) commitMedia(tl, placed);
+}
 const T = { words: [], sentences: [], vad: [{ startMs: 5000, endMs: 8000 }], durationMs: 60_000 } as unknown as Transcript;
 const OPTS: RenderOptions = { format: "wav", outPath: "/o.wav", leveling: false, targetLufs: -14 };
 const planOf = (over: Partial<RenderOptions> = {}) => buildRenderPlan(M, { ...OPTS, ...over })!;
@@ -77,6 +85,23 @@ describe("輸出的混音清單", () => {
     expect(only.plan.sound).toEqual({ params: [], level: [] });
     // 分軌沿用完整混音的總音量
     expect(planOf({ gainDb: 5 }).plan.gain_db).toBe(5);
+  });
+
+  it("另外加的錄音：一樣走人聲處理；降噪的樣本（第一個人聲片段）永遠是主錄音", () => {
+    useEdits.getState().commit(M, "x", { sound: { ...START, comp: { ...START.comp, on: true } } });
+    const add = (startMs: number) => useEdits.setState({ timelines: { [M]: { autoJoin: true, tracks: [{ id: "main", kind: "main", clips: [{ id: "a", mediaId: M, inMs: 0, outMs: 20_000, startMs: 10_000 }] }, { id: "v", kind: "voice", clips: [{ id: "b", mediaId: "bgm", inMs: 0, outMs: 5000, startMs }] }] } } });
+    const list = (o: Partial<RenderOptions> = {}) => planOf(o).plan.clips.map((c) => [c.path, c.len / 48, c.bed]);
+    // 排在後面：清單就是那兩段，沒有多的
+    add(40_000);
+    expect(list()).toEqual([["/m1.wav", 20_000, false], ["/bgm.wav", 5000, false]]);
+    // 排在前面、只輸出它那一段、只輸出它那一條：前面多一個長度 0 的主錄音，長度不變
+    const only = [["/m1.wav", 0, false], ["/bgm.wav", 5000, false]];
+    expect(list({ rangeMs: { startMs: 35_000, endMs: 50_000 } })).toEqual(only);
+    expect(list({ only: (t) => t.kind === "voice" })).toEqual(only);
+    expect(planOf({ only: (t) => t.kind === "voice" }).plan.sound.params[3]).toBe(1);
+    add(0);
+    expect(list()).toEqual([["/m1.wav", 0, false], ["/bgm.wav", 5000, false], ["/m1.wav", 20_000, false]]);
+    expect(planOf().plan.out_ms).toBe(30_000);
   });
 
   it("範圍效果跟著剪完的位置走；太短的列出來", () => {

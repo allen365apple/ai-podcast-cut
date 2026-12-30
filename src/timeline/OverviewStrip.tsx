@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 06:10（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：左上角多了「總覽」兩個字，點一下收起來或打開；滑到章節顏色上顯示章節名字
+// 最後更新：2026-12-30 04:19（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：開頭精華在總覽條上用自己的顏色和名字
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { editedBars, editedLine, msFromX, scrollTargetMs, viewportOf, xFromMs } from "../analysis/overview";
@@ -17,6 +17,7 @@ import { useTranscript } from "../store/transcript";
 import { colorOf } from "../tracks/colors";
 import { useDerived } from "../tracks/current";
 import { toOut } from "../tracks/derive";
+import { namedParts, withoutParts } from "../tracks/parts";
 import { sectionRuns } from "../tracks/sections";
 import { Icon } from "../ui/index";
 
@@ -81,7 +82,12 @@ export default function OverviewStrip({ mediaId }: { mediaId: string | null }) {
 
   useEffect(() => () => roRef.current?.disconnect(), []);
 
-  const runs = useMemo(() => sectionRuns(d, sections ?? []), [d, sections]);
+  const own = useMemo(() => namedParts(d.tl), [d.tl]);
+  // 自己有顏色的一段（開頭精華）蓋過章節的
+  const runs = useMemo(() => {
+    const mine = own.flatMap((p) => (p.color === undefined ? [] : [{ id: p.ids[0], color: p.color, startMs: p.startMs, endMs: p.endMs }]));
+    return [...withoutParts(sectionRuns(d, sections ?? []), mine), ...mine];
+  }, [d, sections, own]);
   const bars = useMemo(() => (local && w > 0 ? editedBars(local.rmsU8, d, w) : null), [local, d, w]);
   // 整集的響度形狀。資料本來就在 analysis.bin（每 100 ms 一個視窗），這裡只是壓到帶寬。
   const srcLoud = useMemo(() => (showLoudness && local && w > 0 ? loudnessLine(local.win, local.nWin, w) : null), [showLoudness, local, w]);
@@ -231,7 +237,7 @@ export default function OverviewStrip({ mediaId }: { mediaId: string | null }) {
   };
   const named = (sections ?? []).find((s) => s.id === over);
   // 還沒取名的章節：跟時間軸上那條章節列顯示同一個名字
-  const overName = named ? named.title || parts.find((p) => p.section?.id === named.id)?.title || t("未命名") : "";
+  const overName = named ? named.title || parts.find((p) => p.section?.id === named.id)?.title || t("未命名") : (own.find((p) => p.ids[0] === over)?.name ?? "");
 
   const jump = (clientX: number) => {
     const el = wrapRef.current;

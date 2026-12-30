@@ -1,9 +1,9 @@
-// 最後更新：2026-12-29 21:17（台北時間）
+// 最後更新：2026-12-30 13:56（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拖素材時跟著滑鼠的換成一顆小圖示，不再是整列卡片蓋住時間軸
+// 修改摘要：點一下不會換掉主要錄音，要換按麥克風那顆；每個檔都能拖到時間軸
 import { useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
-import { AudioLines, Check, ListX, Music, Plus, ScanText, Trash, TriangleAlert, X } from "lucide-react";
+import { AudioLines, Check, ListX, Mic, Music, Plus, ScanText, Trash, TriangleAlert, X } from "lucide-react";
 import Icon from "../ui/Icon";
 import { IconButton, Spinner } from "../ui/index";
 import { useT } from "../i18n";
@@ -18,9 +18,8 @@ import * as A from "../commands/appActions";
 import { endMediaDrag, MEDIA_DRAG, startMediaDrag } from "../timeline/mediaDrag";
 import { dragHandle, Grip } from "./DockPanel";
 
-/** 雙擊音檔：切過去從頭播。 */
-function playFromStart(id: string) {
-  useProject.getState().setActive(id);
+/** 雙擊主要錄音：從頭播。 */
+function playFromStart() {
   pause();
   seek(0);
   togglePlayback();
@@ -55,7 +54,6 @@ export default function Sidebar() {
     return hide.size ? all.filter((m) => !hide.has(m.id)) : all;
   }, [all, stems]);
   const activeId = useProject((s) => s.activeMediaId);
-  const setActive = useProject((s) => s.setActive);
   const removeMedia = useProject((s) => s.removeMedia);
   const local = useTranscript((s) => s.local);
   const jobs = useJobs((s) => s.jobs);
@@ -118,8 +116,6 @@ export default function Sidebar() {
             return (
               <div
                 key={m.id}
-                role="button"
-                tabIndex={0}
                 draggable={!active}
                 onDragStart={(e) => {
                   e.dataTransfer.setData(MEDIA_DRAG, m.id);
@@ -130,22 +126,21 @@ export default function Sidebar() {
                   startMediaDrag(m.id);
                 }}
                 onDragEnd={endMediaDrag}
-                onClick={() => setActive(m.id)}
-                onDoubleClick={() => playFromStart(m.id)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") setActive(m.id);
-                }}
-                title={[m.name, m.probe?.audio && `${m.probe.audio.codec} · ${Math.round(m.probe.audio.sample_rate / 1000)}k · ${m.probe.audio.channels}ch`, t("雙擊從頭播放"), !active && t("可以拖到時間軸")].filter(Boolean).join("\n")}
-                className={`group flex items-center gap-2 px-3 py-2 border-b border-fg/5 cursor-pointer ${active ? "bg-fg/8" : "hover:bg-fg/5"}`}
+                onDoubleClick={active ? playFromStart : undefined}
+                title={[m.name, m.probe?.audio && `${m.probe.audio.codec} · ${Math.round(m.probe.audio.sample_rate / 1000)}k · ${m.probe.audio.channels}ch`, active ? t("主要錄音") : t("拖到時間軸的「錄音」或「音效配樂」"), active && t("雙擊從頭播放")].filter(Boolean).join("\n")}
+                className={`group flex items-center gap-2 px-3 py-2 border-b border-fg/5 ${active ? "bg-fg/8" : "cursor-grab hover:bg-fg/5 active:cursor-grabbing"}`}
               >
                 <span className={`shrink-0 ${active ? "text-fg" : "text-fg/50"}`}>
-                  <Icon icon={Music} size={16} />
+                  <Icon icon={active ? Mic : Music} size={16} />
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-fg/90">{m.name}</div>
                   <div className="text-[11px] text-fg/55 mono truncate">{m.probe ? formatDuration(m.probe.duration_ms) : "—"}</div>
                 </div>
                 {rowStatus(m, active)}
+                {!active && (
+                  <IconButton icon={Mic} label={t("當成主要錄音")} iconSize={14} box="w-6 h-6" className="opacity-0 focus-visible:opacity-100 group-hover:opacity-100" onClick={() => void A.makeMain(m.id)} />
+                )}
                 <IconButton
                   icon={Trash}
                   label={t("移除")}

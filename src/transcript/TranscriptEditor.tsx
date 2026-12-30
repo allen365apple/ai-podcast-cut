@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 20:51（台北時間）
+// 最後更新：2026-12-30 13:41（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：複製出來的精華有自己的一段逐字稿，播到精華時亮的是那一段
+// 修改摘要：複製出來的那一份上面標示「此為複製片段」，捲下去也看得到
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LocateFixed, Play } from "lucide-react";
 import { coverage, type Cut } from "../analysis/cuts";
@@ -300,6 +300,48 @@ export default function TranscriptEditor({
     return id == null ? null : Number(id);
   };
 
+  // 同一份複製的包在一起，上面的標示才能一路留在頂端
+  const groups: { copy: Para["copy"]; rows: Para[] }[] = [];
+  for (const p of win) {
+    const g = groups[groups.length - 1];
+    if (g && g.copy?.n === p.copy?.n) g.rows.push(p);
+    else groups.push({ copy: p.copy, rows: [p] });
+  }
+  const row = (p: Para) => {
+    // **只把 activeWordId 傳給真的含有它的那一段。**
+    // 傳給每一段的話，播放線每動一次、所有的 memo 全部失效 ——
+    // 實測 57 分鐘的節目每格要 274 毫秒（3.7 fps），而真正需要重畫的只有兩段。
+    const here = activeSentence >= 0 && paraOf.get(String(activeSentence)) === p.key ? activeWordId : -1;
+    return (
+      <ParaRow
+        key={p.key}
+        rowRef={v.measure(look + p.key)}
+        para={p}
+        size={size}
+        lineH={lineH}
+        dim={view === "focus" && nowSentence !== null && paraOf.get(nowSentence) !== p.key && ![selection, selection?.also].some((x) => x && p.startMs < x.endMs && p.endMs > x.startMs)}
+        atMs={outOfShown(d, p.startMs)}
+        words={words}
+        activeWordId={playing ? here : -1}
+        caretWordId={playing || selection ? -1 : here}
+        cutWordIds={cutWordIds}
+        hidden={hidden}
+        marks={marks}
+        bars={bars}
+        hearingId={hearingId}
+        selection={selection}
+        onParaClick={onParaClick}
+        onPlayAt={onPlayAt}
+        onCutToggle={onCutToggle}
+        onCutRestore={onCutRestore}
+        onCutHear={onCutHear}
+        onCutNudge={onCutNudge}
+        hitWordIds={hitWordIds}
+        activeHitWordIds={activeHitWordIds}
+      />
+    );
+  };
+
   return (
     <div
       key={lang}
@@ -321,40 +363,16 @@ export default function TranscriptEditor({
       className="relative flex-1 min-h-0 cursor-text overflow-auto px-5 py-3 select-none"
     >
       <div style={{ height: v.padTop }} />
-      {win.map((p) => {
-        // **只把 activeWordId 傳給真的含有它的那一段。**
-        // 傳給每一段的話，播放線每動一次、所有的 memo 全部失效 ——
-        // 實測 57 分鐘的節目每格要 274 毫秒（3.7 fps），而真正需要重畫的只有兩段。
-        const here = activeSentence >= 0 && paraOf.get(String(activeSentence)) === p.key ? activeWordId : -1;
-        return (
-          <ParaRow
-            key={p.key}
-            rowRef={v.measure(look + p.key)}
-            para={p}
-            size={size}
-            lineH={lineH}
-            dim={view === "focus" && nowSentence !== null && paraOf.get(nowSentence) !== p.key && ![selection, selection?.also].some((x) => x && p.startMs < x.endMs && p.endMs > x.startMs)}
-            atMs={outOfShown(d, p.startMs)}
-            words={words}
-            activeWordId={playing ? here : -1}
-            caretWordId={playing || selection ? -1 : here}
-            cutWordIds={cutWordIds}
-            hidden={hidden}
-            marks={marks}
-            bars={bars}
-            hearingId={hearingId}
-            selection={selection}
-            onParaClick={onParaClick}
-            onPlayAt={onPlayAt}
-            onCutToggle={onCutToggle}
-            onCutRestore={onCutRestore}
-            onCutHear={onCutHear}
-            onCutNudge={onCutNudge}
-            hitWordIds={hitWordIds}
-            activeHitWordIds={activeHitWordIds}
-          />
-        );
-      })}
+      {groups.flatMap((g) =>
+        g.copy
+          ? [
+              <div key={`copy${g.copy.n}`} data-copy={g.copy.n} className="relative">
+                {g.rows.map(row)}
+                <CopyLabel name={g.copy.name} />
+              </div>,
+            ]
+          : g.rows.map(row),
+      )}
       <div style={{ height: v.padBottom }} />
       {onAsk && selection && <PickBar box={v.scrollRef} lineH={lineH} gone={coverage(d.cuts, selection) >= 0.999} stamp={`${selection.startMs}-${selection.endMs}/${v.start}-${v.end}/${v.padTop}/${look}/${hidden.size}`} dragging={drag.dragging} onAsk={onAsk} />}
       {follow.away && (
@@ -378,6 +396,20 @@ export default function TranscriptEditor({
 
 /** 按了不搶焦點：接著按空白鍵還是播放，不是再按一次這顆。 */
 const keepFocus = (e: React.MouseEvent) => e.preventDefault();
+
+/** 複製出來的那一份上面的標示。只有字：放複製的圖示會像「複製」按鈕。外面那層跟整份一樣高：標示捲到頂端就停住，到那一份的結尾才跟著走。-top-3 是抵掉外框上面的留白。 */
+function CopyLabel({ name }: { name: string }) {
+  return (
+    <div className="pointer-events-none absolute -inset-x-2 inset-y-0 z-[5]">
+      <div className="pointer-events-auto sticky -top-3 cursor-default bg-app" onPointerDown={(e) => e.stopPropagation()} data-testid="copy-label">
+        <div className="flex h-7 items-center gap-1.5 bg-fg/[0.05] pl-[5.5rem] text-[11px]">
+          <span className="shrink-0 font-medium text-fg/80">{t("此為複製片段")}</span>
+          {name && <span className="min-w-0 truncate text-fg/55">{name}</span>}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 const ParaRow = memo(function ParaRow({
   rowRef,
@@ -415,11 +447,9 @@ const ParaRow = memo(function ParaRow({
     <div
       ref={rowRef}
       data-pid={para.id}
-      data-copy={para.copy}
       // 複製出來的那一份墊一層底。淡下去的時候底也會跟著淡，所以先加深，整塊看起來才一樣
-      className={`group relative flex gap-2 ${para.copy === undefined ? "" : dim ? "-mx-2 bg-fg/[0.14] px-2 hover:bg-fg/[0.05]" : "-mx-2 bg-fg/[0.05] px-2"} ${para.copy ? "!pt-8" : ""} ${line ? (para.lead ? "pt-3 pb-0.5" : "py-0.5") : "py-2"} ${dim ? "opacity-35 hover:opacity-100" : ""}`}
+      className={`group relative flex gap-2 ${para.copy === undefined ? "" : dim ? "-mx-2 bg-fg/[0.14] px-2 hover:bg-fg/[0.05]" : "-mx-2 bg-fg/[0.05] px-2"} ${para.copy?.head ? "!pt-9" : ""} ${line ? (para.lead ? "pt-3 pb-0.5" : "py-0.5") : "py-2"} ${dim ? "opacity-35 hover:opacity-100" : ""}`}
     >
-      {para.copy && <span className="absolute top-2 left-[5.5rem] text-[11px] text-fg/60">{para.copy}</span>}
       <button
         type="button"
         onMouseDown={keepFocus}

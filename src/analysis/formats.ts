@@ -1,3 +1,6 @@
+// 最後更新：2026-12-30 14:43（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：「檔案小」降到雙聲道 96 kbps，真的比標準小
 // 輸出 / 轉檔格式的**單一來源**：格式 union、能力表、編碼參數。
 //
 // 以前 "mp3" | "m4a" | "wav" 散在六個地方（render / api / exportPresets / tools / cli ×2）+ 三個對話框的 <Select>；
@@ -8,6 +11,11 @@ export type RenderFormat = "mp3" | "m4a" | "wav" | "flac" | "ogg" | "opus" | "ai
 export const RENDER_FORMATS: readonly RenderFormat[] = ["mp3", "m4a", "wav", "flac", "ogg", "opus", "aiff"];
 
 export type BitDepth = 16 | 24 | 32;
+
+/** mp3、m4a 的音質：標準、檔案小、最高。 */
+export type Rate = "standard" | "small" | "best";
+export const RATES: readonly Rate[] = ["standard", "small", "best"];
+export const isRate = (v: unknown): v is Rate => (RATES as readonly unknown[]).includes(v);
 
 export interface FormatCaps {
   id: RenderFormat;
@@ -46,13 +54,25 @@ export function formatOfExt(ext: string): RenderFormat | null {
   return isRenderFormat(e) ? e : null;
 }
 
+/** 一個聲道幾 kbps。照聲道數算：單聲道用雙聲道的數字，「檔案小」反而會比標準大。標準的 mp3 是變動的，說話節目實際約 134（雙聲道），所以「檔案小」要到 96 才小得有感。 */
+const PER_CHANNEL: Partial<Record<RenderFormat, Record<Exclude<Rate, "standard">, number>>> = { mp3: { small: 48, best: 160 }, m4a: { small: 48, best: 128 } };
+
+/** 可以選音質的格式。 */
+export const hasRates = (format: RenderFormat): boolean => !!PER_CHANNEL[format];
+
+/** 這個音質是幾 kbps；0 = 格式原本的（標準，或這個格式不能選）。 */
+export function rateKbps(format: RenderFormat, rate: Rate, channels: number): number {
+  return rate === "standard" ? 0 : (PER_CHANNEL[format]?.[rate] ?? 0) * (channels > 1 ? 2 : 1);
+}
+
 /** 這個格式的編碼參數（與 Rust formats.rs 的 codec_args 逐字相同，golden 測試釘死）。 */
-export function codecArgs(format: RenderFormat, bitDepth?: BitDepth): string[] {
+export function codecArgs(format: RenderFormat, bitDepth?: BitDepth, kbps = 0): string[] {
+  const rate = `${kbps ? Math.min(320, Math.max(32, kbps)) : 192}k`;
   switch (format) {
     case "mp3":
-      return ["-c:a", "libmp3lame", "-q:a", "2"];
+      return kbps ? ["-c:a", "libmp3lame", "-b:a", rate] : ["-c:a", "libmp3lame", "-q:a", "2"];
     case "m4a":
-      return ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"];
+      return ["-c:a", "aac", "-b:a", rate, "-movflags", "+faststart"];
     case "wav":
       return ["-c:a", bitDepth === 24 ? "pcm_s24le" : bitDepth === 32 ? "pcm_f32le" : "pcm_s16le"];
     case "flac":

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 19:09（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：匯入分軌錄音，空的聲道先問要不要拿掉
+// 最後更新：2026-12-30 13:56（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：已經在專案裡、跟主要錄音一樣長的檔，可以變成一起剪的分軌
 // 匯入分軌錄音：錄音機的 WAV 一個檔裡有很多聲道（前兩個是混好的，後面每支麥克風一個）。
 // 這裡把它拆成各自的音檔，空的聲道問一聲要不要拿掉。原本的錄音不動。
 import { listen } from "@tauri-apps/api/event";
@@ -117,19 +117,33 @@ async function toStems(mainId: string, mics: Split["mics"], taken: ReadonlySet<s
 const sayMuted = () => toast.info(t("麥克風那幾條先關著（M），現在聽到的還是混音"));
 
 /**
- * 開一份分軌錄音當主錄音（幾個檔就照檔名接起來）。回主錄音的 id；使用者取消回 null。
+ * 開一份分軌錄音當主錄音（幾個檔就照檔名接起來）；activate = false 只放進清單，不換掉現在的主錄音。回主錄音的 id；使用者取消回 null。
  * 後端太舊或不是 WAV 會丟錯，呼叫的人退回一般的開法。
  */
-export async function openMulti(paths: readonly string[]): Promise<string | null> {
+export async function openMulti(paths: readonly string[], activate = true): Promise<string | null> {
   const r = await split(byName(paths), true);
   if (!r?.mix) return null;
-  const mainId = await useProject.getState().openMedia(r.mix);
+  const mainId = await useProject.getState().openMedia(r.mix, { activate });
   const list = await toStems(mainId, r.mics, new Set());
   if (list.length) {
     useEdits.getState().commit(mainId, "加入分軌", { stems: { list } }, false);
     if (list.some((x) => x.mediaId)) sayMuted();
   }
   return mainId;
+}
+
+/** 這個檔是不是跟主錄音一樣長、還沒變成分軌：多半是同一場的另一支麥克風。 */
+export function couldLink(mainId: string, mediaId: string): boolean {
+  const ms = (id: string) => useProject.getState().media.find((m) => m.id === id)?.probe?.duration_ms ?? 0;
+  const linked = useEdits.getState().stems[mainId]?.list.some((x) => x.mediaId === mediaId);
+  return mediaId !== mainId && !linked && ms(mediaId) > 0 && sameLength(ms(mediaId), ms(mainId));
+}
+
+/** 已經在專案裡的檔變成主錄音的分軌，之後一起剪。先靜音，聲音跟加之前一樣。 */
+export function linkMedia(mainId: string, mediaId: string): void {
+  const now: Stems = useEdits.getState().stems[mainId] ?? { list: [] };
+  useEdits.getState().commit(mainId, "加入分軌", { stems: { ...now, list: [...now.list, { id: `add-${Date.now().toString(36)}`, mediaId, muted: true }] } }, false);
+  sayMuted();
 }
 
 /** 幫已經開著的主錄音加上分軌：選錄音機的原始檔（多聲道），或每個人各自的音檔。 */

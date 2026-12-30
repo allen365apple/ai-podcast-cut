@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 21:38（台北時間）
+// 最後更新：2026-12-30 14:13（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：復原、重做放在存檔狀態旁邊
+// 修改摘要：輸出右邊多一顆「上架」，兩顆都是粉紅實心
 import { commandLabel } from "../commands/menuModel";
 import { command, runCommand, useCommandTick } from "../commands/registry";
 import { formatShortcut } from "../commands/shortcut";
@@ -106,9 +106,20 @@ export default function Toolbar() {
     );
   };
 
+  /** 最右邊兩顆粉紅實心的：輸出、上架。 */
+  const main = (id: string, label: string) => {
+    const c = command(id);
+    if (!c?.icon) return null;
+    const ok = c.enabled().ok;
+    return (
+      <button type="button" aria-disabled={!ok} aria-label={commandLabel(c)} title={tipOf(c)} data-cmd={id} onClick={() => void runCommand(id, "toolbar")} className={`ml-1 flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-accent pl-2.5 pr-3 text-[13px] font-semibold text-on-accent transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-accent/60 ${ok ? "hover:bg-accent/90 active:bg-accent/80" : "cursor-default opacity-40"}`}>
+        <Icon icon={c.icon} size={16} />
+        {label}
+      </button>
+    );
+  };
+
   const save = command("file.save");
-  const out = command("file.export");
-  const canOut = !!out?.enabled().ok;
   const state = dirty ? t("未儲存") : isDraftPath(path) ? t("已自動暫存") : "";
 
   return (
@@ -117,7 +128,8 @@ export default function Toolbar() {
       <MenuBar />
       <span className="flex shrink-0 items-center gap-2 pl-0.5 pr-1" data-testid="brand">
         <img src={STUDIO_LOGO} alt="" draggable={false} className="h-7 w-7 shrink-0 rounded-md" />
-        <span className="whitespace-nowrap text-[13px] font-semibold text-fg">{STUDIO_NAME}</span>
+        {/* 視窗很窄時先讓名字，右邊的輸出、上架要一直都在 */}
+        <span className="hidden whitespace-nowrap text-[13px] font-semibold text-fg md:inline">{STUDIO_NAME}</span>
       </span>
       {episode && save && (
         <>
@@ -166,7 +178,7 @@ export default function Toolbar() {
         </>
       )}
       <span className="ml-auto flex shrink-0 items-center gap-1">
-        {/* 開面板的一組包在一起；小視窗、上架台是另一組；輸出是唯一的主要動作，放最右邊 */}
+        {/* 開面板的一組包在一起；小視窗自己一顆；輸出和上架是主要動作，照順序放最右邊 */}
         <span className="flex items-center gap-0.5 rounded-md bg-inset p-0.5" data-testid="panel-switches">
           {panel("view.sound")}
           {panel("view.effects")}
@@ -175,13 +187,8 @@ export default function Toolbar() {
         </span>
         {LINE}
         {button("view.webWindow")}
-        {button("file.publish")}
-        {out && (
-          <button type="button" aria-disabled={!canOut} aria-label={commandLabel(out)} title={tipOf(out)} data-cmd="file.export" onClick={() => void runCommand("file.export", "toolbar")} className={`ml-1 flex h-8 shrink-0 items-center gap-1.5 rounded-md bg-accent pl-2.5 pr-3 text-[13px] font-semibold text-on-accent transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-accent/60 ${canOut ? "hover:bg-accent/90 active:bg-accent/80" : "cursor-default opacity-40"}`}>
-            {out.icon && <Icon icon={out.icon} size={16} />}
-            {t("輸出")}
-          </button>
-        )}
+        {main("file.export", t("輸出"))}
+        {main("file.publish", t("上架"))}
       </span>
     </div>
   );

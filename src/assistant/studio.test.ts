@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 21:27（台北時間）
+// 最後更新：2026-12-30 14:16（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：測試：麥克風鎖住、解鎖
+// 修改摘要：片尾音樂要對齊最後一段錄音的結尾
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const played = vi.fn();
@@ -259,6 +259,29 @@ describe("AI 用整個剪輯台", () => {
     fails("edit_clip", { clip: main()[0].id, action: "move", at: "0:03" }, /copy_part/);
   });
 
+  it("錄音區：加軌、放進去是原音量、換順序不跨區", () => {
+    expect(run("get_timeline").text).toMatch(/主軌，錄音區[\s\S]*音效配樂區/);
+    once("timeline_option", { action: "add_track", zone: "voice", name: "電話" });
+    expect(timelineOf(M).tracks.map((x) => x.kind)).toEqual(["main", "voice", "audio"]);
+    once("add_audio", { audio: "ding", at: "0:07", zone: "voice" });
+    const x = timelineOf(M).tracks[1];
+    expect([x.name, x.clips[0].mediaId, x.clips[0].gainDb]).toEqual(["電話", "ding", undefined]);
+    fails("set_track", { track: 2, position: 3 }, /錄音區/);
+    fails("set_track", { track: 2, duck: true }, /錄音/);
+    fails("timeline_option", { action: "add_track", zone: "廚房" }, /zone/);
+  });
+
+  it("片尾音樂：補錄的比主錄音晚結束，就收在補錄結束的那一刻", () => {
+    const at = () => timelineOf(M).tracks.flatMap((x) => x.clips).find((c) => c.mediaId === "song")!.startMs;
+    once("add_audio", { audio: "song", at: "end", length: "0:08" });
+    const alone = at();
+    undo();
+    once("timeline_option", { action: "add_track", zone: "voice", name: "電話" });
+    once("add_audio", { audio: "ding", at: "0:20", zone: "voice" });
+    once("add_audio", { audio: "song", at: "end", length: "0:08" });
+    expect(at() - alone).toBe(20_500 - 10_000);
+  });
+
   it("自動接合、空白、新增與刪掉空軌", () => {
     once("timeline_option", { action: "auto_join_off" });
     run("edit_clip", { clip: (run("split_at", { at: "0:03" }), main()[0].id), action: "delete" });
@@ -375,6 +398,11 @@ describe("AI 用整個剪輯台", () => {
     const names = () => main().map((c) => c.name ?? "");
     expect(names()).toEqual(["開頭精華", ...names().slice(1).map(() => "")]);
     expect(run("get_state").text).toContain("「開頭精華」");
+    expect(run("get_state").text).toMatch(/「開頭精華」（.+色，複製自 正片 .+「乙」）/);
+    once("name_part", { from: 6, to: 7, color: COLORS[0].name });
+    expect(main()[0].color).toBe(0);
+    expect(names()[0]).toBe("開頭精華");
+    expect(run("get_timeline").text).toContain(`${COLORS[0].name}色`);
     // 用時間講
     once("name_part", { start: "0:00", end: "0:02", name: "先聽這段" });
     expect(names()[0]).toBe("先聽這段");

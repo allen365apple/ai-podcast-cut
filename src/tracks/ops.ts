@@ -1,11 +1,12 @@
-// 最後更新：2026-12-29 21:17（台北時間）
+// 最後更新：2026-12-30 13:51（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加音軌時可以指定編號（拖媒體進來的預覽一路用同一條新軌）
+// 修改摘要：新增軌道、換順序都在自己那一區；片段換區時照那一區的樣子
 // 時間軸能做的事，一律是「舊的進、新的出」：不碰 store、不改原本的物件，沒有變化就回同一個物件。
 // 鎖住的軌道在這一層就動不了，介面只負責講原因。
 import type { CutRange } from "../analysis/cuts";
 import { clipAtMs, clipId, continuous, endOf, findClip, lastStartingBy, lenOf, MIN_CLIP_MS, trackEnd, trackId, type Clip, type Removed, type Timeline, type Track } from "./model";
 import { copiesOf } from "./copies";
+import { audioFrom, dress, welcome, zoneOf, type Zone } from "./zones";
 
 const byStart = (a: Clip, b: Clip) => a.startMs - b.startMs || a.inMs - b.inMs;
 
@@ -663,13 +664,18 @@ export function moveClips(tl: Timeline, ids: readonly string[], lead: string, dr
   const main = tl.tracks[0];
   const taken = new Set(copy ? [] : picked.map((c) => c.id));
   const placed = picked.map((c) => ({ from: c, track: to.get(c.id)!, clip: { ...c, id: copy ? clipId() : c.id, startMs: c.startMs + by } }));
-  for (const p of placed) delete p.clip.join;
+  for (const p of placed) {
+    delete p.clip.join;
+    const [a, b] = [findClip(tl, p.from.id)!.track, tl.tracks.find((t) => t.id === p.track)!];
+    p.clip = dress(p.clip, zoneOf(a), zoneOf(b));
+  }
 
   const tracks = tl.tracks.map((t) => {
     const put = placed.filter((p) => p.track === t.id).map((p) => p.clip);
     const rest = taken.size && t.clips.some((c) => taken.has(c.id)) ? t.clips.filter((c) => !taken.has(c.id)) : t.clips;
     if (!put.length) return rest === t.clips ? t : { ...t, clips: rest };
-    return { ...t, clips: t.id === main.id && tl.autoJoin ? dropOnMain(main.clips, rest, put, copy) : settle(rest, put) };
+    const crossed = placed.some((p) => p.track === t.id && zoneOf(findClip(tl, p.from.id)!.track) !== zoneOf(t));
+    return { ...(crossed ? welcome(t, lenOf(put[0])) : t), clips: t.id === main.id && tl.autoJoin ? dropOnMain(main.clips, rest, put, copy) : settle(rest, put) };
   });
   return { tl: tidy({ ...tl, tracks }), ids: placed.map((p) => p.clip.id) };
 }
@@ -757,10 +763,10 @@ export function insertOnMain(tl: Timeline, put: readonly Clip[], atMs: number): 
 
 // ---- 片段與軌道的設定 ----
 
-/** 0、false 就把欄位拿掉：存檔與比對都比較乾淨。 */
+/** 0、false 就把欄位拿掉：存檔與比對都比較乾淨。顏色的 0 是第一個顏色，留著。 */
 function patch<T extends object>(o: T, p: Partial<NoInfer<T>>): T {
   const next = { ...o, ...p } as Record<string, unknown>;
-  for (const k of Object.keys(p)) if (!next[k]) delete next[k];
+  for (const k of Object.keys(p)) if (!next[k] && !(k === "color" && next[k] === 0)) delete next[k];
   return Object.keys({ ...o, ...next }).every((k) => (o as Record<string, unknown>)[k] === next[k]) ? o : (next as T);
 }
 
@@ -793,7 +799,7 @@ export function moveOnMain(tl: Timeline, ids: readonly string[], atMs: number): 
   return tidy({ ...tl, tracks });
 }
 
-export function setClip(tl: Timeline, ids: readonly string[], p: Partial<Pick<Clip, "name" | "gainDb" | "muted" | "fadeInMs" | "fadeOutMs">>): Timeline {
+export function setClip(tl: Timeline, ids: readonly string[], p: Partial<Pick<Clip, "name" | "color" | "gainDb" | "muted" | "fadeInMs" | "fadeOutMs">>): Timeline {
   return mapClips(tl, new Set(ids), (c) => patch(c, p));
 }
 
@@ -808,11 +814,13 @@ export function setAutoJoin(tl: Timeline, on: boolean): Timeline {
   return on ? rippled(tl, next) : next;
 }
 
-/** 加一條音軌；不說位置就加在最下面。回傳新軌的 id。 */
-export function addTrack(tl: Timeline, near?: { id: string; where: "above" | "below" }, id: string = trackId()): { tl: Timeline; id: string } {
-  const i = near ? tl.tracks.findIndex((t) => t.id === near.id) + (near.where === "below" ? 1 : 0) : tl.tracks.length;
-  const at = Math.max(1, i < 0 ? tl.tracks.length : i);
-  return { tl: { ...tl, tracks: [...tl.tracks.slice(0, at), { id, kind: "audio", clips: [] }, ...tl.tracks.slice(at)] }, id };
+/** 加一條軌。near：緊接在哪一條的上面或下面，新的跟它同一區；沒給就放在 zone 那一區的最後。回傳新軌的 id。 */
+export function addTrack(tl: Timeline, near?: { id: string; where: "above" | "below" }, id: string = trackId(), zone: Zone = "audio"): { tl: Timeline; id: string } {
+  const by = near ? tl.tracks.findIndex((t) => t.id === near.id) : -1;
+  const to = by < 0 ? zone : zoneOf(tl.tracks[by]);
+  const last = to === "voice" ? audioFrom(tl) : tl.tracks.length;
+  const at = by < 0 ? last : Math.max(1, by + (near!.where === "below" ? 1 : 0));
+  return { tl: { ...tl, tracks: [...tl.tracks.slice(0, at), { id, kind: to, clips: [] }, ...tl.tracks.slice(at)] }, id };
 }
 
 export function removeTrack(tl: Timeline, id: string): Timeline {
@@ -836,11 +844,14 @@ export function closeAllGaps(tl: Timeline): Timeline {
   return { ...setAutoJoin(tl, true), autoJoin: tl.autoJoin };
 }
 
-/** 把軌道移到第 to 個位置。主軌固定在最上面。 */
+/** 把軌道移到第 to 個位置，只在自己那一區裡動。主軌固定在最上面。 */
 export function reorderTrack(tl: Timeline, id: string, to: number): Timeline {
   const from = tl.tracks.findIndex((t) => t.id === id);
-  const at = Math.min(tl.tracks.length - 1, Math.max(1, to));
-  if (from <= 0 || from === at) return tl;
+  if (from <= 0) return tl;
+  const line = audioFrom(tl);
+  const [lo, hi] = zoneOf(tl.tracks[from]) === "voice" ? [1, line - 1] : [line, tl.tracks.length - 1];
+  const at = Math.min(hi, Math.max(lo, to));
+  if (from === at) return tl;
   const tracks = tl.tracks.filter((t) => t.id !== id);
   tracks.splice(at, 0, tl.tracks[from]);
   return { ...tl, tracks };

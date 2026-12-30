@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 19:22（台北時間）
+// 最後更新：2026-12-30 04:19（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：AI 可以替一段取名、單獨改一個章節、按選單上的任何指令
+// 修改摘要：AI 可以換一段的顏色，也看得到精華是從哪裡複製來的
 // 補齊「人做得到、AI 做不到」的事：一段的名字、單一章節的名字顏色範圍，以及選單上其他的指令。
 import type { CutRange } from "../analysis/cuts";
 import { command, allCommands } from "../commands/registry";
@@ -10,10 +10,10 @@ import { useEdits } from "../store/edits";
 import { formatDuration } from "../time";
 import { COLORS } from "../tracks/colors";
 import { derivedOf } from "../tracks/current";
-import { toOut } from "../tracks/derive";
-import { endOf, findClip, type Timeline } from "../tracks/model";
+import { toOut, type Derived } from "../tracks/derive";
+import { endOf, findClip } from "../tracks/model";
 import * as ops from "../tracks/ops";
-import { namedParts } from "../tracks/parts";
+import { namedParts, originsOf } from "../tracks/parts";
 import { heardIn, nextColor, paint, SLIVER_MS, type Section } from "../tracks/sections";
 import { toast } from "../ui";
 import { change } from "./editTools";
@@ -25,15 +25,23 @@ const FLAG = { type: "boolean" } as const;
 // ---- 一段的名字 ----
 
 /** 給 AI 看的：另外取過名字的段落。 */
-export const partLines = (tl: Timeline): string => {
-  const list = namedParts(tl);
-  return list.length ? `另外取過名字的段落：${list.map((p) => `${clock(p.startMs)}–${clock(p.endMs)}「${p.name}」`).join("、")}。` : "";
+export const partLines = (d: Derived, chapters: readonly (CutRange & { title: string })[]): string => {
+  const from = (ids: string[]) =>
+    originsOf(d, { ids }, chapters)
+      .map((o) => [o.atMs === null ? "正片裡已經剪掉" : `正片 ${clock(o.atMs)}`, o.title && `「${o.title}」`].filter(Boolean).join(""))
+      .join("、");
+  const list = namedParts(d.tl).map((p) => {
+    const more = [p.color === undefined ? "" : `${COLORS[p.color % COLORS.length].name}色`, from(p.ids) && `複製自 ${from(p.ids)}`].filter(Boolean).join("，");
+    return `${clock(p.startMs)}–${clock(p.endMs)}「${p.name}」${more ? `（${more}）` : ""}`;
+  });
+  return list.length ? `另外取過名字的段落：${list.join("、")}。` : "";
 };
 
 function namePart(mediaId: string, args: Args): ToolOut {
   const { tl, d } = open(mediaId);
   const name = text(args.name, 60);
-  if (!name && !bool(args.clear)) throw new ToolError("要給 name，或 clear: true 拿掉名字。");
+  const color = colorIn(args.color);
+  if (!name && color === undefined && !bool(args.clear)) throw new ToolError("要給 name、color，或 clear: true 拿掉名字。");
   const id = text(args.clip, 60);
   let say: string;
   let runs: CutRange[] = [];
@@ -53,15 +61,16 @@ function namePart(mediaId: string, args: Args): ToolOut {
   }
   change(
     mediaId,
-    name ? "取名字" : "拿掉名字",
+    name ? "取名字" : color !== undefined ? "換顏色" : "拿掉名字",
     (x) => {
       const cut = id ? { tl: x, ids: [[id]] } : carveOut(x, runs, ops.splitAt);
-      const next = ops.setClip(cut.tl, cut.ids.flat(), { name });
+      const next = ops.setClip(cut.tl, cut.ids.flat(), name || color !== undefined ? { ...(name ? { name } : {}), ...(color !== undefined ? { color } : {}) } : { name, color: undefined });
       return next === cut.tl ? x : next;
     },
-    name ? "沒有變化：本來就叫這個名字。" : "這一段本來就沒有另外取名字。",
+    name || color !== undefined ? "沒有變化：本來就叫這個名字、就是這個顏色。" : "這一段本來就沒有另外取名字。",
     false,
   );
+  if (!name && color !== undefined) return { edit: true, label: tr("{part}：{what}", { part: say, what: tr("換成{color}色", { color: tr(COLORS[color].name) }) }), text: `${say} 換成${COLORS[color].name}色了，正片的章節沒有動。` };
   return name
     ? { edit: true, label: tr("{span} 取名「{name}」", { span: say, name }), text: `${say} 現在叫「${name}」，時間軸上的名條和章節面板最上面看得到；正片的章節沒有動。` }
     : { edit: true, label: tr("拿掉 {span} 的名字", { span: say }), text: "拿掉了，那裡改回顯示章節的名字。" };
@@ -149,8 +158,8 @@ function menuCommand(mediaId: string, args: Args): ToolOut {
 export const MORE_TOOLS: ToolSpec[] = [
   {
     name: "name_part",
-    description: `替時間軸上的一段取名字或改名（例如把複製到前面的那一段叫「開頭精華」），顯示在時間軸的名條上，不影響正片的章節；同樣幾句有好幾份時，用句子編號指的是複製出來的那一份。clear: true 拿掉名字。${WHERE_HELP}也可以給 clip（get_timeline 列的 id，配樂音效也行）。正片章節的名字用 edit_chapter。`,
-    inputSchema: S({ name: { type: "string" }, ...WHERE, clip: { type: "string" }, clear: FLAG }),
+    description: `替時間軸上的一段取名字、改名或換顏色（例如把複製到前面的那一段叫「開頭精華」；color 只換那一份的顏色，顏色同 edit_chapter），顯示在時間軸的名條上，不影響正片的章節；同樣幾句有好幾份時，用句子編號指的是複製出來的那一份。clear: true 拿掉名字。${WHERE_HELP}也可以給 clip（get_timeline 列的 id，配樂音效也行）。正片章節的名字用 edit_chapter。`,
+    inputSchema: S({ name: { type: "string" }, color: { type: "string" }, ...WHERE, clip: { type: "string" }, clear: FLAG }),
     run: namePart,
   },
   {

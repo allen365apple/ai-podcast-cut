@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 20:42（台北時間）
+// 最後更新：2026-12-30 13:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：接手之前請正在用的那一頁先存好（從 tabs.ts 搬出來，剛打開的頁面也要用）
+// 修改摘要：接手之前多等一下：電腦忙的時候，正在用的那一頁應聲會慢
 // 這裡不能 import 任何 store：bridge.ts 是全站第一個載入的模組，它要在接上後端之前用到這支。
 import type { Role } from "./env";
 
@@ -11,6 +11,8 @@ export const CHANNEL = "aicut:tabs";
 const LIVE_LOCK = "aicut:live";
 /** 另一頁還開著的話，這麼久之內一定會應聲。 */
 export const ANSWER_MS = 500;
+/** 有人拿著鎖就多等一下：電腦忙的時候應聲會慢，太早接手會丟掉它還沒存的那一兩秒。 */
+const BUSY_ANSWER_MS = 2000;
 const SAVE_MS = 9000;
 
 /** 等別頁說出其中一句；沒人說就是 null。 */
@@ -60,7 +62,7 @@ export async function askSaved(): Promise<Asked> {
   if (typeof BroadcastChannel === "undefined" || !(await someoneLive())) return "nobody";
   const c = new BroadcastChannel(CHANNEL);
   try {
-    const first = hear(c, ["saving", "saved", "busy"], ANSWER_MS);
+    const first = hear(c, ["saving", "saved", "busy"], BUSY_ANSWER_MS);
     c.postMessage({ type: "save" } satisfies Msg);
     const a = await first;
     if (a === null) return "nobody";

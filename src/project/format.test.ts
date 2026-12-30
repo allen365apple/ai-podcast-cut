@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:06（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補專案名稱的測試：存讀、當檔名、舊檔沒有這一欄
+// 最後更新：2026-12-30 13:58（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：沒有主要錄音的專案讀回來還是沒有
 import { describe, expect, it } from "vitest";
 import { buildProjectFile, cleanName, defaultProjectFileName, fileSafe, NAME_MAX, parseProjectFile, ProjectFormatError } from "./format";
 
@@ -67,6 +67,10 @@ describe("project format", () => {
     expect(parseProjectFile(JSON.parse(JSON.stringify(f))).name).toBe("第 3 集 訪談");
   });
 
+  it("主要錄音被拿掉的專案：讀回來還是沒有，不自己挑一個", () => {
+    const f = buildProjectFile({ ...snap, activeMediaId: null }, { name: "x", version: "1" });
+    expect(parseProjectFile(JSON.parse(JSON.stringify(f))).activeMediaId).toBeNull();
+  });
   it("沒取名、舊的專案檔：沒有 name 這一欄", () => {
     const f = buildProjectFile(snap, { name: "x", version: "0" });
     expect("name" in f).toBe(false);

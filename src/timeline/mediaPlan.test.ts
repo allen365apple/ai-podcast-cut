@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 21:17（台北時間）
+// 最後更新：2026-12-30 14:11（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新檔：測試拖媒體進時間軸，預覽在哪裡放開就在哪裡
+// 修改摘要：指著那一區空的一格就是多開一軌；錄音區原音量，音效配樂區變小聲
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const info = vi.fn();
@@ -16,9 +16,16 @@ import type { Timeline } from "../tracks/model";
 import * as ops from "../tracks/ops";
 import * as T from "./actions";
 import { layoutRows, snapPoints } from "./geometry";
-import { aimMedia, type MediaAimed } from "./mediaPlan";
+import { aimMedia, planMedia, type MediaAimed } from "./mediaPlan";
 
 const M = "m";
+
+/** 把一個檔案放進時間軸並存起來，跟從媒體清單拖進來走同一條路。 */
+function placeMedia(id: string, ms: number, track: string | null): void {
+  const tl = timelineOf(M);
+  const placed = planMedia(tl, { id, ms: id === "bgm" ? 30_000 : 2000 }, ms, track);
+  if (placed) T.commitMedia(tl, placed);
+}
 const media = (id: string, duration_ms: number | null) => ({ id, name: id, path: `/${id}`, probe: duration_ms === null ? null : { duration_ms } });
 const DING = { id: "ding", ms: 2000 };
 const BGM = { id: "bgm", ms: 30_000 };
@@ -27,13 +34,13 @@ const rows = () => show(timelineOf(M));
 const undos = () => useEdits.getState().past.length;
 const track = (i: number) => timelineOf(M).tracks[i].id;
 
-/** 滑鼠在第 row 條軌（null = 時間尺）的 ms 這裡。一毫秒 0.01 px，磁吸 7 px = 700 毫秒。 */
-function over(item: { id: string; ms: number }, row: number | null, ms: number, { snap = false, fresh = "new" } = {}): MediaAimed {
+/** 滑鼠在第 row 條軌、哪一區空的那一格（null = 時間尺）的 ms 這裡。一毫秒 0.01 px，磁吸 7 px = 700 毫秒。 */
+function over(item: { id: string; ms: number }, row: number | "voice" | "audio" | null, ms: number, { snap = false, fresh = "new" } = {}): MediaAimed {
   const tl = timelineOf(M);
-  const list = layoutRows(tl.tracks, 300, {}).rows;
-  const last = list[list.length - 1];
-  const rowY = row === null ? null : row < list.length ? list[row].top + list[row].h / 2 : last.top + last.h + 5;
-  return aimMedia({ tl, rows: list, item, out: ms, rowY, snaps: snap ? snapPoints(tl, () => false, []) : [], tolMs: 700, fresh });
+  const { rows: list, slots } = layoutRows(tl.tracks, 300, {}, undefined, fresh);
+  const spot = typeof row === "string" ? slots[row]! : row === null ? null : (list[row] ?? slots.audio!);
+  const rowY = spot && spot.top + spot.h / 2;
+  return aimMedia({ tl, rows: list, slots, item, out: ms, rowY, snaps: snap ? snapPoints(tl, () => false, []) : [], tolMs: 700, fresh });
 }
 
 /** 放開：存起來的跟預覽一模一樣、選起來、一次復原就回來。 */
@@ -62,7 +69,7 @@ beforeEach(() => {
 
 describe("拖媒體進時間軸：預覽在哪裡，放開就在哪裡", () => {
   it("主軌：插進去，後面讓開，底下的音效跟著走", () => {
-    T.placeMedia("ding", 40_000, track(1));
+    placeMedia("ding", 40_000, track(1));
     const to = over(DING, 0, 10_000);
     expect(to).toMatchObject({ row: 0, startMs: 10_000, lenMs: 2000 });
     expect(show(to.placed!.tl)).toEqual(["m:0-10000@0 ding:0-2000@10000 m:10000-60000@12000", "ding:0-2000@42000"]);
@@ -97,7 +104,7 @@ describe("拖媒體進時間軸：預覽在哪裡，放開就在哪裡", () => {
     expect(over(DING, 1, 9000).row).toBe(1);
     expect(over(DING, 1, 4000).row).toBe(2);
     expect(over(DING, 1, 4500, { fresh: "new2" }).row).toBe(3);
-    T.placeMedia("ding", 20_000, track(1));
+    placeMedia("ding", 20_000, track(1));
     expect(over(DING, 1, 21_000)).toMatchObject({ pointed: 1, row: 2 });
   });
 
@@ -125,8 +132,35 @@ describe("拖媒體進時間軸：預覽在哪裡，放開就在哪裡", () => {
     drop(to);
   });
 
+  it("錄音區空的那一格：多開一條錄音軌，原音量、不加淡化", () => {
+    const to = over(BGM, "voice", 5000);
+    expect(to).toMatchObject({ pointed: -1, row: 1, startMs: 5000 });
+    expect(to.placed!.tl.tracks.map((x) => x.kind)).toEqual(["main", "voice", "audio"]);
+    expect(to.placed!.tl.tracks[1]).toMatchObject({ id: "new" });
+    expect(to.placed!.tl.tracks[1].duck).toBeUndefined();
+    const c = to.placed!.tl.tracks[1].clips[0];
+    expect([c.gainDb, c.fadeInMs, c.fadeOutMs]).toEqual([undefined, undefined, undefined]);
+    drop(to);
+    expect(over(DING, "voice", 40_000, { fresh: "new3" })).toMatchObject({ row: 2 });
+    expect(over(DING, 1, 40_000)).toMatchObject({ row: 1 });
+    // 指著的錄音軌那裡沒位子：還是留在錄音區
+    const full = over(DING, 1, 6000, { fresh: "new2" });
+    expect(full).toMatchObject({ pointed: 1, row: 2 });
+    expect(full.placed!.tl.tracks.map((x) => x.kind)).toEqual(["main", "voice", "voice", "audio"]);
+    drop(full);
+  });
+
+  it("音效配樂區空的那一格：多開一條，照那一區的樣子", () => {
+    const to = over(BGM, "audio", 5000);
+    expect(to).toMatchObject({ pointed: 2, row: 2 });
+    expect(to.placed!.tl.tracks[2]).toMatchObject({ id: "new", kind: "audio", name: "配樂", duck: true, clips: [{ gainDb: -18, fadeInMs: 2000, fadeOutMs: 2000 }] });
+    drop(to);
+    // 已經有東西的音軌也一樣會先調小聲
+    expect(over(DING, 2, 40_000).placed!.tl.tracks[2].clips[1]).toMatchObject({ gainDb: -6 });
+  });
+
   it("磁吸：開頭或結尾吸到邊緣；關著就不吸", () => {
-    T.placeMedia("ding", 20_000, track(1));
+    placeMedia("ding", 20_000, track(1));
     expect(over(DING, 1, 22_300, { snap: true })).toMatchObject({ row: 1, startMs: 22_000, snapMs: 22_000 });
     expect(over(DING, 1, 17_600, { snap: true })).toMatchObject({ row: 1, startMs: 18_000, snapMs: 20_000 });
     expect(over(DING, 1, 22_300)).toMatchObject({ row: 1, startMs: 22_300, snapMs: null });
@@ -159,8 +193,6 @@ describe("拖媒體進時間軸：預覽在哪裡，放開就在哪裡", () => {
 
   it("還沒讀出多長：放不上去，也不會壞", () => {
     expect(over({ id: "raw", ms: 0 }, 1, 5000)).toMatchObject({ placed: null, lenMs: 0 });
-    T.placeMedia("raw", 5000, track(1));
-    expect(undos()).toBe(0);
   });
 
   it("算好之後時間軸被別的動作改了：不會把那個改動蓋掉", () => {

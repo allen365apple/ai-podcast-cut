@@ -1,127 +1,90 @@
-// 最後更新：2026-12-28 12:58（台北時間）
+// 最後更新：2026-12-30 14:25（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：音量落差改用 dB 說
-// 輸出前的檢查：按下輸出之前就看得出來的問題。只講看得到的事實，除了整集是空的以外都不擋。
-import type { QcSummary } from "./audioQc";
+// 修改摘要：配樂提醒只看音效配樂的軌，另外加的錄音不算配樂
+// 輸出前的檢查：按下輸出之前就看得出來的事。只有整集是空的才擋，其他都是「可以先聽一下」，不處理也能輸出。
+import type { CutRange } from "./cuts";
+import type { QcFinding } from "./audioQc";
+import type { Params } from "../i18n";
+import { toOut, type Derived } from "../tracks/derive";
+import { endOf } from "../tracks/model";
 
-export type PreflightSeverity = "blocker" | "warning" | "note";
-
-/** UI 可以接的下一步。純函式不知道要怎麼做，只說「該去哪」。 */
-export type PreflightAction = "listen";
+/** 可以點去聽的一處。 */
+export interface Spot {
+  /** 剪完之後的第幾毫秒。 */
+  ms: number;
+  /** 有多明顯：先列大的。 */
+  size: number;
+  /** 滑過去的說明（翻譯用的原文加數字）。 */
+  tip?: string;
+  vars?: Params;
+}
 
 export interface PreflightFinding {
-  id: string;
-  severity: PreflightSeverity;
-  /** 一行講完的事實。 */
+  id: "empty" | "qc-clipping" | "qc-jump" | "qc-dead-air" | "duck" | "qc-dc";
+  /** true = 不能輸出。 */
+  blocker?: boolean;
   title: string;
-  /** 為什麼要在意。 */
-  detail?: string;
-  action?: PreflightAction;
-  /** action = "listen" 時要跳到的來源時間。 */
-  atMs?: number;
+  /** 為什麼會這樣、可以怎麼辦。 */
+  detail: string;
+  /** 全部的位置，依時間排。聽不出來的（直流偏移）是空的。 */
+  spots: Spot[];
 }
 
-export interface PreflightContext {
-  /** 來源、成品長度（ms）。 */
-  srcMs: number;
-  outMs: number;
-  /** 有幾條配樂軌疊在人聲上、又沒開「說話時變小聲」。 */
-  loudMusic: number;
-  /**
-   * 聲音體檢（analysis/audioQc.ts）。逐字稿看不出來的那些毛病。
-   *
-   * 沒有本機分析時是 undefined —— 那跟「掃過了、很乾淨」是兩回事，
-   * 所以不能用零值代替，不然會變成「沒檢查」被講成「沒問題」。
-   */
-  qc?: QcSummary;
-  /** 各挑一個代表位置，讓使用者點下去直接聽（來源時間）。 */
-  qcAt?: { clipping?: number; levelJump?: number; deadAir?: number };
+/** 沒展開時先列幾處。 */
+export const FIRST_SPOTS = 5;
+
+/** 比這短的是音效，不用變小聲。 */
+const MUSIC_MS = 10_000;
+
+/** 配樂跟人聲疊在一起、那一軌又沒開「有人說話時自動變小聲」：從開始疊到的地方聽。 */
+function loudMusic(d: Derived): Spot[] {
+  // 不是音效配樂的軌都是錄音（可能不只一條）：錄音不用讓開，配樂疊到任何一條都算
+  const said = d.tl.tracks.flatMap((x) => (x.kind === "audio" || x.muted ? [] : x.clips.filter((c) => !c.muted)));
+  return d.tl.tracks.flatMap((x) =>
+    x.kind !== "audio" || x.muted || x.duck
+      ? []
+      : x.clips.flatMap((c) => {
+          if (c.mediaId === d.mediaId || c.muted || c.outMs - c.inMs < MUSIC_MS) return [];
+          const over = said.filter((m) => m.startMs < endOf(c) && endOf(m) > c.startMs).map((m) => Math.max(c.startMs, m.startMs));
+          return over.length ? [{ ms: Math.min(...over), size: c.outMs - c.inMs }] : [];
+        }),
+  );
 }
 
-/** 剪掉超過這個比例就提一下 —— 只是事實，不是判斷。 */
-export const CUT_RATIO_NOTE = 0.3;
+const TIP: Partial<Record<QcFinding["kind"], (v: number) => Pick<Spot, "tip" | "vars">>> = {
+  clipping: (v) => ({ tip: "連續 {n} 毫秒頂到最大", vars: { n: Math.round(v) } }),
+  level_jump: (v) => ({ tip: v > 0 ? "突然變大 {db} dB" : "突然變小 {db} dB", vars: { db: Math.round(Math.abs(v)) } }),
+  dead_air: (v) => ({ tip: "空白 {s} 秒", vars: { s: (v / 1000).toFixed(1) } }),
+};
 
 /**
- * 比例的浮點容差。`1 - (src * 0.7) / src` 會算出 0.30000000000000004，
- * 剛好剪掉三成的專案就會被提醒一次 —— 使用者看到的是「門檻明明沒過卻跳出來」。
+ * 跑一遍檢查，回傳的順序就是畫面上的順序。
+ * qc 是聲音體檢的全部結果；還沒分析完是 null（「沒檢查」不等於「沒問題」，所以什麼都不說）。
+ * range 是只輸出的那一段（剪完之後的時間）：外面的事跟這次輸出無關，不列。
  */
-const RATIO_EPS = 1e-9;
+export function preflight(d: Derived, qc: readonly QcFinding[] | null, range: CutRange | null = null): PreflightFinding[] {
+  if (d.outMs <= 0) return [{ id: "empty", blocker: true, title: "整集都剪掉了，沒有東西可以輸出", detail: "先把要留的地方放回來。", spots: [] }];
 
-/**
- * 跑一遍檢查。回傳的順序就是畫面上的順序：擋下的、警告、提醒。
- * 同一級之內依「使用者多可能想處理它」排。
- */
-export function preflight(ctx: PreflightContext): PreflightFinding[] {
-  const out: PreflightFinding[] = [];
+  const inside = (list: Spot[]) => list.filter((s) => !range || (s.ms >= range.startMs && s.ms < range.endMs)).sort((a, b) => a.ms - b.ms);
+  const of = (kind: QcFinding["kind"]) => inside((qc ?? []).filter((f) => f.kind === kind).map((f) => ({ ms: toOut(d, f.startMs), size: Math.abs(f.value), ...TIP[kind]?.(f.value) })));
 
-  if (ctx.outMs <= 0) out.push({ id: "empty", severity: "blocker", title: "成品長度是 0", detail: "所有東西都被剪掉了。" });
-  if (ctx.loudMusic > 0)
-    out.push({
-      id: "duck",
-      severity: "note",
-      title: `${ctx.loudMusic} 條配樂軌沒有在說話時變小聲`,
-      detail: "音樂會一直跟人聲一樣大。可以在軌道左邊打開「說話時變小聲」。",
-    });
-  // --- 聲音本身（逐字稿看不出來的） ---
-  const qc = ctx.qc;
-  if (qc) {
-    if (qc.clipping > 0) {
-      out.push({
-        id: "qc-clipping",
-        severity: "warning",
-        title: `${qc.clipping} 處波形打到滿刻度（共 ${Math.round(qc.clippingMs)} ms）`,
-        // 只講量到的事實：桶化過的峰值資料證明不了「確定削波」，但打到頂就是打到頂。
-        detail: "前級或錄音介面開太大時會這樣，聽起來是破音。降噪救不回來，通常要請對方重錄那一段或接受它。",
-        action: "listen",
-        atMs: ctx.qcAt?.clipping,
-      });
-    }
-    if (qc.levelJumps > 0) {
-      out.push({
-        id: "qc-jump",
-        severity: "warning",
-        title: `${qc.levelJumps} 處音量突然變化（最多差 ${Math.round(Math.abs(qc.maxJumpLu))} dB）`,
-        detail: "麥克風被撞到、有人換了位置，或某一段被單獨調過。輸出的響度正規化是整集一個增益，救不了段落之間的落差。",
-        action: "listen",
-        atMs: ctx.qcAt?.levelJump,
-      });
-    }
-    if (Math.abs(qc.dcPercent) > 0) {
-      out.push({
-        id: "qc-dc",
-        severity: "note",
-        title: `直流偏移約 ${Math.abs(qc.dcPercent).toFixed(1)}%`,
-        detail: "波形的中線不在零。聽不出來，但會吃掉動態餘裕、讓剪接點容易爆音。打開「聲音」面板的降噪就會一起處理掉。",
-      });
-    }
-    if (qc.deadAir > 0) {
-      out.push({
-        id: "qc-dead-air",
-        severity: "note",
-        title: `成品裡有 ${qc.deadAir} 段長空白（最長 ${(qc.longestDeadAirMs / 1000).toFixed(1)} 秒）`,
-        detail: "剪完之後還留著的無聲段落。",
-        action: "listen",
-        atMs: ctx.qcAt?.deadAir,
-      });
-    }
-  }
+  const out: PreflightFinding[] = [
+    { id: "qc-jump", title: "忽大忽小", detail: "麥克風被碰到、有人離遠了，都會這樣。下面的「逐段音量平衡」打勾，輸出時會幫忙拉近；這裡聽到的是還沒拉近的聲音。", spots: of("level_jump") },
+    { id: "qc-clipping", title: "可能破音", detail: "錄音當下開太大聲，波形頂到最大了。聽得出來再修就好。", spots: of("clipping") },
+    { id: "qc-dead-air", title: "很長的空白", detail: "剪完之後還有 4 秒以上沒有聲音。刻意留的就不用管。", spots: of("dead_air") },
+    { id: "duck", title: "說話時配樂沒變小聲", detail: "配樂會一直維持原本的大小。聽起來會蓋過說話的話，打開那一軌左邊的「有人說話時自動變小聲」。", spots: inside(loudMusic(d)) },
+  ];
+  const found = out.filter((f) => f.spots.length);
+  // 只有這一種聽不出來，所以沒有位置
+  if (qc?.some((f) => f.kind === "dc_offset")) found.push({ id: "qc-dc", title: "波形偏一邊", detail: "錄音設備造成的，聽不出來，只是剪接的地方比較容易有「啪」一聲。修了比較保險。", spots: [] });
+  return found;
+}
 
-  // 剪下貼上會讓成品比來源**還長**，這時候 ratio 是負的、這條就不會觸發 —— 那是對的。
-  // 不要「修」成 Math.abs：那會把「多了 7%」講成「剪掉了 7%」，剛好講反。
-  const ratio = ctx.srcMs > 0 ? 1 - ctx.outMs / ctx.srcMs : 0;
-  if (ratio > CUT_RATIO_NOTE + RATIO_EPS) {
-    out.push({
-      id: "cut-ratio",
-      severity: "note",
-      title: `剪掉了 ${Math.round(ratio * 100)}%`,
-    });
-  }
-
-  return out;
+/** 沒展開時列的那幾處：最明顯的，依時間排。 */
+export function firstSpots(spots: readonly Spot[], n = FIRST_SPOTS): Spot[] {
+  if (spots.length <= n) return [...spots];
+  return [...spots].sort((a, b) => b.size - a.size).slice(0, n).sort((a, b) => a.ms - b.ms);
 }
 
 /** 有沒有會擋住輸出的問題。 */
-export function hasBlocker(findings: PreflightFinding[]): boolean {
-  return findings.some((f) => f.severity === "blocker");
-}
-
+export const hasBlocker = (findings: readonly PreflightFinding[]): boolean => findings.some((f) => f.blocker);

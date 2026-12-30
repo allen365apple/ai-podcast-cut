@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 21:23（台北時間）
+// 最後更新：2026-12-30 13:58（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：測試：往後全選之後整群搬
+// 修改摘要：取過名字的空音軌放配樂，一樣會在說話時變小聲
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const info = vi.fn();
@@ -18,8 +18,16 @@ import { useTranscript } from "../store/transcript";
 import { derivedOf, timelineOf } from "../tracks/current";
 import { COPY_AT } from "../transcript/copies";
 import * as T from "./actions";
+import { planMedia } from "./mediaPlan";
 
 const M = "m";
+
+/** 把一個檔案放進時間軸並存起來，跟從媒體清單拖進來走同一條路。 */
+function placeMedia(id: string, ms: number, track: string | null): void {
+  const tl = timelineOf(M);
+  const placed = planMedia(tl, { id, ms: id === "bgm" ? 30_000 : 2000 }, ms, track);
+  if (placed) T.commitMedia(tl, placed);
+}
 const words = Array.from({ length: 60 }, (_, i) => ({ id: i, startMs: i * 1000, endMs: i * 1000 + 800, text: "字", prob: 1 }));
 const TR = { words, sentences: [], vad: [], durationMs: 60_000 } as unknown as Transcript;
 const media = (id: string, duration_ms: number) => ({ id, name: id, path: `/${id}`, probe: { duration_ms } });
@@ -469,8 +477,8 @@ describe("音量、淡化、靜音", () => {
 
 describe("放進音檔", () => {
   it("長的當配樂：小聲、有淡化、說話時變小聲；短的當音效", () => {
-    T.placeMedia("bgm", 1000, null);
-    T.placeMedia("ding", 5000, null);
+    placeMedia("bgm", 1000, null);
+    placeMedia("ding", 5000, null);
     const [, a, b] = timelineOf(M).tracks;
     expect(a).toMatchObject({ name: "配樂", duck: true });
     expect(a.clips[0]).toMatchObject({ startMs: 1000, gainDb: -18, fadeInMs: 2000, fadeOutMs: 2000 });
@@ -478,25 +486,25 @@ describe("放進音檔", () => {
     expect(b.clips[0]).toMatchObject({ startMs: 5000, gainDb: -6 });
   });
   it("放在主軌：插進去，後面往後推", () => {
-    T.placeMedia("ding", 10_000, "main");
+    placeMedia("ding", 10_000, "main");
     expect(rows()[0]).toBe("0-10000@0 ding:0-2000@10000 10000-60000@12000");
   });
   it("指到的是空的軌道：就放那一條，不會跑去前面那條空的，也不會因為名字不同多開一條", () => {
     T.addTrack();
     const [, a, b] = timelineOf(M).tracks;
-    T.placeMedia("ding", 5000, b.id);
+    placeMedia("ding", 5000, b.id);
     expect(rows().slice(1)).toEqual(["", "ding:0-2000@5000"]);
     expect(timelineOf(M).tracks[2]).toMatchObject({ name: "音效" });
     T.setTrack(a.id, { name: "音效" }, "改名");
-    T.placeMedia("bgm", 1000, a.id);
+    placeMedia("bgm", 1000, a.id);
     expect(rows().slice(1)).toEqual(["bgm:0-30000@1000", "ding:0-2000@5000"]);
-    // 自己取的名字和設定不動
+    // 自己取的名字不動；放配樂進來，有人說話時一樣會變小聲
     expect(timelineOf(M).tracks[1].name).toBe("音效");
-    expect(timelineOf(M).tracks[1].duck).toBeFalsy();
+    expect(timelineOf(M).tracks[1].duck).toBe(true);
   });
   it("指到的地方已經有東西：不疊上去，另外找一條", () => {
-    T.placeMedia("ding", 5000, "t1");
-    T.placeMedia("ding", 6000, "t1");
+    placeMedia("ding", 5000, "t1");
+    placeMedia("ding", 6000, "t1");
     expect(rows().slice(1)).toEqual(["ding:0-2000@5000", "ding:0-2000@6000"]);
   });
 });
@@ -575,7 +583,7 @@ describe("塗顏色分章節", () => {
     sel().setRange({ startMs: 10_000, endMs: 20_000 });
     T.paintSelected(null);
     expect(list()).toEqual([[0, 10_000, ""], [20_000, 30_000, ""]]);
-    T.placeMedia("ding", 1000, null);
+    placeMedia("ding", 1000, null);
     const ding = timelineOf(M).tracks.flatMap((x) => x.clips).find((c) => c.mediaId === "ding")!;
     sel().setClips([ding.id]);
     info.mockClear();
@@ -601,6 +609,24 @@ describe("精華有自己的逐字稿", () => {
     const sentences = Array.from({ length: 12 }, (_, i) => ({ id: i, wordIds: [0, 1, 2, 3, 4].map((x) => i * 5 + x), startMs: i * 5000, endMs: i * 5000 + 4800 }));
     useTranscript.setState({ byMedia: { [M]: { ...TR, sentences } as unknown as Transcript } });
     T.copyToFront(M, [{ startMs: 40_000, endMs: 45_000 }], "精華");
+  });
+
+  it("精華自己一個顏色；選起來按 C 只換精華，正片的章節不動；再放一段進來同名同色", () => {
+    const clips = () => timelineOf(M).tracks[0].clips;
+    const first = clips()[0].color;
+    expect(first).toBeTypeOf("number");
+    expect(clips()[1].color).toBeUndefined();
+    const chapters = JSON.stringify(T.sectionsOf(M));
+    sel().setClips([clips()[0].id]);
+    T.paintSelected();
+    expect(clips()[0].color).not.toBe(first);
+    T.paintSelected(0);
+    expect(clips()[0].color).toBe(0);
+    expect(JSON.stringify(T.sectionsOf(M))).toBe(chapters);
+    T.copyToFront(M, [{ startMs: 10_000, endMs: 15_000 }]);
+    expect(clips().map((c) => [c.name, c.color])).toEqual([["精華", 0], ["精華", 0], [undefined, undefined]]);
+    T.namePart(M, clips().slice(0, 2).map((c) => c.id), "");
+    expect(clips().every((c) => c.color === undefined)).toBe(true);
   });
 
   it("在精華選字按 Delete：正片不動，也沒有字算剪掉；復原一次就回來", () => {
@@ -650,8 +676,8 @@ describe("選取播放線前後的所有片段", () => {
   const locks = (row: number, locked: boolean) => T.setTrack(timelineOf(M).tracks[row].id, { locked }, "鎖定音軌");
   beforeEach(() => {
     for (const ms of [10_000, 20_000]) (at = ms), T.splitAtPlayhead();
-    T.placeMedia("ding", 2000, null);
-    T.placeMedia("ding", 30_000, timelineOf(M).tracks[1].id);
+    placeMedia("ding", 2000, null);
+    placeMedia("ding", 30_000, timelineOf(M).tracks[1].id);
     sel().clearSelection();
     info.mockClear();
   });
@@ -693,7 +719,7 @@ describe("選取播放線前後的所有片段", () => {
   });
 
   it("從某一段往後、往前：含那一段，別軌橫跨過來的不選", () => {
-    T.placeMedia("bgm", 5000, null);
+    placeMedia("bgm", 5000, null);
     const [main, fx, bgm] = [ids(0), ids(1), ids(2)];
     expect(rows()[2]).toBe("bgm:0-30000@5000");
     T.selectFromClip(main[1], 1);

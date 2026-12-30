@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 21:19（台北時間）
+// 最後更新：2026-12-30 14:10（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：鎖住的那一支麥克風畫斜線
+// 修改摘要：兩區中間是一道縫；拖素材時那一區亮起來，空的一格可以放
 // 時間軸的畫面：時間尺、字幕、每條軌的片段與波形、接點、選取。只負責畫，不碰 store。
 import type { CutRange } from "../analysis/cuts";
 import { effectLabel, type AudioEffect } from "../analysis/effects";
@@ -11,8 +11,9 @@ import { formatMs } from "../time";
 import { colorOf } from "../tracks/colors";
 import { endOf, gainOf, lastStartingBy, lenOf, type Clip, type Timeline, type Track } from "../tracks/model";
 import type { Section } from "../tracks/sections";
+import type { Zone } from "../tracks/zones";
 import type { Patch } from "../stems/model";
-import { CAPTION_H, DOT_Y, fadeDots, laneBands, RULER_H, seamBand, seamBox, seamSpan, type Grip, type Row } from "./geometry";
+import { CAPTION_H, DOT_Y, fadeDots, laneBands, RULER_H, seamBand, seamBox, seamSpan, ZONE_GAP, type Grip, type Layout, type Row } from "./geometry";
 import { levelFor, peakIn, scaleOf, type Wave } from "./wave";
 
 const STEPS_S = [0.01, 0.02, 0.05, 0.1, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
@@ -21,6 +22,8 @@ const MONO = "10px 'JetBrains Mono Variable', ui-monospace, monospace";
 const SANS = "11px 'Inter Variable', system-ui, sans-serif";
 /** 片段上寫檔名的那一條。 */
 const NAME_H = 15;
+/** 選著的片段左上角有淡入的圓點，字從它右邊開始。 */
+const DOT_CLEAR_PX = 14;
 
 /** 讀 CSS 變數不便宜，畫一次只讀一次。 */
 const inks = new Map<string, string>();
@@ -61,6 +64,11 @@ export interface Scene {
   top: number;
   tl: Timeline;
   rows: readonly Row[];
+  zones: Layout["zones"];
+  /** 拖素材的時候才有：放進去就多開一軌的那一格。 */
+  slots: Layout["slots"];
+  /** 放開會落在哪一區。 */
+  zoneHot: Zone | null;
   /** 軌道往下捲了多少。 */
   viewTop: number;
   /** 主錄音。 */
@@ -121,10 +129,18 @@ export function drawTimeline(g: CanvasRenderingContext2D, s: Scene): void {
   g.beginPath();
   g.rect(0, s.top, w, h - s.top);
   g.clip();
+  if (s.zoneHot) {
+    const z = s.zones[s.zoneHot];
+    g.fillStyle = ink("--c-accent", 0.08);
+    g.fillRect(0, s.top + z.top - s.viewTop, w, z.h);
+  }
   s.tl.tracks.forEach((t, i) => {
     const row = s.rows[i];
     if (row) drawRow(g, s, t, row, s.top + row.top - s.viewTop, x, fromMs, toMs);
   });
+  g.fillStyle = ink("--c-fg", 0.1);
+  g.fillRect(0, s.top + s.zones.audio.top - ZONE_GAP - s.viewTop, w, ZONE_GAP);
+  for (const k of [s.slots.voice, s.slots.audio]) if (k) slot(g, w, s.top + k.top - s.viewTop, k.h);
   // 選著其中一條上的一段：框在那一條的高度裡
   const pick = s.lanePick;
   const pickRow = pick ? s.rows[s.tl.tracks.findIndex((t) => t.id === pick.track)] : null;
@@ -194,6 +210,27 @@ export function drawTimeline(g: CanvasRenderingContext2D, s: Scene): void {
 function box(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) {
   g.beginPath();
   g.roundRect(x, y, Math.max(0.6, w), h, w > 4 ? Math.min(5, w / 4) : 0);
+}
+
+/** 空的一格：虛線框加一個「＋」。 */
+function slot(g: CanvasRenderingContext2D, w: number, y: number, h: number) {
+  g.save();
+  g.strokeStyle = ink("--c-fg", 0.3);
+  g.setLineDash([4, 4]);
+  g.lineWidth = 1;
+  box(g, 2.5, y + 3.5, w - 5, h - 7);
+  g.stroke();
+  g.setLineDash([]);
+  g.strokeStyle = ink("--c-fg", 0.6);
+  g.lineWidth = 1.5;
+  const [cx, cy] = [w / 2, y + h / 2];
+  g.beginPath();
+  g.moveTo(cx - 5, cy);
+  g.lineTo(cx + 5, cy);
+  g.moveTo(cx, cy - 5);
+  g.lineTo(cx, cy + 5);
+  g.stroke();
+  g.restore();
 }
 
 function drawRow(g: CanvasRenderingContext2D, s: Scene, t: Track, row: Row, top: number, x: (ms: number) => number, fromMs: number, toMs: number) {
@@ -266,16 +303,23 @@ function drawClip(g: CanvasRenderingContext2D, s: Scene, t: Track, c: Clip, top:
   const h = rowH - 3;
   const bed = c.mediaId !== s.mediaId;
   const on = s.picked.has(c.id);
+  const dots = on && s.picked.size === 1 && !t.locked ? fadeDots(c, pxPerMs) : null;
+  // 左上角的字讓開淡入的圓點
+  const clear = dots && x0 > -DOT_CLEAR_PX ? DOT_CLEAR_PX : 0;
   g.save();
   if (t.muted || c.muted) g.globalAlpha = 0.35;
   else if (s.faint === c.id) g.globalAlpha = 0.7;
   box(g, l, y, r - l, h);
-  g.fillStyle = ink(bed ? "--c-clip-bed" : "--c-clip");
+  g.fillStyle = ink(bed && t.kind === "audio" ? "--c-clip-bed" : "--c-clip");
   g.fill();
   // 下面全部畫在片段裡面，超出去的切掉
   g.save();
   g.clip();
-  if (!bed) {
+  if (!bed && c.color !== undefined) {
+    // 自己有顏色的（開頭精華）整塊用它的，不照來源那一章的
+    g.fillStyle = colorOf(c.color);
+    g.fillRect(l, y, r - l, h);
+  } else if (!bed) {
     for (const k of s.sections) {
       const a = Math.max(k.startMs, c.inMs);
       const b = Math.min(k.endMs, c.outMs);
@@ -292,7 +336,7 @@ function drawClip(g: CanvasRenderingContext2D, s: Scene, t: Track, c: Clip, top:
   const named = bed && r - l > 34 && h >= 34;
   const head = named ? NAME_H : 0;
   // 塗過顏色之後底色不只一種，波形改用中性的白
-  g.fillStyle = !bed && s.sections.length ? "rgb(255 255 255 / 0.84)" : ink("--c-clip-wave", 0.92);
+  g.fillStyle = !bed && (s.sections.length || c.color !== undefined) ? "rgb(255 255 255 / 0.84)" : ink("--c-clip-wave", 0.92);
   const lanes = bed ? [] : s.lanes;
   if (lanes.length) {
     // 分軌：同一個片段從上到下一條一條，跟左邊的名字對齊（每條多高、有沒有收起來，兩邊用同一份算法）
@@ -376,9 +420,9 @@ function drawClip(g: CanvasRenderingContext2D, s: Scene, t: Track, c: Clip, top:
     g.font = SANS;
     g.textAlign = "left";
     g.textBaseline = "middle";
-    g.fillText(s.nameOf(c.mediaId), Math.max(l, 0) + 6, y + NAME_H / 2 + 0.5);
+    g.fillText(s.nameOf(c.mediaId), Math.max(l, 0) + 6 + clear, y + NAME_H / 2 + 0.5);
   }
-  if (c.gainDb && r - l > 62) bubble(g, `${c.gainDb > 0 ? "+" : ""}${c.gainDb} dB`, Math.max(l, 0) + 4, y + head + 4, w);
+  if (c.gainDb && r - l > 62) bubble(g, `${c.gainDb > 0 ? "+" : ""}${c.gainDb} dB`, Math.max(l, 0) + 4 + (named ? 0 : clear), y + head + 4, w);
   if (t.locked) hatch(g, l, y, r - l, h);
   g.restore();
 
@@ -395,14 +439,13 @@ function drawClip(g: CanvasRenderingContext2D, s: Scene, t: Track, c: Clip, top:
     g.fillStyle = ink("--c-accent");
     g.fillRect(x1 - 1.5, y, 3, h);
   }
-  const dots = on && s.picked.size === 1 && !t.locked ? fadeDots(c, pxPerMs) : null;
   if (dots) {
     for (const [at, hot] of [
       [dots.in, grip === "fadeIn"],
       [dots.out, grip === "fadeOut"],
     ] as const) {
       g.beginPath();
-      g.arc(x0 + at, top + rowH - DOT_Y - 1, hot ? 6 : 5, 0, Math.PI * 2);
+      g.arc(x0 + at, top + DOT_Y, hot ? 6 : 5, 0, Math.PI * 2);
       g.fillStyle = hot ? ink("--c-accent") : "rgb(255 255 255)";
       g.fill();
       g.strokeStyle = "rgb(0 0 0 / 0.55)";

@@ -1,20 +1,22 @@
-// 最後更新：2026-12-29 19:22（台北時間）
+// 最後更新：2026-12-30 04:19（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：另外取過名字的一段（開頭精華）在名條上顯示自己的名字，點一下可以改
+// 修改摘要：開頭精華可以換顏色，名條上寫著是從哪一段複製來的，點一下跳過去
 // 章節的名條：在字幕下面、片段上面。滑鼠指著看名字與剪完的長度，點一下改名換色，拉兩端改邊界。
 import { useEffect, useMemo, useRef, useState } from "react";
-import { SquareDashed } from "lucide-react";
-import type { ShownPart } from "../analysis/outline";
+import { CornerDownRight, SquareDashed } from "lucide-react";
+import { chapterSpans, type ShownPart } from "../analysis/outline";
+import { seek } from "../engine/player";
 import { useT } from "../i18n";
 import { usePlayback } from "../store/playback";
 import { pxPerSecOf, useTimeline } from "../store/timeline";
+import { useTranscript } from "../store/transcript";
 import { formatDuration } from "../time";
 import { colorOf } from "../tracks/colors";
 import { toSrc, type Derived } from "../tracks/derive";
-import { namedParts, withoutParts } from "../tracks/parts";
+import { namedParts, originsOf, withoutParts } from "../tracks/parts";
 import { heardIn, sectionRuns, type Run, type Section } from "../tracks/sections";
-import { IconButton } from "../ui/index";
-import { dragSectionEdge, namePart, removeSection, selectSection, setSection } from "./actions";
+import { Icon, IconButton } from "../ui/index";
+import { colorPart, dragSectionEdge, namePart, removeSection, selectSection, setSection } from "./actions";
 import { snapBy, snapPoints, STRIP_H } from "./geometry";
 import TagPanel, { TAG_PANEL_W } from "./TagPanel";
 
@@ -23,6 +25,8 @@ const SNAP_PX = 7;
 const TEXT_PX = 26;
 const LENGTH_PX = 96;
 const GRIP_PX = 18;
+/** 名條這麼寬才寫是從哪裡複製來的。 */
+const FROM_PX = 130;
 
 export default function ChapterStrip({ mediaId, d, sections, parts, top }: { mediaId: string; d: Derived; sections: Section[]; parts: ShownPart[]; top: number }) {
   const t = useT();
@@ -35,7 +39,12 @@ export default function ChapterStrip({ mediaId, d, sections, parts, top }: { med
   const stop = useRef<(() => void) | null>(null);
   useEffect(() => () => stop.current?.(), []);
   // 另外取過名字的一段（開頭精華）蓋過章節：它跟正片是同一段來源，照章節顯示會變成同一個名字
-  const own = useMemo(() => namedParts(d.tl), [d.tl]);
+  const transcript = useTranscript((s) => s.byMedia[mediaId] ?? null);
+  const own = useMemo(() => {
+    const chapters = chapterSpans(parts, transcript);
+    return namedParts(d.tl).map((p) => ({ ...p, from: originsOf(d, p, chapters) }));
+  }, [d, parts, transcript]);
+  const fromText = (o: { title: string; atMs: number | null }) => [o.atMs === null ? "" : formatDuration(o.atMs), o.title].filter(Boolean).join(" ");
   const all = useMemo(() => sectionRuns(d, sections), [d, sections]);
   const runs = useMemo(() => withoutParts(all, own), [all, own]);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -109,13 +118,14 @@ export default function ChapterStrip({ mediaId, d, sections, parts, top }: { med
         const left = Math.max(-4, x0);
         const w = Math.max(1, Math.min(width + 4, x1) - left - 1);
         const len = formatDuration(p.endMs - p.startMs);
-        const color = all.find((r) => r.startMs < p.endMs && r.endMs > p.startMs)?.color;
+        const color = p.color ?? all.find((r) => r.startMs < p.endMs && r.endMs > p.startMs)?.color;
+        const from = p.from.map(fromText).filter(Boolean);
         return (
           <button
             key={p.ids[0]}
             type="button"
             data-part={p.ids[0]}
-            title={`${p.name}\n${len}`}
+            title={[p.name, len, ...(from.length ? [t("複製自 {from}", { from: from.join("、") })] : [])].join("\n")}
             onClick={() => {
               setNaming(null);
               setRenaming(p.ids[0]);
@@ -125,6 +135,7 @@ export default function ChapterStrip({ mediaId, d, sections, parts, top }: { med
           >
             {color !== undefined && <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: colorOf(color) }} />}
             {w > TEXT_PX && <span className="min-w-0 truncate">{p.name}</span>}
+            {w > FROM_PX && from.length > 0 && <span data-from className="min-w-0 shrink-[99] truncate text-fg/50">{t("複製自 {from}", { from: from.join("、") })}</span>}
             {w > LENGTH_PX && <span className="mono ml-auto shrink-0 text-[10px] text-fg/60">{len}</span>}
           </button>
         );
@@ -135,12 +146,35 @@ export default function ChapterStrip({ mediaId, d, sections, parts, top }: { med
           label={t("這一段的名字")}
           title={mineOwn.name}
           placeholder={t("名字")}
+          color={mineOwn.color}
+          onColor={(color) => void colorPart(mediaId, mineOwn.ids, color)}
           left={Math.min(Math.max(4, xOf(mineOwn.startMs)), Math.max(4, width - TAG_PANEL_W - 4))}
           top={STRIP_H + 2}
           removeLabel={t("拿掉名字")}
           onTitle={(name) => void namePart(mediaId, mineOwn.ids, name)}
           onRemove={() => void namePart(mediaId, mineOwn.ids, "")}
           onClose={() => setRenaming(null)}
+          below={
+            mineOwn.from.length > 0 && (
+              <div className="mt-2 border-t border-fg/10 pt-1">
+                {mineOwn.from.map((o, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    data-origin={i}
+                    disabled={o.atMs === null}
+                    title={o.atMs === null ? t("正片裡這一段剪掉了") : t("跳到原本那一段")}
+                    onClick={() => o.atMs !== null && seek(o.atMs)}
+                    className="flex w-full items-center gap-1.5 rounded px-1 py-1 text-left text-[11px] text-fg/70 enabled:hover:bg-fg/8 enabled:hover:text-fg disabled:text-fg/40"
+                  >
+                    <Icon icon={CornerDownRight} size={12} />
+                    <span className="mono shrink-0">{o.atMs === null ? "—" : formatDuration(o.atMs)}</span>
+                    <span className="min-w-0 truncate">{o.title}</span>
+                  </button>
+                ))}
+              </div>
+            )
+          }
         />
       )}
       {open && anchor && (

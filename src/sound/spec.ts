@@ -1,7 +1,8 @@
-// 最後更新：2026-12-29 17:28（台北時間）
+// 最後更新：2026-12-30 14:44（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：音效獨立：總音量只推錄音，外加的音樂音效照自己設的大小
+// 修改摘要：多一個：手動的總音量會不會偏離目標
 // 聲音面板的設定：降噪、壓縮器、EQ、總音量。運算在 src-tauri/sound-dsp，這裡只決定數字。
+import { LUFS_OK } from "../analysis/loudness/compliance";
 import { LEVEL_RANGE } from "../analysis/loudness/plan";
 
 export interface Band {
@@ -265,6 +266,18 @@ export function outlook(gainDb: number | null, last: Fitted | undefined, target:
   // 對準目標的是錄音，外加的音樂音效不算；整集就跟著差一樣多
   const voice = last.voice_lufs ?? last.lufs;
   return { gain: clamp(last.gain_db + target - voice, LIMITS.gain), lufs: target + last.lufs - voice };
+}
+
+/**
+ * 總音量是手動的，照這樣輸出會不會偏離目標；會的話整集是幾 LUFS（還沒量到是 null）。
+ * 不會偏離、或本來就是自動的，回 false。改成自動也差不多的（例如差的是配樂）不算，按了沒有用。
+ */
+export function missesTarget(gainDb: number | null, last: Fitted | undefined, target: number): false | { lufs: number | null } {
+  if (gainDb === null) return false;
+  const { lufs } = outlook(gainDb, last, target);
+  if (!Number.isFinite(lufs)) return { lufs: null };
+  const auto = outlook(null, last, target).gain;
+  return Math.abs(lufs - target) > LUFS_OK && Math.abs(auto - gainDb) > LUFS_OK ? { lufs } : false;
 }
 
 /** 專案檔裡的設定：缺的補預設、離譜的夾回範圍。 */

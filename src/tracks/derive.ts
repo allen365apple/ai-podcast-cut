@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 20:47（台北時間）
+// 最後更新：2026-12-30 14:06（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：分得出哪些片段是複製出來的一份：來源時間一律對到正片，剪掉哪些也只看正片
+// 修改摘要：新增 span：只看成品的其中一段，輸出、字幕、上架台共用
 // 由時間軸算出來的唯讀資料：主錄音留下哪些段、剪掉哪些、來源時間與成品時間怎麼對照。
 // 逐字稿、章節、字幕、輸出都看這一份，沒有第二份要同步。
 import { cutWordIds, type Cut, type CutRange } from "../analysis/cuts";
@@ -35,6 +35,22 @@ export interface Derived {
   /** 依來源時間排，不含複製出來的；reach 是到這一筆為止最晚結束到哪，往回找時知道何時可以停。 */
   bySrc: { k: Keep; main: boolean; body: number }[];
   reach: number[];
+}
+
+/**
+ * 只看成品的其中一段：從哪到哪、留下的段落（時間從這一段的開頭算起）。沒給範圍就是整集。
+ * 輸出的聲音、字幕檔、上架台都走這裡，三邊的時間才會一樣。
+ */
+export function span(d: Pick<Derived, "keeps" | "outMs">, range?: CutRange | null): { from: number; to: number; keeps: Keep[] } {
+  const from = Math.max(0, Math.round(range?.startMs ?? 0));
+  const to = Math.min(d.outMs, Math.round(range?.endMs ?? d.outMs));
+  if (!range) return { from, to, keeps: d.keeps };
+  const keeps = d.keeps.flatMap((k) => {
+    const a = Math.max(k.outStartMs, from);
+    const b = Math.min(k.outEndMs, to);
+    return b > a ? [{ ...k, srcStartMs: k.srcStartMs + a - k.outStartMs, srcEndMs: k.srcStartMs + b - k.outStartMs, outStartMs: a - from, outEndMs: b - from }] : [];
+  });
+  return { from, to, keeps };
 }
 
 /**

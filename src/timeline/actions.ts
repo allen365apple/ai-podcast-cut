@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 21:34（台北時間）
+// 最後更新：2026-12-30 13:59（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：往後／往前全選可以按著就拖；整群搬的時候主軌和別軌不會錯開
+// 修改摘要：新增錄音軌或音效配樂軌；別的錄音可以放進錄音區
 // 在時間軸上做的每一件事：剪、切、修、搬、貼、音量、接點、標記。
 // 直接操作 store，滑鼠、快捷鍵、選單、逐字稿、章節共用。鎖住的軌道動不了時講一聲。
 import { baseOf, coverage, cutWordIds, wordCut, wordRestore, type Cut, type CutRange } from "../analysis/cuts";
@@ -22,12 +22,13 @@ import { teaserAtStart } from "../analysis/shownotes";
 import { derive, srcRanges, toSrc } from "../tracks/derive";
 import { clipAtMs, clipId, durationOf, endOf, findClip, lenOf, MIN_CLIP_MS, type Clip, type Timeline, type Track } from "../tracks/model";
 import * as ops from "../tracks/ops";
-import { namedParts } from "../tracks/parts";
+import type { Zone } from "../tracks/zones";
+import { namedParts, partColor } from "../tracks/parts";
 import { erase, heardIn, moveEdge, nextColor, paint, sectionRuns, SLIVER_MS, upTo, type Heard, type Section } from "../tracks/sections";
 import { copyToClipboard, toast } from "../ui";
 import { withOrigin } from "../journal/store";
 import { clearSelectedLane, laneSource, muteSelectedLane } from "../stems/actions";
-import { planAudio, planMedia, type AudioTrack, type Placed } from "./mediaPlan";
+import { planAudio, planVoice, type AudioTrack, type Placed } from "./mediaPlan";
 
 const active = () => useProject.getState().activeMediaId;
 const transcriptOf = (id: string) => useTranscript.getState().byMedia[id] ?? null;
@@ -72,12 +73,14 @@ export const outAfterCut = (mediaId: string, ranges: readonly CutRange[]): numbe
 /**
  * 把主軌上的幾段複製到最前面當精華；正片裡的原位不動，後面整個往後推。
  * 前面已經有精華就接在它後面。段落裡剪掉過的地方不會帶過去。
- * 複製出來的那一份取名「開頭精華」（前面的精華取過別的名字就跟它一樣）。
+ * 複製出來的那一份取名「開頭精華」、換一個跟章節不一樣的顏色（前面已經有精華就跟它同名同色）。
  */
 export function copyToFront(mediaId: string, ranges: readonly CutRange[], title = ""): boolean {
   const tl = timelineOf(mediaId);
   const at = teaserAtStart(derivedOf(mediaId).keeps)?.endMs ?? 0;
-  const name = title || (at ? namedParts(tl).find((p) => p.startMs < at && p.endMs >= at - 1)?.name : undefined) || t("開頭精華");
+  const front = at ? namedParts(tl).find((p) => p.startMs < at && p.endMs >= at - 1) : undefined;
+  const name = title || front?.name || t("開頭精華");
+  const color = front?.color ?? partColor(sectionsOf(mediaId));
   const hasWord = hasWordIn(mediaId);
   const put = ranges.flatMap((r) =>
     tl.tracks[0].clips.flatMap((c) => {
@@ -87,11 +90,15 @@ export function copyToFront(mediaId: string, ranges: readonly CutRange[], title 
       // 前後的字都剪掉了、只剩一點停頓的碎片不帶
       if (!hasWord({ startMs: inMs, endMs: outMs })) return [];
       const { fadeInMs: _in, fadeOutMs: _out, xfade: _x, join: _j, ...rest } = c;
-      return [{ ...rest, name, inMs, outMs }];
+      return [{ ...rest, name, color, inMs, outMs }];
     }),
   );
   if (tl.tracks[0].locked) toast.info(t(LOCKED));
-  return editTimeline(mediaId, "精華放到最前面", (x) => ops.insertOnMain(x, put, at), false);
+  return editTimeline(mediaId, "精華放到最前面", (x) => {
+    const next = ops.insertOnMain(x, put, at);
+    // 前面那一份還沒有自己的顏色（舊專案）：接上去的時候一起換，才會是同一段
+    return next !== x && front && front.color === undefined && front.name === name ? ops.setClip(next, front.ids, { color }) : next;
+  }, false);
 }
 
 /** 剪掉幾個字：前後的停頓一起處理乾淨。 */
@@ -306,18 +313,24 @@ export function trimToPlayhead(side: "before" | "after"): boolean {
 
 // ---- 複製、貼上、換軌 ----
 
-let clipboard: { clip: Clip; row: number }[] = [];
+interface Item {
+  clip: Clip;
+  row: number;
+  /** 從哪一條拿的：之後多開了別的軌，第幾條會變。 */
+  track: string;
+}
+let clipboard: Item[] = [];
 
 /** 選到的東西變成一份可以貼的片段；選的是範圍就只拿範圍裡的。 */
-function pick(tl: Timeline): { clip: Clip; row: number }[] {
+function pick(tl: Timeline): Item[] {
   const s = sel();
   const r = s.clips.length ? null : s.gap ? null : activeRange(s);
   return tl.tracks.flatMap((x, row) =>
     x.clips.flatMap((c) => {
-      if (!r) return s.clips.includes(c.id) ? [{ clip: c, row }] : [];
+      if (!r) return s.clips.includes(c.id) ? [{ clip: c, row, track: x.id }] : [];
       const a = Math.max(r.startMs, c.startMs);
       const b = Math.min(r.endMs, endOf(c));
-      return b - a >= 20 ? [{ clip: { ...c, inMs: c.inMs + a - c.startMs, outMs: c.inMs + b - c.startMs, startMs: a }, row }] : [];
+      return b - a >= 20 ? [{ clip: { ...c, inMs: c.inMs + a - c.startMs, outMs: c.inMs + b - c.startMs, startMs: a }, row, track: x.id }] : [];
     }),
   );
 }
@@ -344,10 +357,14 @@ export function copyWithText(): void {
 
 export const canPaste = (): boolean => clipboard.length > 0;
 
-function put(items: readonly { clip: Clip; row: number }[], at: number, label: string): boolean {
+function put(from: readonly Item[], at: number, label: string): boolean {
   const id = active();
-  if (!id || !items.length) return false;
+  if (!id || !from.length) return false;
   let tl = timelineOf(id);
+  const items = from.map((x) => {
+    const row = tl.tracks.findIndex((t) => t.id === x.track);
+    return { clip: x.clip, row: row < 0 ? x.row : row };
+  });
   const top = Math.min(...items.map((x) => x.row));
   const need = Math.max(...items.map((x) => x.row)) + 1;
   while (tl.tracks.length < need) tl = ops.addTrack(tl).tl;
@@ -614,8 +631,9 @@ export function setTrack(id: string, patch: Parameters<typeof ops.setTrack>[2], 
   change(label, (tl) => ops.setTrack(tl, id, patch), false, [], merge);
 }
 
-export function addTrack(near?: { id: string; where: "above" | "below" }): void {
-  change("新增音軌", (tl) => ops.addTrack(tl, near).tl, false);
+/** near 有給就開在它旁邊（同一區），不然開在 zone 那一區的最後。 */
+export function addTrack(near?: { id: string; where: "above" | "below" } | null, zone: Zone = "audio"): void {
+  change("新增音軌", (tl) => ops.addTrack(tl, near ?? undefined, undefined, zone).tl, false);
 }
 
 export function removeTrack(id: string): void {
@@ -653,22 +671,11 @@ export function toggleAutoJoin(): void {
   if (!tl.autoJoin && gaps) toast.info(t("主軌的空白收掉了"));
 }
 
-/** 放一段別的音檔：找得到空位的同類軌道就放那裡，不然多開一條。 */
-export function placeAudio(mediaId: string, clip: Omit<Clip, "id">, track: AudioTrack): void {
+/** 放一段別的音檔：找得到空位的同類軌道就放那裡，不然多開一條。track 是 "voice" 就放進錄音區。 */
+export function placeAudio(mediaId: string, clip: Omit<Clip, "id">, track: AudioTrack | "voice"): void {
   const c: Clip = { ...clip, id: clipId() };
-  editTimeline(mediaId, "放進音檔", (tl) => planAudio(tl, c, track), false);
+  editTimeline(mediaId, "放進音檔", (tl) => (track === "voice" ? planVoice(tl, c) : planAudio(tl, c, track)), false);
   if (active() === mediaId) sel().setClips([c.id]);
-}
-
-/** 把媒體清單裡的檔案放進時間軸（右鍵選單）。放到哪裡、多大聲，見 planMedia。 */
-export function placeMedia(id: string, ms: number, track: string | null): void {
-  const media = active();
-  const len = useProject.getState().media.find((m) => m.id === id)?.probe?.duration_ms;
-  if (!media || !len) return;
-  const tl = timelineOf(media);
-  const placed = planMedia(tl, { id, ms: len }, ms, track);
-  if (placed) commitMedia(tl, placed);
-  else if (tl.tracks[0].locked && tl.tracks[0].id === track) sayLocked();
 }
 
 /** 把算好的結果存起來（一筆復原）並選起來。base 是算的時候的時間軸，之後又改過就不算。 */
@@ -802,6 +809,9 @@ export function paintSelected(color?: number | null): void {
   if (!id) return;
   const s = sel();
   const list = sectionsOf(id);
+  // 塗的是精華：只換那一份的顏色，不會變成改正片那一章
+  const copy = pickedCopies(id);
+  if (copy) return void colorPart(id, copy.ids, color === undefined ? partColor(list, copy.color) : color);
   const heard = heardOn(id);
   let ranges: CutRange[];
   if (s.lane) {
@@ -840,7 +850,25 @@ export function setSection(mediaId: string, ids: readonly string[], patch: Parti
 
 /** 時間軸上的一段取名字；空的就是拿掉名字。 */
 export function namePart(mediaId: string, ids: readonly string[], name: string): boolean {
-  return editTimeline(mediaId, name ? "取名字" : "拿掉名字", (tl) => ops.setClip(tl, ids, { name }), false);
+  return editTimeline(mediaId, name ? "取名字" : "拿掉名字", (tl) => ops.setClip(tl, ids, name ? { name } : { name, color: undefined }), false);
+}
+
+/** 時間軸上的一段換顏色，不動正片的章節；null 是改回照章節的。 */
+export function colorPart(mediaId: string, ids: readonly string[], color: number | null): boolean {
+  return editTimeline(mediaId, "換顏色", (tl) => ops.setClip(tl, ids, { color: color ?? undefined }), false);
+}
+
+/** 選到的全部是複製出來的（開頭精華）：回那幾份的片段，還有現在的顏色。 */
+function pickedCopies(mediaId: string): { ids: string[]; color?: number } | null {
+  const s = sel();
+  const { tl, copies } = derivedOf(mediaId);
+  if (!copies.size || s.lane) return null;
+  const main = tl.tracks[0].clips;
+  const { range } = s;
+  const hit = s.clips.length ? main.filter((c) => s.clips.includes(c.id)) : range ? main.filter((c) => c.startMs < range.endMs && endOf(c) > range.startMs) : [];
+  if (!hit.length || (s.clips.length && hit.length !== s.clips.length) || !hit.every((c) => copies.has(c.id))) return null;
+  const parts = namedParts(tl).filter((p) => p.ids.some((id) => hit.some((c) => c.id === id)));
+  return { ids: [...new Set([...hit.map((c) => c.id), ...parts.flatMap((p) => p.ids)])], color: hit[0].color };
 }
 
 export function removeSection(mediaId: string, id: string): void {

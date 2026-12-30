@@ -1,3 +1,6 @@
+// 最後更新：2026-12-30 14:16（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：mp3、m4a 可以指定位元率
 //! 輸出 / 轉檔格式表：前端 `src/analysis/formats.ts` 的鏡像，codec 字串用兩邊的 golden 測試互相釘死。
 //!
 //! 以前 render.rs 的 `match plan.format { "wav" => …, "m4a" => …, _ => mp3 }`：不認得的格式**默默出 mp3**。
@@ -22,12 +25,15 @@ pub fn is_lossless(format: &str) -> bool {
     matches!(format, "wav" | "flac" | "aiff")
 }
 
-/// (容器 -f, 編碼參數)。bit_depth 0 = 預設（16）。與 TS `codecArgs` 逐字相同。
-pub fn codec_args(format: &str, bit_depth: u32) -> AppResult<(&'static str, Vec<String>)> {
+/// (容器 -f, 編碼參數)。bit_depth 0 = 預設（16）；kbps 0 = 原本的音質，只有 mp3、m4a 看它。與 TS `codecArgs` 逐字相同。
+pub fn codec_args(format: &str, bit_depth: u32, kbps: u32) -> AppResult<(&'static str, Vec<String>)> {
     let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+    // 太離譜的數字編碼器會自己換掉，先夾在 mp3 有的範圍裡
+    let rate = format!("{}k", if kbps == 0 { 192 } else { kbps.clamp(32, 320) });
     Ok(match format {
+        "mp3" if kbps > 0 => ("mp3", s(&["-c:a", "libmp3lame", "-b:a", &rate])),
         "mp3" => ("mp3", s(&["-c:a", "libmp3lame", "-q:a", "2"])),
-        "m4a" => ("mp4", s(&["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"])),
+        "m4a" => ("mp4", s(&["-c:a", "aac", "-b:a", &rate, "-movflags", "+faststart"])),
         "wav" => (
             "wav",
             s(&["-c:a", match bit_depth {
@@ -62,7 +68,12 @@ mod tests {
 
     #[test]
     fn golden_matches_ts_codec_args() {
-        let j = |f: &str, b: u32| codec_args(f, b).unwrap().1.join(" ");
+        let j = |f: &str, b: u32| codec_args(f, b, 0).unwrap().1.join(" ");
+        let k = |f: &str, k: u32| codec_args(f, 0, k).unwrap().1.join(" ");
+        assert_eq!(k("mp3", 128), "-c:a libmp3lame -b:a 128k");
+        assert_eq!(k("mp3", 9999), "-c:a libmp3lame -b:a 320k");
+        assert_eq!(k("m4a", 256), "-c:a aac -b:a 256k -movflags +faststart");
+        assert_eq!(k("wav", 128), "-c:a pcm_s16le");
         assert_eq!(j("mp3", 0), "-c:a libmp3lame -q:a 2");
         assert_eq!(j("m4a", 0), "-c:a aac -b:a 192k -movflags +faststart");
         assert_eq!(j("wav", 0), "-c:a pcm_s16le");
@@ -74,13 +85,13 @@ mod tests {
         assert_eq!(j("opus", 0), "-c:a libopus -b:a 96k -vbr on");
         assert_eq!(j("aiff", 0), "-c:a pcm_s16be");
         assert_eq!(j("aiff", 24), "-c:a pcm_s24be");
-        assert_eq!(codec_args("m4a", 0).unwrap().0, "mp4");
-        assert_eq!(codec_args("opus", 0).unwrap().0, "opus");
+        assert_eq!(codec_args("m4a", 0, 0).unwrap().0, "mp4");
+        assert_eq!(codec_args("opus", 0, 0).unwrap().0, "opus");
     }
 
     #[test]
     fn unknown_format_is_an_error_not_mp3() {
-        let e = codec_args("wma", 0).unwrap_err();
+        let e = codec_args("wma", 0, 0).unwrap_err();
         assert!(e.message().contains("wma"));
         assert!(!is_format("WAV"), "大小寫由前端正規化，這裡只認小寫");
     }

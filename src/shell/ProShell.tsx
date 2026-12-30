@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 07:42（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：效果自己一塊面板
+// 最後更新：2026-12-30 13:56（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：還沒有錄音時也看得到時間軸那一塊
 import { useMemo, type ReactNode } from "react";
 import AiPanel from "../assistant/AiPanel";
 import SoundPanel, { EffectsPanel } from "../sound/panel/SoundPanel";
@@ -32,8 +32,8 @@ export default function ProShell() {
   // AI 對話還沒開錄音也能開：第一次用的人要先在這裡接上自己的 AI
   const ai = useUi((s) => s.aiOpen);
   const shown = useMemo(
-    () => new Set<PanelId>(["media", "transcript", ...(hasMedia ? (["timeline"] as const) : []), ...(chapters ? (["chapters"] as const) : []), ...(tools ? (["tools"] as const) : []), ...(effects ? (["effects"] as const) : []), ...(ai ? (["ai"] as const) : [])]),
-    [hasMedia, chapters, tools, effects, ai],
+    () => new Set<PanelId>(["media", "transcript", "timeline", ...(chapters ? (["chapters"] as const) : []), ...(tools ? (["tools"] as const) : []), ...(effects ? (["effects"] as const) : []), ...(ai ? (["ai"] as const) : [])]),
+    [chapters, tools, effects, ai],
   );
 
   return (

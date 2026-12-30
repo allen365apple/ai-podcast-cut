@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 22:07（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：分析章節前可以交代 AI：合併、拆開哪幾段，AI 以現在的章節為底去改
+// 最後更新：2026-12-30 04:20（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：新增：每一章在錄音的哪裡、叫什麼
 // 章節大綱：把一集分成幾個大段，每段再分成幾個小重點，剪輯的人可以整塊刪掉。
 //
 // 全部用**句子的索引**定位，不用時間：AI 回時間戳會差個幾秒，切下去就在一句話中間；
@@ -290,6 +290,13 @@ export const basisOf = (sections: readonly Section[], t: Transcript): string | u
 export interface ShownPart extends OutlinePart {
   section?: Section;
 }
+
+/** 每一章在錄音的哪裡、叫什麼。塗了顏色的照塗的範圍，沒塗的照句子。 */
+export const chapterSpans = (parts: readonly ShownPart[], t: Transcript | null): (CutRange & { title: string })[] =>
+  parts.flatMap((p) => {
+    const r = p.section ?? (t && spanOf(t, p.from, p.to));
+    return r ? [{ startMs: r.startMs, endMs: r.endMs, title: p.title }] : [];
+  });
 
 /** 被邊界切掉之後剩這麼短的就不列了。 */
 const SCRAP_MS = 10_000;

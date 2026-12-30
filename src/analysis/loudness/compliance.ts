@@ -1,131 +1,72 @@
-// 最後更新：2026-12-26 07:54（台北時間）
+// 最後更新：2026-12-30 14:44（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：手動調過增益時講清楚為什麼沒到目標
-// 交付前的響度守門：輸出完成後用實測值判斷這個檔能不能直接上架。
-// 平台會依 integrated loudness 自動調整增益，超標的 true peak 則會在轉檔時破音，所以兩個都要看。
-export interface ComplianceInput {
-  /** 成品實測整合響度（LUFS）。 */
+// 修改摘要：總音量是手動的：直接寫成品多大聲、比目標大聲還是小聲
+// 輸出完的音量說明：有沒有對準預定的響度；沒有的話為什麼、可以怎麼辦。
+// 沒對準最常見的原因不是壞掉，是錄音很小聲、又有幾個特別大聲的地方，再拉就破音。不講的話，人會去改一個改不動的設定。
+import type { Params } from "../../i18n";
+
+export interface LoudnessInput {
+  /** 成品量到的響度（LUFS）。 */
   outputLufs: number | null;
-  /** 成品實測 true peak（dBTP）。 */
+  /** 成品量到的真實峰值（dBTP）。 */
   outputTp: number | null;
   targetLufs: number;
-  /** 允許的 true peak 上限（dBTP，預設 TRUE_PEAK_DBTP）。 */
+  /** 允許的真實峰值上限（dBTP，預設 TRUE_PEAK_DBTP）。 */
   truePeakDbtp?: number;
   /** 總音量是手動調的，沒有自動對準目標。 */
   manual?: boolean;
 }
 
-export type ComplianceLevel = "ok" | "warn" | "fail";
+export type LoudnessCause = "ok" | "unknown" | "peak" | "manual" | "headroom" | "loud" | "quiet";
 
-export interface ComplianceCheck {
-  level: ComplianceLevel;
-  label: string;
-  detail: string;
-}
-
-export interface ComplianceReport {
-  level: ComplianceLevel;
-  checks: ComplianceCheck[];
-  summary: string;
+export interface LoudnessNote {
+  cause: LoudnessCause;
+  title: string;
+  vars?: Params;
+  /** 為什麼、可以怎麼辦。對準了就沒有。 */
+  detail?: string;
 }
 
 /**
- * 真實峰值上限（dBTP），輸出與驗收共用。
+ * 真實峰值上限（dBTP）。
  * Apple 要求成品 ≤ −1，而編碼成 mp3 / aac 時峰值會再冒高：上限 −1.5 時實測成品到 −0.7。
  * 所以編碼前先壓到 −2；Spotify 的 Podcast 廣告規格也是 −2。
  */
 export const TRUE_PEAK_DBTP = -2;
 
-/** 整合響度容許誤差（LU）：±0.5 內視為達標，±1.5 內只警告。 */
+/** 差這麼多以內算對準了；超過 LUFS_FAR 就不是「一點」。 */
 export const LUFS_OK = 0.5;
-export const LUFS_WARN = 1.5;
-
-export function checkCompliance(i: ComplianceInput): ComplianceReport {
-  const ceiling = i.truePeakDbtp ?? TRUE_PEAK_DBTP;
-  const checks: ComplianceCheck[] = [];
-
-  if (i.outputLufs == null) {
-    checks.push({ level: "warn", label: "整合響度", detail: "沒有量到" });
-  } else {
-    const d = i.outputLufs - i.targetLufs;
-    const ad = Math.abs(d);
-    checks.push({
-      level: ad <= LUFS_OK ? "ok" : ad <= LUFS_WARN ? "warn" : "fail",
-      label: "整合響度",
-      detail: `${i.outputLufs.toFixed(1)} LUFS（目標 ${i.targetLufs}，差 ${d >= 0 ? "+" : ""}${d.toFixed(1)} LU）`,
-    });
-  }
-
-  if (i.outputTp == null) {
-    checks.push({ level: "warn", label: "真實峰值", detail: "沒有量到" });
-  } else {
-    checks.push({
-      level: i.outputTp <= ceiling + 0.05 ? "ok" : i.outputTp <= 0 ? "warn" : "fail",
-      label: "真實峰值",
-      detail: `${i.outputTp.toFixed(1)} dBTP（上限 ${ceiling}）`,
-    });
-  }
-
-  const level: ComplianceLevel = checks.some((c) => c.level === "fail") ? "fail" : checks.some((c) => c.level === "warn") ? "warn" : "ok";
-  const summary =
-    level === "ok"
-      ? `響度與峰值都達標（${i.outputLufs?.toFixed(1) ?? "?"} LUFS / ${i.outputTp?.toFixed(1) ?? "?"} dBTP）`
-      : level === "warn"
-        ? `勉強可用，有 ${checks.filter((c) => c.level === "warn").length} 項要注意`
-        : `未達標：${checks.filter((c) => c.level === "fail").map((c) => c.label).join("、")}`;
-  return { level, checks, summary };
-}
-
-/** 沒打到目標時，真正的原因。 */
-export type MissCause = "manual" | "headroom" | "too_loud" | "quiet" | null;
-
-export interface MissExplanation {
-  cause: MissCause;
-  /** 差了幾 LU（負數＝偏小聲）。 */
-  deltaLu: number;
-  title: string;
-  detail: string;
-}
+export const LUFS_FAR = 1.5;
 
 /** 峰值離上限這麼近就算「被上限擋住了」。 */
 const AT_CEILING_DB = 0.3;
 
-/**
- * 為什麼沒打到目標。
- *
- * 這件事一定要講出來，因為**最常見的原因不是 bug，是物理限制**：來源很小聲但峰值很尖
- * 的時候，要拉到目標響度就會超過真實峰值上限，loudnorm 只好少拉一點。這時候顯示
- * 「−17.3 LUFS」而不解釋，使用者會以為工具壞了，然後去改一個改不動的設定。
- *
- * 分得出來的依據：**輸出偏小聲、而且峰值就貼在上限上** → 是上限擋住的，不是沒拉。
- */
-export function explainMiss(i: ComplianceInput): MissExplanation | null {
-  if (i.outputLufs == null) return null;
-  const ceiling = i.truePeakDbtp ?? TRUE_PEAK_DBTP;
-  const delta = i.outputLufs - i.targetLufs;
-  if (Math.abs(delta) <= LUFS_OK) return null;
+const DETAIL: Record<Exclude<LoudnessCause, "ok">, string> = {
+  unknown: "檔案已經存好了，只是不知道多大聲。可以點開聽一下。",
+  peak: "最大聲的地方超過上限，有些平台轉檔後會聽到破音。把「聲音」面板的總音量調小一點再輸出。",
+  manual: "想對準就按「再輸出一次」，視窗裡可以改成自動。",
+  headroom: "有幾個地方特別大聲，整集再拉大就會破音，所以停在這裡。想更大聲：「進階」的「不壓縮」不要勾，或打開「聲音」面板的壓縮器。",
+  loud: "平台播放時會自動調小，不會壞掉。可以看看配樂是不是太大聲。",
+  quiet: "安靜的地方比較多。勾「進階」的「逐段音量平衡」再輸出一次，通常會好一些。",
+};
 
-  if (i.manual) return { cause: "manual", deltaLu: delta, title: "增益是手動調的", detail: "想對準目標響度，就按「聲音」面板的「自動」。" };
-  if (delta < 0 && i.outputTp != null && i.outputTp >= ceiling - AT_CEILING_DB) {
-    return {
-      cause: "headroom",
-      deltaLu: delta,
-      title: "被真實峰值上限擋住了，不是沒拉上去",
-      detail: `再往上拉就會超過 ${ceiling} dBTP（目前 ${i.outputTp.toFixed(1)}）。通常是整體很小聲、但有幾個很尖的峰。把「不壓縮」關掉，或打開「聲音」面板的壓縮器，就拉得上去。`,
-    };
+const num = (v: number) => v.toFixed(1).replace("-", "−");
+/** 說給人聽的響度：整數就不寫小數。 */
+export const lufsText = (v: number) => num(v).replace(/\.0$/, "");
+
+export function loudnessNote(i: LoudnessInput): LoudnessNote {
+  if (i.outputLufs == null) return { cause: "unknown", title: "沒有量到音量", detail: DETAIL.unknown };
+  if (i.outputTp != null && i.outputTp > 0) return { cause: "peak", title: "有些地方可能會破音", detail: DETAIL.peak };
+  const delta = i.outputLufs - i.targetLufs;
+  const vars = { lufs: num(i.outputLufs), target: num(i.targetLufs) };
+  if (Math.abs(delta) <= LUFS_OK) return { cause: "ok", title: "音量對準了（{lufs} LUFS）", vars };
+  if (i.manual) {
+    const said = { lufs: lufsText(i.outputLufs), target: lufsText(i.targetLufs) };
+    return { cause: "manual", title: delta > 0 ? "成品是 {lufs}，比 {target} 大聲（總音量是手動的）" : "成品是 {lufs}，比 {target} 小聲（總音量是手動的）", vars: said, detail: DETAIL.manual };
   }
-  if (delta > 0) {
-    return {
-      cause: "too_loud",
-      deltaLu: delta,
-      title: "比目標大聲",
-      detail: `平台會自動調降，聽感上不會更大聲，但動態會被壓掉一些。檢查一下配樂是不是太大聲。`,
-    };
-  }
-  return {
-    cause: "quiet",
-    deltaLu: delta,
-    title: "比目標小聲",
-    detail: `峰值還有空間（${i.outputTp == null ? "沒量到" : `${i.outputTp.toFixed(1)} dBTP，上限 ${ceiling}`}），所以不是上限擋住的。可能是這一集大部分時間都很安靜，或逐段平衡被關掉了。`,
-  };
+  const far = Math.abs(delta) > LUFS_FAR;
+  const title = delta > 0 ? (far ? "比預定大聲不少（{lufs}，預定 {target}）" : "比預定大聲一點（{lufs}，預定 {target}）") : far ? "比預定小聲不少（{lufs}，預定 {target}）" : "比預定小聲一點（{lufs}，預定 {target}）";
+  const ceiling = i.truePeakDbtp ?? TRUE_PEAK_DBTP;
+  const cause: Exclude<LoudnessCause, "ok"> = delta > 0 ? "loud" : i.outputTp != null && i.outputTp >= ceiling - AT_CEILING_DB ? "headroom" : "quiet";
+  return { cause, title, vars, detail: DETAIL[cause] };
 }

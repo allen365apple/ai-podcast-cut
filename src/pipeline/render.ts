@@ -1,16 +1,16 @@
-// 最後更新：2026-12-29 20:42（台北時間）
+// 最後更新：2026-12-30 16:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：結尾靜音的片段也算進成品長度
+// 修改摘要：輸出時降噪取樣固定用主錄音
 // 輸出：時間軸 → 混音清單 → Rust（混音、聲音處理、響度、編碼）；進度與完成由事件回報。
 import { listen } from "@tauri-apps/api/event";
 import type { CutRange } from "../analysis/cuts";
 import type { AudioEffect } from "../analysis/effects";
-import type { BitDepth, RenderFormat } from "../analysis/formats";
+import { rateKbps, type BitDepth, type Rate, type RenderFormat } from "../analysis/formats";
 import { fxRegionsToOut, type FxRegion } from "../analysis/fx/regions";
 import { TRUE_PEAK_DBTP } from "../analysis/loudness/compliance";
 import { levelCurve, planLevels, type UnitGain } from "../analysis/loudness/plan";
 import { api, type RenderDone, type RenderPlan, type RenderProgress } from "../api";
-import { mixInputOf } from "../engine/input";
+import { mixInputOf, sampleMain } from "../engine/input";
 import { fileSafe } from "../project/format";
 import { FRAMES_PER_MS, mixOf, sliceMix } from "../engine/mix";
 import { t } from "../i18n";
@@ -22,7 +22,7 @@ import { useTranscript } from "../store/transcript";
 import { channelsOf } from "../sound/live";
 import { packSound } from "../sound/spec";
 import { sourceMs, timelineOf } from "../tracks/current";
-import { derive, type Keep } from "../tracks/derive";
+import { derive, span } from "../tracks/derive";
 import type { Timeline, Track } from "../tracks/model";
 import { toast } from "../ui";
 
@@ -52,6 +52,8 @@ export interface RenderOptions {
   timeline?: Timeline;
   /** 無損格式的位元深度，不給是 16。 */
   bitDepth?: BitDepth;
+  /** mp3、m4a 的音質，不給是標準。 */
+  rate?: Rate;
 }
 
 const sep = (p: string) => (p.includes("\\") ? "\\" : "/");
@@ -90,47 +92,40 @@ export interface BuiltPlan {
   droppedFx: AudioEffect[];
 }
 
-/** 只留 [from, to) 裡的保留段，時間從 0 算。 */
-function sliceKeeps(keeps: readonly Keep[], from: number, to: number): Keep[] {
-  return keeps.flatMap((k) => {
-    const a = Math.max(k.outStartMs, from);
-    const b = Math.min(k.outEndMs, to);
-    return b > a ? [{ ...k, srcStartMs: k.srcStartMs + a - k.outStartMs, srcEndMs: k.srcStartMs + b - k.outStartMs, outStartMs: a - from, outEndMs: b - from }] : [];
-  });
-}
-
 export function buildRenderPlan(mediaId: string, opts: RenderOptions): BuiltPlan | null {
   const media = useProject.getState().media.find((m) => m.id === mediaId);
   if (!media?.probe) return null;
   const tl = opts.timeline ?? timelineOf(mediaId);
   const { byMedia, local: analyses } = useTranscript.getState();
   const d = derive(tl, mediaId, sourceMs(mediaId));
-  const from = Math.max(0, Math.round(opts.rangeMs?.startMs ?? 0));
-  const to = Math.min(d.outMs, Math.round(opts.rangeMs?.endMs ?? d.outMs));
+  const { from, to, keeps } = span(d, opts.rangeMs);
   if (to <= from) return null;
 
   const local = analyses[mediaId];
   const levels = opts.leveling && local ? planLevels(d.keeps, byMedia[mediaId]?.vad ?? [], local, useEdits.getState().sounds[mediaId]?.rangeDb ?? 0) : [];
   const mix = mixOf(tl, mixInputOf(mediaId, d), opts.only);
   const clips = from > 0 || to < d.outMs ? sliceMix(mix, from * FRAMES_PER_MS, to * FRAMES_PER_MS) : mix;
-  // 這一趟沒有主錄音的聲音（只輸出配樂軌）就不用處理
+  // 這一趟沒有錄音的聲音（只輸出配樂軌）就不用處理
   const voice = clips.some((c) => !c.bed);
 
   const effects = voice ? [...(useEdits.getState().effects[mediaId] ?? []), ...(opts.extraEffects ?? [])] : [];
-  const fx = fxRegionsToOut(effects, sliceKeeps(d.keeps, from, to));
+  const fx = fxRegionsToOut(effects, keeps);
   const spec = useEdits.getState().sounds[mediaId] ?? null;
   // 手動調過總音量就照他的；試聽要跟現在聽到的一樣大聲
   const gain = opts.gainDb ?? spec?.gainDb ?? (opts.preview ? useSound.getState().fits[mediaId]?.gain_db : null);
 
+  const kbps = rateKbps(opts.format, opts.rate ?? "standard", channelsOf(mediaId));
+
   return {
     plan: {
-      clips,
+      clips: sampleMain(mediaId, clips),
       ...(opts.preview ? { preview: true } : {}),
       target_lufs: opts.targetLufs,
       out_ms: to - from,
       true_peak_dbtp: (voice && spec?.ceilingDb) || TRUE_PEAK_DBTP,
       format: opts.format,
       ...(opts.bitDepth && opts.bitDepth !== 16 ? { bit_depth: opts.bitDepth } : {}),
+      ...(kbps ? { kbps } : {}),
       out_path: opts.outPath,
       channels: channelsOf(mediaId),
       sound: { params: voice && spec ? packSound(spec) : [], level: voice && levels.length ? levelCurve(levels, d.keeps).map((p) => ({ ms: p.ms - from, db: p.db })) : [] },
