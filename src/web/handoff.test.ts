@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 20:42（台北時間）
+// 最後更新：2026-12-30 13:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：剛打開的頁面接手之前，正在用的那一頁要先存好
+// 修改摘要：加測應聲慢了一秒也要等到
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { askSaved, CHANNEL, type Msg } from "./handoff";
 
@@ -9,11 +9,15 @@ const locks = (q: unknown) => vi.stubGlobal("navigator", { locks: { query: async
 let other: BroadcastChannel | null = null;
 /** 另一頁：聽到「先存好」就照順序回這幾句。 */
 function otherTab(...answers: Msg["type"][]) {
+  return slowTab(0, ...answers);
+}
+/** 電腦忙，過一陣子才應聲。 */
+function slowTab(late: number, ...answers: Msg["type"][]) {
   const heard: string[] = [];
   other = new BroadcastChannel(CHANNEL);
   other.onmessage = (e) => {
     heard.push((e as MessageEvent<Msg>).data.type);
-    answers.forEach((type, i) => setTimeout(() => other?.postMessage({ type }), i * 20));
+    answers.forEach((type, i) => setTimeout(() => other?.postMessage({ type }), late + i * 20));
   };
   return heard;
 }
@@ -30,6 +34,12 @@ describe("askSaved", () => {
     const heard = otherTab("saving", "saved");
     expect(await askSaved()).toBe("saved");
     expect(heard).toEqual(["save"]);
+  });
+
+  it("電腦忙、一秒後才應聲：還是等到，不會當成沒人在用", async () => {
+    locks(LIVE);
+    slowTab(1000, "busy");
+    expect(await askSaved()).toBe("busy");
   });
 
   it("那一頁還有工作在跑：不接手", async () => {
