@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 21:49（台北時間）
+// 最後更新：2026-12-30 16:44（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：常用指令改用共用選單，鍵盤上下鍵也能選
+// 修改摘要：常用指令的圖示換成寫好字的對話框
 // AI 對話窗格：跟自己接的 AI（Claude、ChatGPT、Gemini、API 金鑰）聊這一集，也能請它動手剪。
 // 預設開在最右邊，跟其他面板一樣可以拖走或浮著。右上角的機器人就是它的開關。
 //
@@ -8,7 +8,7 @@
 // 回覆一路跟到最下面，往上捲去看前面的就不再自動捲；AI 做的修改列在回覆裡，可以整則復原。
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { ArrowDown, ArrowRight, ArrowUp, Bot, Bug, Check, ChevronDown, ChevronRight, Copy, Ear, Lock, LockOpen, Reply as ReplyIcon, RotateCcw, Scissors, Square, SquarePen, Star, Terminal, Undo2, X, Zap, type LucideIcon } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUp, Bot, Bug, Check, ChevronDown, ChevronRight, Copy, Ear, Lock, LockOpen, type LucideIcon, MessageSquareText, Reply as ReplyIcon, RotateCcw, Scissors, Square, SquarePen, Star, Terminal, Undo2, X } from "lucide-react";
 import AiBackendSettings from "../dialogs/AiBackendSettings";
 import { useT } from "../i18n";
 import { aiLabel, choiceOf, EFFORT_LABEL } from "../llm/models";
@@ -406,7 +406,7 @@ function Commands({ disabled, onPick }: { disabled: boolean; onPick: (say: strin
   return (
     <>
       <IconButton
-        icon={Zap}
+        icon={MessageSquareText}
         label={t("常用指令")}
         iconSize={14}
         active={!!at}
