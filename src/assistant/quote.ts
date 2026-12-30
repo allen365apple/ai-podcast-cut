@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 13:47（台北時間）
+// 最後更新：2026-12-30 13:51（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：可以引用時間軸上的片段：時間碼、在哪一軌、片段編號和那裡的字幕
+// 修改摘要：引用時間軸上的片段；段數太多時寫明還有幾段沒列
 // 引用就寫在那一句話的開頭（Markdown 的 >），所以排隊、再問一次、交接給別的 AI 都不用另外處理。
 import { allText, COPY_AT, sentenceIn, shownOf } from "../transcript/copies";
 import { picked, spaced, textOfSelection, type Marked } from "../transcript/paragraphs";
@@ -19,8 +19,8 @@ export interface Quote {
   text: string;
   /** 回覆 AI 的某一則，不是逐字稿；at 是「回覆 AI」，沒有句子編號。 */
   reply?: true;
-  /** 時間軸上的片段。said：那裡有字幕（from、to 才算數）。 */
-  clip?: { track: string; ids: string[]; said: boolean };
+  /** 時間軸上的片段。said：那裡有字幕（from、to 才算數）；more：太多段，還有幾段沒列編號。 */
+  clip?: { track: string; ids: string[]; said: boolean; more?: number };
 }
 
 /** 太長的引用只帶頭尾：AI 有句子編號，要全文自己會讀。 */
@@ -48,7 +48,7 @@ export function quoteOf(t: Transcript, d: Derived, sel: Marked): Quote | null {
 }
 
 const code = (ms: number) => formatMs(ms).replace(/\.?0+$/, "");
-/** 引用裡最多列幾個片段編號；更多的看時間就知道。 */
+/** 引用裡最多列幾個片段編號；更多的寫還有幾段，AI 才不會以為只有這些。 */
 const IDS_MAX = 12;
 
 /** 這一段聲音的字幕，和它是第幾句到第幾句。別的音檔沒有字幕，寫檔名。 */
@@ -74,7 +74,7 @@ function said(t: Transcript | null, d: Derived, c: Clip, nameOf: (mediaId: strin
 
 function clipQuote(at: string, track: string, clips: readonly Clip[], lines: readonly number[], text: string): Quote {
   const has = lines.length > 0;
-  return { at, from: has ? Math.min(...lines) : 0, to: has ? Math.max(...lines) : 0, text, clip: { track, ids: clips.slice(0, IDS_MAX).map((c) => c.id), said: has } };
+  return { at, from: has ? Math.min(...lines) : 0, to: has ? Math.max(...lines) : 0, text, clip: { track, ids: clips.slice(0, IDS_MAX).map((c) => c.id), said: has, ...(clips.length > IDS_MAX ? { more: clips.length - IDS_MAX } : {}) } };
 }
 
 /** 時間軸上的這幾段：時間碼、哪一軌、片段編號，加上那裡的字幕。 */
@@ -100,25 +100,25 @@ export function replyTo(m: Pick<Msg, "parts">): Quote | null {
 }
 
 const lead = (q: Quote) =>
-  q.reply ? `〔${REPLY}〕` : q.clip ? `〔時間軸 ${q.at}，${q.clip.track.replace(/[〔〕\n]/g, " ")}${q.clip.said ? `，第 ${q.from}–${q.to} 句` : ""}，片段 ${q.clip.ids.join(" ")}〕` : `〔${q.at}，第 ${q.from}–${q.to} 句〕`;
+  q.reply ? `〔${REPLY}〕` : q.clip ? `〔時間軸 ${q.at}，${q.clip.track.replace(/[〔〕\n]/g, " ")}${q.clip.said ? `，第 ${q.from}–${q.to} 句` : ""}，片段 ${q.clip.ids.join(" ")}${q.clip.more ? `（還有 ${q.clip.more} 段沒列）` : ""}〕` : `〔${q.at}，第 ${q.from}–${q.to} 句〕`;
 const block = (q: Quote) => [lead(q), ...q.text.split("\n")].map((x) => `> ${x}`).join("\n");
 
 /** 引用加上他打的話，變成送出去的那一句。 */
 export const withQuotes = (quotes: readonly Quote[], ask: string): string => [...quotes.map(block), ask].join("\n\n");
 
-const LEAD = /^> 〔(?:時間軸 ([^，〕]+)，([^〕]*?)(?:，第 (\d+)–(\d+) 句)?，片段 ([^〕]*)|([^〕]+?)，第 (\d+)–(\d+) 句|回覆 AI)〕\n((?:> .*(?:\n|$))+)\n?/;
+const LEAD = /^> 〔(?:時間軸 ([^，〕]+)，([^〕]*?)(?:，第 (\d+)–(\d+) 句)?，片段 ([^〕（]*)(?:（還有 (\d+) 段沒列）)?|([^〕]+?)，第 (\d+)–(\d+) 句|回覆 AI)〕\n((?:> .*(?:\n|$))+)\n?/;
 
 /** 拆回來：前面的引用、後面他打的話。畫面上分開畫。 */
 export function splitQuotes(message: string): { quotes: Quote[]; ask: string } {
   const quotes: Quote[] = [];
   let ask = message;
   for (let m = LEAD.exec(ask); m; m = LEAD.exec(ask)) {
-    const text = m[9].trimEnd().replace(/^> /gm, "");
+    const text = m[10].trimEnd().replace(/^> /gm, "");
     quotes.push(
       m[1]
-        ? { at: m[1], from: Number(m[3] ?? 0), to: Number(m[4] ?? 0), text, clip: { track: m[2], ids: m[5].split(" "), said: m[3] !== undefined } }
-        : m[6]
-          ? { at: m[6], from: Number(m[7]), to: Number(m[8]), text }
+        ? { at: m[1], from: Number(m[3] ?? 0), to: Number(m[4] ?? 0), text, clip: { track: m[2], ids: m[5].split(" "), said: m[3] !== undefined, ...(m[6] ? { more: Number(m[6]) } : {}) } }
+        : m[7]
+          ? { at: m[7], from: Number(m[8]), to: Number(m[9]), text }
           : { at: REPLY, from: 0, to: 0, text, reply: true },
     );
     ask = ask.slice(m[0].length);

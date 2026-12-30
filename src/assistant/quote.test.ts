@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 13:48（台北時間）
+// 最後更新：2026-12-30 13:51（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：引用時間軸上的片段和接點
+// 修改摘要：引用的片段太多時，寫明還有幾段沒列
 import { describe, expect, it } from "vitest";
 import type { Transcript } from "../analysis/types";
 import { derive } from "../tracks/derive";
@@ -60,6 +60,13 @@ describe("引用時間軸上的片段給 AI", () => {
     expect(quoteClips(t, d(t), [c("x", "bgm", 0, 9000, 1000)], nameOf, "配樂")).toMatchObject({ from: 0, to: 0, clip: { said: false } });
     expect(quoteClips(null, d(t), [c("b", M, 0, 1000, 0)], nameOf, "主軌")?.text).toBe("（這一段沒有字幕）");
     expect(quoteClips(t, d(t), [], nameOf, "")).toBeNull();
+  });
+  it("超過十二段：只列前面的編號，寫明還有幾段，拆回來也一樣", () => {
+    const q = quoteClips(t, d(t), Array.from({ length: 15 }, (_, i) => c(`c${i}`, M, 0, 1000, i * 1000)), nameOf, "主軌")!;
+    expect(q.clip).toMatchObject({ more: 3 });
+    expect(q.clip!.ids).toHaveLength(12);
+    expect(withQuotes([q], "剪掉")).toContain("c11（還有 3 段沒列）〕");
+    expect(splitQuotes(withQuotes([q], "剪掉"))).toEqual({ quotes: [q], ask: "剪掉" });
   });
   it("接點：前一段的結尾和後一段的開頭", () => {
     expect(quoteSeam(t, d(t), c("a", M, 0, 2000, 0), c("b", M, 6000, 8000, 2000), nameOf, "主軌")).toEqual({ at: "0:02", from: 1, to: 6, text: "字0 字1 ／ 字6 字7", clip: { track: "主軌的接點", ids: ["a", "b"], said: true } });
