@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 16:04（台北時間）
+// 最後更新：2026-12-30 16:26（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補「哪個檔沒開成」的字串
+// 修改摘要：用入出點輸出這一集、同名檔的字串
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2357,7 +2357,6 @@ const en: Catalog = {
   "AI 接順 {n} 次，其中 {k} 次你又自己調過": "AI smoothed {n} joins; you adjusted {k} of them afterwards",
   "開始記錄之前就剪好的有 {n} 刀，不知道是怎麼剪的": "{n} were made before recording started, so how they were made is unknown",
   "傳送本集剪輯經驗供 AI 學習": "Send this episode's editing notes for AI to learn from",
-  "輸出完，把這一集每一刀剪了什麼、怎麼剪的傳到團隊的私人 GitHub，成品旁邊也留一份\n會附上你電腦的使用者名稱和電腦名稱，讓人知道是誰剪的\n裡面有被剪掉的話，不要公開": "After exporting, sends what was cut and how to the team's private GitHub, and keeps a copy next to the export\nIncludes your computer's user name and computer name, so people know who made the cut\nIt contains what was cut out, so keep it private",
   "傳送中…": "Sending…",
   "已經傳到 GitHub": "Sent to GitHub",
   "沒有傳成：{why}": "Not sent: {why}",
@@ -2922,7 +2921,6 @@ const en: Catalog = {
   "這是原始錄音的檔名，換一個才不會蓋掉它": "This is the original recording's name. Pick another so it isn't overwritten",
   "按一下換位置": "Click to change the location",
   "換位置": "Change location",
-  "輸出整集才會存": "only with a whole-episode export",
   "改過：{what}": "Changed: {what}",
   "混合聲音": "Mixing",
   "套用效果": "Applying effects",
@@ -2959,6 +2957,11 @@ const en: Catalog = {
   "成品是 {lufs}，比 {target} 小聲（總音量是手動的）": "The export is {lufs}, quieter than {target} (master volume is manual)",
   "成品是 {lufs}，比 {target} 大聲（總音量是手動的）": "The export is {lufs}, louder than {target} (master volume is manual)",
   "想對準就按「再輸出一次」，視窗裡可以改成自動。": "To match the target, press Export again and switch the volume to automatic there.",
+  "（建議傳送，讓直男戰士的剪輯流程越來越順）": "(recommended: it keeps making our editing smoother)",
+  "輸出完，把這一集每一刀剪了什麼、怎麼剪的傳到團隊的私人 GitHub，成品旁邊也留一份\n會附上你電腦的使用者名稱和電腦名稱，讓人知道是誰剪的\n裡面有被剪掉的話，所以只傳到私人的 repo，不要公開\n不想傳就取消勾選，下次會記得": "After exporting, sends what was cut and how to the team's private GitHub, and keeps a copy next to the export\nIncludes your computer's user name and computer name, so people know who made the cut\nIt contains what was cut out, so it only goes to a private repo. Keep it private\nUntick it if you don't want to send; your choice is remembered",
+  "只輸出一小段，不會傳": "exporting a short part only, so it won't be sent",
+  "只輸出一小段，不會存": "exporting a short part only, so they won't be saved",
+  "這裡已經有同名的檔，輸出會換掉它": "A file with this name is already here; exporting will replace it",
 };
 
 

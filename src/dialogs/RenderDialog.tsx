@@ -1,7 +1,7 @@
-// 最後更新：2026-12-30 14:44（台北時間）
+// 最後更新：2026-12-30 16:26（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：總音量是手動、會偏離目標時，外面寫出來，可以按一下改回自動
-import { useMemo, useState, type ReactNode } from "react";
+// 修改摘要：用入出點輸出這一集時跟整集一樣：不加 _clip、會傳剪輯經驗；有同名的檔先講
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Folder, FolderOpen, TriangleAlert, Volume1, Volume2 } from "lucide-react";
 import { api, errMessage, type RenderProgress } from "../api";
 import type { CutRange } from "../analysis/cuts";
@@ -76,7 +76,7 @@ export default function RenderDialog({
 }: {
   mediaId: string;
   onClose: () => void;
-  /** 入點、出點標出來的那一段（剪完之後的時間）。預設就輸出它，可以改回整集；檔名多加 _clip。 */
+  /** 入點、出點標出來的那一段（剪完之後的時間）。預設就輸出它，可以改回整集。短的（不算這一集）檔名多加 _clip。 */
   range?: CutRange | null;
 }) {
   const t = useT();
@@ -85,6 +85,8 @@ export default function RenderDialog({
   const marked = marks && (marks.startMs > 0 || marks.endMs < d.outMs) ? marks : null;
   const [part, setPart] = useState(!!marked);
   const range = part ? marked : null;
+  /** 輸出的是這一集：整集，或用入出點框住正片。只剪一小段出去用的不算。 */
+  const episode = !range || isEpisode(range, d.outMs);
   const medias = useProject((s) => s.media);
   const media = medias.find((m) => m.id === mediaId) ?? null;
   const ceiling = useEdits((s) => s.sounds[mediaId]?.ceilingDb) ?? TRUE_PEAK_DBTP;
@@ -132,7 +134,7 @@ export default function RenderDialog({
   // 檔名和位置：沒動過就用算好的
   const [typed, setTyped] = useState<string | null>(null);
   const [folder, setFolder] = useState<string | null>(null);
-  const auto = splitPath(media ? withSuffix(defaultOutPath(media, format, settings.output_dir, projectName), `${suffix}${range ? "_clip" : ""}`) : "");
+  const auto = splitPath(media ? withSuffix(defaultOutPath(media, format, settings.output_dir, projectName), `${suffix}${episode ? "" : "_clip"}`) : "");
   const dir = folder ?? auto.dir;
   const stem = fileSafe(typed ?? auto.stem);
   // 輸出什麼。沒有逐字稿就只有聲音
@@ -145,17 +147,34 @@ export default function RenderDialog({
   // 成品絕對不能蓋掉原始錄音
   const clash = medias.some((m) => m.path.toLowerCase() === outPath.toLowerCase());
 
+  // 那裡已經有同名的檔：會換掉它，先講
+  const [taken, setTaken] = useState("");
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<RenderProgress | null>(null);
   const [stemStep, setStemStep] = useState<StemProgress | null>(null);
   const job = useJobs((s) => (busy ? s.jobs.find((j) => j.kind === "render" && j.mediaId === mediaId && j.status === "running") : undefined));
   const [done, setDone] = useState<{ path: string; outMs: number; stems: string[]; episode: boolean; srt: string | null; loud: LoudnessNote | null } | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
-  // 剪輯經驗：要不要存（每台電腦記得上次的選擇）、這次存出來的那一份
-  const [keepNotes, setKeepNotes] = useState(readKeep);
+  // 剪輯經驗：要不要傳（不能傳的電腦是要不要存；每台電腦記得上次的選擇）、這次存出來的那一份。
+  // 能不能傳要問主程式，晚一點才知道，所以兩種的選擇分開放：等的時候按的不會變成「要傳」
+  const [kept, setKept] = useState({ send: readKeep(true), save: readKeep(false) });
+  const canSend = useShare((s) => s.on);
+  const loadShare = useShare((s) => s.load);
+  useEffect(() => void loadShare(), [loadShare]);
   const [notes, setNotes] = useState<SavedNotes | null>(null);
   // 這一集輸出好了、也有逐字稿：下一步就是上架（只剪一小段出去用的不算）
   const next = isWeb() && !!done?.episode && hasWords;
+
+  useEffect(() => {
+    // 字幕檔自己會避開別人的同名檔
+    if (!outPath || onlySrt || busy) return;
+    let on = true;
+    const wait = setTimeout(() => void api.pathsExist([outPath]).then(([yes]) => on && setTaken(yes ? outPath : ""), () => {}), 150);
+    return () => {
+      on = false;
+      clearTimeout(wait);
+    };
+  }, [outPath, onlySrt, busy, done]);
 
   const built = useMemo(
     () => (media ? buildRenderPlan(mediaId, { format, rate, bitDepth: depth ?? 16, outPath, leveling, targetLufs: target, rangeMs: range }) : null),
@@ -220,6 +239,10 @@ export default function RenderDialog({
     useShare.getState().reset();
     pause();
     try {
+      // 還沒問到能不能傳就按了輸出：等一下（問自己電腦上的程式，很快），不然會漏傳
+      if (!useShare.getState().known) await loadShare();
+      const sends = useShare.getState().on;
+      const keep = episode && (sends ? kept.send : kept.save);
       const opts = { format, rate, bitDepth: depth ?? 16, outPath, leveling, targetLufs: target, rangeMs: range, preserveDynamics };
       // 這一刻的內容：輸出要一陣子，字幕要跟按下去的時候一樣
       const captions = what === "both" ? srtOf(mediaId, range) : null;
@@ -234,7 +257,6 @@ export default function RenderDialog({
       // 字幕存不成功不算輸出失敗
       if (r.out_path && captions) srtFile = await saveSrt(r.out_path, captions).catch((e) => (toast.error(t("字幕檔沒有存成功：{why}", { why: errMessage(e) })), null));
       else if (captions === "") toast.info(t("這一段沒有人說話，沒有存字幕檔"));
-      const episode = !range || isEpisode(range, d.outMs);
       setDone({
         path: r.out_path ?? "",
         outMs: built.outMs,
@@ -245,14 +267,13 @@ export default function RenderDialog({
       });
       // 這一集的成品：記下在哪裡、是哪一段。上架台帶人去找檔案，也只讀那一段
       if (r.out_path && episode) usePublish.getState().setOutput(mediaId, { path: r.out_path, at: new Date().toISOString(), outMs: d.outMs, ...(range ? { range } : {}) });
-      // 整集輸出好了才存剪輯經驗；存不成功不算輸出失敗
-      if (r.out_path && !range && keepNotes) {
+      // 這一集輸出好了才存剪輯經驗，只算輸出的那一段；存不成功不算輸出失敗
+      if (r.out_path && keep) {
         try {
-          const saved = await saveNotes(mediaId, r.out_path);
+          const saved = await saveNotes(mediaId, r.out_path, range);
           setNotes(saved);
           // 不等它傳完：成品已經好了，傳得怎麼樣在下面自己顯示
-          const share = useShare.getState();
-          if (share.on) void share.send(saved.text);
+          if (sends) void useShare.getState().send(saved.text);
         } catch (e) {
           toast.error(t("剪輯經驗沒有存成功：{why}", { why: errMessage(e) }));
         }
@@ -380,7 +401,7 @@ export default function RenderDialog({
           </Select>
         </Field>
       )}
-      <Field label={t("檔名")} error={clash ? t("這是原始錄音的檔名，換一個才不會蓋掉它") : undefined}>
+      <Field label={t("檔名")} error={clash ? t("這是原始錄音的檔名，換一個才不會蓋掉它") : undefined} hint={taken === outPath && !onlySrt ? <span data-testid="render-taken">{t("這裡已經有同名的檔，輸出會換掉它")}</span> : undefined}>
         <div className="flex items-center gap-2">
           <Input value={typed ?? auto.stem} onChange={(e) => setTyped(e.target.value)} invalid={!stem || clash} className="min-w-0 flex-1" spellCheck={false} aria-label={t("檔名")} data-testid="render-name" />
           <span className="mono text-xs text-fg/50">.{ext}</span>
@@ -391,13 +412,12 @@ export default function RenderDialog({
       </Field>
       {!onlySrt && (
         <NotesOption
-          on={keepNotes}
+          on={canSend ? kept.send : kept.save}
           setOn={(v) => {
-            setKeepNotes(v);
-            rememberKeep(v);
+            setKept({ ...kept, [canSend ? "send" : "save"]: v });
+            rememberKeep(canSend, v);
           }}
-          disabled={!!range}
-          off={range ? t("輸出整集才會存") : undefined}
+          off={episode ? undefined : t(canSend ? "只輸出一小段，不會傳" : "只輸出一小段，不會存")}
         />
       )}
       {!onlySrt && (

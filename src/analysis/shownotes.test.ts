@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 14:09（台北時間）
+// 最後更新：2026-12-30 16:27（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：測成品記得範圍
+// 修改摘要：補測試：算不算這一集的界線
 import { describe, expect, it } from "vitest";
 import type { Keep } from "../tracks/derive";
 import type { Cue } from "./captions";
@@ -379,4 +379,9 @@ it("只輸出一段時，那一段是不是這一集", () => {
   expect(isEpisode({ startMs: 90 * min, endMs: 170 * min }, 180 * min)).toBe(true);
   expect(isEpisode({ startMs: 10 * min, endMs: 11 * min }, 90 * min)).toBe(false);
   expect(isEpisode({ startMs: 0, endMs: 4 * min }, 6 * min)).toBe(true);
+  // 剛好在界線上：滿 10 分鐘就算；短的要超過一半，剛好一半不算
+  expect(isEpisode({ startMs: 5 * min, endMs: 15 * min }, 90 * min)).toBe(true);
+  expect(isEpisode({ startMs: 5 * min, endMs: 15 * min - 1 }, 90 * min)).toBe(false);
+  expect(isEpisode({ startMs: 0, endMs: 3 * min }, 6 * min)).toBe(false);
+  expect(isEpisode({ startMs: 0, endMs: 3 * min + 1 }, 6 * min)).toBe(true);
 });

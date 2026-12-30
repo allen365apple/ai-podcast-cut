@@ -1,32 +1,39 @@
-// 最後更新：2026-12-30 13:59（台北時間）
+// 最後更新：2026-12-30 16:26（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：只輸出一段時不會存，寫清楚，不要整條不見
-import { useEffect } from "react";
+// 修改摘要：能傳的預設勾起來，後面寫建議傳送和為什麼
 import { Check, Loader2, RotateCw } from "lucide-react";
 import { api } from "../api";
 import { useT } from "../i18n";
-import { Button, Icon } from "../ui/index";
+import { Button, Hint, Icon } from "../ui/index";
 import { summaryLines, type CutNotes } from "./report";
 import { OUTCOME_TEXT, useShare } from "./share";
 
-/** 要不要傳（或存）這一集的剪輯經驗。 */
-export function NotesOption({ on, setOn, disabled, off }: { on: boolean; setOn: (v: boolean) => void; disabled: boolean; /** 這次為什麼不會存。 */ off?: string }) {
+/** 要不要傳（或存）這一集的剪輯經驗。能傳的預設勾起來，所以會傳什麼要看得到。 */
+export function NotesOption({ on, setOn, off }: { on: boolean; setOn: (v: boolean) => void; /** 這次為什麼不會存。 */ off?: string }) {
   const t = useT();
-  const { on: canSend, load } = useShare();
-  useEffect(() => void load(), [load]);
+  const { on: canSend, known } = useShare();
+  const about = canSend
+    ? t("輸出完，把這一集每一刀剪了什麼、怎麼剪的傳到團隊的私人 GitHub，成品旁邊也留一份\n會附上你電腦的使用者名稱和電腦名稱，讓人知道是誰剪的\n裡面有被剪掉的話，所以只傳到私人的 repo，不要公開\n不想傳就取消勾選，下次會記得")
+    : t("把這一集每一刀剪了什麼、怎麼剪的整理成一個檔案，放在成品旁邊\n裡面有被剪掉的話，不要公開");
   return (
-    <label
-      className={`flex items-center gap-2 ${off ? "text-fg/45" : ""}`}
-      title={
-        canSend
-          ? t("輸出完，把這一集每一刀剪了什麼、怎麼剪的傳到團隊的私人 GitHub，成品旁邊也留一份\n會附上你電腦的使用者名稱和電腦名稱，讓人知道是誰剪的\n裡面有被剪掉的話，不要公開")
-          : t("把這一集每一刀剪了什麼、怎麼剪的整理成一個檔案，放在成品旁邊\n裡面有被剪掉的話，不要公開")
-      }
-    >
-      <input type="checkbox" checked={on && !off} onChange={(e) => setOn(e.target.checked)} disabled={disabled} data-testid="keep-notes" />
-      {canSend ? t("傳送本集剪輯經驗供 AI 學習") : t("存下這一集的剪輯經驗，供 AI 學習")}
-      {off && <span className="text-xs">（{off}）</span>}
-    </label>
+    <div className="flex items-start gap-1">
+      <label className={`flex min-w-0 items-start gap-2 ${off ? "text-fg/45" : ""}`} title={about}>
+        <input type="checkbox" checked={on && !off} onChange={(e) => setOn(e.target.checked)} disabled={!!off || !known} className="mt-[3px] shrink-0" data-testid="keep-notes" />
+        <span className="min-w-0">
+          {canSend ? t("傳送本集剪輯經驗供 AI 學習") : t("存下這一集的剪輯經驗，供 AI 學習")}
+          {off ? (
+            <span className="text-xs">（{off}）</span>
+          ) : (
+            canSend && (
+              // 放不下就整句換到下一行，不要斷在中間
+              <span className="inline-block text-xs text-fg/55">{t("（建議傳送，讓直男戰士的剪輯流程越來越順）")}</span>
+            )
+          )}
+        </span>
+      </label>
+      {/* 預設就會傳，傳什麼、傳去哪裡要找得到 */}
+      {canSend && !off && <Hint text={about} />}
+    </div>
   );
 }
 

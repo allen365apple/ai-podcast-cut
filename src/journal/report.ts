@@ -1,8 +1,8 @@
-// 最後更新：2026-12-29 17:21（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：一刀是好幾個動作剪出來的，算剪掉最多的那一個
+// 最後更新：2026-12-30 16:26（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：只輸出一段時，外面的片段不算剪掉也不算留下
 // 剪輯經驗檔。以「最後留在時間軸上的每一刀」為準（紀錄漏記也不會漏刀），再用剪輯紀錄補上是怎麼剪的。純函式。
-import type { Cut, CutRange } from "../analysis/cuts";
+import { cutWordIds, type Cut, type CutRange } from "../analysis/cuts";
 import type { Word } from "../analysis/types";
 import type { Section } from "../tracks/sections";
 import { minus, overlaps, union, type Journal, type JournalEvent, type Origin } from "./model";
@@ -28,6 +28,8 @@ export interface NotesInput {
   words: readonly Word[];
   /** 最後剪掉的每一段，依時間排（tracks/derive.ts 的 cuts）。 */
   cuts: readonly Cut[];
+  /** 只輸出入點到出點時，跟那一段無關的來源範圍（排好、不重疊）：不算剪掉也不算留下。 */
+  outside?: readonly CutRange[];
   sections: readonly Section[];
   journal: Journal | null;
   app: string;
@@ -175,6 +177,19 @@ const len = (r: CutRange): number => r.endMs - r.startMs;
 const covered = (r: CutRange, cuts: readonly CutRange[]): number => (len(r) > 0 ? cuts.reduce((s, c) => s + Math.max(0, Math.min(c.endMs, r.endMs) - Math.max(c.startMs, r.startMs)), 0) / len(r) : 0);
 const pct = (x: number): number => Math.round(Math.min(1, x) * 100) / 100;
 
+/** 有這麼多跟輸出的那一段無關，就當成不在裡面。 */
+const AWAY = 0.9;
+
+/** 紀錄裡跟輸出的那一段無關的拿掉。 */
+function inScope(j: Journal, outside: readonly CutRange[]): Journal {
+  const keep = (rs: readonly CutRange[]) => minus(union(rs), outside);
+  return {
+    ...j,
+    events: j.events.map((e) => ({ ...e, removed: keep(e.removed), restored: keep(e.restored) })).filter((e) => e.removed.length || e.restored.length),
+    joins: j.joins.filter((x) => covered(x.proposed, outside) < AWAY),
+  };
+}
+
 /** 沒有紀錄的部分短於這個不算：前後多剪的那一點誤差。 */
 const UNKNOWN_MS = 50;
 
@@ -193,13 +208,22 @@ function madeBy(c: CutRange, made: readonly JournalEvent[]): (Origin | "unknown"
 }
 
 export function buildNotes(input: NotesInput): CutNotes {
-  const { words, journal } = input;
+  const { words } = input;
   const cuts = [...input.cuts].sort((a, b) => a.startMs - b.startMs);
+  const outside = input.outside ?? [];
+  /** 這一段有多少跟輸出的無關；幾乎都無關的就不寫。 */
+  const away = (r: CutRange) => covered(r, outside);
+  const here = (r: CutRange) => away(r) < AWAY;
+  const journal = input.journal && outside.length ? inScope(input.journal, outside) : input.journal;
+  const sections = input.sections.filter(here);
+  const cutPct = (r: CutRange) => pct(covered(r, cuts) / (1 - away(r)));
   const live = (journal?.events ?? []).filter((e) => !e.undone);
 
   // 哪些字被剪掉了
   const gone = new Uint8Array(words.length);
   for (const c of cuts) for (const i of c.wordIds) if (i >= 0 && i < gone.length) gone[i] = 1;
+  // 放在外面的片段：接起來之後聽不到，前後文不能帶到
+  for (const r of outside) for (const i of cutWordIds(words, r)) gone[i] = 1;
   /** 時間 ms 之前（含）開始的最後一個字。 */
   const lastStartingBefore = (ms: number): number => {
     let lo = 0;
@@ -229,7 +253,7 @@ export function buildNotes(input: NotesInput): CutNotes {
     }
     return { text: clip(joinWords(ws)), count: ws.length };
   };
-  const chapterAt = (ms: number): string | undefined => input.sections.find((s) => s.startMs <= ms && ms < s.endMs)?.title || undefined;
+  const chapterAt = (ms: number): string | undefined => sections.find((s) => s.startMs <= ms && ms < s.endMs)?.title || undefined;
   const joinNotes = journal?.joins ?? [];
 
   const noteCuts = cuts.map((c): NoteCut => {
@@ -257,10 +281,11 @@ export function buildNotes(input: NotesInput): CutNotes {
     };
     const chapter = chapterAt(c.startMs);
     if (chapter) out.chapter = chapter;
-    const gapBeforeMs = p ? c.startMs - p.endMs : null;
-    const gapAfterMs = n ? n.startMs - c.endMs : null;
+    // 中間隔著外面的片段，來源時間相減不是真的停頓
+    const gapBeforeMs = p && !outside.some((r) => overlaps(r, { startMs: p.endMs, endMs: c.startMs })) ? c.startMs - p.endMs : null;
+    const gapAfterMs = n && !outside.some((r) => overlaps(r, { startMs: c.endMs, endMs: n.startMs })) ? n.startMs - c.endMs : null;
     if (ids.length) out.edges = { leadMs: words[first].startMs - c.startMs, tailMs: c.endMs - words[last].endMs, gapBeforeMs, gapAfterMs };
-    if (p && n) out.pause = { ...(ids.length ? {} : { wasMs: n.startMs - p.endMs }), leftMs: (gapBeforeMs ?? 0) + (gapAfterMs ?? 0) };
+    if (p && n && gapBeforeMs !== null && gapAfterMs !== null) out.pause = { ...(ids.length ? {} : { wasMs: n.startMs - p.endMs }), leftMs: gapBeforeMs + gapAfterMs };
     if (c.join) {
       const { base, reason, hand } = c.join;
       // AI 當下建議的範圍：找最近一次、原本剪的就是 base 的那一筆
@@ -314,7 +339,7 @@ export function buildNotes(input: NotesInput): CutNotes {
     ? {
         at: new Date(lastOutline.at).toISOString(),
         note: lastOutline.note,
-        parts: lastOutline.parts.map((p) => ({ title: p.title, startMs: p.startMs, endMs: p.endMs, cutPct: pct(covered(p, cuts)), points: p.points.map((x) => ({ ...x, cutPct: pct(covered(x, cuts)) })) })),
+        parts: lastOutline.parts.filter(here).map((p) => ({ title: p.title, startMs: p.startMs, endMs: p.endMs, cutPct: cutPct(p), points: p.points.filter(here).map((x) => ({ ...x, cutPct: cutPct(x) })) })),
       }
     : null;
 
@@ -353,7 +378,7 @@ export function buildNotes(input: NotesInput): CutNotes {
     },
     cuts: noteCuts,
     regrets,
-    chapters: input.sections.map((s) => ({ title: s.title, startMs: s.startMs, endMs: s.endMs })),
+    chapters: sections.map((s) => ({ title: s.title, startMs: s.startMs, endMs: s.endMs })),
     ai: { joins, outline },
     habits: {
       byHow,
