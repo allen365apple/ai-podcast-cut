@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:17（台北時間）
+// 最後更新：2026-12-30 13:51（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：剪輯經驗傳送不用金鑰
+// 修改摘要：輸出前的提醒只看音效配樂區的配樂
 import { useEffect, useMemo, useState } from "react";
 import { useTranscript } from "../store/transcript";
 import { ArrowDownToLine, ArrowRight, FolderOpen, Play, Scissors, Send } from "lucide-react";
@@ -51,8 +51,8 @@ const MUSIC_MS = 10_000;
 
 /** 有幾條配樂軌跟人聲疊在一起、又沒開「說話時變小聲」。 */
 function loudMusic(tl: Timeline, mediaId: string): number {
-  const main = tl.tracks[0].clips;
-  return tl.tracks.slice(1).filter((x) => !x.muted && !x.duck && x.clips.some((c) => c.mediaId !== mediaId && !c.muted && c.outMs - c.inMs >= MUSIC_MS && main.some((m) => m.startMs < endOf(c) && endOf(m) > c.startMs))).length;
+  const main = tl.tracks.filter((x) => x.kind !== "audio" && !x.muted).flatMap((x) => x.clips);
+  return tl.tracks.filter((x) => x.kind === "audio" && !x.muted && !x.duck && x.clips.some((c) => c.mediaId !== mediaId && !c.muted && c.outMs - c.inMs >= MUSIC_MS && main.some((m) => m.startMs < endOf(c) && endOf(m) > c.startMs))).length;
 }
 
 /** 前端的形狀 → 設定檔的形狀（Rust 端是 snake_case）。 */

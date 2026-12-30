@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 04:20（台北時間）
+// 最後更新：2026-12-30 13:58（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：片段的名字和顏色讀檔後要留著
+// 修改摘要：錄音軌讀得回來，一定排在音效配樂上面；舊檔不變
 // 壞掉的專案檔不能讓時間軸靜靜地壞掉：每一條都對應一種進了 store 才發作、而且離原因很遠的資料。
 import { describe, expect, it } from "vitest";
 import { emptyReport, sanitizeEffects, sanitizeMarkers, sanitizeTimeline } from "./sanitize";
@@ -80,6 +80,16 @@ describe("sanitizeTimeline", () => {
     expect(new Set(b.tracks.flatMap((t) => t.clips.map((c) => c.id))).size).toBe(2);
   });
 
+  it("錄音軌讀得回來，而且排在音效配樂上面", () => {
+    const out = sanitizeTimeline(tl([clip("a", 0, 1000, 0)], [{ id: "m1", kind: "audio", clips: [] }, { id: "v1", kind: "voice", clips: [clip("b", 0, 500, 0)] }, { id: "m2", kind: "audio", clips: [] }]), emptyReport())!;
+    expect(out.tracks.map((x) => [x.id, x.kind])).toEqual([["main", "main"], ["v1", "voice"], ["m1", "audio"], ["m2", "audio"]]);
+    // 再讀一次還是一樣
+    expect(sanitizeTimeline(JSON.parse(JSON.stringify(out)), emptyReport())).toEqual(out);
+  });
+  it("分區之前存的檔：軌道、順序、位置、音量都不變", () => {
+    const old = tl([clip("a", 0, 1000, 0)], [{ id: "m1", kind: "audio", name: "片頭", clips: [clip("b", 0, 500, 200, { gainDb: -3 })] }, { id: "m2", kind: "audio", duck: true, clips: [clip("d", 0, 900, 50)] }]);
+    expect(sanitizeTimeline(old, emptyReport())).toEqual(old);
+  });
   it("小數的時間變整數，自動接合開著就接起來", () => {
     const out = sanitizeTimeline(tl([clip("b", 2000, 3000.2, 5000), clip("a", 0.4, 1000, 0)]), emptyReport())!;
     expect(out.tracks[0].clips.map((c) => [c.id, c.inMs, c.outMs, c.startMs])).toEqual([["a", 0, 1000, 0], ["b", 2000, 3000, 1000]]);

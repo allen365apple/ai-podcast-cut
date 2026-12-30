@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 04:20（台北時間）
+// 最後更新：2026-12-30 13:59（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加測 AI 換精華顏色、看得到複製來源
+// 修改摘要：AI 也分得出錄音區和音效配樂區
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const played = vi.fn();
@@ -257,6 +257,18 @@ describe("AI 用整個剪輯台", () => {
     fails("set_track", { track: 9, muted: true }, /track 要是/);
     fails("edit_clip", { clip: "沒有", action: "delete" }, /找不到/);
     fails("edit_clip", { clip: main()[0].id, action: "move", at: "0:03" }, /copy_part/);
+  });
+
+  it("錄音區：加軌、放進去是原音量、換順序不跨區", () => {
+    expect(run("get_timeline").text).toMatch(/主軌，錄音區[\s\S]*音效配樂區/);
+    once("timeline_option", { action: "add_track", zone: "voice", name: "電話" });
+    expect(timelineOf(M).tracks.map((x) => x.kind)).toEqual(["main", "voice", "audio"]);
+    once("add_audio", { audio: "ding", at: "0:07", zone: "voice" });
+    const x = timelineOf(M).tracks[1];
+    expect([x.name, x.clips[0].mediaId, x.clips[0].gainDb]).toEqual(["電話", "ding", undefined]);
+    fails("set_track", { track: 2, position: 3 }, /錄音區/);
+    fails("set_track", { track: 2, duck: true }, /錄音/);
+    fails("timeline_option", { action: "add_track", zone: "廚房" }, /zone/);
   });
 
   it("自動接合、空白、新增與刪掉空軌", () => {

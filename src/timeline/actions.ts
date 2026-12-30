@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 13:37（台北時間）
+// 最後更新：2026-12-30 13:59（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拿掉只有右鍵「放進音檔」在用的 placeMedia
+// 修改摘要：新增錄音軌或音效配樂軌；別的錄音可以放進錄音區
 // 在時間軸上做的每一件事：剪、切、修、搬、貼、音量、接點、標記。
 // 直接操作 store，滑鼠、快捷鍵、選單、逐字稿、章節共用。鎖住的軌道動不了時講一聲。
 import { baseOf, coverage, cutWordIds, wordCut, wordRestore, type Cut, type CutRange } from "../analysis/cuts";
@@ -22,12 +22,13 @@ import { teaserAtStart } from "../analysis/shownotes";
 import { derive, srcRanges, toSrc } from "../tracks/derive";
 import { clipAtMs, clipId, durationOf, endOf, findClip, lenOf, MIN_CLIP_MS, type Clip, type Timeline, type Track } from "../tracks/model";
 import * as ops from "../tracks/ops";
+import type { Zone } from "../tracks/zones";
 import { namedParts, partColor } from "../tracks/parts";
 import { erase, heardIn, moveEdge, nextColor, paint, sectionRuns, SLIVER_MS, upTo, type Heard, type Section } from "../tracks/sections";
 import { copyToClipboard, toast } from "../ui";
 import { withOrigin } from "../journal/store";
 import { clearSelectedLane, laneSource, muteSelectedLane } from "../stems/actions";
-import { planAudio, type AudioTrack, type Placed } from "./mediaPlan";
+import { planAudio, planVoice, type AudioTrack, type Placed } from "./mediaPlan";
 
 const active = () => useProject.getState().activeMediaId;
 const transcriptOf = (id: string) => useTranscript.getState().byMedia[id] ?? null;
@@ -312,18 +313,24 @@ export function trimToPlayhead(side: "before" | "after"): boolean {
 
 // ---- 複製、貼上、換軌 ----
 
-let clipboard: { clip: Clip; row: number }[] = [];
+interface Item {
+  clip: Clip;
+  row: number;
+  /** 從哪一條拿的：之後多開了別的軌，第幾條會變。 */
+  track: string;
+}
+let clipboard: Item[] = [];
 
 /** 選到的東西變成一份可以貼的片段；選的是範圍就只拿範圍裡的。 */
-function pick(tl: Timeline): { clip: Clip; row: number }[] {
+function pick(tl: Timeline): Item[] {
   const s = sel();
   const r = s.clips.length ? null : s.gap ? null : activeRange(s);
   return tl.tracks.flatMap((x, row) =>
     x.clips.flatMap((c) => {
-      if (!r) return s.clips.includes(c.id) ? [{ clip: c, row }] : [];
+      if (!r) return s.clips.includes(c.id) ? [{ clip: c, row, track: x.id }] : [];
       const a = Math.max(r.startMs, c.startMs);
       const b = Math.min(r.endMs, endOf(c));
-      return b - a >= 20 ? [{ clip: { ...c, inMs: c.inMs + a - c.startMs, outMs: c.inMs + b - c.startMs, startMs: a }, row }] : [];
+      return b - a >= 20 ? [{ clip: { ...c, inMs: c.inMs + a - c.startMs, outMs: c.inMs + b - c.startMs, startMs: a }, row, track: x.id }] : [];
     }),
   );
 }
@@ -350,10 +357,14 @@ export function copyWithText(): void {
 
 export const canPaste = (): boolean => clipboard.length > 0;
 
-function put(items: readonly { clip: Clip; row: number }[], at: number, label: string): boolean {
+function put(from: readonly Item[], at: number, label: string): boolean {
   const id = active();
-  if (!id || !items.length) return false;
+  if (!id || !from.length) return false;
   let tl = timelineOf(id);
+  const items = from.map((x) => {
+    const row = tl.tracks.findIndex((t) => t.id === x.track);
+    return { clip: x.clip, row: row < 0 ? x.row : row };
+  });
   const top = Math.min(...items.map((x) => x.row));
   const need = Math.max(...items.map((x) => x.row)) + 1;
   while (tl.tracks.length < need) tl = ops.addTrack(tl).tl;
@@ -620,8 +631,9 @@ export function setTrack(id: string, patch: Parameters<typeof ops.setTrack>[2], 
   change(label, (tl) => ops.setTrack(tl, id, patch), false, [], merge);
 }
 
-export function addTrack(near?: { id: string; where: "above" | "below" }): void {
-  change("新增音軌", (tl) => ops.addTrack(tl, near).tl, false);
+/** near 有給就開在它旁邊（同一區），不然開在 zone 那一區的最後。 */
+export function addTrack(near?: { id: string; where: "above" | "below" } | null, zone: Zone = "audio"): void {
+  change("新增音軌", (tl) => ops.addTrack(tl, near ?? undefined, undefined, zone).tl, false);
 }
 
 export function removeTrack(id: string): void {
@@ -659,10 +671,10 @@ export function toggleAutoJoin(): void {
   if (!tl.autoJoin && gaps) toast.info(t("主軌的空白收掉了"));
 }
 
-/** 放一段別的音檔：找得到空位的同類軌道就放那裡，不然多開一條。 */
-export function placeAudio(mediaId: string, clip: Omit<Clip, "id">, track: AudioTrack): void {
+/** 放一段別的音檔：找得到空位的同類軌道就放那裡，不然多開一條。track 是 "voice" 就放進錄音區。 */
+export function placeAudio(mediaId: string, clip: Omit<Clip, "id">, track: AudioTrack | "voice"): void {
   const c: Clip = { ...clip, id: clipId() };
-  editTimeline(mediaId, "放進音檔", (tl) => planAudio(tl, c, track), false);
+  editTimeline(mediaId, "放進音檔", (tl) => (track === "voice" ? planVoice(tl, c) : planAudio(tl, c, track)), false);
   if (active() === mediaId) sel().setClips([c.id]);
 }
 

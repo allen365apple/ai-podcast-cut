@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 13:38（台北時間）
+// 最後更新：2026-12-30 13:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：開頭精華用自己的顏色；淡入淡出的圓點放到片段上面，名字和音量讓開
+// 修改摘要：兩區各有一條標題列；放在錄音區的檔案用錄音的顏色
 // 時間軸的畫面：時間尺、字幕、每條軌的片段與波形、接點、選取。只負責畫，不碰 store。
 import type { CutRange } from "../analysis/cuts";
 import { effectLabel, type AudioEffect } from "../analysis/effects";
@@ -12,7 +12,7 @@ import { colorOf } from "../tracks/colors";
 import { endOf, gainOf, lastStartingBy, lenOf, type Clip, type Timeline, type Track } from "../tracks/model";
 import type { Section } from "../tracks/sections";
 import type { Patch } from "../stems/model";
-import { CAPTION_H, DOT_Y, fadeDots, laneBands, RULER_H, seamBand, seamBox, seamSpan, type Grip, type Row } from "./geometry";
+import { CAPTION_H, DOT_Y, fadeDots, HEAD_H, laneBands, RULER_H, seamBand, seamBox, seamSpan, type Grip, type Heads, type Row } from "./geometry";
 import { levelFor, peakIn, scaleOf, type Wave } from "./wave";
 
 const STEPS_S = [0.01, 0.02, 0.05, 0.1, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
@@ -63,6 +63,7 @@ export interface Scene {
   top: number;
   tl: Timeline;
   rows: readonly Row[];
+  heads: Heads;
   /** 軌道往下捲了多少。 */
   viewTop: number;
   /** 主錄音。 */
@@ -127,6 +128,12 @@ export function drawTimeline(g: CanvasRenderingContext2D, s: Scene): void {
     const row = s.rows[i];
     if (row) drawRow(g, s, t, row, s.top + row.top - s.viewTop, x, fromMs, toMs);
   });
+  for (const y of [s.heads.voice, s.heads.audio]) {
+    g.fillStyle = ink("--c-fg", 0.06);
+    g.fillRect(0, s.top + y - s.viewTop, w, HEAD_H - 1);
+    g.fillStyle = ink("--c-fg", 0.08);
+    g.fillRect(0, s.top + y - s.viewTop + HEAD_H - 1, w, 1);
+  }
   // 選著其中一條上的一段：框在那一條的高度裡
   const pick = s.lanePick;
   const pickRow = pick ? s.rows[s.tl.tracks.findIndex((t) => t.id === pick.track)] : null;
@@ -275,7 +282,7 @@ function drawClip(g: CanvasRenderingContext2D, s: Scene, t: Track, c: Clip, top:
   if (t.muted || c.muted) g.globalAlpha = 0.35;
   else if (s.faint === c.id) g.globalAlpha = 0.7;
   box(g, l, y, r - l, h);
-  g.fillStyle = ink(bed ? "--c-clip-bed" : "--c-clip");
+  g.fillStyle = ink(bed && t.kind === "audio" ? "--c-clip-bed" : "--c-clip");
   g.fill();
   // 下面全部畫在片段裡面，超出去的切掉
   g.save();

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 20:28（台北時間）
+// 最後更新：2026-12-30 13:56（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：併入發給夥伴的安裝與更新
+// 修改摘要：拖到空的時間軸，放在哪一格就是什麼
 import { useEffect } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { errMessage } from "./api";
@@ -21,7 +21,7 @@ import { applyAppTheme, useTheme } from "./theme";
 import { installTimelineSync } from "./timeline/sync";
 import { toast, UiHost } from "./ui";
 import { TooltipHost } from "./ui/index";
-import { installWebDrop } from "./web/drop";
+import { installWebDrop, zoneUnder } from "./web/drop";
 import { isWeb } from "./web/env";
 import { isPublishPage } from "./web/publish";
 import { installWebSession, lastSession } from "./web/session";
@@ -82,7 +82,7 @@ function Editor() {
 
   // 拖放音檔 / 專案檔。
   useEffect(() => {
-    if (isWeb()) return installWebDrop((paths) => void A.openPaths(paths));
+    if (isWeb()) return installWebDrop((paths, zone) => void (zone ? A.addTo(zone, paths) : A.openPaths(paths)));
     let un: (() => void) | undefined;
     getCurrentWebview()
       .onDragDropEvent((ev) => {
@@ -94,7 +94,9 @@ function Editor() {
         ui.setDragOver(false);
         if (ev.payload.type !== "drop") return;
         const paths = ev.payload.paths.filter((p) => A.isAudioPath(p) || p.endsWith(".aicut.json"));
-        if (paths.length) void A.openPaths(paths);
+        const { x, y } = ev.payload.position.toLogical(window.devicePixelRatio);
+        const zone = zoneUnder(document.elementFromPoint(x, y));
+        if (paths.length) void (zone ? A.addTo(zone, paths) : A.openPaths(paths));
       })
       .then((f) => {
         un = f;

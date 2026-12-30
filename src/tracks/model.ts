@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 04:19（台北時間）
+// 最後更新：2026-12-30 13:51（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：片段可以有自己的顏色（開頭精華）
+// 修改摘要：多一種軌道：錄音
 // 時間軸的資料：好幾條軌道，每條上面放片段。設計見 docs/timeline-v2.md。
 // 時間一律是整數毫秒：48 kHz 下 1 毫秒剛好 48 個 frame，畫面、播放、輸出三邊才不會有進位差。
 import type { CutRange, Join } from "../analysis/cuts";
@@ -41,7 +41,8 @@ export interface Xfade {
   ms: number;
 }
 
-export type TrackKind = "main" | "audio";
+/** main 主要錄音（照逐字稿剪的那一條）；voice 另外加的錄音；audio 音效配樂。前兩種是「錄音」區，見 zones.ts。 */
+export type TrackKind = "main" | "voice" | "audio";
 
 export interface Track {
   id: string;
@@ -66,7 +67,7 @@ export interface Removed extends CutRange {
 export interface Timeline {
   /** 主軌自動接合：前後永遠相連。 */
   autoJoin: boolean;
-  /** 第一條一定是主軌。 */
+  /** 第一條一定是主軌，接著是其他錄音，最後是音效配樂。 */
   tracks: Track[];
   /** 新的在後面；整段都放回來了就不留。 */
   removed?: Removed[];

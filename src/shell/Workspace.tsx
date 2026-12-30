@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 13:47（台北時間）
+// 最後更新：2026-12-30 13:56（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：時間軸的片段、接點、麥克風那一段，右鍵都有「問 AI」
+// 修改摘要：還沒有錄音時是「加入錄音」「加入音效配樂」兩個框
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, Bot, Eraser, Flag, FoldHorizontal, ListPlus, Palette, Play, Slice, SquareDashed, Trash, Undo2, VolumeX, WandSparkles, ZoomIn } from "lucide-react";
 import { clearSelectedLane, dropEmptyLanes, laneState, patchSelectedLane } from "../stems/actions";
@@ -25,6 +25,7 @@ import { useTranscript } from "../store/transcript";
 import { formatMs } from "../time";
 import * as T from "../timeline/actions";
 import { chapterColorItems } from "../timeline/chapterMenu";
+import EmptyTimeline from "../timeline/EmptyTimeline";
 import OverviewStrip from "../timeline/OverviewStrip";
 import Timeline, { type WaveMenuInfo } from "../timeline/Timeline";
 import { laneLabel } from "../timeline/TrackHeaders";
@@ -78,7 +79,7 @@ export default function Workspace() {
     if (active?.analysis === "ready") void restoreAnalysis(active.id);
   }, [active?.id, active?.analysis]);
 
-  if (!active || !mediaId) return null;
+  if (!active || !mediaId) return <EmptyTimeline />;
 
   const fit: MenuItem = { label: t("符合畫面"), icon: ZoomIn, shortcut: formatShortcut("Shift+Z"), onClick: useTimeline.getState().toggleFit };
 

@@ -1,12 +1,15 @@
-// 最後更新：2026-12-30 13:34（台北時間）
+// 最後更新：2026-12-30 13:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：淡入淡出的圓點放到片段上面；離片段邊緣比較近時是修剪
+// 修改摘要：軌道分成錄音、音效配樂兩區，每一區上面有一條標題列
 // 時間軸的版面：每條軌在哪裡、滑鼠指著什麼、磁吸貼到哪。純函式。
 import type { CutRange } from "../analysis/cuts";
 import { seamOf } from "../engine/mix";
 import { clipAtMs, endOf, gapAtMs, lastStartingBy, lenOf, type Clip, type Timeline, type Track } from "../tracks/model";
+import { audioFrom, type Zone } from "../tracks/zones";
 
 export const RULER_H = 20;
+/** 「錄音」「音效配樂」每一區上面的標題列。 */
+export const HEAD_H = 20;
 export const CAPTION_H = 26;
 /** 章節名條，有塗顏色才出現。 */
 export const STRIP_H = 19;
@@ -29,17 +32,29 @@ export interface Row {
   h: number;
 }
 
-/** 其他軌照設定的高度，主軌吃剩下的。放不下就往下長，用捲的。 */
-export function layoutRows(tracks: readonly Track[], boxH: number, heights: Readonly<Record<string, number>>, mainMin = MAIN_MIN_H): { rows: Row[]; height: number } {
+/** 兩區的標題列各從哪裡開始。 */
+export type Heads = Readonly<Record<Zone, number>>;
+
+/** 其他軌照設定的高度，主軌吃剩下的。放不下就往下長，用捲的。每一區的軌道上面留一條標題列，沒有音效配樂的軌道也留。 */
+export function layoutRows(tracks: readonly Track[], boxH: number, heights: Readonly<Record<string, number>>, mainMin = MAIN_MIN_H): { rows: Row[]; heads: Heads; height: number } {
   const hs = tracks.map((t) => Math.min(MAX_ROW_H, Math.max(MIN_ROW_H, heights[t.id] ?? AUDIO_H)));
-  hs[0] = Math.max(mainMin, boxH - FOOT_H - hs.slice(1).reduce((s, h) => s + h, 0));
-  let top = 0;
+  hs[0] = Math.max(mainMin, boxH - FOOT_H - 2 * HEAD_H - hs.slice(1).reduce((s, h) => s + h, 0));
+  const line = audioFrom({ tracks });
+  const heads = { voice: 0, audio: HEAD_H + hs.slice(0, line).reduce((s, h) => s + h, 0) };
+  let top = HEAD_H;
   const rows = tracks.map((t, i) => {
+    if (i === line) top += HEAD_H;
     const row = { id: t.id, top, h: hs[i] };
     top += hs[i];
     return row;
   });
-  return { rows, height: top + FOOT_H };
+  return { rows, heads, height: Math.max(top, heads.audio + HEAD_H) + FOOT_H };
+}
+
+/** y 在哪一區的標題列上。 */
+export function headAt(heads: Heads, y: number): Zone | null {
+  const on = (z: Zone) => y >= heads[z] && y < heads[z] + HEAD_H;
+  return on("voice") ? "voice" : on("audio") ? "audio" : null;
 }
 
 /** 分隔線上下這麼近就抓得到。 */
@@ -62,7 +77,7 @@ export function pullDivider(rows: readonly Row[], i: number, dy: number, over: b
   return { id: row.id, h: Math.min(max, Math.max(MIN_ROW_H, row.h + (up ? dy : -dy))) };
 }
 
-/** y 在第幾條軌。上面是 -1，下面是軌數。 */
+/** y 在第幾條軌。上面是 -1，下面是軌數；在標題列上算它下面那一條。 */
 export function rowAt(rows: readonly Row[], y: number): number {
   if (y < 0) return -1;
   const i = rows.findIndex((r) => y < r.top + r.h);
@@ -239,7 +254,9 @@ export function seamYields(h: SeamHit, ms: number, pxPerMs: number, lengthOf: (m
 
 /** 滑鼠在 (ms, y) 指著什麼。solo 是單獨選著的那一段，只有它有淡化圓點。 */
 export function hitAt(tl: Timeline, rows: readonly Row[], ms: number, y: number, pxPerMs: number, solo: string | null, lengthOf?: (mediaId: string) => number): Hit {
-  const row = rowAt(rows, y);
+  const at = rowAt(rows, y);
+  // 標題列上什麼都沒有
+  const row = rows[at] && y < rows[at].top ? -1 : at;
   const track = tl.tracks[row] ?? null;
   const none: Hit = { row, track, clip: null, grip: null, gap: null };
   if (!track) return none;
@@ -285,8 +302,8 @@ export function hitAt(tl: Timeline, rows: readonly Row[], ms: number, y: number,
   for (const k of [i, i + 1]) near(clips[k], "head");
   const hit = best as { clip: Clip; grip: Grip; d: number } | null;
   if (!hit) return { ...none, clip, gap: clip ? null : gapAtMs(track, ms) };
-  const at = clips.indexOf(hit.clip);
-  const left = hit.grip === "head" ? clips[at - 1] : hit.clip;
+  const k = clips.indexOf(hit.clip);
+  const left = hit.grip === "head" ? clips[k - 1] : hit.clip;
   const right = left && clips[clips.indexOf(left) + 1];
   if (left && right && Math.abs(endOf(left) - right.startMs) < 1) {
     const d = (ms - right.startMs) * pxPerMs;

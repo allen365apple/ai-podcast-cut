@@ -1,8 +1,8 @@
-// 最後更新：2026-12-29 21:27（台北時間）
+// 最後更新：2026-12-30 13:55（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：左邊這一欄的寬度可以拉；混音和每支麥克風都有自己的鎖
+// 修改摘要：分成錄音、音效配樂兩區，各有標題列和「＋」；換順序只在自己那一區
 import { useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { ArrowDown, ArrowUp, AudioLines, Captions, ChevronDown, ChevronRight, Ellipsis, Eraser, FoldHorizontal, Headphones, Lock, LockOpen, Palette, Pencil, Plus, Rows3, SquareDashed, Trash2, TrendingDown, TriangleAlert, Volume2, VolumeX, type LucideIcon } from "lucide-react";
+import { ArrowDown, ArrowUp, AudioLines, Captions, ChevronDown, ChevronRight, Ellipsis, Eraser, FoldHorizontal, Headphones, Lock, LockOpen, Mic, Music, Palette, Pencil, Plus, Rows3, SquareDashed, Trash2, TrendingDown, TriangleAlert, Volume2, VolumeX, type LucideIcon } from "lucide-react";
 import { addStems } from "../commands/appActions";
 import { menuOf } from "../commands/menuModel";
 import { useT } from "../i18n";
@@ -13,12 +13,13 @@ import { dropEmptyLanes, listenTo, removeLanes, setLane } from "../stems/actions
 import { audible, GAIN as LANE_GAIN, lanesOf, MIX, type Lane } from "../stems/model";
 import type { Timeline, Track } from "../tracks/model";
 import { trackName } from "../tracks/names";
+import { audioFrom } from "../tracks/zones";
 import { emptyTracks, hasGaps } from "../tracks/ops";
 import { uiConfirm } from "../ui";
 import { Button, Icon, IconButton, Slider } from "../ui/index";
 import * as T from "./actions";
 import { follow } from "./follow";
-import { CAPTION_H, DIVIDER_PX, laneBands, laneSizes, pullLane, rowAt, RULER_H, STRIP_H, type Row } from "./geometry";
+import { CAPTION_H, DIVIDER_PX, HEAD_H, laneBands, laneSizes, pullLane, rowAt, RULER_H, STRIP_H, type Heads, type Row } from "./geometry";
 import WaveContextMenu, { type MenuItem } from "./WaveContextMenu";
 
 /** 這麼高才放得下兩行。 */
@@ -30,7 +31,7 @@ const LANE_GAIN_W = 168;
 const GAIN = { min: -30, max: 12 };
 
 /** 時間軸左邊：每條軌的名字、靜音、閃避、鎖定與音量。拖名字換順序，拉分隔線改高度。 */
-export default function TrackHeaders({ mediaId, tl, rows, height, top, onDivider, onDividerReset }: { mediaId: string; tl: Timeline; rows: readonly Row[]; height: number; top: number; onDivider: (e: ReactPointerEvent, i: number) => void; onDividerReset: (i: number) => void }) {
+export default function TrackHeaders({ mediaId, tl, rows, heads, height, top, onDivider, onDividerReset }: { mediaId: string; tl: Timeline; rows: readonly Row[]; heads: Heads; height: number; top: number; onDivider: (e: ReactPointerEvent, i: number) => void; onDividerReset: (i: number) => void }) {
   const t = useT();
   const viewTop = useTimeline((s) => s.viewTop);
   const box = useRef<HTMLDivElement>(null);
@@ -64,14 +65,20 @@ export default function TrackHeaders({ mediaId, tl, rows, height, top, onDivider
   /** 正在拖的軌道會放到第幾條。 */
   const [move, setMove] = useState<{ id: string; to: number } | null>(null);
 
+  /** 這條軌可以排在第幾條到第幾條：只在自己那一區，主要錄音固定在最上面。 */
+  const spanOf = (id: string): [number, number] => {
+    const line = audioFrom(tl);
+    return tl.tracks.findIndex((x) => x.id === id) < line ? [1, line - 1] : [line, tl.tracks.length - 1];
+  };
   const reorder = (e: ReactPointerEvent, id: string) => {
     if (e.button !== 0 || rows[0]?.id === id) return;
     let to = -1;
+    const [lo, hi] = spanOf(id);
     follow(
       e,
       (ev) => {
         if (to < 0 && Math.abs(ev.clientY - e.clientY) < 5) return;
-        to = Math.min(rows.length - 1, Math.max(1, rowAt(rows, ev.clientY - box.current!.getBoundingClientRect().top - top + viewTop)));
+        to = Math.min(hi, Math.max(lo, rowAt(rows, ev.clientY - box.current!.getBoundingClientRect().top - top + viewTop)));
         setMove({ id, to });
       },
       (ok) => {
@@ -91,6 +98,7 @@ export default function TrackHeaders({ mediaId, tl, rows, height, top, onDivider
     const x = tl.tracks[i];
     if (!x) return [];
     const empty = emptyTracks(tl).length;
+    const [lo, hi] = spanOf(id);
     return [
       { label: t("重新命名"), icon: Pencil, onClick: () => setRenaming(id) },
       { label: t("選取整條軌"), icon: SquareDashed, disabled: !x.clips.length, onClick: () => T.selectTrack(id) },
@@ -102,8 +110,8 @@ export default function TrackHeaders({ mediaId, tl, rows, height, top, onDivider
       ...(i
         ? ([
             { separator: true },
-            { label: t("往上移"), icon: ArrowUp, disabled: i < 2, onClick: () => T.reorderTrack(id, i - 1) },
-            { label: t("往下移"), icon: ArrowDown, disabled: i === tl.tracks.length - 1, onClick: () => T.reorderTrack(id, i + 1) },
+            { label: t("往上移"), icon: ArrowUp, disabled: i <= lo, onClick: () => T.reorderTrack(id, i - 1) },
+            { label: t("往下移"), icon: ArrowDown, disabled: i >= hi, onClick: () => T.reorderTrack(id, i + 1) },
             { separator: true },
             { label: t("刪除音軌"), icon: Trash2, danger: true, onClick: () => void remove(x) },
           ] as MenuItem[])
@@ -163,6 +171,8 @@ export default function TrackHeaders({ mediaId, tl, rows, height, top, onDivider
   return (
     <div ref={box} className="relative shrink-0 select-none overflow-hidden border-r border-fg/10" style={{ height, width }} data-testid="track-headers">
       <div className="absolute inset-x-0" style={{ top: top - viewTop }}>
+        <ZoneHead top={heads.voice} icon={Mic} name={t("錄音")} add={t("新增錄音軌")} cmd="edit.addVoiceTrack" onAdd={() => T.addTrack(null, "voice")} />
+        <ZoneHead top={heads.audio} icon={Music} name={t("音效配樂")} add={t("新增音軌")} cmd="edit.addTrack" onAdd={() => T.addTrack()} />
         {tl.tracks.map((x, i) =>
           i === 0 && lanes.length ? (
             <LaneHeads
@@ -210,10 +220,6 @@ export default function TrackHeaders({ mediaId, tl, rows, height, top, onDivider
         {line && <div className="pointer-events-none absolute inset-x-0 z-10 h-0.5 bg-accent" style={{ top: (move.to > tl.tracks.findIndex((x) => x.id === move.id) ? line.top + line.h : line.top) - 1 }} />}
       </div>
       <div className="absolute inset-x-0 top-0 bg-well" style={{ height: top }}>
-        {/* 時間尺左邊的角落：軌道再多、捲到哪裡都看得到 */}
-        <div className="absolute left-1 top-0 flex items-center" style={{ height: RULER_H }}>
-          <IconButton icon={Plus} label={t("新增音軌")} iconSize={14} box="h-5 w-6" data-cmd="edit.addTrack" onClick={() => T.addTrack()} />
-        </div>
         <div title={t("字幕")} className="absolute inset-x-0 flex items-center gap-2 border-y border-fg/10 px-2 text-fg/60" style={{ top: RULER_H, height: CAPTION_H }}>
           <Icon icon={Captions} size={15} />
         </div>
@@ -234,6 +240,17 @@ export default function TrackHeaders({ mediaId, tl, rows, height, top, onDivider
       />
       {menu && <WaveContextMenu x={menu.x} y={menu.y} items={items(menu.id)} onClose={() => setMenu(null)} />}
       {laneMenu && <WaveContextMenu x={laneMenu.x} y={laneMenu.y} items={laneItems(laneMenu.id)} onClose={() => setLaneMenu(null)} />}
+    </div>
+  );
+}
+
+/** 一區的標題列：這一區是什麼、在這一區多開一條軌。 */
+function ZoneHead({ top, icon, name, add, cmd, onAdd }: { top: number; icon: LucideIcon; name: string; add: string; cmd: string; onAdd: () => void }) {
+  return (
+    <div className="absolute inset-x-0 flex items-center gap-1.5 border-b border-fg/10 bg-fg/6 pl-2 pr-1.5 text-fg/70" style={{ top, height: HEAD_H }}>
+      <Icon icon={icon} size={13} />
+      <span className="min-w-0 flex-1 truncate text-[11px] leading-none">{name}</span>
+      <IconButton icon={Plus} label={add} iconSize={13} box="h-[18px] w-6" data-cmd={cmd} onClick={onAdd} />
     </div>
   );
 }
@@ -281,7 +298,7 @@ function Head({
   const buttons = (
     <>
       {toggle(x.muted ? VolumeX : Volume2, x.muted ? t("取消靜音") : t("靜音"), !!x.muted, { muted: !x.muted }, "靜音音軌", "!text-danger")}
-      {!main && toggle(TrendingDown, t("有人說話時自動變小聲"), !!x.duck, { duck: !x.duck }, "自動變小聲", "!text-accent")}
+      {x.kind === "audio" && toggle(TrendingDown, t("有人說話時自動變小聲"), !!x.duck, { duck: !x.duck }, "自動變小聲", "!text-accent")}
       {toggle(x.locked ? Lock : LockOpen, x.locked ? t("解除鎖定") : t("鎖定"), !!x.locked, { locked: !x.locked }, "鎖定音軌", "!text-warning")}
     </>
   );

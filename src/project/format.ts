@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:06（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：專案可以取名字：存進專案檔，也拿來當預設檔名
+// 最後更新：2026-12-30 13:56（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：專案可以沒有主要錄音（拿掉之後不自己找別的檔頂上）
 // 專案檔（*.aicut.json）格式：schemaVersion 版本化；後端只搬運 JSON，結構在此定義。
 // 硬性規則：**不含任何祕密**（API key 只在 OS keychain）——format.test.ts 會斷言。
 import type { MediaProbe } from "../api";
@@ -100,7 +100,8 @@ export function parseProjectFile(doc: unknown): ProjectFileV1 {
     updatedAt: typeof doc.updatedAt === "string" ? doc.updatedAt : new Date().toISOString(),
     ...(cleanName(doc.name) ? { name: cleanName(doc.name)! } : {}),
     media,
-    activeMediaId: typeof doc.activeMediaId === "string" ? doc.activeMediaId : media[0]?.id ?? null,
+    // 明寫 null = 主要錄音被拿掉了；沒寫才是舊檔
+    activeMediaId: typeof doc.activeMediaId === "string" ? doc.activeMediaId : doc.activeMediaId === null ? null : media[0]?.id ?? null,
     settings: {
       aggressiveness: clampNum(settings.aggressiveness, 0, 100, 50),
       targetLufs: clampNum(settings.targetLufs, -30, -8, -16),

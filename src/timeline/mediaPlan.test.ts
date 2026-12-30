@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 13:37（台北時間）
+// 最後更新：2026-12-30 13:58（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：右鍵「放進音檔」拿掉了，測試改走拖進時間軸的同一條路
+// 修改摘要：放進錄音區是原音量，放進音效配樂區會變小聲；指著標題列也放得進去
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const info = vi.fn();
@@ -34,13 +34,13 @@ const rows = () => show(timelineOf(M));
 const undos = () => useEdits.getState().past.length;
 const track = (i: number) => timelineOf(M).tracks[i].id;
 
-/** 滑鼠在第 row 條軌（null = 時間尺）的 ms 這裡。一毫秒 0.01 px，磁吸 7 px = 700 毫秒。 */
-function over(item: { id: string; ms: number }, row: number | null, ms: number, { snap = false, fresh = "new" } = {}): MediaAimed {
+/** 滑鼠在第 row 條軌、哪一區的標題列（null = 時間尺）的 ms 這裡。一毫秒 0.01 px，磁吸 7 px = 700 毫秒。 */
+function over(item: { id: string; ms: number }, row: number | "voice" | "audio" | null, ms: number, { snap = false, fresh = "new" } = {}): MediaAimed {
   const tl = timelineOf(M);
-  const list = layoutRows(tl.tracks, 300, {}).rows;
+  const { rows: list, heads } = layoutRows(tl.tracks, 300, {});
   const last = list[list.length - 1];
-  const rowY = row === null ? null : row < list.length ? list[row].top + list[row].h / 2 : last.top + last.h + 5;
-  return aimMedia({ tl, rows: list, item, out: ms, rowY, snaps: snap ? snapPoints(tl, () => false, []) : [], tolMs: 700, fresh });
+  const rowY = row === null ? null : typeof row === "string" ? heads[row] + 5 : row < list.length ? list[row].top + list[row].h / 2 : last.top + last.h + 5;
+  return aimMedia({ tl, rows: list, heads, item, out: ms, rowY, snaps: snap ? snapPoints(tl, () => false, []) : [], tolMs: 700, fresh });
 }
 
 /** 放開：存起來的跟預覽一模一樣、選起來、一次復原就回來。 */
@@ -130,6 +130,32 @@ describe("拖媒體進時間軸：預覽在哪裡，放開就在哪裡", () => {
     const to = over(DING, null, 5000);
     expect(to).toMatchObject({ pointed: -1, row: 1, startMs: 5000 });
     drop(to);
+  });
+
+  it("指著「錄音」：另外開一條錄音軌，原音量、不加淡化；有空位就用同一條", () => {
+    const to = over(BGM, "voice", 5000);
+    expect(to).toMatchObject({ pointed: -1, row: 1, startMs: 5000 });
+    expect(to.placed!.tl.tracks.map((x) => x.kind)).toEqual(["main", "voice", "audio"]);
+    expect(to.placed!.tl.tracks[1]).toMatchObject({ id: "new" });
+    expect(to.placed!.tl.tracks[1].duck).toBeUndefined();
+    const c = to.placed!.tl.tracks[1].clips[0];
+    expect([c.gainDb, c.fadeInMs, c.fadeOutMs]).toEqual([undefined, undefined, undefined]);
+    drop(to);
+    expect(over(DING, "voice", 40_000)).toMatchObject({ row: 1 });
+    // 指著的錄音軌那裡沒位子：還是留在錄音區
+    const full = over(DING, 1, 6000, { fresh: "new2" });
+    expect(full).toMatchObject({ pointed: 1, row: 2 });
+    expect(full.placed!.tl.tracks.map((x) => x.kind)).toEqual(["main", "voice", "voice", "audio"]);
+    drop(full);
+  });
+
+  it("指著「音效配樂」：自己找一條，照那一區的樣子", () => {
+    const to = over(BGM, "audio", 5000);
+    expect(to).toMatchObject({ pointed: -1, row: 1 });
+    expect(to.placed!.tl.tracks[1]).toMatchObject({ kind: "audio", name: "配樂", duck: true, clips: [{ gainDb: -18, fadeInMs: 2000, fadeOutMs: 2000 }] });
+    drop(to);
+    // 已經有東西的音軌也一樣會先調小聲
+    expect(over(DING, 1, 40_000).placed!.tl.tracks[1].clips[1]).toMatchObject({ gainDb: -6 });
   });
 
   it("磁吸：開頭或結尾吸到邊緣；關著就不吸", () => {

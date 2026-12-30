@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 13:48（台北時間）
+// 最後更新：2026-12-30 13:59（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：時間軸右鍵「問 AI」的說明
+// 修改摘要：時間軸分成錄音、音效配樂兩區的字串
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -1449,7 +1449,7 @@ const en: Catalog = {
   "拖一段、剪掉或只留一段、加淡入淡出": "Drag a range, cut it or keep only it, add fades",
   "轉檔・合併": "Convert · merge",
   "換成 mp3，或把幾個檔接成一個": "Convert to mp3, or join several files into one",
-  "錄音": "Record",
+  "錄音": "Recordings",
   "先錄一段，再直接剪": "Record first, then edit right away",
   "在波形上拖一段，再按右邊的按鈕，或按右鍵": "Drag a range on the waveform, then use the buttons on the right or right-click",
   "逐字稿裡劃線的字＝會被剪掉；雙擊可以還原": "Struck-through words in the transcript will be cut; double-click to restore",
@@ -2065,7 +2065,6 @@ const en: Catalog = {
   "倒退（J）—— 再按加速": "Rewind (J), press again to go faster",
   "倒退": "Rewind",
   "正在準備聲音": "Preparing audio",
-  "可以拖到時間軸": "Drag to the timeline",
   "放進音檔": "Place audio",
   "收掉空白": "Close gap",
   "備註": "Note",
@@ -2093,7 +2092,6 @@ const en: Catalog = {
   "按兩下：每一條一樣高": "Double-click: all the same height",
   "主軌的空白收掉了": "Gaps on the main track were closed",
   "音軌 {n}": "Audio {n}",
-  "主軌": "Main",
   "回到正在播的地方": "Back to what’s playing",
   "這一軌鎖住了": "This track is locked",
   "未命名": "Untitled",
@@ -2865,6 +2863,19 @@ const en: Catalog = {
   "拉動改變寬度": "Drag to change the width",
   "主軌自動接合開著，整群搬不動": "Auto-join is on for the main track, so the group can't move",
   "關掉再搬": "Turn off and move",
+  "加進媒體清單了，拖到時間軸的「錄音」或「音效配樂」": "Added to the media list. Drag it to Recordings or Music & effects on the timeline",
+  "新增錄音軌": "Add recording track",
+  "主要錄音": "Main recording",
+  "拖到時間軸的「錄音」或「音效配樂」": "Drag to Recordings or Music & effects on the timeline",
+  "當成主要錄音": "Make this the main recording",
+  "加入錄音": "Add a recording",
+  "加入音效配樂": "Add music or effects",
+  "「{name}」跟主要錄音一樣長，應該是同一場的另一支麥克風。\n一起剪的話，主要錄音剪哪裡，它就跟著剪哪裡。": "\"{name}\" is as long as the main recording, so it is probably another mic from the same session.\nIf you cut them together, every cut on the main recording also applies to it.",
+  "一起剪嗎？": "Cut them together?",
+  "一起剪": "Cut together",
+  "分開放": "Keep separate",
+  "音效配樂": "Music & effects",
+  "錄音 {n}": "Recording {n}",
 };
 
 

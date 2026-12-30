@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 13:37（台北時間）
+// 最後更新：2026-12-30 13:58（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：右鍵「放進音檔」拿掉了，測試改走拖進時間軸的同一條路
+// 修改摘要：取過名字的空音軌放配樂，一樣會在說話時變小聲
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const info = vi.fn();
@@ -498,9 +498,9 @@ describe("放進音檔", () => {
     T.setTrack(a.id, { name: "音效" }, "改名");
     placeMedia("bgm", 1000, a.id);
     expect(rows().slice(1)).toEqual(["bgm:0-30000@1000", "ding:0-2000@5000"]);
-    // 自己取的名字和設定不動
+    // 自己取的名字不動；放配樂進來，有人說話時一樣會變小聲
     expect(timelineOf(M).tracks[1].name).toBe("音效");
-    expect(timelineOf(M).tracks[1].duck).toBeFalsy();
+    expect(timelineOf(M).tracks[1].duck).toBe(true);
   });
   it("指到的地方已經有東西：不疊上去，另外找一條", () => {
     placeMedia("ding", 5000, "t1");

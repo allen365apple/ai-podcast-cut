@@ -1,7 +1,7 @@
-// 最後更新：2026-12-29 21:19（台北時間）
+// 最後更新：2026-12-30 13:56（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：選取選單多「播放線後面／前面的所有片段」
-import { ArrowLeftFromLine, ArrowRightFromLine, Send, Unlink2, ArchiveRestore, PanelBottom, ArrowLeftToLine, BookMarked, Bot, Bug, ListChecks, ArrowRightToLine, AppWindow, PanelTop, Captions, ChevronsLeft, ChevronsRight, Cog, Crop, FileInput, FileMusic, FilePlus, FileText, Flag, FolderOpen, History, Info, Keyboard, Languages, Layers, LayoutPanelTop, ListOrdered, MoveHorizontal, Music, Palette, Play, Redo2, Save, Scissors, Search, Copy, CopyPlus, ClipboardPaste, ArrowUpToLine, ArrowDownToLine, ListPlus, SkipBack, SkipForward, Slice, SquareDashed, Undo2, Volume2, ScanText, ZoomIn, ZoomOut, AudioLines } from "lucide-react";
+// 修改摘要：指令加上「新增錄音軌」
+import { ArrowLeftFromLine, ArrowRightFromLine, Send, Unlink2, ArchiveRestore, PanelBottom, ArrowLeftToLine, BookMarked, Bot, Bug, ListChecks, ArrowRightToLine, AppWindow, PanelTop, Captions, ChevronsLeft, ChevronsRight, Cog, Crop, FileInput, FileMusic, FilePlus, FileText, Flag, FolderOpen, History, Info, Keyboard, Languages, Layers, LayoutPanelTop, ListOrdered, MoveHorizontal, Mic, Music, Palette, Play, Redo2, Save, Scissors, Search, Copy, CopyPlus, ClipboardPaste, ArrowUpToLine, ArrowDownToLine, ListPlus, SkipBack, SkipForward, Slice, SquareDashed, Undo2, Volume2, ScanText, ZoomIn, ZoomOut, AudioLines } from "lucide-react";
 import { LANGUAGES, useLang } from "../i18n";
 import { importTimeline } from "../interchange/import";
 import { playAround, playRange, seek, togglePlayback } from "../engine/player";
@@ -177,6 +177,7 @@ export const CORE_COMMANDS: Command[] = [
   { id: "edit.duplicate", title: "再放一份", group: "edit", section: "剪輯", icon: CopyPlus, shortcuts: ["Ctrl+D"], surfaces: ["menu", "palette", "context"], enabled: needsClipsOrRange, run: () => void T.duplicateSelected() },
   { id: "edit.trackUp", title: "移到上一條軌", group: "edit", section: "軌道", icon: ArrowUpToLine, shortcuts: ["Alt+Up"], enabled: needsClips, run: () => void T.moveToTrack(-1) },
   { id: "edit.trackDown", title: "移到下一條軌", group: "edit", section: "軌道", icon: ArrowDownToLine, shortcuts: ["Alt+Down"], enabled: needsClips, run: () => void T.moveToTrack(1) },
+  { id: "edit.addVoiceTrack", title: "新增錄音軌", group: "edit", section: "軌道", icon: Mic, enabled: needsMedia, run: () => T.addTrack(null, "voice") },
   { id: "edit.addTrack", title: "新增音軌", group: "edit", section: "軌道", icon: ListPlus, enabled: needsMedia, run: () => T.addTrack() },
   {
     id: "edit.autoJoin",
