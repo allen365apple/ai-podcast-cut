@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 17:27（台北時間）
+// 最後更新：2026-12-30 19:31（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
-// 修改摘要：上架工作台連線：Codex 個人規則改成一行說明，多一種「正在想關鍵字」
+// 修改摘要：上架工作台連線：多一種「正在回覆網頁上的對話」
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2982,6 +2982,7 @@ const en: Catalog = {
   "Claude Code 太舊，更新後會自動開始": "Claude Code is too old. It starts after you update",
   "你的 Codex 個人規則會一起送給 ChatGPT": "Your personal Codex rules are sent to ChatGPT too",
   "正在想關鍵字": "Picking keywords",
+  "正在回覆網頁上的對話": "Replying in the web chat",
   "正在寫文案": "Writing copy",
   "正在重寫文案": "Rewriting copy",
   "正在排封面": "Laying out the cover",

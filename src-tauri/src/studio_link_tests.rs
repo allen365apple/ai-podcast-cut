@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 17:42（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補測試：題目自己帶著修改標記時也抓得到
+// 最後更新：2026-12-30 19:31（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
+// 修改摘要：補測試：對話的模型核對、邊寫邊送、按停止
 use super::*;
 use axum::extract::State as Ax;
 use axum::http::{HeaderMap, StatusCode};
@@ -12,6 +12,11 @@ const KEY: &str = "0123456789abcdef";
 
 fn task(purpose: &str, lane: &str) -> Value {
     json!({ "key": KEY, "lane": lane, "purpose": purpose, "system": "規則", "prompt": "題目", "images": [], "schema": { "type": "object" }, "web": false })
+}
+
+fn chat(key: &str) -> Value {
+    let v = with(task("chat", "chat"), "pick", json!({ "engine": "claude", "model": "m1", "effort": "low" }));
+    with(with(v, "key", json!(key)), "web", json!(true))
 }
 
 fn read(v: Value) -> Option<Task> {
@@ -51,6 +56,50 @@ fn only_known_work_is_accepted() {
 }
 
 #[test]
+fn only_chat_may_pick_a_model() {
+    assert!(read(chat(KEY)).is_some());
+    assert!(read(task("chat", "chat")).is_none());
+    assert!(read(with(chat(KEY), "lane", json!("quick"))).is_none());
+    assert!(read(with(task("generate", "write"), "pick", chat(KEY)["pick"].clone())).is_none());
+
+    let m = |id: &str, efforts: &[&str]| Model { id: id.into(), name: id.into(), efforts: efforts.iter().map(|e| e.to_string()).collect(), default_effort: None };
+    let e = |id, problem, models| Engine { id, name: id, problem, limits: Vec::new(), models };
+    let menu = ChatMenu { engines: vec![e("claude", None, vec![m("m1", &["low"]), m("plain", &[])]), e("codex", Some(Problem::Login), vec![m("g1", &["low"])])], now: Pick::default() };
+    let ok = |engine: &str, model: &str, effort: &str| menu.allows(&Pick { engine: engine.into(), model: model.into(), effort: effort.into() });
+    assert!(ok("claude", "m1", "low") && ok("claude", "plain", ""));
+    // 不在清單、沒有那個強度、那一家沒登入，都不收
+    for (a, b, c) in [("claude", "--dangerously-skip-permissions", "low"), ("claude", "m1", "max"), ("claude", "m1", ""), ("claude", "g1", "low"), ("codex", "g1", "low"), ("sh", "m1", "low"), ("", "", "")] {
+        assert!(!ok(a, b, c), "{a} {b} {c}");
+    }
+}
+
+#[test]
+fn claude_models_are_the_ones_on_the_menu() {
+    let ts = include_str!("../../src/llm/models.ts");
+    let list = ts.split("const CLAUDE: AiModel[] = [").nth(1).unwrap().split("];").next().unwrap();
+    let ours: Vec<String> = CLAUDE_MODELS.iter().map(|(id, name)| format!("all(\"{id}\", \"{name}\"),")).collect();
+    assert_eq!(list.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>(), ours);
+    assert_eq!((claude_id("opus"), claude_id("claude-haiku-5-5"), claude_id("沒聽過")), ("claude-opus-5-6".into(), "claude-haiku-5-5".into(), "claude-opus-5-6".into()));
+}
+
+#[test]
+fn reads_what_claude_has_written_so_far() {
+    let ev = |v: Value| json!({ "type": "stream_event", "event": v }).to_string();
+    let start = |i: u32, name: &str| ev(json!({ "type": "content_block_start", "index": i, "content_block": { "type": "tool_use", "name": name } }));
+    let more = |i: u32, s: &str| ev(json!({ "type": "content_block_delta", "index": i, "delta": { "type": "input_json_delta", "partial_json": s } }));
+    let mut d = ClaudeDraft::default();
+    assert!(!d.read("不是 JSON") && !d.read(&json!({ "type": "assistant" }).to_string()));
+    // 找資料時打的關鍵字不是答案
+    assert!(d.read(&start(0, "WebSearch")) && !d.read(&more(0, "{\"query\"")));
+    assert_eq!(d.now, Partial { text: String::new(), searching: true });
+    assert!(d.read(&start(1, "StructuredOutput")) && d.read(&more(1, "{\"reply\":\"好")) && d.read(&more(1, "的")));
+    assert_eq!(d.now, Partial { text: "{\"reply\":\"好的".into(), searching: false });
+    // 重寫一次就從頭來
+    assert!(d.read(&start(0, "StructuredOutput")));
+    assert_eq!(d.now.text, "");
+}
+
+#[test]
 fn claude_runs_locked() {
     let args = |web: bool| claude_args(&read(with(task(if web { "mention_links" } else { "generate" }, "write"), "web", json!(web))).unwrap(), "opus", "high");
     let after = |a: &[String], k: &str| a.iter().position(|x| x == k).map(|i| a[i + 1].clone());
@@ -85,7 +134,9 @@ async fn file_paths_in_the_question_are_never_opened() {
         return;
     }
     let dir = Scratch::new().unwrap();
-    let got = run(proc::cmd("/usr/bin/env"), &dir.0, String::new(), Duration::from_secs(20)).await.unwrap();
+    let mut lines = 0;
+    let got = run(proc::cmd("/usr/bin/env"), &dir.0, String::new(), Duration::from_secs(20), |_| lines += 1).await.unwrap();
+    assert_eq!(lines, got.stdout.lines().count());
     assert!(got.stdout.lines().any(|l| l == "CLAUDE_CODE_DISABLE_ATTACHMENTS=1"));
 }
 
@@ -229,6 +280,10 @@ struct Site {
     tasks: Mutex<Vec<Value>>,
     polls: Mutex<Vec<Value>>,
     results: Mutex<Vec<Value>>,
+    partials: Mutex<Vec<Value>>,
+    /// 網頁按了停止：從報到告訴它，或從收半成品時告訴它。
+    stop: Mutex<Vec<String>>,
+    stop_partial: AtomicBool,
     gone: AtomicBool,
     /// 前幾次收答案時假裝網路壞掉。
     drop_results: Mutex<u32>,
@@ -244,7 +299,12 @@ async fn poll(Ax(s): Ax<Arc<Site>>, h: HeaderMap, Json(b): Json<Value>) -> (Stat
     if tasks.is_empty() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    (StatusCode::OK, Json(json!({ "tasks": tasks })))
+    (StatusCode::OK, Json(json!({ "tasks": tasks, "stop": *s.stop.lock() })))
+}
+
+async fn partial(Ax(s): Ax<Arc<Site>>, Json(b): Json<Value>) -> Json<Value> {
+    s.partials.lock().push(b);
+    Json(json!({ "stop": s.stop_partial.load(SeqCst) }))
 }
 
 async fn result(Ax(s): Ax<Arc<Site>>, Json(b): Json<Value>) -> (StatusCode, Json<Value>) {
@@ -281,12 +341,17 @@ impl Desk for Fake {
     fn quotas(&self) -> Vec<Quota> {
         Vec::new()
     }
-    async fn answer(&self, t: Task) -> Result<Answer, Fail> {
+    async fn menu(&self) -> ChatMenu {
+        let models = vec![Model { id: "m1".into(), name: "假".into(), efforts: vec!["low".into()], default_effort: None }];
+        ChatMenu { engines: vec![Engine { id: "claude", name: "假", problem: None, limits: Vec::new(), models }], now: Pick::default() }
+    }
+    async fn answer(&self, t: Task, tell: Tell) -> Result<Answer, Fail> {
         let _flag = Flag(self.dropped.clone());
+        tell.send_replace(Partial { text: "寫到一半".into(), searching: false });
         if self.slow.load(SeqCst) {
             tokio::time::sleep(Duration::from_secs(600)).await;
         }
-        Ok(Answer { text: format!("答：{}", t.prompt), model: "假".into(), usage: Usage::default() })
+        Ok(Answer { text: format!("答：{}", t.prompt), model: "假".into(), usage: Usage::default(), searched: false })
     }
 }
 
@@ -299,7 +364,7 @@ struct Rig {
 
 async fn rig(tasks: Vec<Value>, desk: Fake) -> Rig {
     let site = Arc::new(Site { tasks: Mutex::new(tasks), ..Default::default() });
-    let app = Router::new().route("/api/connector/poll", post(poll)).route("/api/connector/result", post(result)).with_state(site.clone());
+    let app = Router::new().route("/api/connector/poll", post(poll)).route("/api/connector/result", post(result)).route("/api/connector/partial", post(partial)).with_state(site.clone());
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = Url::parse(&format!("http://{}/", l.local_addr().unwrap())).unwrap();
     tokio::spawn(async move { axum::serve(l, app).await });
@@ -365,9 +430,41 @@ async fn one_long_job_at_a_time_and_says_what_it_holds() {
     let r = rig(vec![task("generate", "write")], Fake { slow: AtomicBool::new(true), ..Default::default() }).await;
     until("回報手上的工作", || r.site.polls.lock().iter().any(|p| p["running"] == json!([KEY]))).await;
     let held = r.site.polls.lock().iter().find(|p| p["running"] == json!([KEY])).cloned().unwrap();
-    assert_eq!(held["lanes"], json!(["quick"]));
+    assert_eq!(held["lanes"], json!(["quick", "chat"]));
     assert_eq!(r.view.lock().working, ["generate"]);
     r.task.abort();
+}
+
+#[tokio::test]
+async fn chat_shows_the_draft_and_keeps_a_seat_for_the_next_one() {
+    let slow = Fake { slow: AtomicBool::new(true), ..Default::default() };
+    let r = rig(vec![chat("c0a7000000000001"), chat("c0a7000000000002"), task("generate", "write")], slow).await;
+    until("三件一起做", || r.view.lock().working.len() == 3).await;
+    until("送半成品", || r.site.partials.lock().len() >= 2).await;
+    // 只有對話會送半成品
+    assert!(r.site.partials.lock().iter().all(|p| p["key"].as_str().unwrap().starts_with("c0a7") && p["text"] == "寫到一半"));
+    until("兩個位子都坐滿", || r.site.polls.lock().last().unwrap()["lanes"] == json!(["quick"])).await;
+    let p = r.site.polls.lock().last().unwrap().clone();
+    assert_eq!((&p["status"]["chat"]["engines"][0]["models"][0]["id"], &p["status"]["chat"]["problem"]), (&json!("m1"), &Value::Null));
+    r.task.abort();
+}
+
+#[tokio::test]
+async fn stop_on_the_page_stops_the_ai() {
+    for by_poll in [true, false] {
+        let slow = Fake { slow: AtomicBool::new(true), ..Default::default() };
+        let r = rig(vec![], slow).await;
+        r.site.stop_partial.store(!by_poll, SeqCst);
+        r.site.tasks.lock().push(chat(KEY));
+        until("開始寫", || !r.site.partials.lock().is_empty()).await;
+        if by_poll {
+            r.site.stop.lock().push(KEY.into());
+        }
+        until("AI 停了", || r.desk.dropped.load(SeqCst)).await;
+        until("位子空出來", || r.view.lock().working.is_empty()).await;
+        assert!(r.site.results.lock().is_empty());
+        r.task.abort();
+    }
 }
 
 #[tokio::test]

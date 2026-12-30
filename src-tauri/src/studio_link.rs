@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 17:42（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：題目自己帶著修改標記時，答案混進標記也看得出來
+// 最後更新：2026-12-30 19:28（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
+// 修改摘要：多一種「對話」：可以選模型和強度、邊寫邊送、按停止就停；另外算每日上限
 //! 連接網頁版的上架工作台。
 //!
 //! 工作台自己沒有 AI。使用者在網頁上按了「產文案」，題目由這裡領回來，
@@ -17,6 +17,8 @@
 //!   收到答案再檢查有沒有混進規則（見 `ONLY_THIS`、`leaked`）。
 //! - 只用訂閱：環境裡的 API 金鑰一律不帶，不會默默變成按次計費。訂閱的登入資料不讀也不傳。
 //! - 剪輯台在輸出、分析、錄音的時候不領新工作；AI 程式用低優先權跑。
+//! - 對話（`chat`）可以指定用哪一家、哪個模型、多用力想，但只收這台電腦列得出來的那幾個；
+//!   邊寫邊把寫到一半的送過去，網頁按了停止就停。
 
 use std::collections::{BTreeMap, VecDeque};
 use std::future::Future;
@@ -31,9 +33,9 @@ use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, State};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
-use tokio::sync::Notify;
+use tokio::sync::{watch, Notify};
 use tokio::task::JoinSet;
 
 use crate::commands::AppState;
@@ -50,11 +52,15 @@ const MAX_IMAGE: usize = 12 * 1024 * 1024;
 const MAX_ANSWER: usize = 900 * 1024;
 /// 一天最多做幾件，免得工作台出狀況時把額度燒光。
 const DAILY_CAP: usize = 60;
+/// 對話另外算：一句話最多問兩三輪，聊得很勤的一天也用不到這麼多。
+const CHAT_CAP: usize = 300;
+/// 寫到一半的字最快隔這麼久送一次。
+const PARTIAL_GAP: Duration = Duration::from_millis(if cfg!(test) { 20 } else { 900 });
 /// 工作台三分鐘沒聽到回報就會把工作收回去，所以手上有工作時要一直報到。
 /// 沒接到工作時，兩次之間至少隔它的十分之一（1 秒）。
 const BREATHER: Duration = Duration::from_secs(10);
 /// 一次回應最多處理幾件：每一條線一件，多的不看。
-const MAX_TASKS: usize = 2;
+const MAX_TASKS: usize = 3;
 /// 領到之後剛好開始輸出：先等，最多等這麼久。
 const HOLD: Duration = Duration::from_secs(10 * 60);
 
@@ -67,16 +73,29 @@ enum Lane {
     Write,
     /// 人在畫面上等的：切標題、想關鍵字。
     Quick,
+    /// 在網頁上跟 AI 對話。
+    Chat,
 }
+
+const LANES: [Lane; 3] = [Lane::Write, Lane::Quick, Lane::Chat];
 
 impl Lane {
     fn timeout(self) -> Duration {
-        Duration::from_secs(if self == Lane::Quick { 40 } else { 1500 })
+        Duration::from_secs(match self {
+            Lane::Write => 1500,
+            Lane::Quick => 40,
+            Lane::Chat => 900,
+        })
+    }
+
+    /// 同時最多幾件。對話多留一個位子：上一句剛做完、下一句馬上就來的時候不用等下一次報到。
+    fn room(self) -> usize {
+        if self == Lane::Chat { 2 } else { 1 }
     }
 }
 
 /// 只做認得的這幾種：（名稱, 走哪一條, 能不能上網搜尋）。
-const PURPOSES: [(&str, Lane, bool); 7] = [
+const PURPOSES: [(&str, Lane, bool); 8] = [
     ("generate", Lane::Write, false),
     ("regenerate", Lane::Write, false),
     ("cover_plan", Lane::Write, false),
@@ -84,7 +103,16 @@ const PURPOSES: [(&str, Lane, bool); 7] = [
     ("mention_links", Lane::Write, true),
     ("split_title", Lane::Quick, false),
     ("keywords", Lane::Quick, false),
+    ("chat", Lane::Chat, true),
 ];
+
+/// 對話要用哪一家、哪個模型、多用力想。
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
+struct Pick {
+    engine: String,
+    model: String,
+    effort: String,
+}
 
 #[derive(Deserialize, Clone)]
 struct Image {
@@ -106,6 +134,9 @@ struct Task {
     schema: Option<Value>,
     #[serde(default)]
     web: bool,
+    /// 只有對話能指定；其他的照剪輯台的設定。
+    #[serde(default)]
+    pick: Option<Pick>,
 }
 
 fn key_ok(k: &str) -> bool {
@@ -126,6 +157,7 @@ impl Task {
     fn check(&self) -> bool {
         let known = PURPOSES.iter().any(|(p, lane, web)| *p == self.purpose && *lane == self.lane && (*web || !self.web));
         known
+            && self.pick.is_some() == (self.lane == Lane::Chat)
             && key_ok(&self.key)
             && !self.prompt.trim().is_empty()
             && self.prompt.len() + self.system.len() <= MAX_TEXT
@@ -146,7 +178,19 @@ struct Answer {
     text: String,
     model: String,
     usage: Usage,
+    /// 這次有沒有上網搜尋。
+    searched: bool,
 }
+
+/// 寫到一半的樣子。
+#[derive(Clone, Default, Debug, PartialEq)]
+struct Partial {
+    /// 還沒寫完的答案，照 AI 吐出來的原樣（有 schema 時是半截 JSON）。
+    text: String,
+    searching: bool,
+}
+
+type Tell = watch::Sender<Partial>;
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -202,6 +246,61 @@ struct Health {
     /// 方案名稱（pro、team…）；問不到是空的。不含帳號。
     account: String,
     problem: Option<Problem>,
+}
+
+/// 對話可以用的一家 AI。
+#[derive(Serialize, Clone, Debug, PartialEq)]
+struct Engine {
+    id: &'static str,
+    name: &'static str,
+    /// 現在不能用的原因；能用是 null。
+    problem: Option<Problem>,
+    limits: Vec<Quota>,
+    models: Vec<Model>,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+struct Model {
+    id: String,
+    name: String,
+    efforts: Vec<String>,
+    default_effort: Option<String>,
+}
+
+/// 對話能用什麼、剪輯台現在選的是哪一個。
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
+struct ChatMenu {
+    engines: Vec<Engine>,
+    now: Pick,
+}
+
+/// Claude 沒有列清單的指令，跟剪輯台自己的選單（`src/llm/models.ts`）用同一份；測試會核對。
+const CLAUDE_MODELS: [(&str, &str); 6] = [
+    ("claude-opus-5-6", "Claude Opus 5.6"),
+    ("claude-sonnet-5-6", "Claude Sonnet 5.6"),
+    ("claude-haiku-5-5", "Claude Haiku 5.5"),
+    ("claude-fable-5-2", "Claude Fable 5.2"),
+    ("claude-opus-5-5", "Claude Opus 5.5"),
+    ("claude-sonnet-5-5", "Claude Sonnet 5.5"),
+];
+
+fn claude_models() -> Vec<Model> {
+    let model = |(id, name): &(&str, &str)| Model { id: id.to_string(), name: name.to_string(), efforts: codex::EFFORTS.map(String::from).to_vec(), default_effort: Some("medium".into()) };
+    CLAUDE_MODELS.iter().map(model).collect()
+}
+
+/// 以前存的是簡稱（opus、sonnet）：換成清單上的那一個。
+fn claude_id(saved: &str) -> String {
+    let full = CLAUDE_MODELS.iter().find(|(id, _)| *id == saved || id.starts_with(&format!("claude-{saved}-")));
+    full.unwrap_or(&CLAUDE_MODELS[0]).0.to_string()
+}
+
+impl ChatMenu {
+    /// 網頁選的要在清單裡才算數；模型名稱會變成命令列參數，不認得的一律不收。
+    fn allows(&self, p: &Pick) -> bool {
+        let Some(e) = self.engines.iter().find(|e| e.id == p.engine && e.problem.is_none()) else { return false };
+        e.models.iter().any(|m| m.id == p.model && (m.efforts.contains(&p.effort) || (m.efforts.is_empty() && p.effort.is_empty())))
+    }
 }
 
 // ------------------------------------------------------------------ 跟工作台說話
@@ -331,36 +430,54 @@ trait Desk: Send + Sync + 'static {
     fn busy(&self) -> bool;
     fn health(&self) -> impl Future<Output = Health> + Send;
     fn quotas(&self) -> Vec<Quota>;
-    fn answer(&self, task: Task) -> impl Future<Output = Result<Answer, Fail>> + Send;
+    /// 對話能用哪些 AI。
+    fn menu(&self) -> impl Future<Output = ChatMenu> + Send;
+    /// 寫到一半的從 `tell` 說。
+    fn answer(&self, task: Task, tell: Tell) -> impl Future<Output = Result<Answer, Fail>> + Send;
 }
+
+/// 手上的一件工作。
+struct Held {
+    lane: Lane,
+    /// 網頁按了停止。
+    stop: Arc<Notify>,
+}
+
+type Hands = Arc<Mutex<BTreeMap<String, Held>>>;
 
 /// 領工作、做、送回去，直到被中斷或被工作台解除。中斷 = 丟掉這個 future，做到一半的 AI 也跟著停。
 async fn serve<D: Desk>(api: Arc<Api>, desk: Arc<D>, view: Arc<Mutex<View>>, breather: Duration) {
-    let running: Arc<Mutex<BTreeMap<Lane, String>>> = Arc::default();
+    let running: Hands = Arc::default();
     let freed = Arc::new(Notify::new());
     let mut jobs = JoinSet::new();
-    let mut taken: VecDeque<Instant> = VecDeque::new();
+    let mut taken: VecDeque<(Instant, bool)> = VecDeque::new();
     let mut wait = Duration::from_secs(2);
     // 第一次只報到、不領工作：工作台會馬上回，畫面不用等到它的長等待結束才顯示「已連接」
     let mut hello = true;
     loop {
         let round = Instant::now();
         while jobs.try_join_next().is_some() {}
-        while taken.front().is_some_and(|t| t.elapsed() > Duration::from_secs(86_400)) {
+        while taken.front().is_some_and(|(t, _)| t.elapsed() > Duration::from_secs(86_400)) {
             taken.pop_front();
         }
         let mut health = desk.health().await;
-        if health.problem.is_none() {
-            health.problem = if desk.busy() { Some(Problem::Busy) } else if taken.len() >= DAILY_CAP { Some(Problem::Cap) } else { None };
-        }
+        let menu = desk.menu().await;
+        let chats = taken.iter().filter(|(_, chat)| *chat).count();
+        let hold = |used: usize, cap: usize| if desk.busy() { Some(Problem::Busy) } else { (used >= cap).then_some(Problem::Cap) };
+        health.problem = health.problem.or_else(|| hold(taken.len() - chats, DAILY_CAP));
+        let chat_problem = hold(chats, CHAT_CAP);
         let (keys, lanes) = {
             let r = running.lock();
-            let free: Vec<Lane> = [Lane::Write, Lane::Quick].into_iter().filter(|l| !hello && health.problem.is_none() && !r.contains_key(l)).collect();
-            (r.values().cloned().collect::<Vec<_>>(), free)
+            let open = |l: Lane| if l == Lane::Chat { chat_problem.is_none() && menu.engines.iter().any(|e| e.problem.is_none()) } else { health.problem.is_none() };
+            let free: Vec<Lane> = LANES.into_iter().filter(|l| !hello && open(*l) && r.values().filter(|h| h.lane == *l).count() < l.room()).collect();
+            (r.keys().cloned().collect::<Vec<_>>(), free)
         };
         view.lock().problem = health.problem;
         let body = json!({
-            "status": { "ready": health.problem.is_none(), "problem": health.problem, "engine": health.engine, "account": health.account, "limits": desk.quotas() },
+            "status": {
+                "ready": health.problem.is_none(), "problem": health.problem, "engine": health.engine, "account": health.account, "limits": desk.quotas(),
+                "chat": { "problem": chat_problem, "engines": menu.engines, "now": menu.now },
+            },
             "lanes": lanes,
             "running": keys,
         });
@@ -369,10 +486,15 @@ async fn serve<D: Desk>(api: Arc<Api>, desk: Arc<D>, view: Arc<Mutex<View>>, bre
                 wait = Duration::from_secs(2);
                 view.lock().phase = Phase::Online;
                 let mut took = false;
+                for key in v.get("stop").and_then(|t| t.as_array()).into_iter().flatten().take(MAX_TASKS).filter_map(|k| k.as_str()) {
+                    if let Some(h) = running.lock().get(key) {
+                        h.stop.notify_one();
+                    }
+                }
                 for raw in v.get("tasks").and_then(|t| t.as_array()).into_iter().flatten().take(MAX_TASKS).cloned() {
                     let key = raw.get("key").and_then(|k| k.as_str()).unwrap_or_default().to_string();
                     let task = serde_json::from_value::<Task>(raw).ok().filter(|t| t.check() && lanes.contains(&t.lane));
-                    let Some(task) = task.filter(|t| !running.lock().contains_key(&t.lane)) else {
+                    let Some(task) = task.filter(|t| !running.lock().contains_key(&t.key) && running.lock().values().filter(|h| h.lane == t.lane).count() < t.lane.room()) else {
                         eprintln!("[studio-link] 收到不認得的工作，沒有做");
                         if key_ok(&key) {
                             let _ = api.post("result", &json!({ "key": key, "error": Fail::new(FailKind::Failed, "剪輯台不認得這種工作，請更新剪輯台") })).await;
@@ -380,8 +502,8 @@ async fn serve<D: Desk>(api: Arc<Api>, desk: Arc<D>, view: Arc<Mutex<View>>, bre
                         continue;
                     };
                     took = true;
-                    taken.push_back(Instant::now());
-                    running.lock().insert(task.lane, task.key.clone());
+                    taken.push_back((Instant::now(), task.lane == Lane::Chat));
+                    running.lock().insert(task.key.clone(), Held { lane: task.lane, stop: Arc::default() });
                     view.lock().working.push(task.purpose.clone());
                     jobs.spawn(work(api.clone(), desk.clone(), view.clone(), running.clone(), freed.clone(), task));
                 }
@@ -408,7 +530,7 @@ async fn serve<D: Desk>(api: Arc<Api>, desk: Arc<D>, view: Arc<Mutex<View>>, bre
     }
 }
 
-async fn work<D: Desk>(api: Arc<Api>, desk: Arc<D>, view: Arc<Mutex<View>>, running: Arc<Mutex<BTreeMap<Lane, String>>>, freed: Arc<Notify>, task: Task) {
+async fn work<D: Desk>(api: Arc<Api>, desk: Arc<D>, view: Arc<Mutex<View>>, running: Hands, freed: Arc<Notify>, task: Task) {
     let (lane, purpose, key) = (task.lane, task.purpose.clone(), task.key.clone());
     if lane == Lane::Write {
         let since = Instant::now();
@@ -416,24 +538,47 @@ async fn work<D: Desk>(api: Arc<Api>, desk: Arc<D>, view: Arc<Mutex<View>>, runn
             tokio::time::sleep(Duration::from_secs(2)).await;
         }
     }
-    let body = match desk.answer(task).await {
-        Ok(a) if a.text.len() <= MAX_ANSWER => json!({ "key": key, "text": a.text, "model": a.model.chars().take(60).collect::<String>(), "usage": a.usage }),
-        Ok(_) => json!({ "key": key, "error": Fail::new(FailKind::Failed, "AI 回得太長") }),
-        Err(f) => json!({ "key": key, "error": f }),
+    let stop = running.lock().get(&key).map(|h| h.stop.clone()).unwrap_or_default();
+    let (tell, heard) = watch::channel(Partial::default());
+    // 按了停止就丟掉那個 future，AI 程式跟著結束；網頁已經不等了，也不用回報
+    let body = tokio::select! {
+        r = desk.answer(task, tell) => Some(match r {
+            Ok(a) if a.text.len() <= MAX_ANSWER => json!({ "key": key, "text": a.text, "model": a.model.chars().take(60).collect::<String>(), "usage": a.usage, "searched": a.searched }),
+            Ok(_) => json!({ "key": key, "error": Fail::new(FailKind::Failed, "AI 回得太長") }),
+            Err(f) => json!({ "key": key, "error": f }),
+        }),
+        _ = stop.notified() => None,
+        _ = pass_on(&api, &key, heard), if lane == Lane::Chat => None,
     };
-    // 答案是花額度換來的：網路斷了就一直試到送達
-    let mut wait = Duration::from_secs(2);
-    while api.post("result", &body).await == Err(NetError::Offline) {
-        tokio::time::sleep(wait).await;
-        wait = (wait * 2).min(Duration::from_secs(60));
+    if let Some(body) = body {
+        // 答案是花額度換來的：網路斷了就一直試到送達
+        let mut wait = Duration::from_secs(2);
+        while api.post("result", &body).await == Err(NetError::Offline) {
+            tokio::time::sleep(wait).await;
+            wait = (wait * 2).min(Duration::from_secs(60));
+        }
     }
-    running.lock().remove(&lane);
+    running.lock().remove(&key);
     let mut v = view.lock();
     if let Some(i) = v.working.iter().position(|p| *p == purpose) {
         v.working.remove(i);
     }
     drop(v);
     freed.notify_one();
+}
+
+/// 把寫到一半的字送過去，只送最新的那一份，送不到就算了。工作台說不用了才會結束。
+async fn pass_on(api: &Api, key: &str, mut heard: watch::Receiver<Partial>) {
+    while heard.changed().await.is_ok() {
+        let p = heard.borrow_and_update().clone();
+        let said = api.post("partial", &json!({ "key": key, "text": p.text, "searching": p.searching })).await;
+        if said.is_ok_and(|v| v.get("stop").and_then(|s| s.as_bool()) == Some(true)) {
+            return;
+        }
+        tokio::time::sleep(PARTIAL_GAP).await;
+    }
+    // 沒有新的了：剩下的由最後的答案送
+    std::future::pending().await
 }
 
 // ------------------------------------------------------------------ 用這台電腦的訂閱做
@@ -544,7 +689,8 @@ struct Ran {
     stderr: String,
 }
 
-async fn run(c: Command, dir: &Path, stdin: String, timeout: Duration) -> Result<Ran, Fail> {
+/// 每印出一行就先給 `on_line` 看一眼。
+async fn run(c: Command, dir: &Path, stdin: String, timeout: Duration, mut on_line: impl FnMut(&str)) -> Result<Ran, Fail> {
     let mut c = low_priority(c);
     only_subscription(&mut c);
     c.current_dir(dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
@@ -556,8 +702,29 @@ async fn run(c: Command, dir: &Path, stdin: String, timeout: Duration) -> Result
             let _ = pipe.shutdown().await;
         });
     }
-    match tokio::time::timeout(timeout, child.wait_with_output()).await {
-        Ok(Ok(o)) => Ok(Ran { ok: o.status.success(), stdout: String::from_utf8_lossy(&o.stdout).into_owned(), stderr: String::from_utf8_lossy(&o.stderr).into_owned() }),
+    let (out, err) = (child.stdout.take(), child.stderr.take());
+    let read = async {
+        let mut said = Vec::new();
+        let mut out = BufReader::new(out.ok_or(std::io::ErrorKind::BrokenPipe)?);
+        loop {
+            let from = said.len();
+            if out.read_until(b'\n', &mut said).await? == 0 {
+                return Ok::<_, std::io::Error>(said);
+            }
+            on_line(&String::from_utf8_lossy(&said[from..]));
+        }
+    };
+    let complain = async {
+        let mut said = Vec::new();
+        err.ok_or(std::io::ErrorKind::BrokenPipe)?.read_to_end(&mut said).await?;
+        Ok::<_, std::io::Error>(said)
+    };
+    let all = async {
+        let (out, err) = tokio::try_join!(read, complain)?;
+        Ok::<_, std::io::Error>((child.wait().await?, out, err))
+    };
+    match tokio::time::timeout(timeout, all).await {
+        Ok(Ok((status, out, err))) => Ok(Ran { ok: status.success(), stdout: String::from_utf8_lossy(&out).into_owned(), stderr: String::from_utf8_lossy(&err).into_owned() }),
         Ok(Err(_)) => Err(Fail::new(FailKind::Failed, "AI 程式中斷了")),
         Err(_) => Err(Fail::new(FailKind::Failed, "AI 太久沒有回應")),
     }
@@ -594,6 +761,9 @@ fn claude_args(task: &Task, model: &str, effort: &str) -> Vec<String> {
     let mut a: Vec<String> = ["-p", "--output-format", "stream-json", "--input-format", "stream-json", "--verbose"].map(String::from).into();
     a.extend(lock);
     a.extend(["--no-session-persistence", "--permission-mode", "dontAsk", "--system-prompt-file", "system.txt"].map(String::from));
+    if task.lane == Lane::Chat {
+        a.push("--include-partial-messages".into());
+    }
     if let Some(s) = &task.schema {
         a.extend(["--json-schema".into(), s.to_string()]);
     }
@@ -610,6 +780,39 @@ fn claude_stdin(task: &Task) -> String {
     let mut content: Vec<Value> = task.images.iter().map(|i| json!({ "type": "image", "source": { "type": "base64", "media_type": i.mime, "data": i.data } })).collect();
     content.push(json!({ "type": "text", "text": task.prompt }));
     format!("{}\n", json!({ "type": "user", "message": { "role": "user", "content": content } }))
+}
+
+/// claude 邊寫邊印的那幾行 → 目前寫到哪裡。有 schema 時答案寫在 `StructuredOutput` 的參數裡，一截一截的 JSON。
+#[derive(Default)]
+struct ClaudeDraft {
+    now: Partial,
+    /// 正在寫答案的那一塊。
+    block: Option<u64>,
+}
+
+impl ClaudeDraft {
+    /// 有變才回 true。
+    fn read(&mut self, line: &str) -> bool {
+        if !line.contains("\"stream_event\"") {
+            return false;
+        }
+        let v: Value = serde_json::from_str(line).unwrap_or_default();
+        let s = |p: &str| v.pointer(p).and_then(|x| x.as_str()).unwrap_or_default();
+        let index = v.pointer("/event/index").and_then(|x| x.as_u64());
+        match (s("/event/type"), s("/event/content_block/type"), s("/event/delta/type")) {
+            ("content_block_start", "tool_use", _) => {
+                let answer = s("/event/content_block/name") == "StructuredOutput";
+                self.block = index.filter(|_| answer);
+                self.now = Partial { text: String::new(), searching: !answer };
+                true
+            }
+            ("content_block_delta", _, "input_json_delta") if self.block.is_some() && self.block == index && self.now.text.len() < MAX_ANSWER => {
+                self.now.text.push_str(s("/event/delta/partial_json"));
+                true
+            }
+            _ => false,
+        }
+    }
 }
 
 /// claude 的事件流 → 答案；順便記下額度用了多少。
@@ -651,6 +854,7 @@ fn claude_answer(ran: &Ran, quotas: &mut Vec<Quota>) -> Result<Answer, Fail> {
                 text,
                 model: model.unwrap_or_else(|| "Claude".into()),
                 usage: Usage { input: n("input_tokens") + n("cache_creation_input_tokens") + n("cache_read_input_tokens"), output: n("output_tokens") },
+                searched: events.iter().filter_map(|e| e.pointer("/message/content")?.as_array()).flatten().any(|c| c.get("name").and_then(|n| n.as_str()) == Some("WebSearch")),
             });
         }
     }
@@ -660,7 +864,7 @@ fn claude_answer(ran: &Ran, quotas: &mut Vec<Quota>) -> Result<Answer, Fail> {
     Err(why(res.and_then(|r| r.get("result")).and_then(|t| t.as_str()).filter(|s| !s.is_empty()).unwrap_or(&ran.stderr)))
 }
 
-async fn ask_claude(task: &Task, dir: &Path, model: &str, effort: &str, quotas: &Mutex<Vec<Quota>>) -> Result<Answer, Fail> {
+async fn ask_claude(task: &Task, dir: &Path, model: &str, effort: &str, quotas: &Mutex<Vec<Quota>>, tell: &Tell) -> Result<Answer, Fail> {
     let bin = agent::resolve_claude_bin().await.ok_or_else(|| Fail::new(FailKind::Login, "這台電腦還沒安裝 Claude Code"))?;
     // 舊的 npm 安裝在 Windows 上要經過 cmd /C，外面來的內容不能放進那種命令列
     if bin.through_shell() {
@@ -670,7 +874,13 @@ async fn ask_claude(task: &Task, dir: &Path, model: &str, effort: &str, quotas: 
     tokio::fs::write(dir.join("system.txt"), system).await.map_err(|_| Fail::new(FailKind::Failed, "暫存檔寫不進去"))?;
     let mut c = agent::make_cmd(&bin);
     c.args(claude_args(task, model, effort));
-    let ran = run(c, dir, claude_stdin(task), task.lane.timeout()).await?;
+    let mut draft = ClaudeDraft::default();
+    let on_line = |line: &str| {
+        if draft.read(line) {
+            tell.send_replace(draft.now.clone());
+        }
+    };
+    let ran = run(c, dir, claude_stdin(task), task.lane.timeout(), on_line).await?;
     let mut q = quotas.lock().clone();
     let r = claude_answer(&ran, &mut q);
     *quotas.lock() = q;
@@ -725,6 +935,11 @@ fn codex_event_ok(e: &Value, web: bool) -> bool {
     }
 }
 
+/// 上網找的時候印的那一行。
+fn codex_searches(e: &Value) -> bool {
+    e.pointer("/item/type").and_then(|t| t.as_str()) == Some("web_search")
+}
+
 fn codex_answer(ran: &Ran, last: &str, model: &str, web: bool) -> Result<Answer, Fail> {
     let events = json_lines(&ran.stdout);
     if !events.iter().all(|e| codex_event_ok(e, web)) {
@@ -733,12 +948,12 @@ fn codex_answer(ran: &Ran, last: &str, model: &str, web: bool) -> Result<Answer,
     if ran.ok && !last.trim().is_empty() {
         let n = |k: &str| events.iter().rev().find_map(|e| e.pointer(&format!("/usage/{k}")).and_then(|x| x.as_u64())).unwrap_or(0);
         let model = if model.trim().is_empty() { "ChatGPT" } else { model };
-        return Ok(Answer { text: last.to_string(), model: model.to_string(), usage: Usage { input: n("input_tokens"), output: n("output_tokens") } });
+        return Ok(Answer { text: last.to_string(), model: model.to_string(), usage: Usage { input: n("input_tokens"), output: n("output_tokens") }, searched: events.iter().any(codex_searches) });
     }
     Err(why(&codex::event_error(&ran.stdout).unwrap_or_else(|| ran.stderr.clone())))
 }
 
-async fn ask_codex(task: &Task, dir: &Path, model: &str, effort: &str) -> Result<Answer, Fail> {
+async fn ask_codex(task: &Task, dir: &Path, model: &str, effort: &str, tell: &Tell) -> Result<Answer, Fail> {
     let bin = codex::resolve_codex_bin().await.ok_or_else(|| Fail::new(FailKind::Login, "這台電腦還沒安裝 Codex"))?;
     let disk = |_| Fail::new(FailKind::Failed, "暫存檔寫不進去");
     let (schema, out) = (dir.join("schema.json"), dir.join("answer.txt"));
@@ -763,7 +978,15 @@ async fn ask_codex(task: &Task, dir: &Path, model: &str, effort: &str) -> Result
             c.arg("--image").arg(file);
         }
         c.arg("-");
-        let ran = run(c, dir, format!("{ONLY_THIS}\n\n{asked}"), task.lane.timeout()).await?;
+        // codex 不會一個字一個字印，只看得出來是不是在找資料
+        let on_line = |line: &str| {
+            let v: Value = serde_json::from_str(line).unwrap_or_default();
+            if v.get("item").is_some() {
+                let searching = codex_searches(&v);
+                tell.send_if_modified(|p| std::mem::replace(&mut p.searching, searching) != searching);
+            }
+        };
+        let ran = run(c, dir, format!("{ONLY_THIS}\n\n{asked}"), task.lane.timeout(), on_line).await?;
         let mut last = tokio::fs::read_to_string(&out).await.unwrap_or_default();
         if task.schema.is_some() {
             last = without_nulls(&last);
@@ -790,7 +1013,7 @@ struct ThisMac {
     app: AppHandle,
     quotas: Mutex<Vec<Quota>>,
     /// 問登入狀態要開一次官方程式，問過先記著。
-    checked: Mutex<Option<(String, Instant, Health)>>,
+    checked: Mutex<BTreeMap<String, (Instant, Health)>>,
 }
 
 impl ThisMac {
@@ -837,6 +1060,19 @@ impl ThisMac {
         }
         h
     }
+
+    /// 這一家現在能不能用；`patient`＝不是設定裡選的那一家，沒裝就不用一直問。
+    async fn check(&self, backend: &str, patient: bool) -> Health {
+        if let Some((at, h)) = self.checked.lock().get(backend) {
+            let keep = Duration::from_secs(if h.problem.is_none() { 900 } else if patient { 300 } else { 30 });
+            if at.elapsed() < keep {
+                return h.clone();
+            }
+        }
+        let h = ThisMac::look(backend).await;
+        self.checked.lock().insert(backend.to_string(), (Instant::now(), h.clone()));
+        h
+    }
 }
 
 impl Desk for ThisMac {
@@ -848,38 +1084,52 @@ impl Desk for ThisMac {
     }
 
     async fn health(&self) -> Health {
-        let (backend, _, _) = self.choice();
-        if let Some((b, at, h)) = self.checked.lock().as_ref() {
-            let keep = Duration::from_secs(if h.problem.is_some() { 30 } else { 900 });
-            if *b == backend && at.elapsed() < keep {
-                return h.clone();
-            }
+        self.check(&self.choice().0, false).await
+    }
+
+    async fn menu(&self) -> ChatMenu {
+        let (backend, model, effort) = self.choice();
+        let (claude, chatgpt, live) = tokio::join!(self.check("claude", backend != "claude"), self.check("codex", backend != "codex"), codex::models());
+        let mut models: Vec<Model> = live.models.into_iter().map(|m| Model { id: m.id, name: m.name, efforts: m.efforts, default_effort: m.default_effort }).collect();
+        if models.is_empty() {
+            // 還沒列出清單：只能用它自己設定的那一個
+            models.push(Model { id: String::new(), name: "ChatGPT".into(), efforts: codex::EFFORTS.map(String::from).to_vec(), default_effort: Some("medium".into()) });
         }
-        let h = ThisMac::look(&backend).await;
-        *self.checked.lock() = Some((backend, Instant::now(), h.clone()));
-        h
+        let engine = |id, name, h: Health, limits, models| Engine { id, name, problem: h.problem, limits, models };
+        let engines = vec![engine("claude", "Claude", claude, self.quotas.lock().clone(), claude_models()), engine("codex", "ChatGPT", chatgpt, Vec::new(), models)];
+        let or = |a: String, b: Option<String>| if a.trim().is_empty() { b.unwrap_or_default() } else { a };
+        let now = if backend == "codex" {
+            Pick { engine: backend, model: or(model, live.model), effort: or(effort, live.effort) }
+        } else {
+            Pick { engine: "claude".into(), model: claude_id(&model), effort: or(effort, Some("medium".into())) }
+        };
+        ChatMenu { engines, now }
     }
 
     fn quotas(&self) -> Vec<Quota> {
         if self.choice().0 == "claude" { self.quotas.lock().clone() } else { Vec::new() }
     }
 
-    async fn answer(&self, task: Task) -> Result<Answer, Fail> {
-        let (backend, model, effort) = self.choice();
+    async fn answer(&self, task: Task, tell: Tell) -> Result<Answer, Fail> {
+        let (backend, model, effort) = match &task.pick {
+            Some(p) if self.menu().await.allows(p) => (p.engine.clone(), p.model.clone(), p.effort.clone()),
+            Some(_) => return Err(Fail::new(FailKind::Failed, "這台電腦現在不能用這個模型，換一個再試")),
+            None => self.choice(),
+        };
         // 人在畫面上等的那種不用想太久
         let effort = if task.lane == Lane::Quick { "low".to_string() } else { effort };
         // 領到之後才換 AI 的話，新的那個也要先檢查過
-        if self.health().await.problem.is_some() {
+        if self.check(&backend, false).await.problem.is_some() {
             return Err(Fail::new(FailKind::Login, "這個 AI 現在不能用"));
         }
         let dir = Scratch::new().map_err(|_| Fail::new(FailKind::Failed, "暫存資料夾開不了"))?;
         let r = match backend.as_str() {
-            "claude" => ask_claude(&task, &dir.0, &model, &effort, &self.quotas).await,
-            "codex" => ask_codex(&task, &dir.0, &model, &effort).await,
+            "claude" => ask_claude(&task, &dir.0, &model, &effort, &self.quotas, &tell).await,
+            "codex" => ask_codex(&task, &dir.0, &model, &effort, &tell).await,
             _ => Err(Fail::new(FailKind::Login, "設定裡選的 AI 不是訂閱")),
         };
         if matches!(&r, Err(f) if f.kind == FailKind::Login) {
-            *self.checked.lock() = None;
+            self.checked.lock().remove(&backend);
         }
         r
     }
