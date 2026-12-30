@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 02:04（台北時間）
+// 最後更新：2026-12-31 03:11（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新檔：測忽大忽小照這次輸出的處理算，輸出視窗、AI、試聽都一致
+// 修改摘要：停頓另外量，這裡只看忽大忽小
 // @ts-expect-error 沒有裝 node 的型別，只有這個測試要讀檔
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -67,7 +67,7 @@ describe("忽大忽小", () => {
   it("AI 查到的跟輸出視窗一樣", async () => {
     expect(await ask()).toContain("調過之後音量還是突然變小");
     useProject.setState({ leveling: true });
-    expect(await ask()).toContain("沒有破音、忽大忽小或太長的空白");
+    expect(await ask()).not.toContain("調過之後音量");
   });
   it("有別的錄音還沒分析完：不說沒問題", async () => {
     useProject.setState({ media: [media(M, "/a.wav"), media("mic", "/mic.wav")] as never });

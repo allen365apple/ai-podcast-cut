@@ -1,12 +1,13 @@
-// 最後更新：2026-12-31 03:00（台北時間）
+// 最後更新：2026-12-31 03:11（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：目標響度、逐段平衡也能復原
+// 修改摘要：檢查聲音講清楚停多久才算太長，跟縮短停頓的工具用同一把尺
 // 聲音做得到的事，做成 AI 能用的工具。數字的範圍跟面板上的拉桿同一張表，超過就夾住並照實講。
 import { EFFECT_LABEL } from "../analysis/effects";
 import { spotMs } from "../analysis/preflight";
 import { allEffectSpecs, buildFor, effectContext, longest } from "../effects/registry";
 import { resolveValues, type EffectSpec, type ParamSpec } from "../effects/spec";
 import { t as tr } from "../i18n";
+import { PAUSE_OVER_MS } from "../analysis/pauses";
 import { qcFor } from "../pipeline/audioQc";
 import { aimFor, restSpread, spreadOf, targetOf } from "../sound/live";
 import { EQ_PRESETS, eqPresetOf, liftMax, liftOf, LIMITS, outlook, ownComp, rangeOfLift, readSound, START, withAim, withRange, type SoundSpec } from "../sound/spec";
@@ -23,6 +24,7 @@ import { formatDuration } from "../time";
 import { findClip, lenOf, type Clip, type Timeline } from "../tracks/model";
 import * as ops from "../tracks/ops";
 import { change, signed } from "./editTools";
+import { pausesOf } from "./pauseTool";
 import { bool, carveOut, clock, given, mergeSince, num, obj, open, pastNow, editsSince, swap, text, ToolError, where, WHERE, WHERE_HELP, type Args, type ToolOut, type ToolSpec } from "./kit";
 
 const TARGETS = [-14, -16, -19, -23];
@@ -334,7 +336,6 @@ function setMic(mediaId: string, args: Args): ToolOut {
 const QC: Record<string, (v: number) => string> = {
   clipping: (v) => `破音（連續 ${Math.round(v)} 毫秒頂到最大）`,
   level_jump: (v) => `調過之後音量還是突然${v > 0 ? "變大" : "變小"} ${Math.abs(v).toFixed(1)} dB`,
-  dead_air: (v) => `空白 ${(v / 1000).toFixed(1)} 秒`,
   dc_offset: (v) => `直流偏移 ${v.toFixed(1)}%`,
 };
 
@@ -342,9 +343,13 @@ function checkAudio(mediaId: string): ToolOut {
   const { d } = open(mediaId);
   const r = qcFor(mediaId);
   if (!r) throw new ToolError("這個錄音的波形還沒分析完，等一下再查。");
-  const rows = r.findings.map((f) => ({ at: spotMs(d, f), say: QC[f.kind]?.(f.value) ?? f.kind, whole: f.kind === "dc_offset" })).sort((a, b) => a.at - b.at);
+  // 太長的停頓跟 shorten_pauses 用同一把尺：檢查說沒有、要縮的時候又找得到，會讓人不知道該信哪個
+  const pauses = pausesOf(mediaId, PAUSE_OVER_MS)?.list ?? [];
+  const longest5 = [...pauses].sort((a, b) => b.endMs - b.startMs - (a.endMs - a.startMs)).slice(0, 5);
+  const rows = [...r.findings.filter((f) => f.kind !== "dead_air").map((f) => ({ at: spotMs(d, f), say: QC[f.kind]?.(f.value) ?? f.kind, whole: f.kind === "dc_offset" })), ...longest5.map((p) => ({ at: p.startMs, say: `停了 ${((p.endMs - p.startMs) / 1000).toFixed(1)} 秒`, whole: false }))].sort((a, b) => a.at - b.at);
+  const rule = `停頓是 ${PAUSE_OVER_MS / 1000} 秒以上才列${pauses.length > longest5.length ? `，共 ${pauses.length} 處，列最長的 5 個` : ""}；要縮短用 shorten_pauses，使用者可以自己講幾秒。`;
   const skipped = r.levels ? "" : "\n忽大忽小還沒查：有別的錄音的波形還沒分析完，等一下再查一次。";
-  return { label: tr("檢查聲音：{n} 個地方要注意", { n: rows.length }), text: rows.length ? `程式量到的（每一種最多列 5 個）：\n${rows.map((x) => (x.whole ? `整集 ${x.say}` : `${clock(x.at)} ${x.say}`)).join("\n")}${skipped}` : r.levels ? "沒有破音、忽大忽小或太長的空白。忽大忽小是照輸出的樣子算的（逐段平衡、壓縮器都算進去了）。" : `沒有破音或太長的空白。${skipped}` };
+  return { label: tr("檢查聲音：{n} 個地方要注意", { n: rows.length }), text: rows.length ? `程式量到的（每一種最多列 5 個）：\n${rows.map((x) => (x.whole ? `整集 ${x.say}` : `${clock(x.at)} ${x.say}`)).join("\n")}\n${rule}${skipped}` : r.levels ? `沒有破音、忽大忽小或太長的停頓。忽大忽小是照輸出的樣子算的（逐段平衡、壓縮器都算進去了）。${rule}` : `沒有破音或太長的停頓。${rule}${skipped}` };
 }
 
 const S = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, ...(required.length ? { required } : {}), additionalProperties: false });
@@ -401,6 +406,6 @@ export const SOUND_TOOLS: ToolSpec[] = [
     run: setMic,
     when: (id) => !!useEdits.getState().stems[id]?.list.length,
   },
-  { name: "check_audio", description: "程式掃過整集，列出破音、忽大忽小、太長的空白在哪裡。忽大忽小看的是調整過後、輸出會有的聲音。這是量的，不是聽的。", inputSchema: S({}), run: checkAudio },
+  { name: "check_audio", description: "程式掃過整集，列出破音、忽大忽小、太長的停頓在哪裡。忽大忽小看的是調整過後、輸出會有的聲音。這是量的，不是聽的。", inputSchema: S({}), run: checkAudio },
 ];
 

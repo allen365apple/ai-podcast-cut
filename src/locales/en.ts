@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:04（台北時間）
+// 最後更新：2026-12-31 03:13（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補上 AI 新工具的文字
+// 修改摘要：補上縮短停頓的文字
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -3017,6 +3017,9 @@ const en: Catalog = {
   "改專案名稱": "Rename project",
   "改詞表": "Edit word list",
   "改上架資料": "Edit publishing details",
+  "找太長的停頓：{n} 處": "Long pauses found: {n}",
+  "縮短 {n} 處停頓（少了 {len}）": "Shortened {n} pauses ({len} saved)",
+  "縮短停頓": "Shorten pauses",
 };
 
 
