@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 04:19（台北時間）
+// 最後更新：2026-12-30 13:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：開頭精華用自己的顏色，不跟原本那一章同色
+// 修改摘要：開頭精華用自己的顏色；淡入淡出的圓點放到片段上面，名字和音量讓開
 // 時間軸的畫面：時間尺、字幕、每條軌的片段與波形、接點、選取。只負責畫，不碰 store。
 import type { CutRange } from "../analysis/cuts";
 import { effectLabel, type AudioEffect } from "../analysis/effects";
@@ -21,6 +21,8 @@ const MONO = "10px 'JetBrains Mono Variable', ui-monospace, monospace";
 const SANS = "11px 'Inter Variable', system-ui, sans-serif";
 /** 片段上寫檔名的那一條。 */
 const NAME_H = 15;
+/** 選著的片段左上角有淡入的圓點，字從它右邊開始。 */
+const DOT_CLEAR_PX = 14;
 
 /** 讀 CSS 變數不便宜，畫一次只讀一次。 */
 const inks = new Map<string, string>();
@@ -266,6 +268,9 @@ function drawClip(g: CanvasRenderingContext2D, s: Scene, t: Track, c: Clip, top:
   const h = rowH - 3;
   const bed = c.mediaId !== s.mediaId;
   const on = s.picked.has(c.id);
+  const dots = on && s.picked.size === 1 && !t.locked ? fadeDots(c, pxPerMs) : null;
+  // 左上角的字讓開淡入的圓點
+  const clear = dots && x0 > -DOT_CLEAR_PX ? DOT_CLEAR_PX : 0;
   g.save();
   if (t.muted || c.muted) g.globalAlpha = 0.35;
   else if (s.faint === c.id) g.globalAlpha = 0.7;
@@ -380,9 +385,9 @@ function drawClip(g: CanvasRenderingContext2D, s: Scene, t: Track, c: Clip, top:
     g.font = SANS;
     g.textAlign = "left";
     g.textBaseline = "middle";
-    g.fillText(s.nameOf(c.mediaId), Math.max(l, 0) + 6, y + NAME_H / 2 + 0.5);
+    g.fillText(s.nameOf(c.mediaId), Math.max(l, 0) + 6 + clear, y + NAME_H / 2 + 0.5);
   }
-  if (c.gainDb && r - l > 62) bubble(g, `${c.gainDb > 0 ? "+" : ""}${c.gainDb} dB`, Math.max(l, 0) + 4, y + head + 4, w);
+  if (c.gainDb && r - l > 62) bubble(g, `${c.gainDb > 0 ? "+" : ""}${c.gainDb} dB`, Math.max(l, 0) + 4 + (named ? 0 : clear), y + head + 4, w);
   if (t.locked) hatch(g, l, y, r - l, h);
   g.restore();
 
@@ -399,14 +404,13 @@ function drawClip(g: CanvasRenderingContext2D, s: Scene, t: Track, c: Clip, top:
     g.fillStyle = ink("--c-accent");
     g.fillRect(x1 - 1.5, y, 3, h);
   }
-  const dots = on && s.picked.size === 1 && !t.locked ? fadeDots(c, pxPerMs) : null;
   if (dots) {
     for (const [at, hot] of [
       [dots.in, grip === "fadeIn"],
       [dots.out, grip === "fadeOut"],
     ] as const) {
       g.beginPath();
-      g.arc(x0 + at, top + rowH - DOT_Y - 1, hot ? 6 : 5, 0, Math.PI * 2);
+      g.arc(x0 + at, top + DOT_Y, hot ? 6 : 5, 0, Math.PI * 2);
       g.fillStyle = hot ? ink("--c-accent") : "rgb(255 255 255)";
       g.fill();
       g.strokeStyle = "rgb(0 0 0 / 0.55)";

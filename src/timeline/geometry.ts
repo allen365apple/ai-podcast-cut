@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:50（台北時間）
+// 最後更新：2026-12-30 13:34（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：分軌每一條可以不一樣高；混音那個箭頭把麥克風全部收起來；拆開來修時寬的交叉淡化記號讓出位置給分軌
+// 修改摘要：淡入淡出的圓點放到片段上面；離片段邊緣比較近時是修剪
 // 時間軸的版面：每條軌在哪裡、滑鼠指著什麼、磁吸貼到哪。純函式。
 import type { CutRange } from "../analysis/cuts";
 import { seamOf } from "../engine/mix";
@@ -213,7 +213,7 @@ const TRIM_PX = 10;
 /** 邊緣外面這麼近也算抓到。 */
 const OUTSIDE_PX = 4;
 const DOT_PX = 8;
-/** 淡化圓點離片段底部多高；太窄的片段不放。 */
+/** 淡化圓點離軌道上緣多遠（在淡化那條斜線的上端）；太窄的片段不放。 */
 export const DOT_Y = 9;
 const DOT_MIN_W = 40;
 
@@ -249,10 +249,12 @@ export function hitAt(tl: Timeline, rows: readonly Row[], ms: number, y: number,
 
   const picked = solo ? clips.find((c) => c.id === solo) : undefined;
   const dots = picked && fadeDots(picked, pxPerMs);
-  if (picked && dots && rows[row].top + rows[row].h - y <= DOT_Y + DOT_PX) {
+  if (picked && dots && y - rows[row].top <= DOT_Y + DOT_PX) {
     const x = (ms - picked.startMs) * pxPerMs;
     const [a, b] = [Math.abs(x - dots.in), Math.abs(x - dots.out)];
-    if (Math.min(a, b) <= DOT_PX) return { ...none, clip: picked, grip: a <= b ? "fadeIn" : "fadeOut" };
+    // 圓點和片段的邊緣靠在一起，近的算數：上面這一條也要能修剪
+    const edge = Math.min(Math.abs(x), Math.abs(lenOf(picked) * pxPerMs - x));
+    if (Math.min(a, b) <= Math.min(DOT_PX, edge)) return { ...none, clip: picked, grip: a <= b ? "fadeIn" : "fadeOut" };
   }
 
   // 附近所有的邊緣，最近的那一個算數
