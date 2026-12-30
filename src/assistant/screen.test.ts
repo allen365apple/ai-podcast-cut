@@ -1,12 +1,12 @@
-// 最後更新：2026-12-31 05:25（台北時間）
+// 最後更新：2026-12-31 05:29（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補：一列一列的章節併成一行，只有一列的不說每一列都有
+// 修改摘要：補：按鈕上的字和全名都找得到；每一列都有的要講哪一列才亮
 import { beforeAll, describe, expect, it } from "vitest";
 import { installCommands } from "../commands";
 import { MENU_GROUPS, menuPaths } from "../commands/menuModel";
 import { commandsIn } from "../commands/registry";
 import { useProject } from "../store/project";
-import { guideText, howTo, lineOf, match, type Spot } from "./screen";
+import { guideText, howTo, lineOf, match, onRow, type Spot } from "./screen";
 import { NOT_FOR_AI } from "./moreTools";
 
 const btn = (name: string, more: Partial<Spot> = {}): Spot => ({ key: `btn:media|${name}|${more.row ?? ""}`, name, area: "「媒體」那一塊（左上）", ...more });
@@ -45,6 +45,21 @@ describe("找一顆按鈕", () => {
     expect(match(list, "☰ → 檔案 → 儲存專案")[0].key).toBe("item:file.save");
     expect(match(list, "從專案移除 片頭音樂.mp3")[0].row).toBe("片頭音樂.mp3");
     expect(match(list, "潛水艇")).toEqual([]);
+  });
+  it("按鈕上寫的字跟全名不一樣，兩個都找得到，講的是看得到的字", () => {
+    const up: Spot = { key: "cmd:view.publish", name: "上架", full: "上架台", area: "最上面那一列（右上）" };
+    expect(match([...list, up], "上架台")[0]).toBe(up);
+    expect(match([...list, up], "上架")[0]).toBe(up);
+    expect(lineOf(up)).toBe("上架（上架台）");
+  });
+  it("每一列都有的那顆：沒說哪一列就不亮，說了就亮那一列", () => {
+    const hits = match(list, "從專案移除");
+    expect(onRow(hits, "")).toEqual({ spot: null, rows: ["叮一聲.mp3", "片頭音樂.mp3"] });
+    expect(onRow(hits, "片頭音樂").spot?.row).toBe("片頭音樂.mp3");
+    expect(onRow(hits, "沒這個檔").spot).toBeNull();
+    // 只有一列的、不分列的，不用問
+    expect(onRow([hits[0]], "").spot).toBe(hits[0]);
+    expect(onRow(match(list, "儲存專案"), "隨便").spot?.key).toBe("item:file.save");
   });
   it("講得出怎麼按：哪一列、要滑鼠移上去、快捷鍵", () => {
     expect(howTo(list[0])).toBe("「媒體」那一塊（左上） · 「叮一聲.mp3」那一列 · 滑鼠移到那一列上才會出現");

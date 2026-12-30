@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 05:25（台北時間）
+// 最後更新：2026-12-31 05:29（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：畫面對照講短：一句一句的時間、一章一章的名條併成一行；只有一列的不說「每一列都有」
+// 修改摘要：按鈕用上面看得到的字叫它；每一列都有的那顆，沒說哪一列就不亮
 // 給 AI 助手講「按哪裡」用。沒有手寫的清單：按鈕讀畫面上真的有的，☰ 讀指令註冊表，右鍵選單讀登記的那一份，
 // 所以加了按鈕不用回來改這裡。只看、只指，從來不替人按。
 import { menuPaths, type MenuPath } from "../commands/menuModel";
@@ -13,6 +13,8 @@ export interface Spot {
   /** 再找一次用的：`cmd:按鈕的指令`、`btn:區域|名字|哪一列`、`item:☰ 裡的指令`、`menu:哪一種右鍵|項目`。 */
   key: string;
   name: string;
+  /** 按鈕上寫的字跟它的全名不一樣時的全名（「上架」的「上架台」）；兩個都找得到。 */
+  full?: string;
   /** 在哪一塊（畫面上的名字）。 */
   area: string;
   /** 怎麼到：「☰ → 檔案 → 儲存專案」「在逐字稿的字上按右鍵 → 修正這個字…」。按鈕沒有。 */
@@ -114,7 +116,9 @@ export function buttons(): Spot[] {
   return [...document.querySelectorAll<HTMLElement>(CONTROLS)].flatMap((el): Spot[] => {
     if (el.closest(NOT) || !visible(el)) return [];
     const { key, name: area } = areaOf(el);
-    const name = nameOf(el);
+    const full = nameOf(el);
+    const seen = el.matches("input, select, textarea") || !el.hasAttribute("aria-label") ? "" : clean(el.innerText);
+    const name = seen && seen.length <= 12 && !/^[\d:.\s]+$/.test(seen) && !el.closest("[data-row-name]") ? seen : full;
     const cmd = el.dataset.cmd;
     const row = el.closest<HTMLElement>("[data-row-name]")?.dataset.rowName;
     const tip = splitTip([el.getAttribute("aria-label"), el.getAttribute("title")].map((x) => x ?? "").sort((a, b) => b.length - a.length)[0]);
@@ -125,6 +129,7 @@ export function buttons(): Spot[] {
       {
         key: cmd ? `cmd:${cmd}` : `btn:${key}|${name}|${row ?? ""}`,
         name,
+        ...(name === full ? {} : { full }),
         area: `${area}（${sideOf(el)}）`,
         el,
         ...(row ? { row } : {}),
@@ -177,9 +182,10 @@ export function match(list: readonly Spot[], q: string): Spot[] {
   const score = (s: Spot): number => {
     if (s.key === q || s.key === `cmd:${q}` || s.key === `item:${q}`) return 5;
     const name = plain(s.name);
-    if (name === want || plain(`${s.name}${s.row ?? ""}`) === want) return 4;
+    const full = plain(s.full ?? "");
+    if (name === want || full === want || plain(`${s.name}${s.row ?? ""}`) === want) return 4;
     if (s.path && plain(s.path) === want) return 4;
-    if (name.includes(want)) return 3;
+    if (name.includes(want) || full.includes(want)) return 3;
     if (name.length > 1 && want.includes(name)) return 2;
     return plain(`${s.tip ?? ""}${s.path ?? ""}${s.row ?? ""}`).includes(want) ? 1 : 0;
   };
@@ -190,11 +196,22 @@ export function match(list: readonly Spot[], q: string): Spot[] {
     .map((x) => x.s);
 }
 
+/** 找到的裡面要亮哪一個。每一列都有的同一顆，沒說是哪一列就不挑：亮錯列比不亮糟。 */
+export function onRow(hits: readonly Spot[], row: string): { spot: Spot | null; rows: string[] } {
+  const rows = [...new Set(hits.flatMap((s) => (s.name === hits[0].name && s.row ? [s.row] : [])))];
+  const want = plain(row);
+  if (want && rows.length) {
+    const has = (s: Spot) => !!s.row && (plain(s.row).includes(want) || want.includes(plain(s.row)));
+    return { spot: hits.find((s) => s.row && plain(s.row) === want) ?? hits.find(has) ?? null, rows };
+  }
+  return { spot: hits[0].row && rows.length > 1 ? null : hits[0], rows };
+}
+
 // ---- 講 ----
 
 /** 一個地方講成一行。 */
 export function lineOf(s: Spot): string {
-  const notes = [s.icon ? `圖示 ${s.icon}` : "", s.keys ? `快捷鍵 ${s.keys}` : "", s.hover ? "滑鼠移到那一列上才會出現" : "", s.now ?? "", s.tip ?? ""].filter(Boolean).join("；");
+  const notes = [s.full ?? "", s.icon ? `圖示 ${s.icon}` : "", s.keys ? `快捷鍵 ${s.keys}` : "", s.hover ? "滑鼠移到那一列上才會出現" : "", s.now ?? "", s.tip ?? ""].filter(Boolean).join("；");
   return `${s.path ?? s.name ?? ""}${notes ? `（${notes}）` : ""}`;
 }
 
