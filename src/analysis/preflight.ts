@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 13:54（台北時間）
+// 最後更新：2026-12-30 14:25（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：提醒改成「可以先聽一下」：白話、每一處都帶位置；只有整集是空的才擋
+// 修改摘要：配樂提醒只看音效配樂的軌，另外加的錄音不算配樂
 // 輸出前的檢查：按下輸出之前就看得出來的事。只有整集是空的才擋，其他都是「可以先聽一下」，不處理也能輸出。
 import type { CutRange } from "./cuts";
 import type { QcFinding } from "./audioQc";
@@ -38,14 +38,15 @@ const MUSIC_MS = 10_000;
 
 /** 配樂跟人聲疊在一起、那一軌又沒開「有人說話時自動變小聲」：從開始疊到的地方聽。 */
 function loudMusic(d: Derived): Spot[] {
-  const [main, ...rest] = d.tl.tracks;
-  return rest.flatMap((x) =>
-    x.muted || x.duck
+  // 不是音效配樂的軌都是錄音（可能不只一條）：錄音不用讓開，配樂疊到任何一條都算
+  const said = d.tl.tracks.flatMap((x) => (x.kind === "audio" || x.muted ? [] : x.clips.filter((c) => !c.muted)));
+  return d.tl.tracks.flatMap((x) =>
+    x.kind !== "audio" || x.muted || x.duck
       ? []
       : x.clips.flatMap((c) => {
           if (c.mediaId === d.mediaId || c.muted || c.outMs - c.inMs < MUSIC_MS) return [];
-          const under = main.clips.find((m) => m.startMs < endOf(c) && endOf(m) > c.startMs);
-          return under ? [{ ms: Math.max(c.startMs, under.startMs), size: c.outMs - c.inMs }] : [];
+          const over = said.filter((m) => m.startMs < endOf(c) && endOf(m) > c.startMs).map((m) => Math.max(c.startMs, m.startMs));
+          return over.length ? [{ ms: Math.min(...over), size: c.outMs - c.inMs }] : [];
         }),
   );
 }

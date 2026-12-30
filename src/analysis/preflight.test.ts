@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 13:55（台北時間）
+// 最後更新：2026-12-30 14:25（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：照新的「可以先聽一下」重寫：每一處都有位置、照實說有幾處、只有整集是空的才擋
+// 修改摘要：測另外加的錄音不會被當成配樂
 import { describe, expect, it } from "vitest";
 import { derive } from "../tracks/derive";
 import type { Clip, Timeline, Track } from "../tracks/model";
@@ -71,5 +71,10 @@ describe("說話時配樂沒變小聲", () => {
   });
   it("有開自動變小聲、整軌靜音、那一段靜音、短的音效、沒跟說話疊在一起：都不提", () => {
     for (const row of [{ clips: [music], duck: true }, { clips: [music], muted: true }, { clips: [{ ...music, muted: true }] }, { clips: [clip("x", "ding", 0, 3000, 45_000)] }, { clips: [clip("x", "bgm", 0, 15_000, 50_000)] }]) expect(preflight(of(tl(row)), null)).toEqual([]);
+  });
+  it("另外加的錄音不是配樂；配樂疊到它也要提醒", () => {
+    const guest = { id: "v2", kind: "voice" as never, clips: [clip("g", "guest", 0, 30_000, 60_000)] };
+    expect(preflight(of(tl(guest)), null)).toEqual([]);
+    expect(preflight(of(tl(guest, { clips: [clip("x", "bgm", 0, 15_000, 70_000)] })), null)[0]).toMatchObject({ id: "duck", spots: [{ ms: 70_000 }] });
   });
 });
