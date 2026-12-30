@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 01:44（台北時間）
+// 最後更新：2026-12-31 03:35（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：沒做成的寫白話；舊對話的句數換成從 1 數
+// 修改摘要：ChatGPT、Gemini 用工具時說的話只當進度，答案只出現一次
 // AI 對話窗格的對話：一個錄音一串，窗格自己記（存在這台電腦的瀏覽器裡），不靠哪一家 AI 記。
 //
 // 兩種送法，畫面看起來一樣：
@@ -16,11 +16,11 @@ import type { CutRange } from "../analysis/cuts";
 import { api, errMessage, type ClaudeStreamEvent, type McpToolCall } from "../api";
 import { pickRows } from "../assistant/pick";
 import type { Quote } from "../assistant/quote";
-import { countFromOne, fitNotes, parseRound, pickLine, recordOf, roundPrompt, ROUND_SCHEMA, systemPrompt, textOf, turnPrompt, type Done, type Msg, type Part } from "../assistant/record";
+import { countFromOne, fitNotes, parseRound, pickLine, recordOf, roundPrompt, ROUND_SCHEMA, stoppedLine, systemPrompt, textOf, turnPrompt, type Done, type Msg, type Part } from "../assistant/record";
 import { hearerOf } from "../assistant/hear";
 import { changedSpots } from "../assistant/preview";
 import { failLine, nth, type ToolOut, type Wait } from "../assistant/kit";
-import { BRIDGE_TOOLS, editsSince, pastNow, runLater, runTool, screenLine, ToolError, toolOf, toolsFor } from "../assistant/tools";
+import { BRIDGE_TOOLS, disown, editsSince, isMine, mergeSince, nowLine, own, pastNow, runLater, runTool, screenLine, ToolError, toolOf, toolsFor } from "../assistant/tools";
 import { t, uiLanguageLine } from "../i18n";
 import { aiLabel, choiceOf } from "../llm/models";
 import { derivedOf, sourceMs } from "../tracks/current";
@@ -137,6 +137,8 @@ interface ChatStore {
   unqueue: (mediaId: string, index: number) => void;
   /** 把這一則 AI 做的修改全部復原。 */
   undo: (mediaId: string, msgId: string) => void;
+  /** 復原之後，連前面的也一起退。 */
+  undoMore: (mediaId: string, msgId: string) => void;
   /** 復原了又反悔：整則再套用回去。 */
   redo: (mediaId: string, msgId: string) => void;
   /** 勾選清單：現在勾了哪幾項。 */
@@ -149,6 +151,16 @@ interface ChatStore {
 
 /** 每一則 AI 的回覆在復原紀錄裡留下的那幾筆（只在記憶體裡）。 */
 const made = new Map<string, object[]>();
+/** 這一則復原之後，前面還有同一段對話做的：按鈕按下去一路退到 first。 */
+const offers = new Map<string, NonNullable<ToolOut["more"]>>();
+
+/** 「前面的也復原」現在還能不能按：之後又改過東西就不能，免得連新改的一起退掉。n＝幾步，yours＝裡面幾步是使用者自己做的。 */
+export function moreOf(msgId: string, past: readonly object[]): { n: number; yours: number } | null {
+  const o = offers.get(msgId);
+  const at = o && past[past.length - 1] === o.top ? past.indexOf(o.first) : -1;
+  return at < 0 ? null : { n: past.length - at, yours: past.slice(at).filter((p) => !isMine(p)).length };
+}
+
 /** 按了「復原」的那幾則：還能不能再套用回去。 */
 const undid = new Map<string, object[]>();
 /** 下一次送出時順便告訴 AI 的事（例如使用者把它的修改復原了）。 */
@@ -211,7 +223,8 @@ export const useChat = create<ChatStore>((set, get) => {
     const past = new Set(pastNow());
     const mine = [...(made.get(r.msgId) ?? []), ...edits].filter((p) => past.has(p));
     if (mine.length || made.has(r.msgId)) made.set(r.msgId, mine);
-    const { pick, report } = out;
+    const { pick, report, more } = out;
+    if (more) offers.set(r.msgId, more);
     // 同一則裡重列一次：換掉前一份，不要疊兩份清單
     if (pick) patch(r.mediaId, r.msgId, (m) => ({ ...m, parts: [...m.parts.filter((p) => p.kind !== "pick"), pick] }));
     // 還沒決定的那張換成新的；送過、不送的留著
@@ -271,9 +284,23 @@ export const useChat = create<ChatStore>((set, get) => {
     }
   };
 
+  /** 一句話做了好幾筆：併成一筆，按一次復原就全部回來。中間夾著使用者自己改的就不併。 */
+  const oneStep = (r: Running) => {
+    const list = made.get(r.msgId);
+    const past = pastNow();
+    if (!list || list.length < 2 || !canUndo(r.msgId, past)) return;
+    mergeSince(past.slice(0, -list.length), t("AI 改的 {n} 處", { n: list.length }));
+    const one = pastNow().slice(-1);
+    own(one);
+    made.set(r.msgId, one);
+    const o = offers.get(r.msgId);
+    if (o && list.includes(o.top)) offers.delete(r.msgId);
+  };
+
   const finish = (r: Running, done: Partial<Msg> = {}) => {
     if (get().running?.reqId !== r.reqId) return;
     patch(r.mediaId, r.msgId, (m) => ({ ...m, ...done, ms: Date.now() - r.startedAt }));
+    oneStep(r);
     // 這個 AI 現在看過整串了
     put(r.mediaId, (th) => {
       const s = th.sessions[r.backend];
@@ -316,8 +343,12 @@ export const useChat = create<ChatStore>((set, get) => {
         if (!live()) return;
         const round = parseRound(raw);
         if (!round) throw new Error(t("AI 沒有照格式回答，再問一次看看"));
-        if (round.reply) say(r, round.reply);
-        if (!round.calls.length) break;
+        if (!round.calls.length) {
+          say(r, round.reply);
+          break;
+        }
+        // 它記不得自己這一次說過什麼，每一輪都會把答案重講一遍：還在用工具時說的只當進度，閃過去就好
+        if (round.reply) set({ doing: round.reply });
         if (i === MAX_ROUNDS) {
           say(r, "\n\n" + t("（這一次用的工具太多，先停在這裡。要它繼續就再說一聲。）"));
           break;
@@ -362,7 +393,8 @@ export const useChat = create<ChatStore>((set, get) => {
   const extra = (mediaId: string): string => {
     const told = [...(tell.get(mediaId) ?? []), ...cutLines(mediaId)];
     tell.delete(mediaId);
-    return [...told, tickedLine(mediaId), screenLine(mediaId)].filter(Boolean).join("\n");
+    // 最後兩則是這一次的問與答
+    return [stoppedLine(thread(mediaId).messages.slice(0, -2)), ...told, tickedLine(mediaId), nowLine(mediaId), screenLine(mediaId)].filter(Boolean).join("\n");
   };
 
   const start = (mediaId: string, ask: string, retry = false) => {
@@ -492,6 +524,7 @@ export const useChat = create<ChatStore>((set, get) => {
       tell.delete(mediaId);
       cutFrom.delete(mediaId);
       notes.delete(mediaId);
+      disown();
       set((s) => {
         const { [mediaId]: _th, ...threads } = s.threads;
         const { [mediaId]: _q, ...queue } = s.queue;
@@ -527,6 +560,14 @@ export const useChat = create<ChatStore>((set, get) => {
       patch(mediaId, msgId, (m) => ({ ...m, parts: m.parts.map((p) => (p.kind === "step" && p.edit ? { ...p, undone: true } : p)) }));
       tell.set(mediaId, [...(tell.get(mediaId) ?? []), UNDONE]);
       save(get().threads);
+    },
+    undoMore: (mediaId, msgId) => {
+      const more = moreOf(msgId, pastNow());
+      if (!more || get().running) return;
+      const labels = useEdits.getState().past.slice(-more.n).map((p) => `「${p.label}」`);
+      for (let i = 0; i < more.n; i++) useEdits.getState().undo();
+      offers.delete(msgId);
+      tell.set(mediaId, [...(tell.get(mediaId) ?? []), `〔使用者按了「前面的也復原」，又退了 ${more.n} 步：${labels.join("、")}〕`]);
     },
     redo: (mediaId, msgId) => {
       const list = undid.get(msgId);

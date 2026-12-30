@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:16（台北時間）
+// 最後更新：2026-12-31 03:33（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：專案裡沒有的音檔：叫 AI 打開選檔視窗
+// 修改摘要：補上第一輪測試修正的測試
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const played = vi.fn();
@@ -156,7 +156,7 @@ describe("AI 用整個剪輯台", () => {
     for (const to of [{ at: "start" }, { before_sentence: 3 }, { at: "end" }]) {
       run("copy_part", { from: 7, to: 8, ...to });
       const late = "at" in to && to.at === "end" ? 0 : 2;
-      expect(at()).toMatch(new RegExp(`第 7–10 句，0:0${6 + late} 起`));
+      expect(at()).toMatch(new RegExp(`第 7–10 句，0:0${5 + late} 起`));
       expect(at()).toContain(`第 8 句（0:0${7 + late}）`);
       expect(chapterHints(outlineOf(M)!.parts, tr(), derivedOf(M).keeps).find((h) => h.title === "乙")?.ms).toBeCloseTo(6000 + late * 1000, -3);
       undo();
@@ -180,6 +180,32 @@ describe("AI 用整個剪輯台", () => {
     expect(spots({ at: "start" })).toEqual([1500, 300, 5000 + hole, 9000 + hole]);
     expect(spots({ at: "0:07" })).toEqual([500, 6300 + hole, 4000 + hole, 9000 + hole]);
     expect(spots({ at: "end" })).toEqual([500, 9300 + hole, 4000 + hole, 8000 + hole]);
+  });
+
+  it("搬開頭第一句：比它長的片頭音樂留在原地；整集的效果照樣是整集", () => {
+    const tl = timelineOf(M);
+    useEdits.getState().load(M, { timeline: { ...tl, tracks: [{ ...tl.tracks[0], clips: [{ id: "a", mediaId: M, inMs: 0, outMs: 10_000, startMs: 0 }] }, { id: "t1", kind: "audio", clips: [{ id: "片頭", mediaId: "ding", inMs: 0, outMs: 5000, startMs: 0 }] }] } });
+    useEdits.getState().addEffects(M, [{ id: "fx", kind: "declick", startMs: 0, endMs: 10_000 }], "去啪聲");
+    expect(run("get_timeline").text).toMatch(/去.*0:00–0:10$/m);
+    once("copy_part", { from: 1, to: 1, move: true, at: "end" });
+    expect(timelineOf(M).tracks[1].clips[0].startMs).toBe(0);
+    expect(run("get_timeline").text).toMatch(/去.*0:00–0:10$/m);
+  });
+
+  it("搬章節：清單照聽到的順序排，時間是它實際的位置", () => {
+    // 1–4、5–7、8–10 三章，把第二章搬到最後
+    run("set_chapters", { chapters: [{ from: 1, title: "甲" }, { from: 5, title: "乙" }, { from: 8, title: "丙" }] });
+    run("copy_part", { from: 5, to: 7, move: true, at: "end" });
+    const rows = run("get_state").text.split("\n").filter((x) => /^\d\. 第/.test(x));
+    expect(rows.map((x) => x.replace(/.*「(.)」/, "$1"))).toEqual(["甲", "丙", "乙"]);
+    expect(rows.map((x) => /0:0(\d) 起/.exec(x)?.[1])).toEqual(["0", "3", "7"]);
+  });
+
+  it("主軌靜音：章節、長度照樣在", () => {
+    run("set_chapters", { chapters: [{ from: 1, title: "甲" }, { from: 5, title: "乙" }] });
+    const was = run("get_state").text;
+    run("set_track", { track: 1, muted: true });
+    expect(run("get_state").text.replace(/.*畫面.*/, "")).toBe(was.replace(/.*畫面.*/, ""));
   });
 
   it("調一段的音量：前後切開只動那一段；複製過的兩份都改；選取不受影響", () => {
@@ -374,7 +400,7 @@ describe("AI 用整個剪輯台", () => {
     once("set_mic", { mic: "s2", from: 3, to: 4, muted: true });
   });
 
-  it("標記改名、拿掉；選起來播給他聽；重做只重做自己的", () => {
+  it("標記改名、拿掉；選起來播給他聽；重做最近退掉的", () => {
     run("add_marker", { sentence: 5, title: "預告" });
     once("edit_marker", { marker: 1, title: "開場用" });
     expect(run("get_state").text).toContain("1. 第 5 句（0:04）「開場用」");
@@ -383,7 +409,7 @@ describe("AI 用整個剪輯台", () => {
     expect(useEdits.getState().markers[M]).toHaveLength(1);
     run("redo_last");
     expect(useEdits.getState().markers[M]).toHaveLength(0);
-    fails("redo_last", {}, /沒有你復原過/);
+    fails("redo_last", {}, /沒有復原過/);
     run("show_part", { from: 3, to: 4, play: true });
     expect(played).toHaveBeenCalledWith(1900, 3900);
     expect(useTimeline.getState().range).toEqual({ startMs: 1900, endMs: 3900 });

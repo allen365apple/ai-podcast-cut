@@ -1,11 +1,11 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-31 03:33（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增測試
+// 修改摘要：補上第一輪測試修正的測試
 import { describe, expect, it } from "vitest";
 import type { Word } from "../analysis/types";
-import { derive, srcRanges, toOut, toSrc } from "./derive";
+import { derive, outRuns, outSpan, outStart, srcRanges, toOut, toSrc } from "./derive";
 import { newTimeline, type Clip, type Timeline } from "./model";
-import { cutSource, setClip } from "./ops";
+import { cutSource, setClip, setTrack } from "./ops";
 
 const words = Array.from({ length: 10 }, (_, i) => ({ id: i, startMs: i * 1000, endMs: i * 1000 + 800, text: "字", prob: 1 }) as unknown as Word);
 const cutAt = (...rs: [number, number][]) => cutSource(newTimeline("m", 10_000), "m", rs.map(([startMs, endMs]) => ({ startMs, endMs })));
@@ -30,6 +30,25 @@ describe("derive", () => {
     const x = d(setClip(tl, [tl.tracks[0].clips[0].id], { muted: true }));
     expect(x.keeps).toHaveLength(1);
     expect(x.cuts).toHaveLength(1);
+  });
+
+  it("主軌整條靜音只是不出聲：位置、長度都還在；別條軌疊著的一份靜音就不算", () => {
+    const x = d(cutAt([1000, 3000]));
+    const off = d(setTrack(cutAt([1000, 3000]), "main", { muted: true }));
+    expect(off.keeps.map((k) => [k.srcStartMs, k.outStartMs])).toEqual(x.keeps.map((k) => [k.srcStartMs, k.outStartMs]));
+    expect(toOut(off, 5000)).toBe(3000);
+  });
+
+  it("搬過的一段：分成幾塊、在哪裡開始、框起來不會包到別人", () => {
+    const c = (id: string, inMs: number, outMs: number, startMs: number): Clip => ({ id, mediaId: "m", inMs, outMs, startMs });
+    // 4–6 秒搬到最前面，帶著 6 秒之後的一點點尾巴
+    const x = d({ autoJoin: true, tracks: [{ id: "main", kind: "main", clips: [c("b", 4000, 6200, 0), c("a", 0, 4000, 2200), c("z", 6200, 10_000, 6200)] }] });
+    expect(outRuns(x, { startMs: 0, endMs: 10_000 })).toEqual([{ startMs: 0, endMs: 10_000 }]);
+    expect(outRuns(x, { startMs: 6000, endMs: 10_000 })).toEqual([{ startMs: 2000, endMs: 2200 }, { startMs: 6200, endMs: 10_000 }]);
+    expect(outStart(x, { startMs: 6000, endMs: 10_000 })).toBe(6200);
+    expect(outSpan(x, { startMs: 6000, endMs: 10_000 })).toEqual({ startMs: 6200, endMs: 10_000 });
+    expect(outSpan(x, { startMs: 3000, endMs: 5000 })).toEqual({ startMs: 0, endMs: 1000 });
+    expect(outSpan(d(cutAt([1000, 3000])), { startMs: 1000, endMs: 3000 })).toBeNull();
   });
 
   it("搬到其他軌的也算還留著", () => {

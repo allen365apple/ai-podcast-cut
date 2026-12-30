@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:04（台北時間）
+// 最後更新：2026-12-31 03:42（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新檔：專案名稱、輸出選項、畫面、詞表、上架資料五個工具的測試
+// 修改摘要：「大一點」只動一小格
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const rates = vi.fn();
@@ -131,6 +131,11 @@ describe("AI 用剪輯以外的地方", () => {
     expect(out.text).toContain("原本只亮現在這句");
     expect(out.edit).toBeUndefined();
     expect(past()).toBe(0);
+    useUi.getState().setTextSize(16);
+    expect(run("set_view", { text_size: "bigger" }).text).toContain("19（原本 16）");
+    run("set_view", { text_size: "smaller", line_gap: "bigger" });
+    expect(useUi.getState()).toMatchObject({ textSize: 16, textGap: 115 });
+    run("set_view", { line_gap: 100 });
     run("set_view", { panel: "effects", place: "float" });
     expect(useDock.getState().layout.floating).toContain("effects");
     run("set_view", { panel: "effects", place: "home" });

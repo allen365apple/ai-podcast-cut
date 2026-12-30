@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:25（台北時間）
+// 最後更新：2026-12-31 03:42（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：輸出可以另存成新的預設；面板說得動寬一點、窄一點、恢復；可以匯入上架規則包
+// 修改摘要：逐字稿字級和行距可以說「大一點」「小一點」，一次只動一小格
 // 時間軸和聲音以外的事，做成 AI 能用的工具。改到內容的（名稱、詞表、上架資料）各是一筆復原；
 // 只改看法的（速率、縮放、面板）不算剪輯，回答裡講原本是什麼，要改回去再設一次。
 // 輸出、上架、刪檔、付費、改允許權限都不在這裡：只幫忙設好或打開，最後一下是人按。
@@ -178,6 +178,8 @@ function showPanel(id: PanelId, on: boolean): void {
   if (on) useDock.getState().raise(id);
 }
 
+const nudge = (v: unknown, name: string, now: number, by: number): number | undefined => (v === "bigger" ? now + by : v === "smaller" ? now - by : num(v, name));
+
 function setView(mediaId: string, args: Args): ToolOut {
   const { tl, d } = open(mediaId);
   const did: string[] = [];
@@ -202,9 +204,10 @@ function setView(mediaId: string, args: Args): ToolOut {
   }
   const view = among(args.transcript_view, "transcript_view", Object.keys(VIEWS) as TextView[]);
   if (view) plan(`逐字稿${VIEWS[view]}（原本${VIEWS[ui.textView]}）`, () => ui.setTextView(view));
-  const size = num(args.text_size, "text_size");
+  // 「大一點」只動一小格：讓 AI 自己猜數字會一次跳太多
+  const size = nudge(args.text_size, "text_size", ui.textSize, 3);
   if (size !== undefined) plan(`逐字稿字級 ${Math.max(TEXT_SIZE.min, Math.min(TEXT_SIZE.max, Math.round(size)))}（原本 ${ui.textSize}）`, () => ui.setTextSize(size));
-  const gap = num(args.line_gap, "line_gap");
+  const gap = nudge(args.line_gap, "line_gap", ui.textGap, 15);
   if (gap !== undefined) plan(`逐字稿行距 ${Math.max(TEXT_GAP.min, Math.min(TEXT_GAP.max, Math.round(gap)))}%（原本 ${ui.textGap}%）`, () => ui.setTextGap(gap));
   const listen = among(args.listen, "listen", ["before", "after"]);
   if (listen) {
@@ -441,7 +444,7 @@ export const DESK_TOOLS: ToolSpec[] = [
   {
     name: "set_view",
     description:
-      'speed 播放速率；zoom 時間軸縮放，或給 start、end 放大到那一段；listen 聽整集聲音處理前（before）還是處理後（after）；transcript_view 逐字稿怎麼排（focus 只亮現在這句、line 一句一行、para 一段一段）、text_size 字級、line_gap 行距 %；panel 配 show 開關面板、配 place 換位置（home 是浮著的停回去）、配 size 調大小（wider、narrower、taller、shorter，還不夠就再呼叫一次；reset 恢復原本）；track（第幾條）配 track_height 調軌道高度（像素，"auto" 是預設）；fold_mics 收起麥克風；chapter_view 章節看照顏色（color）還是 AI 自己分（free）、expand_chapters 全部展開或收合。都只改看的和聽的，不動剪輯。',
+      'speed 播放速率；zoom 時間軸縮放，或給 start、end 放大到那一段；listen 聽整集聲音處理前（before）還是處理後（after）；transcript_view 逐字稿怎麼排（focus 只亮現在這句、line 一句一行、para 一段一段）、text_size 字級、line_gap 行距 %（使用者說大一點、小一點就給 bigger、smaller；講了數字才給數字）；panel 配 show 開關面板、配 place 換位置（home 是浮著的停回去）、配 size 調大小（wider、narrower、taller、shorter，還不夠就再呼叫一次；reset 恢復原本）；track（第幾條）配 track_height 調軌道高度（像素，"auto" 是預設）；fold_mics 收起麥克風；chapter_view 章節看照顏色（color）還是 AI 自己分（free）、expand_chapters 全部展開或收合。都只改看的和聽的，不動剪輯。',
     inputSchema: S({
       speed: { type: "number", ...one(RATES) },
       zoom: { type: "string", ...one(Object.keys(ZOOM)) },
@@ -449,8 +452,8 @@ export const DESK_TOOLS: ToolSpec[] = [
       end: STR,
       listen: { type: "string", ...one(["before", "after"]) },
       transcript_view: { type: "string", ...one(Object.keys(VIEWS)) },
-      text_size: { type: "integer", minimum: TEXT_SIZE.min, maximum: TEXT_SIZE.max },
-      line_gap: { type: "integer", minimum: TEXT_GAP.min, maximum: TEXT_GAP.max },
+      text_size: { type: ["number", "string"] },
+      line_gap: { type: ["number", "string"] },
       panel: { type: "string", ...one(Object.keys(PANEL)) },
       show: FLAG,
       place: { type: "string", ...one(Object.keys(PLACE)) },

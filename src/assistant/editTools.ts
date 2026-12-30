@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:15（台北時間）
+// 最後更新：2026-12-31 03:32（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：專案裡沒有的音效可以打開選檔視窗、選好直接放到那個位置；講清楚輸出預設就有字幕
+// 修改摘要：搬動之後章節、選取、效果、配樂的位置都對
 // 時間軸上做得到的事，做成 AI 能用的工具。都走使用者自己按的時候同一批函式，每個工具一筆復原。
 // 不動使用者的選取：他可能正在選別的東西。
 import { placeBed } from "../analysis/bedPlacement";
@@ -25,7 +25,7 @@ import { useTimeline } from "../store/timeline";
 import { formatDuration } from "../time";
 import { addXfade, nudgeCut, placeAudio, revertJoin, setXfade, whyNoXfade } from "../timeline/actions";
 import { derivedOf, editTimeline, sourceMs, timelineOf } from "../tracks/current";
-import { toOut, toSrc, type Derived } from "../tracks/derive";
+import { outRuns, outStart, toOut, toSrc, type Derived } from "../tracks/derive";
 import { endOf, findClip, gapAtMs, trackEnd, type Clip, type Timeline, type Track } from "../tracks/model";
 import { COLORS } from "../tracks/colors";
 import { trackName } from "../tracks/names";
@@ -110,7 +110,7 @@ function timelineText(mediaId: string, args: Args): string {
     return [`${i + 1}. 「${trackName(tl, x.id)}」（${state}）${x.clips.length} 個片段`, ...shown.map(({ c, n }) => clipLine(mediaId, x, c, n))];
   });
   const { effects, stems } = useEdits.getState();
-  const fx = (effects[mediaId] ?? []).map((e) => `  ${e.id} ${EFFECT_LABEL[e.kind]} ${clock(toOut(d, e.startMs))}–${clock(toOut(d, e.endMs, "prev"))}`);
+  const fx = (effects[mediaId] ?? []).map((e) => `  ${e.id} ${EFFECT_LABEL[e.kind]} ${outRuns(d, e).map((r) => `${clock(r.startMs)}–${clock(r.endMs)}`).join("、") || "（那一段剪掉了）"}`);
   const lanes = lanesOf(mediaId, stems[mediaId]).map((l) => `  ${l.id}「${l.name || (l.id === "mix" ? "混音" : `聲道 ${l.channel ?? "?"}`)}」${[l.gainDb ? signed(l.gainDb) : "", l.muted ? "靜音" : "", l.locked ? "鎖住" : "", l.patches.length ? `有 ${l.patches.length} 段另外調過` : "", l.mediaId ? "" : "空的"].filter(Boolean).join("、")}`);
   const files = useProject.getState().media.filter((m) => m.id !== mediaId && m.probe && !lanesOf(mediaId, stems[mediaId]).some((l) => l.mediaId === m.id)).map((m) => `  ${m.id}「${m.name}」長 ${formatDuration(m.probe!.duration_ms)}`);
   return [
@@ -131,7 +131,7 @@ function spotOf(mediaId: string, args: Args): { at: number; say: string } {
   if (given(args.before_sentence)) {
     const { t } = need(mediaId);
     const i = sentence(t, args.before_sentence, "before_sentence");
-    return { at: toOut(d, cutRangeOf(t, i, i).startMs), say: tr("第 {a} 句前面", { a: nth(i) }) };
+    return { at: outStart(d, cutRangeOf(t, i, i)), say: tr("第 {a} 句前面", { a: nth(i) }) };
   }
   const at = text(args.at, 20) || (typeof args.at === "number" ? String(args.at) : "");
   if (at === "start") return { at: 0, say: tr("最前面") };

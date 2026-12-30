@@ -1,8 +1,8 @@
-// 最後更新：2026-12-31 01:44（台北時間）
+// 最後更新：2026-12-31 03:33（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：句數從 1 數；補上這次修正的測試
+// 修改摘要：補上第一輪測試修正的測試
 import { describe, expect, it } from "vitest";
-import { countFromOne, fitNotes, handovers, parseRound, pieces, recordOf, roundPrompt, systemPrompt, turnPrompt, type Around, type Msg } from "./record";
+import { countFromOne, fitNotes, handovers, parseRound, pieces, recordOf, roundPrompt, stoppedLine, systemPrompt, turnPrompt, type Around, type Msg } from "./record";
 
 const TOOLS = [{ name: "get_state" }, { name: "cut_sentences" }];
 
@@ -56,7 +56,7 @@ describe("交接對話紀錄", () => {
   it("換去別的 AI 又換回來：只補它不在的那一段", () => {
     const more = [...talk.slice(0, 2), user("跟 Gemini 說的"), ai("Gemini 回的", "Gemini")];
     const p = turnPrompt(more, 2, "", "回來了");
-    expect(p).toContain("你不在的這段時間");
+    expect(p).toContain("這些你可能沒看到");
     expect(p).toContain("AI（Gemini）：Gemini 回的");
     expect(p).not.toContain("來賓叫小安");
   });
@@ -65,6 +65,17 @@ describe("交接對話紀錄", () => {
     const r = recordOf([{ ...ai(""), parts: [], stopped: true }, { ...ai(""), parts: [], error: "逾時" }]);
     expect(r).toContain("回到一半被使用者按停");
     expect(r).toContain("這一次出錯");
+  });
+
+  it("上一句被按停：講清楚到此為止、已經做了什麼；再下一句就不講了", () => {
+    const stop = { ...ai(""), stopped: true, parts: [{ kind: "step" as const, label: "剪掉第 3 句", ok: true, edit: true }, { kind: "step" as const, label: "剪掉第 9 句", ok: true, edit: true, undone: true }] };
+    const line = stoppedLine([user("把贅字全部剪掉"), stop]);
+    expect(line).toContain("把贅字全部剪掉");
+    expect(line).toContain("不要接著做");
+    expect(line).toContain("已經做了：剪掉第 3 句（");
+    expect(stoppedLine([user("剪掉"), { ...stop, parts: [] }])).toContain("什麼都還沒改");
+    expect(stoppedLine([user("剪掉"), stop, user("嗨"), ai("嗨")])).toBe("");
+    expect(stoppedLine([])).toBe("");
   });
 });
 

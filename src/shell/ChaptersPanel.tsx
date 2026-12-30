@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 04:19（台北時間）
+// 最後更新：2026-12-31 03:32（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：開頭精華那一行多了顏色和「從哪一段複製來的」
+// 修改摘要：搬動之後章節、選取、效果、配樂的位置都對
 import { Fragment, useEffect, useMemo, useRef } from "react";
 import { ArchiveRestore, Bot, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ListOrdered, MessagesSquare, Paintbrush, Play, RefreshCw, Scissors, WandSparkles } from "lucide-react";
 import { coverage, type Cut, type CutRange } from "../analysis/cuts";
@@ -12,7 +12,7 @@ import { useT } from "../i18n";
 import { chapterize } from "../pipeline/chapterize";
 import { runJoin } from "../pipeline/join";
 import { openChapters, useChapterFold } from "../store/chapterFold";
-import { useChapters } from "../store/chapters";
+import { inOrder, useChapters } from "../store/chapters";
 import { useDialogs } from "../store/dialogs";
 import { useJobs } from "../store/jobs";
 import { useOutline } from "../store/outline";
@@ -25,7 +25,7 @@ import { formatDuration } from "../time";
 import { cutRanges, restoreRange, revertJoin } from "../timeline/actions";
 import { colorOf } from "../tracks/colors";
 import { derivedOf, useDerived } from "../tracks/current";
-import { toOut, type Derived } from "../tracks/derive";
+import { outStart, toOut, type Derived } from "../tracks/derive";
 import { namedParts, originsOf } from "../tracks/parts";
 import { heardIn } from "../tracks/sections";
 import { Button, EmptyState, IconButton, Segmented, Spinner } from "../ui/index";
@@ -156,7 +156,7 @@ export default function ChaptersPanel() {
           )}
           {/* 開頭精華這類另外取過名字的段落，跟正片的章節是同一段錄音，所以自己一行 */}
           {named}
-          {parts.map((p) => (
+          {inOrder(parts, d, transcript).map((p) => (
             <Part key={p.id} part={p} mediaId={mediaId} transcript={transcript} d={d} joins={joins} open={opened.has(p.id)} onToggle={() => useChapterFold.getState().toggle(mediaId, p.id)} />
           ))}
         </div>
@@ -300,7 +300,7 @@ function Row({
   const until = range ? range.endMs : (transcript.sentences[block.to + 1]?.startMs ?? Infinity);
   const here = usePlayback((s) => s.currentMs >= span.startMs - 1 && s.currentMs < until);
   const playing = usePlayback((s) => s.playing);
-  const at = toOut(d, span.startMs);
+  const at = outStart(d, span);
   // 剪掉的顯示原本多長，其他的是剪完之後的長度
   const len = gone ? span.endMs - span.startMs : heardIn(d, span);
   const now = here && (!head || folded);
@@ -309,7 +309,7 @@ function Row({
   }, [now, playing]);
 
   const go = () => {
-    seekSrc(span.startMs);
+    seek(at);
     // 一起選起來：波形與逐字稿看得到這一塊有多長，也可以直接按 Delete
     useTimeline.getState().setWords(cutRangeOf(transcript, block.from, block.to));
   };

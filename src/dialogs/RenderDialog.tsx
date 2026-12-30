@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:23（台北時間）
+// 最後更新：2026-12-31 03:42（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：寫回設定檔的形狀搬到 exportPresets
+// 修改摘要：主要錄音靜音時，直接給「取消靜音」；一鍵修打開逐段平衡後可以復原
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Folder, FolderOpen, TriangleAlert, Volume1, Volume2 } from "lucide-react";
 import { api, errMessage, type RenderProgress } from "../api";
@@ -44,6 +44,7 @@ import { useSound } from "../store/sound";
 import { useSoundPanel } from "../store/soundPanel";
 import { useTranscript } from "../store/transcript";
 import { formatMs } from "../time";
+import { setTrack } from "../timeline/actions";
 import { useDerived } from "../tracks/current";
 import { pickSaveFile, toast, uiPrompt } from "../ui";
 import { ExportIcon, PublishIcon } from "../ui/actionIcons";
@@ -201,13 +202,14 @@ export default function RenderDialog({
   const jumpsNow = findings.find((f) => f.id === "qc-jump")?.spots.length ?? 0;
   const jumpsLeveled = useMemo(() => (jumpsNow && !leveling ? jumps({ leveling: true }) : null), [jumpsNow, leveling, qc]); // eslint-disable-line react-hooks/exhaustive-deps
   const fixOf = (id: PreflightFinding["id"]) => {
+    if (id === "muted") return { done: false, label: t("取消靜音"), run: () => void withUndoToast(t("主要錄音有聲音了"), () => setTrack(d.tl.tracks[0].id, { muted: false }, "靜音音軌")) };
     if (id === "qc-jump") {
       if (jumpsLeveled !== null && jumpsLeveled < jumps({ leveling: false }))
         return {
           done: false,
           run: () => {
             setLeveling(true);
-            toast.success(jumpsLeveled ? t("打開逐段平衡了，還剩 {n} 處", { n: jumpsLeveled }) : t("打開逐段平衡了，忽大忽小都不見了"));
+            toast.undo(jumpsLeveled ? t("打開逐段平衡了，還剩 {n} 處", { n: jumpsLeveled }) : t("打開逐段平衡了，忽大忽小都不見了"), () => setLeveling(false));
           },
         };
       return {
@@ -432,7 +434,7 @@ export default function RenderDialog({
           <Input value={typed ?? auto.stem} onChange={(e) => setTyped(e.target.value)} invalid={!stem || clash} className="min-w-0 flex-1" spellCheck={false} aria-label={t("檔名")} data-testid="render-name" />
           <span className="mono text-xs text-fg/50">.{ext}</span>
           <Button variant="secondary" icon={Folder} title={`${dir}\n${t("按一下換位置")}`} onClick={() => void pickPlace()} data-testid="render-place">
-            <span className="max-w-36 truncate">{splitPath(dir).stem || dir || t("換位置")}</span>
+            <span className="max-w-40 truncate">{dir ? t("存到「{name}」", { name: splitPath(dir).stem || dir }) : t("換位置")}</span>
           </Button>
         </div>
       </Field>

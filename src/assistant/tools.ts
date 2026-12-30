@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:25（台北時間）
+// 最後更新：2026-12-31 03:42（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：多三個工具：其他視窗先設好、設定、背景工作
+// 修改摘要：每一句附的現況也講哪一軌靜音，不用再去查
 // AI 對話窗格裡，AI 能用的剪輯工具：看現在的狀態、讀逐字稿、找字、剪掉／放回幾句、改章節、下標記、跳過去聽。
 // 句子一律用編號，從 1 開始（跟人講的「第幾句」同一種數法；「分析章節」另外問 AI，那邊的編號不給人看）；時間一律是成品時間（時間軸上看到的）。
 // 每個會改東西的工具都是一筆復原。兩條路共用：Claude 走內建的工具橋接，ChatGPT／Gemini 由對話那邊直接呼叫。
@@ -11,7 +11,7 @@ import type { Transcript } from "../analysis/types";
 import { heardMs, seekSrc } from "../engine/player";
 import { t as tr } from "../i18n";
 import { chapterize } from "../pipeline/chapterize";
-import { shownChapters } from "../store/chapters";
+import { inOrder, shownChapters } from "../store/chapters";
 import { useEdits } from "../store/edits";
 import { freeOutlineOf, outlineOf, outlineSide, useOutline } from "../store/outline";
 import { useProject } from "../store/project";
@@ -21,12 +21,13 @@ import { formatDuration } from "../time";
 import { copyToFront, cutRanges, restoreRange, selectedSource } from "../timeline/actions";
 import { withOrigin } from "../journal/store";
 import { derivedOf } from "../tracks/current";
-import { toOut, toSrc, type Derived } from "../tracks/derive";
+import { outStart, toOut, toSrc, type Derived } from "../tracks/derive";
+import { trackName } from "../tracks/names";
 import { clipRangeOf, GONE, outAfter, pickRows } from "./pick";
 import { DESK_TOOLS } from "./deskTools";
 import { EDIT_TOOLS } from "./editTools";
 import { HEAR_TOOL } from "./hear";
-import { clock, editsSince, given, LINE, lengthLine, locked, mergeSince, need, nth, obj, open, pastNow, sentence, sentenceAt, spanText, text, timeOf, ToolError, type ToolOut, type ToolSpec, type Wait } from "./kit";
+import { among, clock, disown, editsSince, given, isMine, LINE, lengthLine, locked, mergeSince, need, nth, obj, open, own, pastNow, sentence, sentenceAt, spanText, text, timeOf, ToolError, type ToolOut, type ToolSpec, type Wait } from "./kit";
 import type { CutItem } from "./record";
 import { MORE_TOOLS, partLines } from "./moreTools";
 import { PAUSE_TOOL } from "./pauseTool";
@@ -34,7 +35,7 @@ import { REPORT_TOOL } from "./reportTool";
 import { SOUND_TOOLS } from "./soundTools";
 import { WINDOW_TOOLS } from "./windowTools";
 
-export { editsSince, pastNow, sentenceAt, ToolError, type ToolOut };
+export { disown, editsSince, isMine, mergeSince, own, pastNow, sentenceAt, ToolError, type ToolOut };
 
 /** 一次最多回這麼多字的逐字稿，再多就請它分次讀。 */
 const READ_MAX = 60_000;
@@ -80,10 +81,10 @@ function chaptersOf(mediaId: string, t: Transcript): ShownPart[] {
 function chapterLines(mediaId: string, t: Transcript, d: Derived): string {
   const parts = chaptersOf(mediaId, t);
   if (!parts.length) return "章節：還沒分。";
-  const rows = parts.map((p, i) => {
-    const span = spanOf(t, p.from, p.to);
+  const rows = inOrder(parts, d, t).map((p, i) => {
+    const span = p.section ?? spanOf(t, p.from, p.to);
     const left = Math.round((span.endMs - span.startMs) * (1 - coverage(d.cuts, span)));
-    const state = coverage(d.cuts, span) >= GONE ? "（整段已剪掉）" : `${at(d, span.startMs)} 起，還留 ${formatDuration(left)}`;
+    const state = coverage(d.cuts, span) >= GONE ? "（整段已剪掉）" : `${formatDuration(outStart(d, span))} 起，還留 ${formatDuration(left)}`;
     return `${i + 1}. 第 ${nth(p.from)}–${nth(p.to)} 句，${state}：「${p.title}」`;
   });
   return `章節（${parts.length} 段）：\n${rows.join("\n")}`;
@@ -94,6 +95,28 @@ function sentencesIn(t: Transcript, r: CutRange): [number, number] | null {
   const mid = (i: number) => (t.sentences[i].startMs + t.sentences[i].endMs) / 2;
   const ids = t.sentences.map((_, i) => i).filter((i) => mid(i) >= r.startMs && mid(i) < r.endMs);
   return ids.length ? [ids[0], ids[ids.length - 1]] : null;
+}
+
+const NOW_MAX = 12;
+
+/** 每次送出時附給 AI 的現況：成品多長、剪掉哪些、切點在哪、最近改了什麼。前面對話裡的數字可能是舊的。 */
+export function nowLine(mediaId: string): string {
+  if (useProject.getState().activeMediaId !== mediaId) return "";
+  const t = useTranscript.getState().byMedia[mediaId];
+  const d = derivedOf(mediaId);
+  if (!d.srcMs) return "";
+  const cuts = d.cuts.filter((c) => c.endMs - c.startMs >= 100);
+  const gone = cuts.map((c) => {
+    const ids = t && sentencesIn(t, c);
+    const len = formatDuration(c.endMs - c.startMs);
+    return ids ? `第 ${spanText([{ from: ids[0], to: ids[1] }])} 句（${len}）` : `${at(d, c.endMs)} 那裡 ${len}`;
+  });
+  const mutes = d.tl.tracks.filter((x) => x.muted).map((x) => `「${trackName(d.tl, x.id)}」`);
+  const splits = d.tl.tracks[0].clips.slice(1).map((c) => clock(c.startMs));
+  const { past } = useEdits.getState();
+  const last = past.slice(-3).reverse().map((p) => `${whose(p)}「${p.label}」`);
+  const some = (list: string[]) => `${list.slice(0, NOW_MAX).join("、")}${list.length > NOW_MAX ? `…等 ${list.length} 個` : ""}`;
+  return `〔現在〕成品長 ${formatDuration(d.outMs)}（錄音原本 ${formatDuration(d.srcMs)}）。${gone.length ? `剪掉的：${some(gone)}` : "還沒剪掉任何東西"}。主軌切點：${splits.length ? some(splits) : "沒有"}。${mutes.length ? `現在靜音的軌：${mutes.join("、")}。` : ""}${last.length ? `最近的修改（新的在前）：${last.join("、")}。` : ""}`;
 }
 
 /** 每次送出時附給 AI 的一行：使用者說「這裡」「我選的這段」指的是哪。 */
@@ -349,35 +372,73 @@ const TEXT_TOOLS: ToolSpec[] = [
   },
   {
     name: "undo_last",
-    description: "復原你自己在這段對話裡做的最後一個修改。最上面那一步如果是使用者自己做的，不會動它。",
-    inputSchema: { type: "object", properties: {}, additionalProperties: false },
-    run: (mediaId) => {
+    description:
+      '復原。scope 不給或 "last"：退最近那一步，不管是誰做的（你回一次話做的全部算一步）；「復原」「剛剛那一步」「上一步」都是這個，跟他講退掉的是誰做的什麼。scope "conversation"：把你在這段對話做的全部退掉，他明講「你做的全部」「這次對話的全部」才用；中間夾著他自己改的就不會動，會放一顆按鈕讓他決定。scope "own"：你自己做完覺得不對要收回（不是他要求的）用這個，最上面那步是他做的就不會動。',
+    inputSchema: { type: "object", properties: { scope: { type: "string", enum: ["last", "own", "conversation"] } }, additionalProperties: false },
+    run: (mediaId, args) => {
       open(mediaId);
-      const { past, undo } = useEdits.getState();
-      const last = past[past.length - 1];
-      if (!last || !mine.has(last)) throw new ToolError("最上面那一步不是你在這段對話裡做的（可能使用者自己又改了東西），不能替他復原。請使用者自己按 ⌘Z。");
-      undo();
-      return { edit: true, label: tr("復原「{what}」", { what: last.label }), text: `復原了「${last.label}」。${lengthLine(derivedOf(mediaId))}` };
+      const scope = among(args.scope, "scope", ["last", "own", "conversation"]) ?? "last";
+      if (scope === "conversation") return undoMine(mediaId);
+      const top = pastNow()[pastNow().length - 1];
+      if (scope === "own" && !(top && isMine(top))) throw new ToolError("最上面那一步不是你做的（使用者自己又改了東西），沒有動它。");
+      return undoLast(mediaId);
     },
   },
 ];
 
+const whose = (p: object) => (isMine(p) ? "你" : "使用者自己");
+
+/** 這段對話做的、還在復原紀錄裡的最早一筆，到最上面這一段。沒有回 null。 */
+function sinceFirst(mediaId: string): { list: { label: string }[]; yours: number } | null {
+  const { past } = useEdits.getState();
+  const at = past.findIndex((p) => isMine(p) && p.mediaId === mediaId);
+  if (at < 0) return null;
+  const list = past.slice(at);
+  return { list, yours: list.filter((p) => !isMine(p)).length };
+}
+
+function undoLast(mediaId: string): ToolOut {
+  const { past, undo } = useEdits.getState();
+  const last = past[past.length - 1];
+  if (!last) throw new ToolError("沒有可以復原的了。");
+  undo();
+  const rest = sinceFirst(mediaId);
+  const now = lengthLine(derivedOf(mediaId));
+  return {
+    edit: true,
+    label: tr("復原「{what}」", { what: last.label }),
+    text: `復原了${whose(last)}做的「${last.label}」。${now}${rest ? `你在這段對話做的還有別的沒退，畫面上放了一顆「前面的也復原」給他按，不用再問。` : ""}`,
+    ...(rest ? { more: { first: rest.list[0], top: rest.list[rest.list.length - 1] } } : {}),
+  };
+}
+
+function undoMine(mediaId: string): ToolOut {
+  const all = sinceFirst(mediaId);
+  if (!all) throw new ToolError("這段對話裡你做的修改都已經不在復原紀錄裡了（退過了，或頁面重新整理過）。");
+  const { list, yours } = all;
+  if (yours)
+    return {
+      label: tr("看復原紀錄"),
+      text: `還沒有復原：你做的那幾步中間，夾著使用者自己改的 ${yours} 步（${list.filter((p) => !isMine(p)).map((p) => `「${p.label}」`).join("、")}），要退就會連他的一起退。畫面上放了一顆按鈕，按了會連他改的一起退 ${list.length} 步。跟他講清楚夾著什麼，讓他自己決定。`,
+      more: { first: list[0], top: list[list.length - 1] },
+    };
+  for (let i = 0; i < list.length; i++) useEdits.getState().undo();
+  return { edit: true, label: tr("復原這次對話做的 {n} 步", { n: list.length }), text: `你在這段對話做的 ${list.length} 步都復原了：${list.map((p) => `「${p.label}」`).join("、")}。${lengthLine(derivedOf(mediaId))}` };
+}
+
 const REDO: ToolSpec = {
   name: "redo_last",
-  description: "把你剛剛用 undo_last 復原的那一步再做回來。",
+  description: "把剛剛復原的那一步再做回來。",
   inputSchema: { type: "object", properties: {}, additionalProperties: false },
   run: (mediaId) => {
     open(mediaId);
     const { future, redo } = useEdits.getState();
     const next = future[future.length - 1];
-    if (!next || !mine.has(next)) throw new ToolError("沒有你復原過、可以重做的步驟。");
+    if (!next) throw new ToolError("沒有復原過、可以重做的步驟。");
     redo();
     return { edit: true, label: tr("重做「{what}」", { what: next.label }), text: `重做了「${next.label}」。${lengthLine(derivedOf(mediaId))}` };
   },
 };
-
-/** AI 在這段對話裡做的修改（復原紀錄裡的那幾筆）。只在記憶體裡：重新整理之後就不再替它復原。 */
-const mine = new WeakSet<object>();
 
 /** 清單的每一段：檢查編號、標題、重疊，照時間排好。 */
 function listed(t: Transcript, args: Record<string, unknown>): CutItem[] {
@@ -491,9 +552,6 @@ export function toolOf(name: string): ToolSpec {
   if (!tool) throw new ToolError(`沒有 ${name} 這個工具。能用的只有：${TOOLS.map((x) => x.name).join("、")}。`);
   return tool;
 }
-
-/** 記下這幾筆是 AI 做的，之後它才能自己復原。 */
-const own = (edits: readonly object[]) => edits.forEach((p) => mine.add(p));
 
 /** 跑一個工具。失敗（包含參數不對、沒有變化、鎖住）丟 ToolError，訊息原樣給 AI。 */
 export function runTool(mediaId: string, name: string, args: unknown): ToolOut {

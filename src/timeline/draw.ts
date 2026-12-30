@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 14:10（台北時間）
+// 最後更新：2026-12-31 03:32（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：兩區中間是一道縫；拖素材時那一區亮起來，空的一格可以放
+// 修改摘要：靜音只影響聲音；搬動之後章節、效果、配樂的位置都對
 // 時間軸的畫面：時間尺、字幕、每條軌的片段與波形、接點、選取。只負責畫，不碰 store。
 import type { CutRange } from "../analysis/cuts";
 import { effectLabel, type AudioEffect } from "../analysis/effects";
@@ -600,7 +600,7 @@ function captions(g: CanvasRenderingContext2D, s: Scene, fromMs: number, toMs: n
   const y = RULER_H + 2;
   const h = CAPTION_H - 4;
   const color = ink("--c-caption");
-  const seen = s.tl.tracks.filter((t) => !t.muted).reverse();
+  const seen = s.tl.tracks.filter((t, i) => !i || !t.muted).reverse();
   for (const t of seen) {
     for (let i = Math.max(0, lastStartingBy(t.clips, fromMs) - 1); i < t.clips.length && t.clips[i].startMs < toMs; i++) {
       const c = t.clips[i];

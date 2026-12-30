@@ -1,10 +1,10 @@
-// 最後更新：2026-12-29 21:24（台北時間）
+// 最後更新：2026-12-31 03:32（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：時間軸左邊那一欄的寬度可以拉
+// 修改摘要：搬動之後章節、選取、效果、配樂的位置都對
 import { create } from "zustand";
 import type { CutRange } from "../analysis/cuts";
 import { derivedOf, timelineOf } from "../tracks/current";
-import { toOut } from "../tracks/derive";
+import { outSpan } from "../tracks/derive";
 import { endOf, type Clip } from "../tracks/model";
 import { usePlayback } from "./playback";
 import { useProject } from "./project";
@@ -420,9 +420,7 @@ export function activeRange(s: Selection = useTimeline.getState()): CutRange | n
   if (s.gap) return { startMs: s.gap.startMs, endMs: s.gap.endMs };
   const id = useProject.getState().activeMediaId;
   if (s.words && id) {
-    const d = derivedOf(id);
-    const r = { startMs: toOut(d, s.words.startMs), endMs: toOut(d, s.words.endMs, "prev") };
-    return r.endMs > r.startMs ? r : null;
+    return outSpan(derivedOf(id), s.words);
   }
   const clips = selectedClips(s.clips);
   return clips.length ? { startMs: clips[0].startMs, endMs: Math.max(...clips.map(endOf)) } : null;

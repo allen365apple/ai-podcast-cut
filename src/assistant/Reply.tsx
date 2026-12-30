@@ -1,18 +1,18 @@
-// 最後更新：2026-12-31 02:14（台北時間）
+// 最後更新：2026-12-31 03:31（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：AI 的泡泡用自己的顏色
+// 修改摘要：停止之後不接著做；每一句都附最新的剪輯狀態；一句話做的事一次復原
 // 怎麼拆在 bubbles.ts。回到一半時一則一則出現，中間是「正在輸入」；打開舊對話、窗格收起來再打開，直接全部顯示。
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronRight, Copy, Ear, Reply as ReplyIcon, RotateCcw, Terminal, X } from "lucide-react";
+import { Check, ChevronRight, Copy, Ear, Reply as ReplyIcon, RotateCcw, Terminal, Undo2, X } from "lucide-react";
 import type { CutRange } from "../analysis/cuts";
 import { heardMs, pause, playRange, seek } from "../engine/player";
 import { useT } from "../i18n";
-import { canRedo, canUndo, spotsOf, useChat } from "../store/chat";
+import { canRedo, canUndo, moreOf, spotsOf, useChat } from "../store/chat";
 import { useEdits } from "../store/edits";
 import { useHear } from "../store/hear";
 import { usePlayback } from "../store/playback";
 import { copyToClipboard } from "../ui";
-import { Icon, IconButton } from "../ui/index";
+import { Button, Icon, IconButton } from "../ui/index";
 import { itemsOf, madeUp, typingMs, type Item, type Step } from "./bubbles";
 import PickList from "./PickList";
 import { replyTo } from "./quote";
@@ -99,6 +99,7 @@ export default function Reply({ m, live, last, startedAt, mediaId, onRetry, onGr
           {m.error}
         </p>
       )}
+      {!typing && <UndoMore mediaId={mediaId} msgId={m.id} />}
       {!typing && (
         <div className="flex min-h-7 items-center pl-1 text-[11.5px] text-fg/70" data-testid="ai-foot">
           <span className="mr-1 truncate">{[m.stopped ? t("已停止") : null, m.ms ? t("{n} 秒", { n: Math.max(1, Math.round(m.ms / 1000)) }) : null].filter(Boolean).join(" · ")}</span>
@@ -108,6 +109,19 @@ export default function Reply({ m, live, last, startedAt, mediaId, onRetry, onGr
         </div>
       )}
     </li>
+  );
+}
+
+/** 剛剛那一步退掉了，前面還有同一段對話做的：要不要一起退，讓他自己按。 */
+function UndoMore({ mediaId, msgId }: { mediaId: string; msgId: string }) {
+  const t = useT();
+  const past = useEdits((s) => s.past);
+  const more = moreOf(msgId, past);
+  if (!more) return null;
+  return (
+    <Button size="sm" icon={Undo2} title={more.yours ? t("裡面有 {n} 步是你自己改的", { n: more.yours }) : undefined} onClick={() => useChat.getState().undoMore(mediaId, msgId)} data-testid="ai-undo-more">
+      {more.yours ? t("連我改的一起復原（{n} 步）", { n: more.n }) : t("前面的也復原（{n} 步）", { n: more.n })}
+    </Button>
   );
 }
 

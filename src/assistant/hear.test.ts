@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 01:44（台北時間）
+// 最後更新：2026-12-31 03:33（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：句數從 1 數；補上這次修正的測試
+// 修改摘要：補上第一輪測試修正的測試
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const render = vi.fn();
@@ -205,7 +205,7 @@ describe("AI 聽一段", () => {
     await idle();
     expect(aiHear).toHaveBeenCalledTimes(4);
     expect(told(1)).toContain("最多聽 4 段");
-    expect(() => runTool(M, "undo_last", {})).toThrow(/不是你/);
+    expect(() => runTool(M, "undo_last", { scope: "own" })).toThrow(/不是你/);
     expect(derivedOf(M).outMs).toBe(300_000);
   });
 

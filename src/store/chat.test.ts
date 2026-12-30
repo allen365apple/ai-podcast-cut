@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 01:44（台北時間）
+// 最後更新：2026-12-31 03:33（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：句數從 1 數；補上這次修正的測試
+// 修改摘要：補上第一輪測試修正的測試
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const claudeSend = vi.fn(async (..._a: unknown[]) => {});
@@ -36,7 +36,7 @@ import type { Transcript } from "../analysis/types";
 import { textOf } from "../assistant/record";
 import { derivedOf } from "../tracks/current";
 import { useWebLink } from "../web/env";
-import { canRedo, canUndo, installChat, spotsOf, useChat } from "./chat";
+import { canRedo, canUndo, installChat, moreOf, spotsOf, useChat } from "./chat";
 import { useEdits } from "./edits";
 import { useOutline } from "./outline";
 import { useProject } from "./project";
@@ -143,6 +143,63 @@ describe("AI 對話", () => {
     tool("cut_sentences", { ranges: [{ from: 2, to: 3 }] });
     expect(derivedOf(M).outMs).toBe(10_000);
     expect(mcpToolResult.mock.calls[0][2]).toContain("沒有進行中的對話");
+  });
+
+  it("一句話改了好幾處：做完併成一筆，⌘Z 一次就回來；中間夾著使用者改的不併", () => {
+    const { undo } = useEdits.getState();
+    const past = () => useEdits.getState().past.length;
+    chat().send(M, "剪兩段");
+    tool("cut_sentences", { ranges: [{ from: 2, to: 3 }] }, "a");
+    tool("cut_sentences", { ranges: [{ from: 7, to: 8 }] }, "b");
+    expect(past()).toBe(2);
+    answer("好了");
+    expect(past()).toBe(1);
+    undo();
+    expect(derivedOf(M).outMs).toBe(10_000);
+    chat().send(M, "再剪兩段");
+    tool("cut_sentences", { ranges: [{ from: 2, to: 3 }] }, "c");
+    useEdits.getState().addMarker(M, 5000);
+    tool("cut_sentences", { ranges: [{ from: 7, to: 8 }] }, "d");
+    answer("好了");
+    expect(past()).toBe(3);
+  });
+
+  it("按停：那件事到此為止，下一句告訴它哪些已經做了、不要接著做", () => {
+    chat().send(M, "把贅字全部剪掉");
+    ev({ kind: "system", session_id: "s1" });
+    tool("cut_sentences", { ranges: [{ from: 2, to: 3 }] }, "a");
+    chat().stop();
+    // 停了之後才到的不做
+    tool("cut_sentences", { ranges: [{ from: 7, to: 8 }] }, "late");
+    expect(useEdits.getState().past).toHaveLength(1);
+    chat().send(M, "中間那邊怪怪的");
+    expect(sent()[1]).toMatch(/〔上一句「把贅字全部剪掉」做到一半.*不要接著做.*已經做了：.*2–3/);
+    expect(sent()[1]).toContain("〔現在〕成品長 0:08");
+    answer("哪裡怪？");
+    chat().send(M, "開頭");
+    expect(sent()[1]).not.toContain("做到一半");
+  });
+
+  it("前面的也復原：退最近一步之後還有別的，按了一路退；之後又改過就不給按", () => {
+    const past = () => useEdits.getState().past;
+    chat().send(M, "剪");
+    tool("cut_sentences", { ranges: [{ from: 2, to: 3 }] }, "a");
+    answer("好了");
+    chat().send(M, "再剪");
+    tool("cut_sentences", { ranges: [{ from: 7, to: 8 }] }, "b");
+    answer("好了");
+    chat().send(M, "剛剛的復原");
+    tool("undo_last", {}, "c");
+    answer("退了");
+    const id = msgs()[msgs().length - 1].id;
+    expect(moreOf(id, past())).toEqual({ n: 1, yours: 0 });
+    useEdits.getState().addMarker(M, 5000);
+    expect(moreOf(id, past())).toBeNull();
+    useEdits.getState().undo();
+    chat().undoMore(M, id);
+    expect([past().length, derivedOf(M).outMs, moreOf(id, past())]).toEqual([0, 10_000, null]);
+    chat().send(M, "嗨");
+    expect(sent()[1]).toContain("前面的也復原");
   });
 
   it("整則復原：它做的兩個修改一次回去，下一句會告訴它", () => {
@@ -298,7 +355,7 @@ describe("AI 對話", () => {
     use("claude");
     chat().send(M, "回來了");
     expect(sent()[2]).toBe("s1");
-    expect(sent()[1]).toContain("你不在的這段時間");
+    expect(sent()[1]).toContain("這些你可能沒看到");
     expect(sent()[1]).toContain("使用者：來賓叫什麼");
     expect(sent()[1]).not.toContain("使用者：來賓叫小安");
   });
@@ -380,7 +437,7 @@ describe("AI 對話", () => {
     expect(claudeStructured.mock.calls[1][0]).toContain("▶ cut_sentences");
     expect(claudeStructured.mock.calls[1][0]).toContain("剪掉了第 2–3 句");
     expect(derivedOf(M).outMs).toBeLessThan(10_000);
-    expect(msgs()[1].parts.map((p) => p.kind)).toEqual(["text", "step", "text"]);
+    expect(msgs()[1].parts.map((p) => p.kind)).toEqual(["step", "text"]);
     expect(msgs()[1].by).toContain("ChatGPT");
     // 下一句：前面聊的、查到的都帶著
     claudeStructured.mockResolvedValueOnce({ reply: "對", calls: [] });

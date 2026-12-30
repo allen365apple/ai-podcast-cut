@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 16:04（台北時間）
+// 最後更新：2026-12-31 03:32（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：降噪取樣固定用主錄音，另外加的錄音排在前面也一樣
+// 修改摘要：靜音只影響聲音；搬動之後章節、效果、配樂的位置都對
 // 混音要用的資料從 store 拿：每個音檔在哪裡、哪裡有人說話。
 import type { Region } from "./duck";
 import { mergeRegions, voiceOut } from "./duck";
@@ -49,7 +49,7 @@ export function mixInputOf(mediaId: string, d: Derived = derivedOf(mediaId), opt
       const on = lanes.length ? audible(lanes, solo[id]).flatMap((l) => (media.find((x) => x.id === l.mediaId) ? [{ path: media.find((x) => x.id === l.mediaId)!.path, gainDb: l.gainDb, ...(l.patches.length ? { patches: l.patches } : {}) }] : [])) : null;
       return { path: m.path, durationMs: m.probe?.duration_ms ?? 0, ...(on ? { lanes: on } : {}) };
     },
-    ...(ducked ? { voice: mergeRegions([...voiceOut(speech(mediaId), d.keeps), ...others(d)], 0) } : {}),
+    ...(ducked ? { voice: mergeRegions([...(d.tl.tracks[0].muted ? [] : voiceOut(speech(mediaId), d.keeps)), ...others(d)], 0) } : {}),
   };
 }
 

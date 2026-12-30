@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 01:44（台北時間）
+// 最後更新：2026-12-31 03:33（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：句數從 1 數；補上這次修正的測試
+// 修改摘要：補上第一輪測試修正的測試
 import { beforeEach, describe, expect, it } from "vitest";
 import { normalizeOutline } from "../analysis/outline";
 import type { Transcript } from "../analysis/types";
@@ -12,7 +12,7 @@ import { useProject } from "../store/project";
 import { useTranscript } from "../store/transcript";
 import { derivedOf, timelineOf } from "../tracks/current";
 import { outAfter, pickRows } from "./pick";
-import { runTool, sentenceAt, ToolError, TOOLS } from "./tools";
+import { nowLine, runTool, sentenceAt, ToolError, TOOLS } from "./tools";
 
 const M = "m1";
 const WORDS = ["大家好", "今天", "來聊", "貓", "還有", "狗", "然後", "報稅", "最後", "再見"];
@@ -328,13 +328,47 @@ describe("AI 的剪輯工具", () => {
     expect(run("get_state").text).toContain("第 8 句（0:07）「可以當預告」");
   });
 
-  it("只復原自己做的；最上面是使用者做的就不動", () => {
+  it("復原：最近一步不管誰做的都退，講清楚是誰的；自己反悔只退自己的", () => {
     run("cut_sentences", { ranges: [{ from: 2, to: 3 }] });
-    expect(run("undo_last").text).toContain("復原了「剪掉」");
+    expect(run("undo_last").text).toContain("復原了你做的「剪掉」");
     expect(derivedOf(M).outMs).toBe(10_000);
     run("cut_sentences", { ranges: [{ from: 2, to: 3 }] });
     useEdits.getState().addMarker(M, 5000);
-    fails("undo_last", {}, /不是你在這段對話裡做的/);
+    fails("undo_last", { scope: "own" }, /不是你做的/);
+    const out = run("undo_last");
+    expect(out.text).toContain("復原了使用者自己做的");
+    // 前面還有它做的：給一顆按鈕
+    expect(out.more).toBeDefined();
+    expect(run("undo_last").more).toBeUndefined();
+    expect(derivedOf(M).outMs).toBe(10_000);
+  });
+
+  it("這段對話全部復原：中間夾著使用者改的就不動，讓他自己決定", () => {
+    const past = () => useEdits.getState().past.length;
+    run("cut_sentences", { ranges: [{ from: 2, to: 3 }] });
+    run("cut_sentences", { ranges: [{ from: 7, to: 7 }] });
+    expect(run("undo_last", { scope: "conversation" }).text).toContain("2 步都復原了");
+    expect(past()).toBe(0);
+    run("cut_sentences", { ranges: [{ from: 2, to: 3 }] });
+    useEdits.getState().addMarker(M, 5000);
+    const out = run("undo_last", { scope: "conversation" });
+    expect(out.edit).toBeUndefined();
+    expect(out.text).toContain("使用者自己改的 1 步");
+    expect([past(), !!out.more]).toEqual([2, true]);
+    useEdits.setState({ past: [] });
+    fails("undo_last", { scope: "conversation" }, /不在復原紀錄裡/);
+    fails("undo_last", {}, /沒有可以復原的/);
+  });
+
+  it("每一句附的現況：成品長度、剪掉哪些、切點、最近誰改了什麼", () => {
+    expect(nowLine(M)).toContain("還沒剪掉任何東西");
+    run("cut_sentences", { ranges: [{ from: 2, to: 3 }] });
+    useEdits.getState().addMarker(M, 5000);
+    const line = nowLine(M);
+    expect(line).toContain("成品長 0:08（錄音原本 0:10）");
+    expect(line).toContain("剪掉的：第 2–3 句");
+    expect(line).toContain("主軌切點：0:0");
+    expect(line).toMatch(/最近的修改（新的在前）：使用者自己「.*」、你「剪掉」/);
   });
 
   it("換到別的錄音、沒有逐字稿：不動手", () => {

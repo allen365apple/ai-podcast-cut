@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 14:17（台北時間）
+// 最後更新：2026-12-31 03:35（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：「錄音」「音效配樂」放在最左邊的直欄；每一軌的按鈕和拉桿平常收著，滑過才出現，開著的狀態一直看得到
+// 修改摘要：介面放大時左邊這一欄跟著變寬，音量數字不會被切掉
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { ArrowDown, ArrowUp, AudioLines, Captions, ChevronDown, ChevronRight, Ellipsis, Eraser, FoldHorizontal, Headphones, Lock, LockOpen, Mic, Music, Palette, Pencil, Plus, Rows3, SquareDashed, Trash2, TrendingDown, TriangleAlert, Volume2, VolumeX, type LucideIcon } from "lucide-react";
 import { addStems } from "../commands/appActions";
@@ -9,6 +9,7 @@ import { useT } from "../i18n";
 import { useEdits } from "../store/edits";
 import { useSolo } from "../store/solo";
 import { useTimeline } from "../store/timeline";
+import { DENSITY_SCALE, useUi } from "../store/ui";
 import { dropEmptyLanes, listenTo, removeLanes, setLane } from "../stems/actions";
 import { audible, GAIN as LANE_GAIN, lanesOf, MIX, type Lane } from "../stems/model";
 import type { Timeline, Track } from "../tracks/model";
@@ -170,7 +171,9 @@ export default function TrackHeaders({ mediaId, tl, rows, zones, hot, height, to
     ];
   };
 
-  const width = headW ?? (lanes.length ? 176 : 152);
+  // 按鈕和字跟著介面密度變大，這一欄也要，不然音量會被切掉
+  const scale = DENSITY_SCALE[useUi((s) => s.density)];
+  const width = headW ?? Math.round((lanes.length ? 176 : 152) * Math.max(1, scale));
   const widen = (e: ReactPointerEvent) => {
     if (e.button !== 0) return;
     // 抓住指標，拖到別的東西上面游標也不會變
@@ -210,7 +213,7 @@ export default function TrackHeaders({ mediaId, tl, rows, zones, hot, height, to
               mediaId={mediaId}
               lanes={lanes}
               sizes={sizes}
-              gain={width >= LANE_GAIN_W}
+              gain={width >= LANE_GAIN_W * scale}
               onFold={() => useTimeline.getState().toggleLaneFold(mediaId)}
               onLaneDivider={laneDivider}
               onLaneReset={() => useTimeline.getState().setLaneH(mediaId, null)}
@@ -230,7 +233,7 @@ export default function TrackHeaders({ mediaId, tl, rows, zones, hot, height, to
             row={rows[i]}
             name={trackName(tl, x.id)}
             main={i === 0}
-            gain={width >= GAIN_W}
+            gain={width >= GAIN_W * scale}
             lifted={move?.id === x.id}
             renaming={renaming === x.id}
             onRename={(name) => {

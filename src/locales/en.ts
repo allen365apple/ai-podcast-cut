@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:26（台北時間）
+// 最後更新：2026-12-31 03:42（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：AI 能設好其他視窗、改設定、取消自己的工作
+// 修改摘要：主要錄音取消靜音的提示
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -3044,6 +3044,16 @@ const en: Catalog = {
   "改預設的目標響度": "Change default loudness target",
   "改輸出資料夾": "Change export folder",
   "換上架規則包": "Change publishing rules",
+  "看復原紀錄": "Checked undo history",
+  "復原這次對話做的 {n} 步": "Undid {n} steps from this chat",
+  "AI 改的 {n} 處": "{n} AI edits",
+  "裡面有 {n} 步是你自己改的": "{n} of these are your own edits",
+  "連我改的一起復原（{n} 步）": "Undo mine too ({n} steps)",
+  "前面的也復原（{n} 步）": "Undo earlier ones too ({n} steps)",
+  "主要錄音現在是靜音的": "The main recording is muted",
+  "輸出的聲音不會有人聲。不是故意的話，先按時間軸左邊的喇叭打開。": "The export won't have any voice. If that's not intended, turn it back on with the speaker icon on the left of the timeline.",
+  "存到「{name}」": "Save to “{name}”",
+  "主要錄音有聲音了": "The main recording is unmuted",
 };
 
 

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:15（台北時間）
+// 最後更新：2026-12-31 03:42（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：一鍵修以外，也能放「去哪裡調」的按鈕
+// 修改摘要：沒有位置可以聽、又有按鈕可以按的，只放按鈕
 import { useEffect, useRef, useState } from "react";
 import { Headphones, MoveRight, Play, Square, TriangleAlert } from "lucide-react";
 import { firstSpots, type PreflightFinding, type Spot } from "../analysis/preflight";
@@ -115,7 +115,7 @@ export default function RenderChecks({ findings, outMs, fix, onClose }: { findin
               </span>
               <div className={`flex min-w-0 flex-wrap items-center gap-x-0.5 ${all ? "max-h-32 overflow-auto" : ""}`}>
                 {shown.map((s) => chip(f.id, s))}
-                {!f.spots.length && <span className="px-1.5 text-fg/45">{t("聽不出來")}</span>}
+                {f.id === "qc-dc" && <span className="px-1.5 text-fg/45">{t("聽不出來")}</span>}
                 {more > 0 && (
                   <button type="button" title={t("現在列的是最明顯的 {n} 處", { n: shown.length })} onClick={() => setOpen([...open, f.id])} className="h-6 rounded px-1.5 text-fg/55 hover:bg-fg/10 hover:text-fg">
                     {t("還有 {n} 處", { n: more })}

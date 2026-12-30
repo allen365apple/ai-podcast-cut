@@ -1,10 +1,11 @@
-// 最後更新：2026-12-28 22:12（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：交代 AI 之後：合併的那一刀接回去、復原後名字跟著回來、沒改分段時只換名字
+// 最後更新：2026-12-31 03:32（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：搬動之後章節、選取、效果、配樂的位置都對
 // 畫面上的章節：使用者塗的顏色加上 AI 分的內容。面板與時間軸看同一份。
 import { useMemo } from "react";
-import { applySections, transcriptKey, type Outline, type ShownPart } from "../analysis/outline";
+import { applySections, spanOf, transcriptKey, type Outline, type ShownPart } from "../analysis/outline";
 import type { Transcript } from "../analysis/types";
+import { outStart, type Derived } from "../tracks/derive";
 import type { Section } from "../tracks/sections";
 import { useEdits } from "./edits";
 import { pickOutline, useOutline, type OutlineView } from "./outline";
@@ -38,6 +39,12 @@ export function shownChapters(main: Outline | null, kept: Outline | null, sectio
   }
   if (wanted === "free") return { outline: free, parts: free?.parts ?? NO_PARTS, view: "free" };
   return { outline: main, parts: byColor, view: "color" };
+}
+
+/** 照成品的順序排：搬動過的章節，清單的順序要跟聽到的一樣。整段剪掉的留在它原本旁邊。 */
+export function inOrder(parts: readonly ShownPart[], d: Derived, t: Transcript): ShownPart[] {
+  const at = new Map(parts.map((p) => [p, outStart(d, p.section ?? spanOf(t, p.from, p.to))]));
+  return [...parts].sort((a, b) => at.get(a)! - at.get(b)!);
 }
 
 export function useChapters(mediaId: string | null): Chapters {
