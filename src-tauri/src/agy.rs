@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:11（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：Gemini 能聽片段：用它自己的 read_file 打開資料夾裡唯一的那個小檔；記下哪個模型會聽
+// 最後更新：2026-12-31 02:05（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
+// 修改摘要：找執行檔的函式和預設模型開放給「連接上架工作台」用
 //! Antigravity CLI（`agy`）後端：用自己的 Google 訂閱跑 Gemini，不用 API 金鑰。
 //!
 //! 只啟動使用者自己裝、自己登入的官方程式，走它公開的非互動模式；
@@ -21,7 +21,7 @@ use crate::proc;
 
 /// 沒指定時用這個：一集逐字稿約 40 秒；更大的模型要 100 到 450 秒，分出來的章節差不多。
 /// 哪天選的模型下架，`structured` 會改用 agy 自己的預設。
-const DEFAULT_MODEL: &str = "gemini-helium-medium";
+pub const DEFAULT_MODEL: &str = "gemini-helium-medium";
 
 /// `agy` 會自己去翻檔案、跑指令。非互動模式下那些都會被擋掉，結果是「成功但沒有內容」。
 const NO_TOOLS: &str = "不要使用任何工具、不要執行指令、不要讀寫檔案。需要的內容都在下面，直接回答。";
@@ -29,7 +29,7 @@ const NO_TOOLS: &str = "不要使用任何工具、不要執行指令、不要�
 /// 實測（2026-12-29）只有 Neon 聽得準；Helium、Carbon 常常只拿到文字，或分不出大小聲。
 const HEARS: &str = "neon";
 
-async fn resolve_agy_bin() -> Option<CodexBin> {
+pub async fn resolve_agy_bin() -> Option<CodexBin> {
     resolve_bin("AICUT_AGY_BIN", "agy").await
 }
 
