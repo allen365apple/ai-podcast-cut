@@ -1,12 +1,13 @@
-// 最後更新：2026-12-30 16:55（台北時間）
+// 最後更新：2026-12-30 17:27（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
-// 修改摘要：說明寫清楚按「上架」會帶什麼過去
+// 修改摘要：選 ChatGPT 時用一行淡字說明個人規則會一起送出去
 import { useCallback, useEffect, useState } from "react";
 import { Link2, Unlink } from "lucide-react";
 import { api, errMessage, type StudioLink } from "../api";
 import { Badge, Button, Field, Input, type BadgeTone } from "../ui/index";
 import { toast } from "../ui";
 import { useT } from "../i18n";
+import { useSettings } from "../store/settings";
 import { linkHost, linkNote, noteLink } from "../web/studioLink";
 
 const PHASE: Record<Exclude<StudioLink["phase"], "off">, { text: string; tone: BadgeTone }> = {
@@ -65,6 +66,7 @@ export default function StudioLinkSettings({ link, setLink }: { link: StudioLink
   );
 
   const note = linkNote(link);
+  const chatgpt = useSettings((x) => x.s.agent_backend === "codex");
   return (
     <>
       {link.phase !== "off" && (
@@ -79,6 +81,7 @@ export default function StudioLinkSettings({ link, setLink }: { link: StudioLink
         </div>
       )}
       {note && <div className="text-[12px] text-fg/55">{t(note)}</div>}
+      {chatgpt && <div className="text-[12px] text-fg/45">{t("你的 Codex 個人規則會一起送給 ChatGPT")}</div>}
       {(link.phase === "off" || link.phase === "revoked") && (
         <Field
           label={t("連接碼")}

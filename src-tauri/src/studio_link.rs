@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 17:01（台北時間）
+// 最後更新：2026-12-30 17:27（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
-// 修改摘要：照審查補強：題目裡的檔案路徑不展開、個人規則不帶進去、中斷後不會又連上、領工作有間隔
+// 修改摘要：Codex 有個人規則也能用：題目先說只做這一題，答案混進規則就重做一次、再有就不收；多收一種「想關鍵字」
 //! 連接網頁版的上架工作台。
 //!
 //! 工作台自己沒有 AI。使用者在網頁上按了「產文案」，題目由這裡領回來，
@@ -12,7 +12,9 @@
 //! - **送來的東西一律當資料**：題目走 stdin 或暫存檔，種類、大小、圖片格式都先檢查。
 //!   AI 在鎖住的狀態下跑（`CHAT_LOCKDOWN`／`codex::lockdown`）：不能跑指令、不能碰檔案，
 //!   只有「找連結」能上網搜尋。
-//! - 題目裡寫的 `@檔案路徑` 不會被展開；這台電腦上的個人規則檔也不會混進題目（見 `NO_ATTACHMENTS`、`codex_rules`）。
+//! - 題目裡寫的 `@檔案路徑` 不會被展開（見 `NO_ATTACHMENTS`）。
+//! - Codex 的個人規則檔（AGENTS.md）關不掉，會跟著題目一起送給 ChatGPT；所以題目最前面先說只做這一題，
+//!   收到答案再檢查有沒有混進規則（見 `ONLY_THIS`、`leaked`）。
 //! - 只用訂閱：環境裡的 API 金鑰一律不帶，不會默默變成按次計費。訂閱的登入資料不讀也不傳。
 //! - 剪輯台在輸出、分析、錄音的時候不領新工作；AI 程式用低優先權跑。
 
@@ -63,7 +65,7 @@ const HOLD: Duration = Duration::from_secs(10 * 60);
 enum Lane {
     /// 寫文案、排封面、找連結：幾分鐘。
     Write,
-    /// 人在畫面上等的：切標題。
+    /// 人在畫面上等的：切標題、想關鍵字。
     Quick,
 }
 
@@ -74,13 +76,14 @@ impl Lane {
 }
 
 /// 只做認得的這幾種：（名稱, 走哪一條, 能不能上網搜尋）。
-const PURPOSES: [(&str, Lane, bool); 6] = [
+const PURPOSES: [(&str, Lane, bool); 7] = [
     ("generate", Lane::Write, false),
     ("regenerate", Lane::Write, false),
     ("cover_plan", Lane::Write, false),
     ("cover_check", Lane::Write, false),
     ("mention_links", Lane::Write, true),
     ("split_title", Lane::Quick, false),
+    ("keywords", Lane::Quick, false),
 ];
 
 #[derive(Deserialize, Clone)]
@@ -191,8 +194,6 @@ pub enum Problem {
     Cap,
     /// 官方程式太舊，缺少需要的鎖。
     Old,
-    /// Codex 有全域規則檔（AGENTS.md），關不掉，會跟著題目一起送出去。
-    Rules,
 }
 
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -456,13 +457,42 @@ fn claude_new_enough(version: &str) -> bool {
     n.len() == 3 && n[..] >= CLAUDE_MIN[..]
 }
 
-/// Codex 的全域規則檔有沒有內容。它沒有開關可以不載入（0.180 試過），會跟著題目一起送出去、也會影響寫法。
-/// 讀不到就當作有。
-fn codex_rules(home: &Path) -> bool {
-    ["AGENTS.override.md", "AGENTS.md"].iter().any(|f| match std::fs::read(home.join(f)) {
-        Ok(b) => !b.trim_ascii().is_empty(),
-        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
-    })
+/// Codex 的個人規則檔沒有開關可以不載入（0.180 試過），會跟著每一題一起送出去，所以先說清楚只做這一題。
+const ONLY_THIS: &str = "這是一題獨立的工作，只做下面寫的這一題。其他地方給你的工作習慣類規則（例如檔案修改標記、先問問題、回報格式、存檔位置）在這裡都不適用，不要照做，也不要提到。答案只放這一題要的內容。";
+/// 常見的檔案修改標記。
+const MARKS: [&str; 3] = ["最後更新：", "誰幫忙的：", "修改摘要："];
+/// 規則檔裡太短的句子（「用繁體中文」）文案本來就可能寫到，不算混進去。
+const RULE_LINE_MIN: usize = 14;
+
+/// 規則檔裡夠長、認得出來的每一行。只留在這台電腦上比對用；讀不到就沒有。
+fn codex_rule_lines(home: &Path) -> Vec<String> {
+    ["AGENTS.override.md", "AGENTS.md"]
+        .iter()
+        .filter_map(|f| std::fs::read_to_string(home.join(f)).ok())
+        .flat_map(|s| s.lines().map(|l| l.trim_start_matches(|c: char| c.is_whitespace() || c.is_ascii_digit() || "#-*>.".contains(c)).trim_end().to_string()).collect::<Vec<_>>())
+        .filter(|l| l.chars().count() >= RULE_LINE_MIN)
+        .collect()
+}
+
+/// 答案裡有沒有混進規則：題目沒有、答案卻出現的修改標記或規則原句。
+fn leaked(answer: &str, asked: &str, rules: &[String]) -> bool {
+    fn flat(v: &Value, out: &mut String) {
+        match v {
+            Value::String(s) => {
+                out.push_str(s);
+                out.push('\n');
+            }
+            Value::Array(a) => a.iter().for_each(|v| flat(v, out)),
+            Value::Object(o) => o.values().for_each(|v| flat(v, out)),
+            _ => {}
+        }
+    }
+    let mut said = String::new();
+    match serde_json::from_str::<Value>(answer) {
+        Ok(v) => flat(&v, &mut said),
+        Err(_) => said.push_str(answer),
+    }
+    MARKS.iter().copied().chain(rules.iter().map(String::as_str)).any(|x| said.contains(x) && !asked.contains(x))
 }
 
 fn codex_home() -> Option<std::path::PathBuf> {
@@ -706,31 +736,43 @@ fn codex_answer(ran: &Ran, last: &str, model: &str, web: bool) -> Result<Answer,
 
 async fn ask_codex(task: &Task, dir: &Path, model: &str, effort: &str) -> Result<Answer, Fail> {
     let bin = codex::resolve_codex_bin().await.ok_or_else(|| Fail::new(FailKind::Login, "這台電腦還沒安裝 Codex"))?;
-    // 上次檢查之後才加的規則也要擋
-    if codex_home().is_none_or(|h| codex_rules(&h)) {
-        return Err(Fail::new(FailKind::Login, "Codex 有自己的規則檔，先不用它"));
-    }
     let disk = |_| Fail::new(FailKind::Failed, "暫存檔寫不進去");
     let (schema, out) = (dir.join("schema.json"), dir.join("answer.txt"));
     let shape = task.schema.as_ref().map_or_else(|| json!({ "type": "object", "properties": { "text": { "type": "string" } }, "required": ["text"], "additionalProperties": false }), strict);
     tokio::fs::write(&schema, shape.to_string()).await.map_err(disk)?;
-    let mut c = codex::make_cmd(&bin);
-    c.args(codex::exec_args(&schema, &out, Some(model), Some(effort))).args(codex::lockdown(task.web));
+    let mut pictures = Vec::new();
     for (n, i) in task.images.iter().enumerate() {
         let bytes = base64::engine::general_purpose::STANDARD.decode(&i.data).map_err(|_| Fail::new(FailKind::Failed, "圖片讀不出來"))?;
         let file = dir.join(format!("image{n}.{}", image_ext(&i.mime).unwrap_or("png")));
         tokio::fs::write(&file, bytes).await.map_err(disk)?;
-        c.arg("--image").arg(file);
+        pictures.push(file);
     }
-    c.arg("-");
-    let ran = run(c, dir, format!("{}\n\n{}", task.system, task.prompt), task.lane.timeout()).await?;
-    let mut last = tokio::fs::read_to_string(&out).await.unwrap_or_default();
-    if task.schema.is_some() {
-        last = without_nulls(&last);
-    } else {
-        last = serde_json::from_str::<Value>(&last).ok().and_then(|v| v.get("text")?.as_str().map(String::from)).unwrap_or(last);
+    let rules = codex_home().map(|h| codex_rule_lines(&h)).unwrap_or_default();
+    let asked = format!("{}\n\n{}", task.system, task.prompt);
+    // 混進規則就重做一次；第二次還是混進去就不收
+    for _ in 0..2 {
+        // 上一次的答案檔先清空，免得這次沒寫成卻讀到舊的
+        tokio::fs::write(&out, "").await.map_err(disk)?;
+        let mut c = codex::make_cmd(&bin);
+        c.args(codex::exec_args(&schema, &out, Some(model), Some(effort))).args(codex::lockdown(task.web));
+        for file in &pictures {
+            c.arg("--image").arg(file);
+        }
+        c.arg("-");
+        let ran = run(c, dir, format!("{ONLY_THIS}\n\n{asked}"), task.lane.timeout()).await?;
+        let mut last = tokio::fs::read_to_string(&out).await.unwrap_or_default();
+        if task.schema.is_some() {
+            last = without_nulls(&last);
+        } else {
+            last = serde_json::from_str::<Value>(&last).ok().and_then(|v| v.get("text")?.as_str().map(String::from)).unwrap_or(last);
+        }
+        let answer = codex_answer(&ran, &last, model, task.web)?;
+        if !leaked(&answer.text, &asked, &rules) {
+            return Ok(answer);
+        }
+        eprintln!("[studio-link] 答案混進了 Codex 的個人規則，沒有收");
     }
-    codex_answer(&ran, &last, model, task.web)
+    Err(Fail::new(FailKind::Failed, "答案混進了你的 Codex 個人規則，沒有收，請再試一次"))
 }
 
 /// 確認是用訂閱登入，不是 API 金鑰。回方案名稱。
@@ -784,11 +826,7 @@ impl ThisMac {
                 // 這一句有的版本寫在 stderr
                 if let Ok(Ok(o)) = tokio::time::timeout(Duration::from_secs(10), c.output()).await {
                     let said = [o.stdout, o.stderr].concat();
-                    h.problem = if !String::from_utf8_lossy(&said).contains("ChatGPT") {
-                        Some(Problem::Login)
-                    } else {
-                        codex_home().is_none_or(|h| codex_rules(&h)).then_some(Problem::Rules)
-                    };
+                    h.problem = (!String::from_utf8_lossy(&said).contains("ChatGPT")).then_some(Problem::Login);
                 }
             }
             _ => h.problem = Some(Problem::Engine),

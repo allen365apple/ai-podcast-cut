@@ -527,7 +527,7 @@ export interface StudioEpisode {
 export interface StudioLink {
   host: string | null;
   phase: "off" | "connecting" | "online" | "offline" | "revoked";
-  problem: "login" | "engine" | "busy" | "cap" | "old" | "rules" | null;
+  problem: "login" | "engine" | "busy" | "cap" | "old" | null;
   /** 正在做的工作種類。 */
   working: string[];
 }

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 17:02（台北時間）
+// 最後更新：2026-12-30 17:27（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
-// 修改摘要：新的兩種說明也要有翻譯
+// 修改摘要：新的說明也要有翻譯
 import { describe, expect, it } from "vitest";
 import type { StudioLink } from "../api";
 import en from "../locales/en";
@@ -29,9 +29,9 @@ describe("狀態說明", () => {
     expect(linkNote({ ...on, phase: "revoked", problem: "login" })).toBeNull();
   });
   it("每一句都有翻譯", () => {
-    const problems = (["login", "engine", "busy", "cap", "old", "rules"] as const).map((problem) => linkNote({ ...on, problem }));
-    const works = ["generate", "regenerate", "cover_plan", "cover_check", "mention_links", "split_title"].map((w) => linkNote({ ...on, working: [w] }));
-    for (const s of [...problems, ...works, "連線中", "已連接", "連不上", "要重新連接"]) {
+    const problems = (["login", "engine", "busy", "cap", "old"] as const).map((problem) => linkNote({ ...on, problem }));
+    const works = ["generate", "regenerate", "cover_plan", "cover_check", "mention_links", "split_title", "keywords"].map((w) => linkNote({ ...on, working: [w] }));
+    for (const s of [...problems, ...works, "連線中", "已連接", "連不上", "要重新連接", "你的 Codex 個人規則會一起送給 ChatGPT"]) {
       expect(s).toBeTruthy();
       for (const c of [en, ja, zhHans]) expect(c[s!], s!).toBeTruthy();
     }

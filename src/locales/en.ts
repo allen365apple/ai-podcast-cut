@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 17:08（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：併入連接上架工作台的字串，多兩種不能接工作的原因
+// 最後更新：2026-12-30 17:27（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
+// 修改摘要：上架工作台連線：Codex 個人規則改成一行說明，多一種「正在想關鍵字」
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2980,7 +2980,8 @@ const en: Catalog = {
   "剪輯台正在忙，忙完再接工作": "The editor is busy. It will take work when it's done",
   "今天接的工作到上限了，明天繼續": "Today's limit is reached. It continues tomorrow",
   "Claude Code 太舊，更新後會自動開始": "Claude Code is too old. It starts after you update",
-  "你的 Codex 有個人規則（AGENTS.md），會混進文案，請在上面改用 Claude": "Your Codex has personal rules (AGENTS.md) that would leak into the copy. Choose Claude above",
+  "你的 Codex 個人規則會一起送給 ChatGPT": "Your personal Codex rules are sent to ChatGPT too",
+  "正在想關鍵字": "Picking keywords",
   "正在寫文案": "Writing copy",
   "正在重寫文案": "Rewriting copy",
   "正在排封面": "Laying out the cover",

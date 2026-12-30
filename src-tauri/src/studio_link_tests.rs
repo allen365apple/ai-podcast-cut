@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 17:02（台北時間）
+// 最後更新：2026-12-30 17:27（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
-// 修改摘要：補測試：檔案路徑不展開、個人規則檔、中斷後不會又連上、領工作的間隔與件數
+// 修改摘要：個人規則不擋了，改測有沒有混進答案；多一種「想關鍵字」
 use super::*;
 use axum::extract::State as Ax;
 use axum::http::{HeaderMap, StatusCode};
@@ -36,6 +36,7 @@ fn link_must_be_https_with_a_code() {
 fn only_known_work_is_accepted() {
     assert!(read(task("generate", "write")).is_some());
     assert!(read(task("split_title", "quick")).is_some());
+    assert!(read(task("keywords", "quick")).is_some());
     assert!(read(with(task("mention_links", "write"), "web", json!(true))).is_some());
     // 不認得的種類、走錯線、不該上網的要上網
     assert!(read(task("run_command", "write")).is_none());
@@ -99,17 +100,25 @@ fn old_claude_is_not_used() {
 }
 
 #[test]
-fn personal_codex_rules_are_noticed() {
+fn personal_codex_rules_do_not_get_into_the_answer() {
     let home = Scratch::new().unwrap();
-    assert!(!codex_rules(&home.0));
-    std::fs::write(home.0.join("AGENTS.md"), " \n").unwrap();
-    assert!(!codex_rules(&home.0));
-    std::fs::write(home.0.join("AGENTS.override.md"), "規則").unwrap();
-    assert!(codex_rules(&home.0));
-    // 讀不到（這裡是資料夾）就當作有
+    assert!(codex_rule_lines(&home.0).is_empty());
+    std::fs::write(home.0.join("AGENTS.md"), "# 規則\n- 用繁體中文\n- 每次改檔案都要先備份到指定的資料夾裡面\n").unwrap();
+    std::fs::write(home.0.join("AGENTS.override.md"), "1. 回報一律先講結果再講細節不要用縮寫\n").unwrap();
+    let rules = codex_rule_lines(&home.0);
+    assert_eq!(rules, ["回報一律先講結果再講細節不要用縮寫", "每次改檔案都要先備份到指定的資料夾裡面"]);
+    // 讀不到（這裡是資料夾）不影響工作
     let odd = Scratch::new().unwrap();
     std::fs::create_dir(odd.0.join("AGENTS.md")).unwrap();
-    assert!(codex_rules(&odd.0));
+    assert!(codex_rule_lines(&odd.0).is_empty());
+
+    let say = |text: &str| json!({ "titles": [{ "text": "搬家" }], "intro": text }).to_string();
+    assert!(!leaked(&say("用繁體中文聊搬家，最後更新了三次清單。"), "題目", &rules));
+    assert!(leaked(&say("最後更新：2026-01-01\n這集聊搬家"), "題目", &rules));
+    assert!(leaked(&say("每次改檔案都要先備份到指定的資料夾裡面"), "題目", &rules));
+    assert!(leaked("修改摘要：寫好了", "題目", &[]));
+    // 逐字稿裡本來就有的話不算
+    assert!(!leaked(&say("修改摘要：今天的主題"), "他說「修改摘要：」很重要", &rules));
 }
 
 fn ran(lines: &[Value]) -> Ran {
