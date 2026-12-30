@@ -1,9 +1,9 @@
-// 最後更新：2026-12-31 01:36（台北時間）
+// 最後更新：2026-12-31 01:44（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：一則回答拆成幾個泡泡、小卡放哪裡、試聽播哪幾段
+// 修改摘要：句數從 1 數；補上這次修正的測試
 import { describe, expect, it } from "vitest";
 import { newTimeline, type Clip, type Timeline } from "../tracks/model";
-import { bubblesOf, itemsOf } from "./bubbles";
+import { bubblesOf, itemsOf, madeUp, shorter, type Step } from "./bubbles";
 import { changedSpots } from "./preview";
 import type { Part } from "./record";
 
@@ -35,6 +35,42 @@ describe("拆成泡泡", () => {
     expect(kinds([text("第一段\n\n第")])).toEqual(["第一段", "第"]);
     // 後面已經開始查別的了：這段話就是講完了
     expect(kinds([text("我先看看"), look("讀逐字稿")], true)).toEqual(["我先看看", "查1…"]);
+  });
+});
+
+describe("長段在句號切開", () => {
+  const cut = (text: string) => bubblesOf(text).flatMap(shorter).map((x) => x.map((k) => k.raw).join(""));
+  const A = "兩個精華選擇都列好了，我最推忘記帶營釘的那一段，因為它的前後都接得起來，也很好笑。";
+  const B = "另一個是營地要選離家近的，比較短，適合拿來當輕鬆的開場，後面也不用再剪。";
+  it("長的切開、短的不動；接回去一字不差", () => {
+    expect(cut("好了。短了 26 秒。")).toEqual(["好了。短了 26 秒。"]);
+    expect(cut(`${A}${B}`)).toEqual([A, B]);
+    const long = `${A}**重點。**${B}真的！？\n${A}（看這裡。還有 [連結。](https://a.b)）${B}`;
+    expect(cut(long).length).toBeGreaterThan(2);
+    expect(cut(long).join("")).toBe(long);
+  });
+  it("引號、括號裡的句號不切；太短的尾巴跟著前一則；沒有句號就整段", () => {
+    const quote = `他說「${A}${B}」就這樣`;
+    expect(cut(quote)).toEqual([quote]);
+    expect(cut(`${A}${B}好。`)).toEqual([A, `${B}好。`]);
+    expect(cut("很長".repeat(60))).toHaveLength(1);
+  });
+  it("清單、表格不切；「：」那一句跟著清單", () => {
+    const list = `${A}${B}有這幾個可以選：\n\n- ${A}${B}\n- 乙`;
+    const got = bubblesOf(list).flatMap(shorter);
+    expect(got).toHaveLength(1);
+  });
+});
+
+describe("沒查成的後來有沒有補回來", () => {
+  const s = (tool: string, ok: boolean): Step => ({ kind: "step", label: tool, ok, tool });
+  it("同一件事做成了、或換個方式查到了，就算補回來", () => {
+    const [bad, good, cutBad] = [s("find_text", false), s("read_transcript", true), s("cut_sentences", false)];
+    expect(madeUp(bad, [bad, good])).toBe(true);
+    expect(madeUp(bad, [good, bad])).toBe(false);
+    expect(madeUp(cutBad, [cutBad, good])).toBe(false);
+    expect(madeUp(cutBad, [cutBad, s("cut_sentences", true)])).toBe(true);
+    expect(madeUp(good, [good, good])).toBe(false);
   });
 });
 

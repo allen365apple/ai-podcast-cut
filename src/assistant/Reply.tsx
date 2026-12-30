@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 01:36（台北時間）
+// 最後更新：2026-12-31 01:44（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新檔：AI 的一則回答：查資料的過程、一則一則的泡泡、改了剪輯的小卡
+// 修改摘要：沒查成但後來補回來的不標紅
 // 怎麼拆在 bubbles.ts。回到一半時一則一則出現，中間是「正在輸入」；打開舊對話、窗格收起來再打開，直接全部顯示。
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronRight, Copy, Ear, Reply as ReplyIcon, RotateCcw, Terminal, X } from "lucide-react";
@@ -13,10 +13,10 @@ import { useHear } from "../store/hear";
 import { usePlayback } from "../store/playback";
 import { copyToClipboard } from "../ui";
 import { Icon, IconButton } from "../ui/index";
-import { itemsOf, typingMs, type Item, type Step } from "./bubbles";
+import { itemsOf, madeUp, typingMs, type Item, type Step } from "./bubbles";
 import PickList from "./PickList";
 import { replyTo } from "./quote";
-import { textOf, type Msg } from "./record";
+import { textOf, type Msg, type Part } from "./record";
 import ReportCard from "./ReportCard";
 import Rich from "./Rich";
 
@@ -82,7 +82,7 @@ export default function Reply({ m, live, last, startedAt, mediaId, onRetry, onGr
           <Rich tokens={x.tokens} />
         </div>
       );
-    if (x.kind === "steps") return <Steps key={x.key} steps={x.steps} live={x.live} />;
+    if (x.kind === "steps") return <Steps key={x.key} steps={x.steps} parts={m.parts} live={x.live} />;
     if (x.kind === "changes") return <Changes key={x.key} edits={x.edits} live={live} mediaId={mediaId} msgId={m.id} fresh={i >= old} />;
     return (
       <div key={x.key} className={`w-full max-w-[26rem] py-0.5 ${i >= old ? "bubble-in" : ""}`}>
@@ -122,13 +122,14 @@ function CopyButton({ text }: { text: string }) {
   return <IconButton icon={done ? Check : Copy} label={t("複製")} iconSize={13} onClick={() => void copyToClipboard(text).then(() => setDone(true))} data-testid="ai-copy" />;
 }
 
-/** 查資料的過程：邊查邊一行一行列出來，查完收成一行，點了展開。用到剪輯台以外的工具，那幾行一直看得到。 */
-function Steps({ steps, live }: { steps: readonly Step[]; live: boolean }) {
+/** 查資料的過程：邊查邊一行一行列出來，查完收成一行，點了展開。用到剪輯台以外的工具、最後還是沒做成的，那幾行一直看得到。 */
+function Steps({ steps, parts, live }: { steps: readonly Step[]; parts: readonly Part[]; live: boolean }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const looks = steps.filter((s) => !s.outside);
   const fold = !live && looks.length > 1;
-  const rows = steps.filter((s) => !fold || open || s.outside);
+  const bad = (s: Step) => !s.ok && !madeUp(s, parts);
+  const rows = steps.filter((s) => !fold || open || s.outside || bad(s));
   return (
     <div className="max-w-[92%] px-1 pb-1 text-[12.5px] leading-[1.55] text-fg/55">
       {fold && (
@@ -141,7 +142,7 @@ function Steps({ steps, live }: { steps: readonly Step[]; live: boolean }) {
         <ul>
           {rows.map((s, i) => (
             <li key={i} title={s.outside ? t("這一步是在剪輯台以外做的，「復原」收不回來") : undefined} className={`flex items-start gap-1.5 py-px ${s.outside && s.ok ? "text-fg/80" : ""}`} data-testid={s.outside ? "ai-outside" : "ai-look"}>
-              <Icon icon={!s.ok ? X : s.outside ? Terminal : s.ear ? Ear : Check} size={13} className={`mt-[3px] shrink-0 ${!s.ok ? "text-danger" : ""}`} />
+              <Icon icon={!s.ok ? (live || !bad(s) ? RotateCcw : X) : s.outside ? Terminal : s.ear ? Ear : Check} size={13} className={`mt-[3px] shrink-0 ${live || !bad(s) ? "" : "text-danger"}`} />
               <span className="min-w-0 break-words">{s.label}</span>
             </li>
           ))}

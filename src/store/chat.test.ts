@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 01:36（台北時間）
+// 最後更新：2026-12-31 01:44（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補：復原之後再套用、打到一半的字
+// 修改摘要：句數從 1 數；補上這次修正的測試
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const claudeSend = vi.fn(async (..._a: unknown[]) => {});
@@ -119,10 +119,10 @@ describe("AI 對話", () => {
   it("AI 用工具：真的剪下去，對話裡多一行，結果回給它", () => {
     chat().send(M, "剪掉第 1 到 2 句");
     ev({ kind: "system", session_id: "s1" });
-    tool("mcp__aicut__cut_sentences", { ranges: [{ from: 1, to: 2 }] });
+    tool("mcp__aicut__cut_sentences", { ranges: [{ from: 2, to: 3 }] });
     expect(derivedOf(M).outMs).toBeLessThan(10_000);
     expect(mcpToolResult.mock.calls[0][0]).toBe("call1");
-    expect(mcpToolResult.mock.calls[0][1]).toContain("剪掉了第 1–2 句");
+    expect(mcpToolResult.mock.calls[0][1]).toContain("剪掉了第 2–3 句");
     expect(mcpToolResult.mock.calls[0][2]).toBeNull();
     expect(msgs()[1].parts).toMatchObject([{ kind: "step", ok: true, edit: true }]);
     ev({ kind: "text", text: "剪好了" });
@@ -132,15 +132,15 @@ describe("AI 對話", () => {
 
   it("工具做不成：原因回給 AI，對話裡看得到，不留下復原紀錄", () => {
     chat().send(M, "剪");
-    tool("cut_sentences", { ranges: [{ from: 50, to: 60 }] });
+    tool("cut_sentences", { ranges: [{ from: 51, to: 61 }] });
     expect(mcpToolResult.mock.calls[0][1]).toBeNull();
-    expect(mcpToolResult.mock.calls[0][2]).toContain("0 到 9");
+    expect(mcpToolResult.mock.calls[0][2]).toContain("1 到 10");
     expect(msgs()[1].parts).toMatchObject([{ kind: "step", ok: false }]);
     expect(useEdits.getState().past).toHaveLength(0);
   });
 
   it("沒有人在問的時候進來的工具不執行", () => {
-    tool("cut_sentences", { ranges: [{ from: 1, to: 2 }] });
+    tool("cut_sentences", { ranges: [{ from: 2, to: 3 }] });
     expect(derivedOf(M).outMs).toBe(10_000);
     expect(mcpToolResult.mock.calls[0][2]).toContain("沒有進行中的對話");
   });
@@ -148,8 +148,8 @@ describe("AI 對話", () => {
   it("整則復原：它做的兩個修改一次回去，下一句會告訴它", () => {
     chat().send(M, "剪兩段");
     ev({ kind: "system", session_id: "s1" });
-    tool("cut_sentences", { ranges: [{ from: 1, to: 2 }] }, "a");
-    tool("cut_sentences", { ranges: [{ from: 6, to: 7 }] }, "b");
+    tool("cut_sentences", { ranges: [{ from: 2, to: 3 }] }, "a");
+    tool("cut_sentences", { ranges: [{ from: 7, to: 8 }] }, "b");
     ev({ kind: "text", text: "好了" });
     ev({ kind: "done", code: 0 });
     const id = msgs()[1].id;
@@ -164,8 +164,8 @@ describe("AI 對話", () => {
 
   it("復原了又反悔：再套用回去，跟 AI 說的那句復原就不講了；之後又改過就不能再套用", () => {
     chat().send(M, "剪掉第 1 句和第 5 句");
-    tool("cut_sentences", { ranges: [{ from: 1, to: 1 }] });
-    tool("cut_sentences", { ranges: [{ from: 5, to: 5 }] }, "call2");
+    tool("cut_sentences", { ranges: [{ from: 2, to: 2 }] });
+    tool("cut_sentences", { ranges: [{ from: 6, to: 6 }] }, "call2");
     answer("剪好了");
     const id = msgs()[1].id;
     const len = derivedOf(M).outMs;
@@ -195,12 +195,12 @@ describe("AI 對話", () => {
   it("精華清單：勾好按下去是複製到最前面，不是剪掉；下一句告訴它", () => {
     chat().send(M, "挑精華");
     ev({ kind: "system", session_id: "s1" });
-    tool("suggest_highlights", { items: [{ from: 1, to: 2, title: "開場" }, { from: 5, to: 5, title: "講狗" }] }, "a");
+    tool("suggest_highlights", { items: [{ from: 2, to: 3, title: "開場" }, { from: 6, to: 6, title: "講狗" }] }, "a");
     ev({ kind: "done", code: 0 });
     const id = msgs()[1].id;
     chat().pick(M, id, [1]);
     chat().send(M, "嗯");
-    expect(sent()[1]).toContain("還沒放到最前面的：第 5–5 句");
+    expect(sent()[1]).toContain("還沒放到最前面的：第 6–6 句");
     answer("好");
     chat().cutPicked(M, id);
     expect(derivedOf(M).outMs).toBeGreaterThan(10_000);
@@ -208,14 +208,14 @@ describe("AI 對話", () => {
     chat().cutPicked(M, id); // 已經在前面了：不會再放一次
     expect(useEdits.getState().past).toHaveLength(1);
     chat().send(M, "然後呢");
-    expect(sent()[1]).toMatch(/勾了：第 5–5 句「講狗」；沒勾：第 1–2 句「開場」。勾的已經複製到最前面了/);
+    expect(sent()[1]).toMatch(/勾了：第 6–6 句「講狗」；沒勾：第 2–3 句「開場」。勾的已經複製到最前面了/);
   });
 
   it("勾選清單：列出來不動手，勾好按下去才剪，一筆復原；下一句告訴它勾了哪些", () => {
     chat().send(M, "縮到五秒");
     ev({ kind: "system", session_id: "s1" });
-    tool("suggest_cuts", { items: [{ from: 0, to: 0, title: "舊的" }] }, "a");
-    tool("suggest_cuts", { items: [{ from: 1, to: 2, title: "開場" }, { from: 5, to: 5, title: "離題" }, { from: 7, to: 7, title: "重複" }] }, "b");
+    tool("suggest_cuts", { items: [{ from: 1, to: 1, title: "舊的" }] }, "a");
+    tool("suggest_cuts", { items: [{ from: 2, to: 3, title: "開場" }, { from: 6, to: 6, title: "離題" }, { from: 8, to: 8, title: "重複" }] }, "b");
     ev({ kind: "text", text: "列好了" });
     const id = msgs()[1].id;
     const card = () => msgs()[1].parts.filter((p) => p.kind === "pick");
@@ -226,7 +226,7 @@ describe("AI 對話", () => {
     ev({ kind: "done", code: 0 });
 
     chat().send(M, "嗯");
-    expect(sent()[1]).toContain("目前勾著、還沒剪的：第 1–2 句、第 7–7 句");
+    expect(sent()[1]).toContain("目前勾著、還沒剪的：第 2–3 句、第 8–8 句");
     answer("好");
     const past = useEdits.getState().past.length;
     chat().cutPicked(M, id);
@@ -238,7 +238,7 @@ describe("AI 對話", () => {
     // 重新整理還在
     expect(localStorage.getItem("aicut:chat")).toContain("\"picked\":[0,2]");
     chat().send(M, "然後呢");
-    expect(sent()[1]).toMatch(/勾了：第 1–2 句「開場」、第 7–7 句「重複」；沒勾：第 5–5 句「離題」。勾的已經剪掉了/);
+    expect(sent()[1]).toMatch(/勾了：第 2–3 句「開場」、第 8–8 句「重複」；沒勾：第 6–6 句「離題」。勾的已經剪掉了/);
     expect(sent()[1]).not.toContain("還沒剪的");
     answer("好");
     // 剪完又自己 ⌘Z：不能跟它說已經剪掉了
@@ -272,7 +272,7 @@ describe("AI 對話", () => {
 
   it("使用者自己又改了東西之後，不能整則復原（會動到他做的）", () => {
     chat().send(M, "剪");
-    tool("cut_sentences", { ranges: [{ from: 1, to: 2 }] });
+    tool("cut_sentences", { ranges: [{ from: 2, to: 3 }] });
     ev({ kind: "text", text: "好" });
     ev({ kind: "done", code: 0 });
     useEdits.getState().addMarker(M, 5000);
@@ -282,7 +282,7 @@ describe("AI 對話", () => {
   it("中途從 Claude 換成 API 金鑰：整份紀錄交給它，包含做過的修改", () => {
     chat().send(M, "來賓叫小安");
     ev({ kind: "system", session_id: "s1" });
-    tool("cut_sentences", { ranges: [{ from: 1, to: 2 }] });
+    tool("cut_sentences", { ranges: [{ from: 2, to: 3 }] });
     ev({ kind: "text", text: "記下了，也剪了" });
     ev({ kind: "done", code: 0 });
     use("openai-api");
@@ -291,7 +291,7 @@ describe("AI 對話", () => {
     expect(sent()[3]).toBeNull();
     expect(sent()[1]).toContain("你現在接手");
     expect(sent()[1]).toContain("使用者：來賓叫小安");
-    expect(sent()[1]).toContain("〔已經做了〕剪掉第 1–2 句");
+    expect(sent()[1]).toContain("〔已經做了〕剪掉第 2–3 句");
     expect(sent()[1]).toMatch(/來賓叫什麼$/);
     answer("小安", "h1");
     // 換回 Claude：它原本的記憶還在，只補它不在的那一段
@@ -370,7 +370,7 @@ describe("AI 對話", () => {
 
   it("ChatGPT：一輪一輪問，工具由這裡替它跑，不走 Claude 那條路", async () => {
     use("codex");
-    claudeStructured.mockResolvedValueOnce({ reply: "我先剪", calls: [{ tool: "cut_sentences", args: '{"ranges":[{"from":1,"to":2}]}' }] }).mockResolvedValueOnce({ reply: "剪好了", calls: [] });
+    claudeStructured.mockResolvedValueOnce({ reply: "我先剪", calls: [{ tool: "cut_sentences", args: '{"ranges":[{"from":2,"to":3}]}' }] }).mockResolvedValueOnce({ reply: "剪好了", calls: [] });
     chat().send(M, "剪掉第 1 到 2 句");
     await vi.waitFor(() => expect(chat().running).toBeNull());
     expect(claudeSend).not.toHaveBeenCalled();
@@ -378,7 +378,7 @@ describe("AI 對話", () => {
     expect(claudeStructured.mock.calls[0][5]).toBe("codex");
     expect(claudeStructured.mock.calls[0][0]).toContain("使用者：剪掉第 1 到 2 句");
     expect(claudeStructured.mock.calls[1][0]).toContain("▶ cut_sentences");
-    expect(claudeStructured.mock.calls[1][0]).toContain("剪掉了第 1–2 句");
+    expect(claudeStructured.mock.calls[1][0]).toContain("剪掉了第 2–3 句");
     expect(derivedOf(M).outMs).toBeLessThan(10_000);
     expect(msgs()[1].parts.map((p) => p.kind)).toEqual(["text", "step", "text"]);
     expect(msgs()[1].by).toContain("ChatGPT");
@@ -386,7 +386,7 @@ describe("AI 對話", () => {
     claudeStructured.mockResolvedValueOnce({ reply: "對", calls: [] });
     chat().send(M, "剛剛剪了什麼");
     await vi.waitFor(() => expect(chat().running).toBeNull());
-    expect(claudeStructured.mock.calls[2][0]).toContain("〔已經做了〕剪掉第 1–2 句");
+    expect(claudeStructured.mock.calls[2][0]).toContain("〔已經做了〕剪掉第 2–3 句");
     expect(claudeStructured.mock.calls[2][0]).toContain("之前幾次對話查到的資料");
   });
 

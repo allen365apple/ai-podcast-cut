@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 01:36（台北時間）
+// 最後更新：2026-12-31 01:44（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新檔：AI 的一則回答在畫面上拆成幾個泡泡、查了什麼、改了什麼
+// 修改摘要：長段在句號切開；看沒查成的後來有沒有補回來
 // 只管畫面：對話紀錄裡一則回答還是一則（純函式，測得到）。
 import { markdown, type Token } from "./markdown";
 import type { Part } from "./record";
@@ -37,6 +37,50 @@ export function bubblesOf(text: string): Token[][] {
   return out;
 }
 
+/** 超過這麼多字的段落才切；切開的每一則大約這麼長，太短的跟著前一則。 */
+const LONG = 72;
+const FILL = 52;
+const TINY = 12;
+const OPENS = "「『（(《“";
+const CLOSES = "」』）)》”";
+
+/** 長段落在句號切開。引號、括號、粗體、連結裡面不切；切出來的接回去跟原本一字不差。 */
+export function shorter(tokens: readonly Token[]): Token[][] {
+  const last = tokens[tokens.length - 1];
+  if (last?.type !== "paragraph" || last.raw.trim().length <= LONG) return [[...tokens]];
+  // 一句一句
+  const lines: Token[][] = [[]];
+  let depth = 0;
+  for (const x of (last.tokens ?? []) as Token[]) {
+    const plain = x.type === "text" && !("tokens" in x && x.tokens) && x.raw === x.text;
+    let from = 0;
+    [...x.raw].reduce((at, c) => {
+      const end = at + c.length;
+      if (OPENS.includes(c)) depth++;
+      else if (CLOSES.includes(c)) depth = Math.max(0, depth - 1);
+      if (plain && depth === 0 && /[。！？]/.test(c) && !/^[。！？」』）)》”]/.test(x.raw.slice(end))) {
+        lines[lines.length - 1].push({ ...x, raw: x.raw.slice(from, end), text: x.raw.slice(from, end) } as Token);
+        lines.push([]);
+        from = end;
+      }
+      return end;
+    }, 0);
+    if (from < x.raw.length) lines[lines.length - 1].push(from ? ({ ...x, raw: x.raw.slice(from), text: x.raw.slice(from) } as Token) : x);
+  }
+  const rawOf = (list: readonly Token[]) => list.map((x) => x.raw).join("");
+  const packs: Token[][] = [];
+  for (const line of lines.filter((l) => l.length)) {
+    const now = packs[packs.length - 1];
+    const size = rawOf(line).trim().length;
+    if (now && (size < TINY || rawOf(now).length + size <= FILL)) now.push(...line);
+    else packs.push([...line]);
+  }
+  // 落在一則最前面的換行不用畫
+  const trim = (list: Token[]) => list.slice(Math.max(0, list.findIndex((x) => x.type !== "br" && x.raw.trim() !== "")));
+  const out = packs.map((p): Token[] => [{ ...last, raw: rawOf(p), text: rawOf(p), tokens: trim(p) } as Token]);
+  return out.length ? [[...tokens.slice(0, -1), ...out[0]], ...out.slice(1)] : [[...tokens]];
+}
+
 /** 還在打字的那一段：寫完的才先給，最後一則寫到一半就不算。 */
 function finished(text: string, all: Token[][]): Token[][] {
   const tail = all[all.length - 1]?.slice(-1)[0];
@@ -66,7 +110,8 @@ export function itemsOf(parts: readonly Part[], live: boolean): Item[] {
     group = null;
     if (p.kind !== "text") return void out.push({ ...p, key: p.kind === "report" ? p.id : "pick" });
     const all = bubblesOf(p.text);
-    for (const tokens of live && i === parts.length - 1 ? finished(p.text, all) : all) out.push({ kind: "say", key: `t${says++}`, tokens, size: tokens.reduce((n, x) => n + x.raw.length, 0) });
+    const ready = live && i === parts.length - 1 ? finished(p.text, all) : all;
+    for (const tokens of ready.flatMap(shorter)) out.push({ kind: "say", key: `t${says++}`, tokens, size: tokens.reduce((n, x) => n + x.raw.length, 0) });
   });
   if (edits.length) out.splice(cardAt, 0, { kind: "changes", key: "changes", edits });
   return out;
@@ -74,3 +119,10 @@ export function itemsOf(parts: readonly Part[], live: boolean): Item[] {
 
 /** 這一則出現之前「正在輸入」要多久：像有人在打字，但長的也不讓人多等。 */
 export const typingMs = (x: Item): number => (x.kind === "say" ? Math.min(900, 250 + x.size * 12) : x.kind === "steps" ? 0 : 250);
+
+/** 查別的也算換個方式：這些沒查成，後面有查到東西就好了。 */
+const LOOKS = new Set(["find_text", "read_transcript", "get_state", "get_timeline", "check_audio", "listen"]);
+
+/** 沒做成的這一步，後來有沒有補回來（同一件事做成了，或換個方式查到了）。 */
+export const madeUp = (step: Step, all: readonly Part[]): boolean =>
+  !step.ok && all.slice(all.indexOf(step) + 1).some((x) => x.kind === "step" && x.ok && !!x.tool && (x.tool === step.tool || (LOOKS.has(step.tool ?? "") && LOOKS.has(x.tool))));

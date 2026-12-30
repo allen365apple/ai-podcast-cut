@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 01:36（台北時間）
+// 最後更新：2026-12-31 01:44（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：AI 助手改成聊天泡泡的新字串
+// 修改摘要：加上沒做成那一步的白話
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2496,6 +2496,11 @@ const en: Catalog = {
   "AI 那邊出錯了": "Something went wrong on the AI side",
   "AI 沒有回答，再問一次看看": "The AI didn't answer. Try asking again.",
   "看現在的狀態": "Checked the current state",
+  "主軌鎖住了，先解鎖才能改": "The main track is locked. Unlock it to make changes.",
+  "已經換到別的錄音，這一步沒有做": "You switched to another recording, so this step was skipped",
+  "這個錄音還沒有逐字稿": "This recording has no transcript yet",
+  "搜尋沒成功，換個方式再試": "Search didn't work. Trying another way",
+  "這一步沒做成": "This step didn't work",
   "讀逐字稿第 {a}–{b} 句": "Read transcript lines {a}–{b}",
   "找「{q}」：{n} 句": "Searched \"{q}\": {n} lines",
   "播放頭移到第 {a} 句（{at}）": "Moved the playhead to line {a} ({at})",

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 01:36（台北時間）
+// 最後更新：2026-12-31 01:44（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：整則復原之後可以再套用；打到一半的字收起窗格也留著；算出改過的地方給「試聽」用
+// 修改摘要：沒做成的寫白話；舊對話的句數換成從 1 數
 // AI 對話窗格的對話：一個錄音一串，窗格自己記（存在這台電腦的瀏覽器裡），不靠哪一家 AI 記。
 //
 // 兩種送法，畫面看起來一樣：
@@ -16,10 +16,10 @@ import type { CutRange } from "../analysis/cuts";
 import { api, errMessage, type ClaudeStreamEvent, type McpToolCall } from "../api";
 import { pickRows } from "../assistant/pick";
 import type { Quote } from "../assistant/quote";
-import { fitNotes, parseRound, pickLine, recordOf, roundPrompt, ROUND_SCHEMA, systemPrompt, textOf, turnPrompt, type Done, type Msg, type Part } from "../assistant/record";
+import { countFromOne, fitNotes, parseRound, pickLine, recordOf, roundPrompt, ROUND_SCHEMA, systemPrompt, textOf, turnPrompt, type Done, type Msg, type Part } from "../assistant/record";
 import { hearerOf } from "../assistant/hear";
 import { changedSpots } from "../assistant/preview";
-import type { ToolOut, Wait } from "../assistant/kit";
+import { failLine, nth, type ToolOut, type Wait } from "../assistant/kit";
 import { BRIDGE_TOOLS, editsSince, pastNow, runLater, runTool, screenLine, ToolError, toolOf, toolsFor } from "../assistant/tools";
 import { t, uiLanguageLine } from "../i18n";
 import { aiLabel, choiceOf } from "../llm/models";
@@ -42,6 +42,8 @@ export interface Thread {
   messages: Msg[];
   sessions: Record<string, Session>;
   usedAt: number;
+  /** 句子從 1 數。沒有這個的是以前從 0 數的。 */
+  fromOne?: true;
 }
 
 const KEY = "aicut:chat";
@@ -50,7 +52,10 @@ const MAX_THREADS = 12;
 /** ChatGPT／Gemini 一次最多用幾輪工具。 */
 const MAX_ROUNDS = 12;
 const ROUND_TIMEOUT_MS = 600_000;
-const EMPTY: Thread = { messages: [], sessions: {}, usedAt: 0 };
+const EMPTY: Thread = { messages: [], sessions: {}, usedAt: 0, fromOne: true };
+
+/** Claude 叫工具時前面多一段橋接的名字。 */
+const bare = (tool: string): string => tool.replace(/^mcp__[^_]+__/, "");
 
 /** 這個 AI 是不是只能一輪一輪問。 */
 export const byRounds = (backend: string): boolean => backend === "codex" || backend === "antigravity";
@@ -70,7 +75,8 @@ function load(): Record<string, Thread> {
       if (!Array.isArray(th?.messages)) continue;
       const messages = th.messages.filter((m): m is Msg => !!m && Array.isArray(m.parts) && (m.role === "user" || m.role === "assistant"));
       const sessions = Object.fromEntries(Object.entries(th.sessions ?? {}).filter(([, s]) => onDisk(s?.epoch) && typeof s.id === "string"));
-      out[id] = { messages, sessions, usedAt: Number(th.usedAt) || 0 };
+      // 舊對話：編號換成從 1 數。Claude 自己記得的還是舊編號，所以不接它的記憶，整份紀錄重新交接
+      out[id] = { messages: th.fromOne ? messages : countFromOne(messages), sessions: th.fromOne ? sessions : {}, usedAt: Number(th.usedAt) || 0, fromOne: true };
     }
     return out;
   } catch {
@@ -200,7 +206,7 @@ export const useChat = create<ChatStore>((set, get) => {
   const step = (r: Pick<Running, "mediaId" | "msgId">, part: Part) => patch(r.mediaId, r.msgId, (m) => ({ ...m, parts: [...m.parts, part] }));
 
   /** 工具做完了：記下可以復原的那幾筆，對話裡多一行。 */
-  const landed = (r: Pick<Running, "mediaId" | "msgId">, out: ToolOut, edits: readonly object[]) => {
+  const landed = (r: Pick<Running, "mediaId" | "msgId">, tool: string, out: ToolOut, edits: readonly object[]) => {
     // 它自己復原掉、或併進下一筆的，已經不在紀錄裡了
     const past = new Set(pastNow());
     const mine = [...(made.get(r.msgId) ?? []), ...edits].filter((p) => past.has(p));
@@ -210,12 +216,13 @@ export const useChat = create<ChatStore>((set, get) => {
     if (pick) patch(r.mediaId, r.msgId, (m) => ({ ...m, parts: [...m.parts.filter((p) => p.kind !== "pick"), pick] }));
     // 還沒決定的那張換成新的；送過、不送的留著
     else if (report) patch(r.mediaId, r.msgId, (m) => ({ ...m, parts: [...m.parts.filter((p) => p.kind !== "report" || p.status !== "pending"), report] }));
-    else step(r, { kind: "step", label: out.label, ok: true, ...(out.edit ? { edit: true } : {}), ...(out.ear ? { ear: true } : {}) });
+    else step(r, { kind: "step", label: out.label, ok: true, tool: bare(tool), ...(out.edit ? { edit: true } : {}), ...(out.ear ? { ear: true } : {}) });
     return { text: out.text, ok: true };
   };
-  const failed = (r: Pick<Running, "mediaId" | "msgId">, e: unknown) => {
+  /** 沒做成：原因原樣回給 AI，對話裡只寫一句白話。 */
+  const failed = (r: Pick<Running, "mediaId" | "msgId">, tool: string, e: unknown) => {
     const why = e instanceof ToolError ? e.message : errMessage(e);
-    step(r, { kind: "step", label: why, ok: false });
+    step(r, { kind: "step", label: failLine(bare(tool), why), ok: false, tool: bare(tool) });
     return { text: why, ok: false };
   };
 
@@ -224,9 +231,9 @@ export const useChat = create<ChatStore>((set, get) => {
     const before = pastNow();
     try {
       const out = runTool(r.mediaId, name, args);
-      return landed(r, out, editsSince(before));
+      return landed(r, name, out, editsSince(before));
     } catch (e) {
-      return failed(r, e);
+      return failed(r, name, e);
     }
   };
 
@@ -255,9 +262,9 @@ export const useChat = create<ChatStore>((set, get) => {
     };
     try {
       const out = await runLater(r.mediaId, name, args, wait);
-      return live() ? landed(r, out, out.made ?? []) : { text: out.text, ok: true };
+      return live() ? landed(r, name, out, out.made ?? []) : { text: out.text, ok: true };
     } catch (e) {
-      return live() ? failed(r, e) : { text: errMessage(e), ok: false };
+      return live() ? failed(r, name, e) : { text: errMessage(e), ok: false };
     } finally {
       r.onStop.length = 0;
       if (live()) set({ doing: null });
@@ -333,7 +340,7 @@ export const useChat = create<ChatStore>((set, get) => {
     if (part?.kind !== "pick" || !part.picked.length) return "";
     const rows = pickRows(part.items, useTranscript.getState().byMedia[mediaId], derivedOf(mediaId), part.use);
     const list = part.items.filter((_, i) => part.picked.includes(i) && rows[i].state === "open");
-    return list.length ? `〔清單上他目前勾著、還沒${part.use ? "放到最前面" : "剪"}的：${list.map((x) => `第 ${x.from}–${x.to} 句`).join("、")}〕` : "";
+    return list.length ? `〔清單上他目前勾著、還沒${part.use ? "放到最前面" : "剪"}的：${list.map((x) => `第 ${nth(x.from)}–${nth(x.to)} 句`).join("、")}〕` : "";
   };
 
   /** 剛從清單剪了（或複製到最前面）哪些。送出時才看：剪完又自己按 ⌘Z 的就不講。 */
@@ -508,7 +515,7 @@ export const useChat = create<ChatStore>((set, get) => {
       const rows = pickRows(part.items, useTranscript.getState().byMedia[mediaId], derivedOf(mediaId), part.use);
       const list = rows.filter((r, i) => part.picked.includes(i) && r.state === "open");
       if (!list.length) return;
-      if (call({ mediaId, msgId }, part.use ? "copy_to_front" : "cut_sentences", { ranges: list.map(({ from, to }) => ({ from, to })) }).ok) cutFrom.set(mediaId, (cutFrom.get(mediaId) ?? new Set()).add(msgId));
+      if (call({ mediaId, msgId }, part.use ? "copy_to_front" : "cut_sentences", { ranges: list.map((x) => ({ from: nth(x.from), to: nth(x.to) })) }).ok) cutFrom.set(mediaId, (cutFrom.get(mediaId) ?? new Set()).add(msgId));
       save(get().threads);
     },
     undo: (mediaId, msgId) => {

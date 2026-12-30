@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 13:51（台北時間）
+// 最後更新：2026-12-31 01:44（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：引用的片段太多時，寫明還有幾段沒列
+// 修改摘要：句數從 1 數；補上這次修正的測試
 import { describe, expect, it } from "vitest";
 import type { Transcript } from "../analysis/types";
 import { derive } from "../tracks/derive";
@@ -42,7 +42,7 @@ describe("引用逐字稿給 AI", () => {
     expect(splitQuotes(withQuotes([r, a], "為什麼？"))).toEqual({ quotes: [r, a], ask: "為什麼？" });
   });
   it("AI 只列了清單、沒寫字：引用清單上的項目；什麼都沒有就不能回覆", () => {
-    expect(replyTo({ parts: [{ kind: "pick", items: [{ from: 3, to: 9, title: "開場", at: 0 }], picked: [] }] })?.text).toBe("第 3–9 句「開場」");
+    expect(replyTo({ parts: [{ kind: "pick", items: [{ from: 3, to: 9, title: "開場", at: 0 }], picked: [] }] })?.text).toBe("第 4–10 句「開場」");
     expect(replyTo({ parts: [] })).toBeNull();
   });
 });

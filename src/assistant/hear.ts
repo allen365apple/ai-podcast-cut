@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:48（台北時間）
+// 最後更新：2026-12-31 01:44（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：聽一段：多附每一句量到的音量，忽大忽小照數字補
+// 修改摘要：第幾句改成從 1 數
 // 聽一段：把剪好的那一小段做成跟播放一樣的聲音，交給使用者選的那一家 AI 聽，再把它聽到的寫成文字放回對話。
 //
 // 實測（2026-12-29）：聽得到的只有 ChatGPT 的 GPT-6.3 Astra 和 Gemini Neon；Claude 收不了聲音。
@@ -21,7 +21,7 @@ import { formatDuration } from "../time";
 import { srcRanges, toSrc, type Derived } from "../tracks/derive";
 import { continuous, type Timeline } from "../tracks/model";
 import { sentenceText } from "../analysis/outline";
-import { clock, given, open, sentenceAt, text, timeOf, ToolError, where, WHERE, type Args, type ToolOut, type ToolSpec, type Wait } from "./kit";
+import { clock, given, nth, open, sentenceAt, text, timeOf, ToolError, where, WHERE, type Args, type ToolOut, type ToolSpec, type Wait } from "./kit";
 
 /** 一次最多聽這麼長；一次回答裡最多聽幾段。 */
 export const HEAR_MAX_MS = 180_000;
@@ -144,7 +144,7 @@ export function levelNote(lines: readonly { i: number }[], levels: readonly (num
   const mid = got.map((x) => x.db).sort((a, b) => a - b)[got.length >> 1];
   const off = got.filter((x) => Math.abs(x.db - mid) >= OFF_DB);
   if (!off.length) return `每一句的音量（程式量的）：${got.length} 句都差不多，差不到 ${OFF_DB} dB。`;
-  return `音量跟其他句差比較多的（程式量的；要調就用 set_volume 照句子編號，change_db 直接用這個數字）：\n${off.map((x) => `- 第 ${x.i} 句：${x.db < mid ? "比較小聲" : "比較大聲"}，change_db ${x.db < mid ? "+" : "-"}${Math.abs(mid - x.db).toFixed(1)} 就跟其他句一樣`).join("\n")}`;
+  return `音量跟其他句差比較多的（程式量的；要調就用 set_volume 照句子編號，change_db 直接用這個數字）：\n${off.map((x) => `- 第 ${nth(x.i)} 句：${x.db < mid ? "比較小聲" : "比較大聲"}，change_db ${x.db < mid ? "+" : "-"}${Math.abs(mid - x.db).toFixed(1)} 就跟其他句一樣`).join("\n")}`;
 }
 
 async function hearOnce(mediaId: string, span: CutRange, joins: number[], lines: [number, number][], question: string, who: Hearer, wait: Wait): Promise<Heard> {
@@ -190,7 +190,7 @@ async function listenTo(mediaId: string, args: Args, wait: Wait): Promise<ToolOu
   const near = (ms: number) => {
     if (!t?.sentences.length) return clock(ms);
     const i = sentenceAt(t, toSrc(d, ms));
-    return `${clock(ms)}（第 ${i} 句「${sentenceText(t, i).slice(0, 20)}」）`;
+    return `${clock(ms)}（第 ${nth(i)} 句「${sentenceText(t, i).slice(0, 20)}」）`;
   };
   const at = (sec: number) => Math.round(span.startMs + Math.max(0, Math.min(sec * 1000, span.endMs - span.startMs)));
   const measured = got.joins.map((j) => {

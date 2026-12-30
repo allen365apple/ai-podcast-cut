@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 20:26（台北時間）
+// 最後更新：2026-12-31 01:44（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：工具可以放一張回報卡片
+// 修改摘要：句數跟 AI 都從 1 數；沒做成的那一步給人看白話
 // 給 AI 用的工具共用的零件。工具本身在 tools.ts（逐字稿）、editTools.ts（時間軸）、soundTools.ts（聲音）、hear.ts（聽）。
 import { cutRangeOf } from "../analysis/outline";
 import type { CutRange } from "../analysis/cuts";
@@ -62,6 +62,18 @@ export interface ToolSpec {
 /** 講得出原因的失敗：原樣回給 AI，它才知道怎麼換個做法。 */
 export class ToolError extends Error {}
 
+const LOCKED = "主軌鎖住了，請使用者先解鎖。";
+const SWITCHED = "使用者已經換到別的錄音了，這段對話講的那一份現在沒開著。";
+const NO_TEXT = "這個錄音還沒有逐字稿，請使用者先轉出逐字稿。";
+
+/** 沒做成的那一步，對話裡給人看的一行。原因是寫給 AI 看的，只有使用者自己要處理的才照講。 */
+export function failLine(tool: string, why: string): string {
+  if (why === LOCKED) return tr("主軌鎖住了，先解鎖才能改");
+  if (why === SWITCHED) return tr("已經換到別的錄音，這一步沒有做");
+  if (why === NO_TEXT) return tr("這個錄音還沒有逐字稿");
+  return tool === "find_text" ? tr("搜尋沒成功，換個方式再試") : tr("這一步沒做成");
+}
+
 export type Args = Record<string, unknown>;
 
 export const obj = (v: unknown): Args => (v && typeof v === "object" && !Array.isArray(v) ? (v as Args) : {});
@@ -78,32 +90,35 @@ export const bool = (v: unknown): boolean | undefined => (typeof v === "boolean"
 export const given = (v: unknown): boolean => v !== undefined && v !== null && v !== "";
 
 export const NUM = { type: "integer", minimum: 0 } as const;
+/** 第幾句：跟 AI、跟人都從 1 數；程式裡面的索引從 0 開始，進出只在 `sentence` 和 `nth` 換。 */
+export const LINE = { type: "integer", minimum: 1 } as const;
+export const nth = (index: number): number => index + 1;
 const TIME = { type: "string", description: "成品時間 m:ss 或 m:ss.mmm" } as const;
 /** 「哪一段」：每個會動到某一段的工具都收同樣三種寫法。 */
-export const WHERE = { from: NUM, to: NUM, start: TIME, end: TIME } as const;
+export const WHERE = { from: LINE, to: LINE, start: TIME, end: TIME } as const;
 export const WHERE_HELP = "哪一段：給句子編號 from、to，或成品時間 start、end（m:ss）；都不給就是使用者現在選取的那一段。";
 
 /** 只看專案有沒有開著，沒有逐字稿也行（配樂、音量、軌道不需要逐字稿）。 */
 export function open(mediaId: string): { tl: Timeline; d: Derived } {
-  if (useProject.getState().activeMediaId !== mediaId) throw new ToolError("使用者已經換到別的錄音了，這段對話講的那一份現在沒開著。");
+  if (useProject.getState().activeMediaId !== mediaId) throw new ToolError(SWITCHED);
   return { tl: timelineOf(mediaId), d: derivedOf(mediaId) };
 }
 
 export function need(mediaId: string): { t: Transcript; d: Derived } {
   const { d } = open(mediaId);
   const t = useTranscript.getState().byMedia[mediaId];
-  if (!t?.sentences.length) throw new ToolError("這個錄音還沒有逐字稿，請使用者先轉出逐字稿。");
+  if (!t?.sentences.length) throw new ToolError(NO_TEXT);
   return { t, d };
 }
 
-/** 第幾句（檢查過範圍）。 */
+/** AI 給的「第幾句」→ 索引（檢查過範圍）。 */
 export function sentence(t: Transcript, v: unknown, name: string): number {
   const i = int(v);
-  if (i === null || i < 0 || i >= t.sentences.length) throw new ToolError(`${name} 要是 0 到 ${t.sentences.length - 1} 之間的句子編號。`);
-  return i;
+  if (i === null || i < 1 || i > t.sentences.length) throw new ToolError(`${name} 要是 1 到 ${t.sentences.length} 之間的句子編號。`);
+  return i - 1;
 }
 
-/** 來源時間落在第幾句（落在兩句中間算後面那一句）。 */
+/** 來源時間落在哪一句（索引；落在兩句中間算後面那一句）。 */
 export function sentenceAt(t: Transcript, srcMs: number): number {
   let lo = 0;
   let hi = t.sentences.length - 1;
@@ -115,12 +130,12 @@ export function sentenceAt(t: Transcript, srcMs: number): number {
   return lo;
 }
 
-export const spanText = (list: readonly { from: number; to: number }[]) => list.map((r) => (r.from === r.to ? `${r.from}` : `${r.from}–${r.to}`)).join("、");
+export const spanText = (list: readonly { from: number; to: number }[]) => list.map((r) => (r.from === r.to ? `${nth(r.from)}` : `${nth(r.from)}–${nth(r.to)}`)).join("、");
 export const lengthLine = (d: Derived) => `成品現在長 ${formatDuration(d.outMs)}。`;
-export const locked = (mediaId: string) => (timelineOf(mediaId).tracks[0].locked ? "主軌鎖住了，請使用者先解鎖。" : null);
+export const locked = (mediaId: string) => (timelineOf(mediaId).tracks[0].locked ? LOCKED : null);
 /** 主軌鎖著就不要開始。 */
 export function needMain(tl: Timeline): void {
-  if (tl.tracks[0].locked) throw new ToolError("主軌鎖住了，請使用者先解鎖。");
+  if (tl.tracks[0].locked) throw new ToolError(LOCKED);
 }
 
 /** 給 AI 看的精確時間：1:02.35（後面的 0 不寫）。 */
@@ -170,7 +185,7 @@ export function where(mediaId: string, args: Args): Place {
     const { t } = need(mediaId);
     const from = sentence(t, args.from, "from");
     const to = given(args.to) ? sentence(t, args.to, "to") : from;
-    if (to < from) throw new ToolError(`to（${to}）不能比 from（${from}）小。`);
+    if (to < from) throw new ToolError(`to（${nth(to)}）不能比 from（${nth(from)}）小。`);
     const r = cutRangeOf(t, from, to);
     const runs = runsOf(tl, mediaId, r);
     if (!runs.length) throw new ToolError(`第 ${spanText([{ from, to }])} 句在成品裡聽不到（已經剪掉了）。`);

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 14:14（台北時間）
+// 最後更新：2026-12-31 01:44（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：AI 放片尾音樂時對齊最後一段錄音的結尾，不只看主錄音
+// 修改摘要：第幾句改成從 1 數
 // 時間軸上做得到的事，做成 AI 能用的工具。都走使用者自己按的時候同一批函式，每個工具一筆復原。
 // 不動使用者的選取：他可能正在選別的東西。
 import { placeBed } from "../analysis/bedPlacement";
@@ -28,7 +28,7 @@ import { trackName } from "../tracks/names";
 import * as ops from "../tracks/ops";
 import { partColor } from "../tracks/parts";
 import { audioFrom, isMusic, zoneOf, type Zone } from "../tracks/zones";
-import { bool, carveOut, clock, colorIn, given, int, lengthLine, mergeSince, need, needMain, num, NUM, open, pastNow, sentence, text, timeOf, ToolError, where, WHERE, WHERE_HELP, type Args, type ToolOut, type ToolSpec } from "./kit";
+import { bool, carveOut, clock, colorIn, given, int, LINE, lengthLine, mergeSince, need, needMain, nth, num, NUM, open, pastNow, sentence, text, timeOf, ToolError, where, WHERE, WHERE_HELP, type Args, type ToolOut, type ToolSpec } from "./kit";
 
 /** 一次最多列這麼多個片段。 */
 const CLIPS_MAX = 150;
@@ -126,7 +126,7 @@ function spotOf(mediaId: string, args: Args): { at: number; say: string } {
   if (given(args.before_sentence)) {
     const { t } = need(mediaId);
     const i = sentence(t, args.before_sentence, "before_sentence");
-    return { at: toOut(d, cutRangeOf(t, i, i).startMs), say: tr("第 {a} 句前面", { a: i }) };
+    return { at: toOut(d, cutRangeOf(t, i, i).startMs), say: tr("第 {a} 句前面", { a: nth(i) }) };
   }
   const at = text(args.at, 20) || (typeof args.at === "number" ? String(args.at) : "");
   if (at === "start") return { at: 0, say: tr("最前面") };
@@ -467,7 +467,7 @@ function fixWords(mediaId: string, args: Args): ToolOut {
   const all = findFixes(t, [{ right, wrongs: [{ text: wrong, ask: false }] }]).filter((f) => only === null || f.sentence === only);
   const n = fixNow(mediaId, all);
   if (!n) throw new ToolError(all.length ? "字數差太多，塞不進原本的位置，請使用者在逐字稿上改。" : `逐字稿裡找不到「${wrong}」。`);
-  return { label: tr("逐字稿「{wrong}」改成「{right}」（{n} 處）", { wrong, right, n }), text: `改了 ${n} 處（第 ${[...new Set(all.map((f) => f.sentence))].slice(0, 20).join("、")} 句）。只改字，不動聲音；這不在剪輯的復原裡，要改回去再呼叫一次給 revert: true。` };
+  return { label: tr("逐字稿「{wrong}」改成「{right}」（{n} 處）", { wrong, right, n }), text: `改了 ${n} 處（第 ${[...new Set(all.map((f) => nth(f.sentence)))].slice(0, 20).join("、")} 句）。只改字，不動聲音；這不在剪輯的復原裡，要改回去再呼叫一次給 revert: true。` };
 }
 
 const S = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, ...(required.length ? { required } : {}), additionalProperties: false });
@@ -486,7 +486,7 @@ export const EDIT_TOOLS: ToolSpec[] = [
   {
     name: "copy_part",
     description: `把主軌的一段複製一份插到別的地方，後面往後推，原本的留著；move: true 就是搬過去。用句子編號把幾段放到最前面當精華，用 copy_to_front（會接在現有的精華後面）；這個用在別的位置，或用時間、選取來講的時候。${WHERE_HELP}放到哪裡：at 給 "start"（最前面）、"end" 或 "m:ss"，或給 before_sentence。`,
-    inputSchema: S({ ...WHERE, at: { type: "string" }, before_sentence: NUM, move: FLAG, name: { type: "string", description: "複製出來的那一份叫什麼" } }),
+    inputSchema: S({ ...WHERE, at: { type: "string" }, before_sentence: LINE, move: FLAG, name: { type: "string", description: "複製出來的那一份叫什麼" } }),
     run: copyPart,
   },
   {
@@ -495,7 +495,7 @@ export const EDIT_TOOLS: ToolSpec[] = [
     inputSchema: S({ start: AT, end: AT, keep_only: FLAG }),
     run: cutTime,
   },
-  { name: "split_at", description: "只切一刀，不剪掉東西。at 給成品時間，或給 before_sentence；track 是第幾條軌，不給就是主軌。", inputSchema: S({ at: AT, before_sentence: NUM, track: NUM }), run: split },
+  { name: "split_at", description: "只切一刀，不剪掉東西。at 給成品時間，或給 before_sentence；track 是第幾條軌，不給就是主軌。", inputSchema: S({ at: AT, before_sentence: LINE, track: NUM }), run: split },
   {
     name: "edit_clip",
     description: "動一個片段（clip 是 get_timeline 列的 id）。action：delete 拿掉；trim 修頭尾（head_ms、tail_ms，正的剪短、負的拉長）；move 移到 at 或別條 track（配樂、音效、另外加的錄音用這個；搬到另一區，沒調過的音量和淡化會照那一區的樣子換）；join 把只是切開的地方跟後一段接回去。",
@@ -527,7 +527,7 @@ export const EDIT_TOOLS: ToolSpec[] = [
     inputSchema: S({ audio: { type: "string" }, at: { type: "string" }, gain_db: DB, fade_ms: DB, duck: FLAG, from_time: AT, length: AT, zone: ZONE }, ["audio"]),
     run: addAudio,
   },
-  { name: "edit_marker", description: "改標記的名字、顏色、位置（at 或 before_sentence），或拿掉（marker 是第幾個，照 get_state 列的順序，從 1 算）。", inputSchema: S({ marker: NUM, title: { type: "string" }, color: { type: "string" }, at: AT, before_sentence: NUM, delete: FLAG }, ["marker"]), run: editMarker },
+  { name: "edit_marker", description: "改標記的名字、顏色、位置（at 或 before_sentence），或拿掉（marker 是第幾個，照 get_state 列的順序，從 1 算）。", inputSchema: S({ marker: NUM, title: { type: "string" }, color: { type: "string" }, at: AT, before_sentence: LINE, delete: FLAG }, ["marker"]), run: editMarker },
   { name: "show_part", description: `在時間軸上幫使用者選起一段；play: true 就直接播給他聽，stop: true 停止播放。你自己聽不到這個。${WHERE_HELP}`, inputSchema: S({ ...WHERE, play: FLAG, stop: FLAG }), run: showPart },
   {
     name: "open_window",
@@ -544,7 +544,7 @@ export const EDIT_TOOLS: ToolSpec[] = [
   {
     name: "fix_words",
     description: "改逐字稿上的錯字（人名、專有名詞），整集一起改；給 sentence 就只改那一句。只改字、不動聲音。revert: true 把上一次改的改回去。",
-    inputSchema: S({ wrong: { type: "string" }, right: { type: "string" }, sentence: NUM, revert: FLAG }),
+    inputSchema: S({ wrong: { type: "string" }, right: { type: "string" }, sentence: LINE, revert: FLAG }),
     run: fixWords,
   },
 ];
