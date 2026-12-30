@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:32（台北時間）
+// 最後更新：2026-12-31 05:10（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：破音照修過之後會輸出的聲音說；效果的名字跟面板一致
+// 修改摘要：切出一段的做法跟手動搬移共用
 // 聲音做得到的事，做成 AI 能用的工具。數字的範圍跟面板上的拉桿同一張表，超過就夾住並照實講。
 import { EFFECT_LABEL } from "../analysis/effects";
 import { spotMs } from "../analysis/preflight";
@@ -26,14 +26,15 @@ import { findClip, lenOf, type Clip, type Timeline } from "../tracks/model";
 import * as ops from "../tracks/ops";
 import { change, signed } from "./editTools";
 import { pausesOf } from "./pauseTool";
-import { bool, carveOut, clock, given, mergeSince, num, obj, open, pastNow, editsSince, swap, swapKind, text, ToolError, where, WHERE, WHERE_HELP, type Args, type ToolOut, type ToolSpec } from "./kit";
+import { carveOut } from "../tracks/move";
+import { bool, clock, given, mergeSince, num, obj, open, pastNow, editsSince, swap, swapKind, text, ToolError, where, WHERE, WHERE_HELP, type Args, type ToolOut, type ToolSpec } from "./kit";
 
 const TARGETS = [-14, -16, -19, -23];
 const clampTo = (v: number, [lo, hi]: readonly [number, number, number]) => Math.max(lo, Math.min(hi, v));
 
 /** 對主軌上這幾段的片段做一件事；先在頭尾切開。 */
 function onRuns(tl: Timeline, runs: { startMs: number; endMs: number }[], fn: (tl: Timeline, ids: string[]) => Timeline): Timeline {
-  const cut = carveOut(tl, runs, ops.splitAt);
+  const cut = carveOut(tl, runs);
   const next = cut.ids.reduce((x, ids) => (ids.length ? fn(x, ids) : x), cut.tl);
   return next === cut.tl ? tl : next;
 }

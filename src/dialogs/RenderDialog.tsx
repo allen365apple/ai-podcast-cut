@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:23（台北時間）
+// 最後更新：2026-12-31 05:08（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：修過的破音重新查過才算數
+// 修改摘要：檢查過沒問題也寫出來
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Folder, FolderOpen, TriangleAlert, Volume1, Volume2 } from "lucide-react";
 import { api, errMessage, type RenderProgress } from "../api";
@@ -406,7 +406,7 @@ export default function RenderDialog({
         options={WANTS.map(([value, label]) => ({ value, label: t(label), disabled: value !== "audio" && !hasWords, title: value === "audio" ? undefined : t(hasWords ? "字幕存成 .srt，時間照剪完的算，剪掉的話不會出現\n上架時可以給 AI 看，也能傳到 YouTube" : "還沒有逐字稿") }))}
       />
       {summary}
-      {!onlySrt && <RenderChecks findings={findings} clips={qc?.clips ?? "ok"} outMs={d.outMs} fix={fixOf} onClose={onClose} />}
+      {!onlySrt && <RenderChecks findings={findings} checked={!!qc} clips={qc?.clips ?? "ok"} outMs={d.outMs} fix={fixOf} onClose={onClose} />}
       {/* 目標響度收在「進階」，總音量是手動的時候它不管用：會差多少要在外面看得到 */}
       {!onlySrt && miss && (
         <div className="flex items-center gap-2 rounded-md border border-warning/40 py-1.5 pl-3 pr-1.5" data-testid="render-off-target">

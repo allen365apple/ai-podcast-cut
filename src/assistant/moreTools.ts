@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:04（台北時間）
+// 最後更新：2026-12-31 05:10（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：「第幾章」跟清單的順序一致，章節搬動過也不會改錯
+// 修改摘要：「搬到…」是給人點位置用的，AI 用 copy_part
 // 補齊「人做得到、AI 做不到」的事：一段的名字、單一章節的名字顏色範圍，以及選單上其他的指令。
 import type { CutRange } from "../analysis/cuts";
 import { command, allCommands } from "../commands/registry";
@@ -19,7 +19,8 @@ import { toast } from "../ui";
 import { change } from "./editTools";
 import { chapterAt } from "./chapterList";
 import { claim, STARTS } from "./ownJobs";
-import { bool, carveOut, clock, colorIn, given, needMain, NUM, open, pastNow, text, ToolError, where, WHERE, WHERE_HELP, type Args, type ToolOut, type ToolSpec } from "./kit";
+import { carveOut } from "../tracks/move";
+import { bool, clock, colorIn, given, needMain, NUM, open, pastNow, text, ToolError, where, WHERE, WHERE_HELP, type Args, type ToolOut, type ToolSpec } from "./kit";
 
 const S = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, ...(required.length ? { required } : {}), additionalProperties: false });
 const FLAG = { type: "boolean" } as const;
@@ -65,7 +66,7 @@ function namePart(mediaId: string, args: Args): ToolOut {
     mediaId,
     name ? "取名字" : color !== undefined ? "換顏色" : "拿掉名字",
     (x) => {
-      const cut = id ? { tl: x, ids: [[id]] } : carveOut(x, runs, ops.splitAt);
+      const cut = id ? { tl: x, ids: [[id]] } : carveOut(x, runs);
       const next = ops.setClip(cut.tl, cut.ids.flat(), name || color !== undefined ? { ...(name ? { name } : {}), ...(color !== undefined ? { color } : {}) } : { name, color: undefined });
       return next === cut.tl ? x : next;
     },
@@ -133,6 +134,7 @@ function editChapter(mediaId: string, args: Args): ToolOut {
 export const NOT_FOR_AI = new Map<string, string>([
   ...["edit.undo", "edit.redo", "file.new", "file.open", "file.recent", "view.webWindow", "view.ai", "help.palette", "playback.shuttle", "file.save", "file.saveAs"].map((id): [string, string] => [id, "這個指令要使用者自己按。"]),
   ["file.publish", "「上架」要使用者自己按（畫面右上角）：按下去可能會把這一集送到網頁版的工作台。你可以先用 publish_info 把資料填好。"],
+  ["edit.moveTo", "「搬到…」是給使用者自己點位置用的。你要幫他搬就用 copy_part（move: true）。"],
   ["export.leveling", "這個用 set_sound 的 leveling 改，才能復原。"],
 ]);
 

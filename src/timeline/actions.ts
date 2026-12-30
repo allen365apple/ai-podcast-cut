@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:04（台北時間）
+// 最後更新：2026-12-31 05:06（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：可以只剪成品的某一段（被隔開的章節）
+// 修改摘要：搬動過的內容：選到好幾塊也分得清楚，不會把搬走的也算進去
 // 在時間軸上做的每一件事：剪、切、修、搬、貼、音量、接點、標記。
 // 直接操作 store，滑鼠、快捷鍵、選單、逐字稿、章節共用。鎖住的軌道動不了時講一聲。
 import { baseOf, coverage, cutWordIds, wordCut, wordRestore, type Cut, type CutRange } from "../analysis/cuts";
@@ -8,7 +8,7 @@ import type { JoinPlan } from "../analysis/join";
 import { joinsNear, ownXfade, sameThrough, xfadeFit } from "../engine/mix";
 import { heardMs, seek, seekSrc } from "../engine/player";
 import { t } from "../i18n";
-import { allText, COPY_AT, copyCut, shownOf } from "../transcript/copies";
+import { allText, blocksOf, COPY_AT, copyCut, shownOf } from "../transcript/copies";
 import { cutRuns, textOfSelection, type Marked } from "../transcript/paragraphs";
 import { seamOf } from "../transcript/seam";
 import { useEdits } from "../store/edits";
@@ -211,9 +211,15 @@ export function selectedSource(bodyOnly = false): CutRange[] {
     return out;
   }
   const r = activeRange(s);
-  const list = r ? srcRanges(derivedOf(id), r, bodyOnly) : [];
-  if (list.every((x, i) => !i || x.startMs >= list[i - 1].endMs)) return list.length ? [{ startMs: list[0].startMs, endMs: list[list.length - 1].endMs }] : [];
-  return list;
+  const d = derivedOf(id);
+  const out: CutRange[] = [];
+  for (const x of r ? srcRanges(d, r, bodyOnly) : []) {
+    const last = out[out.length - 1];
+    // 中間是剪掉的才併起來；是搬到別處的，那一塊沒有選到
+    if (last && x.startMs >= last.endMs && (x.startMs - last.endMs < 1 || coverage(d.cuts, { startMs: last.endMs, endMs: x.startMs }) >= 0.999)) last.endMs = x.endMs;
+    else out.push({ ...x });
+  }
+  return out;
 }
 
 /** 選到的地方在逐字稿上標哪裡。跳著選好幾段的不標；選到精華就標精華自己的那一段字，不標正片。 */
@@ -223,7 +229,7 @@ export function markedInText(): Marked | null {
   if (s.words) return s.words;
   if (!id || !(s.clips.length || s.range)) return null;
   const src = selectedSource(true);
-  const body = src.length === 1 ? src[0] : null;
+  const body: Marked | null = src.length === 1 ? src[0] : src.length && s.range ? { ...src[0], parts: src } : null;
   const d = derivedOf(id);
   if (!d.copies.size) return body;
   let r: CutRange | null = s.range;
@@ -358,7 +364,7 @@ export function copyWithText(): void {
   const marked = words || range?.word ? markedInText() : null;
   if (!id || !marked || !tr) return;
   const d = derivedOf(id);
-  const text = textOfSelection(allText(tr, shownOf(tr, d)), marked, new Set(d.cuts.flatMap((c) => c.wordIds)), useUi.getState().textView === "para");
+  const text = textOfSelection(allText(tr, shownOf(tr, d)), marked, new Set(d.cuts.flatMap((c) => c.wordIds)), useUi.getState().textView === "para", blocksOf(tr, shownOf(tr, d), d));
   if (text) void copyToClipboard(text);
 }
 

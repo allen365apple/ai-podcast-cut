@@ -1,22 +1,25 @@
-// 最後更新：2026-12-31 04:16（台北時間）
+// 最後更新：2026-12-31 05:10（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加了效果的那幾個字底下有虛線，前面寫出是什麼效果
+// 修改摘要：搬動過的內容照成品順序排；按了「搬到…」點一句就放到它前面
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LocateFixed, Play } from "lucide-react";
 import { coverage, type Cut } from "../analysis/cuts";
 import { effectLabel, type AudioEffect } from "../analysis/effects";
 import type { Sentence, Transcript } from "../analysis/types";
-import { isPlaying, pause, playRange, seek, seekSrc, togglePlayback } from "../engine/player";
+import { isPlaying, pause, playRange, seek, togglePlayback } from "../engine/player";
 import { t, useLang } from "../i18n";
 import { usePlayback } from "../store/playback";
 import { useUi } from "../store/ui";
+import { useTimeline } from "../store/timeline";
 import { wordIndexAt } from "../store/transcript";
+import { moveSelected } from "../timeline/moveTo";
 import { formatMs } from "../time";
 import { derivedOf } from "../tracks/current";
 import type { Derived } from "../tracks/derive";
 import CutBar, { type CutBarInfo, type NudgeCut } from "./CutBar";
-import { COPY_AT, nowInShown, outOfShown, withCopies, type Shown } from "./copies";
-import { around, caretAt, cutRuns, idsOf, keepOpen, lineHeight, lines, paragraphs, peek, picked, spaced, stillOpen, type CutRun, type Marked, type Para } from "./paragraphs";
+import { blocksOf, COPY_AT, nowInShown, type Shown } from "./copies";
+import { orderOf, startOf, wordBefore, wordNow } from "./order";
+import { around, caretAt, cutRuns, idsOf, keepOpen, lineHeight, lines, peek, picked, spaced, stillOpen, type CutRun, type Marked, type Para } from "./paragraphs";
 import { sameRow, type FxMark, type RowProps } from "./rowEquals";
 import { hearRange, seamOf } from "./seam";
 import PickBar from "./PickBar";
@@ -55,6 +58,10 @@ function fxOf(transcript: Transcript, effects: readonly AudioEffect[]): Readonly
   }
   return out;
 }
+
+/** 這一段在成品的哪裡開始。開頭的字剪掉了，就從第一個留著的字算。 */
+const rowStart = (d: Derived, s: Shown, p: Para): number =>
+  p.copy ? p.startMs - COPY_AT : startOf(d, s.body, p.sentences.flatMap((x) => x.wordIds), orderOf(s.body, d));
 
 /** 拉桿停手多久之後，畫面就不用再固定在那一句。 */
 const HOLD_MS = 300;
@@ -117,13 +124,18 @@ export default function TranscriptEditor({
   const nudged = useRef<Set<number>>(new Set());
 
   const { words } = shown;
+  const { mediaId } = d;
   const cutWordIds = useMemo(() => new Set(d.cuts.flatMap((c) => c.wordIds)), [d.cuts]);
   // 播放中＝正在唸的字；停著＝游標後面的那個字
+  const order = orderOf(transcript.words, d);
+  // 搬動過：看成品時間，錄音上隔壁的字可能已經在別處
+  const outMs = usePlayback((s) => (order && currentMs < COPY_AT ? s.outMs : -1));
   const activeIdx = useMemo(() => {
+    if (order && currentMs < COPY_AT) return wordNow(order, outMs, playing);
     const i = wordIndexAt(words, currentMs);
     if (!playing) return caretAt(words, i, currentMs, cutWordIds);
     return i >= 0 && words[i].endMs + 300 >= currentMs ? i : -1;
-  }, [words, currentMs, playing, cutWordIds]);
+  }, [words, currentMs, playing, cutWordIds, order, outMs]);
   const activeWordId = activeIdx >= 0 ? words[activeIdx].id : -1;
 
   const runs = useMemo(() => cutRuns(words, cutWordIds), [words, cutWordIds]);
@@ -141,7 +153,7 @@ export default function TranscriptEditor({
 
   // eslint-disable-next-line react-hooks/exhaustive-deps -- 換語言名字要跟著換
   const fx = useMemo(() => fxOf(transcript, effects), [transcript, effects, lang]);
-  const bars = useMemo(() => new Map(runs.filter((r) => !hidden.has(r.from)).map((r): [number, CutBarInfo] => [r.from, { run: r, ...around(transcript.words, cutWordIds, r), nudge: !!seamOf(d, r) }])), [runs, hidden, transcript.words, cutWordIds, d]);
+  const bars = useMemo(() => new Map(runs.filter((r) => !hidden.has(r.from)).map((r): [number, CutBarInfo] => [r.from, { run: r, ...around(transcript.words, cutWordIds, r, order), nudge: !!seamOf(d, r) }])), [runs, hidden, transcript.words, cutWordIds, d, order]);
 
   // 復原、換檔之後那一段已經不在了：忘掉它，下次剪同一段才不會一剪就是打開的
   useEffect(() => {
@@ -152,8 +164,10 @@ export default function TranscriptEditor({
   const size = useUi((s) => s.textSize);
   const view = useUi((s) => s.textView);
   const gap = useUi((s) => s.textGap);
-  const body = useMemo(() => paragraphs(transcript.sentences), [transcript.sentences]);
-  const blocks = useMemo(() => (shown.copies.length ? withCopies(body, shown, d) : body), [body, shown, d]);
+  // 沒搬過、也沒有複製的時候，剪一刀不用重排
+  const still = !order && !shown.copies.length;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const blocks = useMemo(() => blocksOf(transcript, shown, d), [transcript.sentences, shown, order, still || d]);
   const paras = useMemo(() => (view === "para" ? blocks : lines(blocks)), [blocks, view]);
   const { sentenceOf, paraOf, sentenceBy } = useMemo(() => {
     const sentenceOf = new Map<number, number>();
@@ -189,6 +203,16 @@ export default function TranscriptEditor({
     const now = usePlayback.getState().jumps;
     if (now !== before) quietJump.current = now;
   }, []);
+  const moving = useTimeline((s) => s.moving);
+  /** 正在挑要搬到哪：點到的那一句（點在旁邊空白就是那一列的第一句）。 */
+  const dropOn = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const el = e.target as Element;
+    const at = el.closest<HTMLElement>("[data-sid]") ?? el.closest("[data-pid]")?.querySelector<HTMLElement>("[data-sid]");
+    const s = at ? sentenceBy.get(Number(at.dataset.sid)) : undefined;
+    if (s) quietly(() => void moveSelected(s));
+  };
   const drag = useWordDrag(v.scrollRef, {
     select: onSelect,
     done: () => quietly(onSelectEnd),
@@ -202,6 +226,7 @@ export default function TranscriptEditor({
   );
   // 停頓的時候沒有正在唸的字：回到剛唸完的那一句
   const nowKey = () => {
+    if (order && currentMs < COPY_AT) return String(sentenceOf.get(wordBefore(order, outMs)) ?? "") || null;
     const list = currentMs >= COPY_AT ? shown.copies.flatMap((p) => p.sentences) : transcript.sentences;
     const i = list.findIndex((s) => s.startMs > currentMs);
     const at = list[i < 0 ? list.length - 1 : Math.max(0, i - 1)];
@@ -242,13 +267,12 @@ export default function TranscriptEditor({
   );
   // 每一列前面的小播放鈕：從那裡開始播，畫面留在原地
   const onPlayAt = useCallback(
-    (ms: number) =>
+    (p: Para) =>
       quietly(() => {
-        if (ms >= COPY_AT) seek(ms - COPY_AT);
-        else seekSrc(ms);
+        seek(rowStart(derivedOf(mediaId), shown, p));
         if (!isPlaying()) togglePlayback();
       }),
-    [quietly],
+    [quietly, mediaId, shown],
   );
   const reveal = useRef(-1);
   const onCutToggle = useCallback((r: CutRun) => {
@@ -285,7 +309,6 @@ export default function TranscriptEditor({
   const preview = usePlayback((s) => s.preview);
   const [heard, setHeard] = useState<{ from: number; preview: object | null }>({ from: -1, preview: null });
   const hearingId = preview && heard.preview === preview ? heard.from : -1;
-  const { mediaId } = d;
   const hear = useCallback(
     (r: CutRun) => {
       const x = hearRange(derivedOf(mediaId), r);
@@ -344,8 +367,8 @@ export default function TranscriptEditor({
         para={p}
         size={size}
         lineH={lineH}
-        dim={view === "focus" && nowSentence !== null && paraOf.get(nowSentence) !== p.key && ![selection, selection?.also].some((x) => x && p.startMs < x.endMs && p.endMs > x.startMs)}
-        atMs={outOfShown(d, p.startMs)}
+        dim={view === "focus" && nowSentence !== null && paraOf.get(nowSentence) !== p.key && ![...(selection?.parts ?? [selection]), selection?.also].some((x) => x && p.startMs < x.endMs && p.endMs > x.startMs)}
+        atMs={rowStart(d, shown, p)}
         words={words}
         activeWordId={playing ? here : -1}
         caretWordId={playing || selection ? -1 : here}
@@ -372,7 +395,9 @@ export default function TranscriptEditor({
     <div
       key={lang}
       ref={v.scrollRef}
-      onPointerDown={drag.onPointerDown}
+      onPointerDown={moving ? undefined : drag.onPointerDown}
+      onClickCapture={moving ? dropOn : undefined}
+      data-moving={moving || undefined}
       onDoubleClick={(e) => {
         const id = wordAt(e);
         const s = id === null ? undefined : sentenceBy.get(sentenceOf.get(id) ?? -1);
@@ -386,7 +411,7 @@ export default function TranscriptEditor({
       }}
       {...follow.on}
       data-testid="transcript"
-      className="relative flex-1 min-h-0 cursor-text overflow-auto px-5 py-3 select-none"
+      className={`relative flex-1 min-h-0 overflow-auto px-5 py-3 select-none ${moving ? "cursor-pointer" : "cursor-text"}`}
     >
       <div style={{ height: v.padTop }} />
       {groups.flatMap((g) =>
@@ -400,7 +425,7 @@ export default function TranscriptEditor({
           : g.rows.map(row),
       )}
       <div style={{ height: v.padBottom }} />
-      {onAsk && selection && <PickBar box={v.scrollRef} lineH={lineH} gone={coverage(d.cuts, selection) >= 0.999} stamp={`${selection.startMs}-${selection.endMs}/${v.start}-${v.end}/${v.padTop}/${look}/${hidden.size}`} dragging={drag.dragging} onAsk={onAsk} />}
+      {onAsk && selection && !moving && <PickBar box={v.scrollRef} lineH={lineH} gone={coverage(d.cuts, selection) >= 0.999} stamp={`${selection.startMs}-${selection.endMs}/${v.start}-${v.end}/${v.padTop}/${look}/${hidden.size}`} dragging={drag.dragging} onAsk={onAsk} />}
       {follow.away && (
         // 晚一點才淡入：點一個字的時候也會放手一瞬間，不要閃一下
         <div className="sticky bottom-1 z-10 flex h-0 items-end justify-end [animation:modal-backdrop-in_.14s_.25s_both]">
@@ -468,8 +493,6 @@ const ParaRow = memo(function ParaRow({
     return r.to - r.from >= 60 ? `${text}…` : text;
   };
   const line = para.lead !== undefined;
-  // 開頭的字剪掉了，就從第一個留著的字開始
-  const from = para.sentences.flatMap((s) => s.wordIds).find((id) => words[id] && !cutWordIds.has(id));
   return (
     <div
       ref={rowRef}
@@ -495,7 +518,7 @@ const ParaRow = memo(function ParaRow({
         className="self-start !text-fg/40 hover:!text-accent"
         style={{ marginTop: lineH / 2 - 10 }}
         onMouseDown={keepFocus}
-        onClick={() => onPlayAt(from === undefined ? para.startMs : words[from].startMs)}
+        onClick={() => onPlayAt(para)}
         data-play={para.id}
       />
       <div className={`min-w-0 flex-1 ${line ? "" : "max-w-[46rem]"}`}>

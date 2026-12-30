@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:32（台北時間）
+// 最後更新：2026-12-31 05:05（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：搬動之後章節、選取、效果、配樂的位置都對
+// 修改摘要：找得到一個時間落在哪一段（逐字稿照成品順序排要用）
 // 由時間軸算出來的唯讀資料：主錄音留下哪些段、剪掉哪些、來源時間與成品時間怎麼對照。
 // 逐字稿、章節、字幕、輸出都看這一份，沒有第二份要同步。
 import { cutWordIds, type Cut, type CutRange } from "../analysis/cuts";
@@ -92,9 +92,8 @@ export function derive(tl: Timeline, mediaId: string, srcMs: number, words: read
   return { tl, mediaId, keeps: list.map((x) => x.k), cuts, copies, outMs: durationOf(tl), srcMs: Math.round(srcMs), keptMs: list.reduce((s, { k }) => s + k.srcEndMs - k.srcStartMs, 0), bySrc, reach };
 }
 
-/** 來源時間 → 成品時間。被剪掉的：next = 後面最近留下的開頭，prev = 前面最近留下的結尾。 */
-export function toOut(d: Derived, srcMs: number, snap: "next" | "prev" = "next"): number {
-  const { bySrc, reach } = d;
+/** 依來源時間排的那一串裡，開頭不晚於 srcMs 的最後一段是第幾個。 */
+function lastBy({ bySrc }: Derived, srcMs: number): number {
   let lo = 0;
   let hi = bySrc.length - 1;
   while (lo <= hi) {
@@ -102,14 +101,28 @@ export function toOut(d: Derived, srcMs: number, snap: "next" | "prev" = "next")
     if (bySrc[mid].k.srcStartMs <= srcMs) lo = mid + 1;
     else hi = mid - 1;
   }
+  return hi;
+}
+
+/** 這個來源時間聽得到的是哪一段（同一段內容有好幾份時是正片那一份）；剪掉了回 null。 */
+export function hitOf(d: Derived, srcMs: number, snap: "next" | "prev" = "next", hi = lastBy(d, srcMs)): Keep | null {
+  const { bySrc, reach } = d;
   let hit: Derived["bySrc"][number] | null = null;
-  let before: Keep | null = null;
   for (let i = hi; i >= 0 && reach[i] >= srcMs; i--) {
     const x = bySrc[i];
     const inside = snap === "next" ? srcMs < x.k.srcEndMs : srcMs > x.k.srcStartMs && srcMs <= x.k.srcEndMs;
     if (inside && (!hit || (x.main && !hit.main) || (x.main === hit.main && (x.body > hit.body || (x.body === hit.body && x.k.outStartMs < hit.k.outStartMs))))) hit = x;
   }
-  if (hit) return hit.k.outStartMs + srcMs - hit.k.srcStartMs;
+  return hit?.k ?? null;
+}
+
+/** 來源時間 → 成品時間。被剪掉的：next = 後面最近留下的開頭，prev = 前面最近留下的結尾。 */
+export function toOut(d: Derived, srcMs: number, snap: "next" | "prev" = "next"): number {
+  const { bySrc } = d;
+  const hi = lastBy(d, srcMs);
+  const hit = hitOf(d, srcMs, snap, hi);
+  if (hit) return hit.outStartMs + srcMs - hit.srcStartMs;
+  let before: Keep | null = null;
   if (snap === "next" && bySrc[hi + 1]) return bySrc[hi + 1].k.outStartMs;
   for (let i = hi; i >= 0; i--) if (bySrc[i].k.srcEndMs <= srcMs && (!before || bySrc[i].k.srcEndMs > before.srcEndMs)) before = bySrc[i].k;
   if (before) return before.outEndMs;

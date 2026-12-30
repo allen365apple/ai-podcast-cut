@@ -1,7 +1,7 @@
-// 最後更新：2026-12-31 03:14（台北時間）
+// 最後更新：2026-12-31 05:06（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：寫目前這一筆在哪裡（不是全部多長）；按 Esc 收起來時一起放掉選取，免得接著按刪除剪錯
-import { useEffect, useMemo, useRef, useState } from "react";
+// 修改摘要：搬動過的內容：一筆一筆照成品的先後找
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Scissors } from "lucide-react";
 import { findText, nearestHit, totalMs, type TextHit } from "../analysis/textSearch";
 import { seekSrc } from "../engine/player";
@@ -15,6 +15,7 @@ import { formatDuration, formatMs } from "../time";
 import { withOrigin } from "../journal/store";
 import { useDerived } from "../tracks/current";
 import { toOut } from "../tracks/derive";
+import { orderOf } from "./order";
 
 /**
  * 逐字稿搜尋列：找一個詞，一個一個跳過去，或整集的它一次剪掉。
@@ -40,7 +41,15 @@ export default function TranscriptSearch({
   const setWords = useTimeline((s) => s.setWords);
   const d = useDerived(mediaId);
 
-  const hits = useMemo(() => findText(transcript, query), [transcript, query]);
+  const order = orderOf(transcript.words, d);
+  const search = useCallback(
+    (q: string) => {
+      const list = findText(transcript, q);
+      return order ? list.sort((a, b) => order.pos[a.wordIds[0]] - order.pos[b.wordIds[0]]) : list;
+    },
+    [transcript, order],
+  );
+  const hits = useMemo(() => search(query), [search, query]);
   // 逐字稿在搜尋開著的時候被改字，命中可能變少
   const at = Math.min(pos.at, hits.length - 1);
 
@@ -52,8 +61,10 @@ export default function TranscriptSearch({
   /** 打字：從播放線往後最近的那一筆先標起來。只動畫面不動播放線，他原本停的位置還在。 */
   const type = (value: string) => {
     setQuery(value);
-    const { currentMs, playing } = usePlayback.getState();
-    const first = nearestHit(findText(transcript, value), currentMs);
+    const { currentMs, outMs, playing } = usePlayback.getState();
+    const found = search(value);
+    const after = order ? found.findIndex((h) => order.to[order.pos[h.wordIds[0]]] >= outMs) : -1;
+    const first = order && found.length ? Math.max(0, after) : nearestHit(found, currentMs);
     // 播放中畫面是跟著聲音走的，這時候帶過去馬上又會被帶回來
     setPos((p) => ({ at: Math.max(0, first), there: false, show: first >= 0 && !playing ? p.show + 1 : p.show }));
   };

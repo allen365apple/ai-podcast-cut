@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:32（台北時間）
+// 最後更新：2026-12-31 05:11（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：搬動之後章節、選取、效果、配樂的位置都對
+// 修改摘要：「搬到…」：正在挑要搬到哪一句前面
 import { create } from "zustand";
 import type { CutRange } from "../analysis/cuts";
 import { derivedOf, timelineOf } from "../tracks/current";
@@ -56,9 +56,11 @@ export const hasMarks = (s: Marks = useTimeline.getState()): boolean => s.markIn
 /** 選著的正好是入點到出點那一段。 */
 const onMarks = (s: Marks & Pick<Selection, "range">) => !!s.range && s.range.startMs === s.markInMs && s.range.endMs === s.markOutMs;
 
-const NOTHING: Selection = { clips: [], gap: null, range: null, words: null, seam: null, lane: null };
+const NOTHING: Selection & Pick<TimelineStore, "moving"> = { clips: [], gap: null, range: null, words: null, seam: null, lane: null, moving: false };
 
 interface TimelineStore extends Selection {
+  /** 按了「搬到…」，正在挑要放到哪裡。選別的東西就不搬了。 */
+  moving: boolean;
   /** null = 看全長。 */
   pxPerSec: number | null;
   /** 看全長時的比例，也是縮小的下限。剪短之後不會自己放大，要按「符合畫面」才重算。 */
@@ -127,6 +129,7 @@ interface TimelineStore extends Selection {
   setRange: (r: CutRange | null, word?: boolean) => void;
   setWords: (r: CutRange) => void;
   clearSelection: () => void;
+  setMoving: (on: boolean) => void;
   setViewWidth: (px: number) => void;
   /** refit：剛開檔、換檔，看全長時重新貼齊。 */
   setDuration: (ms: number, refit: boolean) => void;
@@ -346,6 +349,7 @@ export const useTimeline = create<TimelineStore>((set, get) => ({
   },
   setWords: (words) => set({ ...NOTHING, words }),
   clearSelection: () => set({ ...NOTHING }),
+  setMoving: (moving) => set({ moving }),
 
   setViewWidth: (w) => set((s) => withStart(s, { viewWidth: w, fitPxPerSec: fitOf(s.durMs, w) }, s.viewStartMs)),
   setDuration: (durMs, refit) =>

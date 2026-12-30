@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 13:36（台北時間）
+// 最後更新：2026-12-31 05:05（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：複製出來的每一段都記得是哪一份
+// 修改摘要：搬動過就照成品順序排、照成品順序選
 // 正片的字釘在錄音上，剪掉還看得到記號；複製出來的只列聽得到的字，時間是成品的。
 // 兩種時間放在同一個陣列裡：複製的字接在正片後面，時間寫成 COPY_AT＋成品時間，照樣一路往後，
 // 找「現在唸到哪個字」「選到哪些字」都不用分兩套。純函式，不碰 DOM。
@@ -8,6 +8,7 @@ import { wordCut, type CutRange } from "../analysis/cuts";
 import type { Sentence, Transcript, Word } from "../analysis/types";
 import { toOut, type Derived, type Keep } from "../tracks/derive";
 import { findClip } from "../tracks/model";
+import { bodyParas, orderOf, startOf, type Order } from "./order";
 import { paragraphs, picked, type Para } from "./paragraphs";
 
 /** 比這大的時間是複製那一份的：減掉它就是成品時間。沒有錄音會這麼長。 */
@@ -29,6 +30,8 @@ export interface CopyPart {
 export interface Shown {
   /** 正片的字，後面接著每一份複製的字。每一份前面隔一個空的，正片的最後面跟複製的最前面才分得開。 */
   words: Word[];
+  /** 只有正片的字（逐字稿原本的那個陣列）。 */
+  body: Word[];
   /** 正片有幾個字。 */
   base: number;
   copies: CopyPart[];
@@ -55,7 +58,7 @@ export function shownOf(t: Pick<Transcript, "words" | "sentences">, d: Derived):
 
 function build(t: Pick<Transcript, "words" | "sentences">, keeps: readonly Keep[], names: readonly string[]): Shown {
   const base = t.words.length;
-  if (!keeps.length) return { words: t.words, base, copies: [], origin: [] };
+  if (!keeps.length) return { words: t.words, body: t.words, base, copies: [], origin: [] };
   const sentenceOf = new Map<number, Sentence>();
   for (const s of t.sentences) for (const id of s.wordIds) sentenceOf.set(id, s);
   const words = t.words.slice();
@@ -98,7 +101,7 @@ function build(t: Pick<Transcript, "words" | "sentences">, keeps: readonly Keep[
       } else part.sentences.push({ ...s, id: sid, wordIds: [id], startMs, endMs });
     }
   });
-  return { words, base, copies: copies.filter((p) => p.sentences.length), origin };
+  return { words, body: t.words, base, copies: copies.filter((p) => p.sentences.length), origin };
 }
 
 /** 看得到的句子，連複製的那幾份一起，給「選到哪些文字」用。 */
@@ -123,9 +126,26 @@ const partAt = (s: Shown, gap: number): number => (gap <= s.base ? -1 : s.copies
 /** 選到的字：正片的用錄音時間；有碰到複製那一份的用成品時間。 */
 export type Picked = { words: CutRange } | { out: CutRange } | null;
 
-/** 從一個字縫選到另一個字縫。 */
+/** 正片裡搬動過：照畫面上的先後選。選到的在錄音裡接得起來就用錄音時間，不然用成品時間。 */
+function pickMoved(s: Shown, o: Order, a: number, b: number): Picked {
+  const place = (gap: number) => o.pos[Math.min(Math.floor(gap), s.base - 1)] + (gap > Math.floor(gap) || gap >= s.base ? 1 : 0);
+  const [x, y] = [place(Math.min(a, b)), place(Math.max(a, b))];
+  const [from, to] = [Math.min(x, y), Math.max(x, y)];
+  if (from === to) return null;
+  const ids = o.ids.slice(from, to);
+  const run = ids.findIndex((id, i) => id !== ids[0] + i);
+  const kept = ids.map((_, i) => from + i).filter((i) => o.kept[i]);
+  if (run >= 0 && kept.length) return { out: { startMs: o.from[kept[0]], endMs: Math.max(...kept.map((i) => o.to[i])) } };
+  const list = (run < 0 ? ids : ids.slice(0, run)).map((id) => s.words[id]);
+  return { words: { startMs: list[0].startMs, endMs: Math.max(...list.map((w) => w.endMs)) } };
+}
+
+/** 從一個字縫選到另一個字縫。n = 第 n 個字的前面；n+0.5 = 第 n 個字的後面（搬動過的時候，後面不一定是第 n+1 個字）。 */
 export function pickBetween(s: Shown, d: Derived, a: number, b: number): Picked {
-  const [from, to] = [Math.min(a, b), Math.max(a, b)];
+  const order = orderOf(s.body, d);
+  if (order && Math.max(a, b) < s.base) return pickMoved(s, order, a, b);
+  const [first, second] = [Math.min(a, b), Math.max(a, b)];
+  const [from, to] = [Math.ceil(first), Math.ceil(second)];
   if (from === to) return null;
   const [p, q] = [partAt(s, from), partAt(s, to)];
   if (p === q) {
@@ -138,7 +158,11 @@ export function pickBetween(s: Shown, d: Derived, a: number, b: number): Picked 
     const end = part < 0 ? s.base : s.copies[part].to;
     return gap < end ? outOfShown(d, s.words[gap].startMs) : part < 0 ? toOut(d, s.words[gap - 1].endMs, "prev") : s.words[gap - 1].endMs - COPY_AT;
   };
-  const [x, y] = [at(from, p), at(to, q)];
+  const inBody = (gap: number) => {
+    const i = order!.pos[Math.min(Math.floor(gap), s.base - 1)];
+    return gap > Math.floor(gap) || gap >= s.base ? order!.to[i] : order!.from[i];
+  };
+  const [x, y] = [order && p < 0 ? inBody(first) : at(from, p), order && q < 0 ? inBody(second) : at(to, q)];
   return { out: { startMs: Math.min(x, y), endMs: Math.max(x, y) } };
 }
 
@@ -183,7 +207,7 @@ export function withCopies(body: readonly Para[], s: Shown, d: Derived): Para[] 
     out.forEach((p, i) => {
       if (p.copy !== undefined) return;
       p.sentences.forEach((x, j) => {
-        const ms = toOut(d, x.startMs);
+        const ms = startOf(d, s.words, x.wordIds, null);
         if (ms >= part.startMs && ms < best) [row, at, best] = [i, j, ms];
       });
     });
@@ -197,4 +221,10 @@ export function withCopies(body: readonly Para[], s: Shown, d: Derived): Para[] 
     out.splice(row, 1, ...(at ? [cut(p.sentences.slice(0, at))] : []), ...mine, at ? cut(p.sentences.slice(at)) : p);
   }
   return out;
+}
+
+/** 畫面上的段落：正片照成品順序，複製的那幾份放在中間。 */
+export function blocksOf(t: Pick<Transcript, "words" | "sentences">, s: Shown, d: Derived): Para[] {
+  const body = bodyParas(t, orderOf(t.words, d));
+  return s.copies.length ? withCopies(body, s, d) : body;
 }

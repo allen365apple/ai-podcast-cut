@@ -1,6 +1,6 @@
-/* 最後更新：2026-12-31 04:16（台北時間） */
+/* 最後更新：2026-12-31 05:10（台北時間） */
 /* 誰幫忙的：Claude Code（Claude Opus 5.6） */
-/* 修改摘要：逐字稿標出加了效果的字 */
+/* 修改摘要：逐字稿：正在挑要搬到哪一句前面時，句子前面有一條線 */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -370,6 +370,23 @@ svg.lucide {
   50% {
     box-shadow: none;
   }
+}
+/* 正在挑要搬到哪：滑到哪一句，那一句前面有一條線 */
+[data-moving] [data-sid] {
+  position: relative;
+}
+[data-moving] [data-sid]:hover {
+  background-color: rgb(var(--c-fg) / 0.06);
+}
+[data-moving] [data-sid]:hover::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: 0;
+  width: 3px;
+  height: 1.5em;
+  border-radius: 2px;
+  background-color: rgb(var(--c-accent));
 }
 /* 剪掉的字收成的記號；點開是原文 */
 .cut-mark {

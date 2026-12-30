@@ -1,7 +1,7 @@
-// 最後更新：2026-12-31 03:23（台北時間）
+// 最後更新：2026-12-31 05:10（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：語音辨識、匯入逐字稿回傳進行中的工作，AI 才知道哪個是自己開始的
-import { ArrowLeftFromLine, ArrowRightFromLine, Unlink2, ArchiveRestore, PanelBottom, ArrowLeftToLine, BookMarked, Bot, Bug, ListChecks, ArrowRightToLine, AppWindow, PanelTop, Captions, ChevronsLeft, ChevronsRight, Cog, Crop, FileInput, FileMusic, FilePlus, FileText, Flag, FolderOpen, History, Info, Keyboard, Languages, Layers, LayoutPanelTop, ListOrdered, MoveHorizontal, Mic, Music, Palette, Play, Redo2, Save, Scissors, Search, Copy, CopyPlus, ClipboardPaste, ArrowUpToLine, ArrowDownToLine, ListPlus, SkipBack, SkipForward, Slice, SquareDashed, Undo2, Volume2, ScanText, ZoomIn, ZoomOut, AudioLines } from "lucide-react";
+// 修改摘要：加「搬到…」
+import { ArrowLeftFromLine, ArrowRightFromLine, Unlink2, ArchiveRestore, PanelBottom, ArrowLeftToLine, BookMarked, Bot, Bug, ListChecks, ArrowRightToLine, AppWindow, PanelTop, Captions, ChevronsLeft, ChevronsRight, Cog, Crop, FileInput, FileMusic, FilePlus, FileText, Flag, FolderOpen, History, Info, Keyboard, Languages, Layers, LayoutPanelTop, ListOrdered, MoveHorizontal, MoveVertical, Mic, Music, Palette, Play, Redo2, Save, Scissors, Search, Copy, CopyPlus, ClipboardPaste, ArrowUpToLine, ArrowDownToLine, ListPlus, SkipBack, SkipForward, Slice, SquareDashed, Undo2, Volume2, ScanText, ZoomIn, ZoomOut, AudioLines } from "lucide-react";
 import { ExportIcon, PublishIcon } from "../ui/actionIcons";
 import { LANGUAGES, useLang } from "../i18n";
 import { importTimeline } from "../interchange/import";
@@ -18,6 +18,7 @@ import { useUi, type Density } from "../store/ui";
 import { useTheme } from "../theme";
 import { THEMES } from "../themes";
 import * as T from "../timeline/actions";
+import { movingRun } from "../timeline/moveTo";
 import { toast } from "../ui";
 import { JoinIcon, SnapIcon, XfadeIcon } from "../ui/icons";
 import { isWeb } from "../web/env";
@@ -176,6 +177,24 @@ export const CORE_COMMANDS: Command[] = [
   { id: "edit.copy", title: "複製", group: "edit", section: "剪輯", icon: Copy, shortcuts: ["Ctrl+C"], surfaces: ["menu", "palette", "context"], enabled: needsClipsOrRange, run: () => T.copyWithText() },
   { id: "edit.paste", title: "貼上", group: "edit", section: "剪輯", icon: ClipboardPaste, shortcuts: ["Ctrl+V"], surfaces: ["menu", "palette", "context"], enabled: () => (T.canPaste() ? needsMedia() : { ok: false, why: "還沒有複製東西" }), run: () => void T.pasteAtPlayhead() },
   { id: "edit.duplicate", title: "再放一份", group: "edit", section: "剪輯", icon: CopyPlus, shortcuts: ["Ctrl+D"], surfaces: ["menu", "palette", "context"], enabled: needsClipsOrRange, run: () => void T.duplicateSelected() },
+  {
+    id: "edit.moveTo",
+    title: "搬到…",
+    group: "edit",
+    section: "剪輯",
+    icon: MoveVertical,
+    surfaces: ["menu", "palette", "context"],
+    keywords: ["move"],
+    enabled: () => {
+      const s = needsClipsOrRange();
+      const run = s.ok ? movingRun() : null;
+      return typeof run === "string" ? { ok: false, why: run } : s;
+    },
+    run: () => {
+      useDock.getState().raise("transcript");
+      useTimeline.getState().setMoving(true);
+    },
+  },
   { id: "edit.trackUp", title: "移到上一條軌", group: "edit", section: "軌道", icon: ArrowUpToLine, shortcuts: ["Alt+Up"], enabled: needsClips, run: () => void T.moveToTrack(-1) },
   { id: "edit.trackDown", title: "移到下一條軌", group: "edit", section: "軌道", icon: ArrowDownToLine, shortcuts: ["Alt+Down"], enabled: needsClips, run: () => void T.moveToTrack(1) },
   { id: "edit.addVoiceTrack", title: "新增錄音軌", group: "edit", section: "軌道", icon: Mic, enabled: needsMedia, run: () => T.addTrack(null, "voice") },
@@ -212,7 +231,7 @@ export const CORE_COMMANDS: Command[] = [
   { id: "select.all", title: "全選", group: "select", section: "選取", icon: SquareDashed, shortcuts: ["Ctrl+A"], simple: true, enabled: needsMedia, run: () => T.selectAll() },
   { id: "select.forward", title: "選取播放線後面的所有片段", group: "select", section: "選取", icon: ArrowRightFromLine, shortcuts: ["Y"], keywords: ["select forward"], enabled: needsMedia, run: () => T.selectFromPlayhead(1) },
   { id: "select.backward", title: "選取播放線前面的所有片段", group: "select", section: "選取", icon: ArrowLeftFromLine, shortcuts: ["Shift+Y"], keywords: ["select backward"], enabled: needsMedia, run: () => T.selectFromPlayhead(-1) },
-  { id: "select.clear", title: "清除選取", group: "select", section: "選取", icon: SquareDashed, shortcuts: ["Escape"], surfaces: ["menu", "palette", "context"], simple: true, enabled: needsAnyPick, run: () => useTimeline.getState().clearSelection() },
+  { id: "select.clear", title: "清除選取", group: "select", section: "選取", icon: SquareDashed, shortcuts: ["Escape"], surfaces: ["menu", "palette", "context"], simple: true, enabled: needsAnyPick, run: () => (useTimeline.getState().moving ? useTimeline.getState().setMoving(false) : useTimeline.getState().clearSelection()) },
   { id: "select.zoom", title: "縮放到選取", group: "select", section: "選取", icon: ZoomIn, shortcuts: ["Z"], surfaces: ["menu", "palette", "context"], simple: true, enabled: () => (needsMedia().ok && useTimeline.getState().lane ? OK : needsSelection()), run: () => useTimeline.getState().zoomToSelection() },
   { id: "select.markIn", title: "標入點", group: "select", section: "入出點", icon: SquareDashed, shortcuts: ["I"], enabled: needsMedia, run: () => A.markIn() },
   { id: "select.markOut", title: "標出點", group: "select", section: "入出點", icon: SquareDashed, shortcuts: ["O"], enabled: needsMedia, run: () => A.markOut() },

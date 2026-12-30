@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:08（台北時間）
+// 最後更新：2026-12-31 05:10（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：選音檔時對話等著，選好接著做下一件；放進去的算 AI 做的，一次退得掉
+// 修改摘要：切出一段的做法跟手動搬移共用
 // 時間軸上做得到的事，做成 AI 能用的工具。都走使用者自己按的時候同一批函式，每個工具一筆復原。
 // 不動使用者的選取：他可能正在選別的東西。
 import { placeBed } from "../analysis/bedPlacement";
@@ -34,7 +34,8 @@ import { partColor } from "../tracks/parts";
 import { pickOpenFiles, toast } from "../ui";
 import { audioFrom, isMusic, zoneOf, type Zone } from "../tracks/zones";
 import { chapterAt, listedChapters, splitChapters, splitLine } from "./chapterList";
-import { bool, carveOut, clock, colorIn, editsSince, given, int, LINE, lengthLine, mergeSince, need, needMain, nth, num, NUM, open, own, pastNow, runsOf, sentence, text, timeOf, ToolError, where, WHERE, WHERE_HELP, type Args, type Place, type ToolOut, type ToolSpec, type Wait } from "./kit";
+import { carveOut, openAt } from "../tracks/move";
+import { bool, clock, colorIn, editsSince, given, int, LINE, lengthLine, mergeSince, need, needMain, nth, num, NUM, open, own, pastNow, runsOf, sentence, text, timeOf, ToolError, where, WHERE, WHERE_HELP, type Args, type Place, type ToolOut, type ToolSpec, type Wait } from "./kit";
 
 /** 一次最多列這麼多個片段。 */
 const CLIPS_MAX = 150;
@@ -177,11 +178,8 @@ function copyPart(mediaId: string, args: Args): ToolOut {
     mediaId,
     move ? "搬移一段" : "複製一段",
     (x) => {
-      const cut = move ? carveOut(x, [run], ops.splitAt) : { tl: x, ids: [[]] };
-      // 落在片段中間就先切開；離邊緣太近切不開的，放到那個邊
-      const under = cut.tl.tracks[0].clips.find((c) => c.startMs < to.at && endOf(c) > to.at);
-      const open = under ? ops.splitAt(cut.tl, to.at, [under.id]) : cut.tl;
-      const at = under && open === cut.tl ? (to.at - under.startMs < endOf(under) - to.at ? under.startMs : endOf(under)) : to.at;
+      const cut = move ? carveOut(x, [run]) : { tl: x, ids: [[]] };
+      const { tl: open, at } = openAt(cut.tl, to.at);
       if (move) {
         copied = open.tracks[0].clips.reduce((s, c) => (cut.ids[0].includes(c.id) ? s + c.outMs - c.inMs : s), 0);
         return ops.moveOnMain(open, cut.ids[0], at);

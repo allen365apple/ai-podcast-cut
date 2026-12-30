@@ -1,9 +1,9 @@
-// 最後更新：2026-12-29 21:36（台北時間）
+// 最後更新：2026-12-31 05:10（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：選字小工具列的順序改成 剪掉、複製、問 AI，剪刀用粉紅色
+// 修改摘要：加「搬到…」：選好的字或章節可以搬到別句前面
 // 放在選取的最後一個字旁邊沒有字的地方（place.ts），跟著逐字稿一起捲。還在拖的時候不出現。
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject, type SyntheticEvent } from "react";
-import { ArchiveRestore, Bot, Copy, Scissors } from "lucide-react";
+import { ArchiveRestore, Bot, Copy, MoveVertical, Scissors } from "lucide-react";
 import { runCommand } from "../commands/registry";
 import { formatShortcut } from "../commands/shortcut";
 import { useT } from "../i18n";
@@ -74,6 +74,11 @@ export default function PickBar({ box, stamp, lineH, gone, dragging, onAsk }: { 
         data-testid="pick-cut"
       />
       <IconButton icon={Copy} iconSize={14} box="h-6 w-7" label={`${t("複製")}（${formatShortcut("Ctrl+C")}）`} onMouseDown={keepFocus} onClick={() => void runCommand("edit.copy")} data-testid="pick-copy" />
+      {!gone && (
+        <Button variant="ghost" icon={MoveVertical} className="!h-6 !px-2" title={t("把選的這段搬到別的地方：按了之後，點要放在哪一句前面")} onMouseDown={keepFocus} onClick={() => void runCommand("edit.moveTo")} data-testid="pick-move">
+          {t("搬到…")}
+        </Button>
+      )}
       <Button variant="ghost" icon={Bot} className="!h-6 !px-2" title={t("把選的這段交給 AI 助手，接著打字問它")} onMouseDown={keepFocus} onClick={onAsk} data-testid="ask-ai">
         {t("問 AI")}
       </Button>

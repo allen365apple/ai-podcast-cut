@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:15（台北時間）
+// 最後更新：2026-12-31 05:10（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：選取選單照新的那句話判斷
+// 修改摘要：右鍵選單加「搬到…」
 import { t } from "../i18n";
 import type { MenuItem } from "../ui/MenuPanel";
 import { PICK_FIRST } from "./guards";
@@ -123,7 +123,7 @@ export function selectionMenuItems(): MenuItem[] {
   return collapseSeparators([
     ...byIds(["playback.playSelection"], opts),
     { separator: true },
-    ...byIds(["edit.cut", "edit.copy", "edit.paste", "edit.duplicate"], opts),
+    ...byIds(["edit.cut", "edit.moveTo", "edit.copy", "edit.paste", "edit.duplicate"], opts),
     { separator: true },
     ...byIds(["edit.restore", "edit.keepOnly"], opts),
     { separator: true },

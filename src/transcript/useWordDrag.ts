@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 11:48（台北時間）
+// 最後更新：2026-12-31 05:05（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：按在剪掉的小列上不算選字
+// 修改摘要：字的右半邊回報成「這個字的後面」，搬動過才不會跳到別處
 import { useEffect, useMemo, useRef } from "react";
 
 /** 離上下邊這麼近就開始捲。 */
@@ -16,7 +16,7 @@ export const onScrollbar = (e: React.PointerEvent): boolean => e.target === e.cu
 const away = (v: number, lo: number, hi: number) => (v < lo ? lo - v : v > hi ? v - hi : 0);
 
 /**
- * (x, y) 落在哪個字縫：n = 第 n 個字的前面。先找最近的一行，再找那一行最近的字，
+ * (x, y) 落在哪個字縫：n = 第 n 個字的前面，n+0.5 = 第 n 個字的後面（搬動過的時候，後面不一定是第 n+1 個字）。先找最近的一行，再找那一行最近的字，
  * 點在字的左半邊算前面、右半邊算後面 —— 跟一般文字編輯器一樣。
  *
  * stay：段落最後一個字的後面不算下一段的開頭（點一下放播放線用，不然會跳到下一段）。
@@ -41,7 +41,7 @@ function gapAt(box: HTMLElement, x: number, y: number, stay = false): number | n
     }
   }
   if (!hit) return null;
-  return Number(hit.dataset.wid) + (right && !(stay && hit === words[words.length - 1]) ? 1 : 0);
+  return Number(hit.dataset.wid) + (right && !(stay && hit === words[words.length - 1]) ? 0.5 : 0);
 }
 
 export interface WordDragHandlers {

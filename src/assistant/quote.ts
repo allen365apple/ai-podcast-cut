@@ -1,8 +1,8 @@
-// 最後更新：2026-12-31 01:44（台北時間）
+// 最後更新：2026-12-31 05:06（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：引用寫的第幾句改成從 1 數
+// 修改摘要：引用搬動過的內容：文字照成品順序
 // 引用就寫在那一句話的開頭（Markdown 的 >），所以排隊、再問一次、交接給別的 AI 都不用另外處理。
-import { allText, COPY_AT, sentenceIn, shownOf } from "../transcript/copies";
+import { allText, blocksOf, COPY_AT, sentenceIn, shownOf } from "../transcript/copies";
 import { picked, spaced, textOfSelection, type Marked } from "../transcript/paragraphs";
 import type { Transcript } from "../analysis/types";
 import { formatDuration, formatMs } from "../time";
@@ -35,10 +35,10 @@ export function quoteOf(t: Transcript, d: Derived, sel: Marked): Quote | null {
   const seen = allText(t, shownOf(t, d));
   const ids = new Set(seen.sentences.flatMap((s) => (s.wordIds.some((id) => seen.words[id] && picked(seen.words[id], sel)) ? [sentenceIn(s.id)] : [])));
   const has = t.sentences.flatMap((s, i) => (ids.has(s.id) ? [i] : []));
-  const all = textOfSelection(seen, sel, new Set(d.cuts.flatMap((c) => c.wordIds)), true);
+  const all = textOfSelection(seen, sel, new Set(d.cuts.flatMap((c) => c.wordIds)), true, blocksOf(t, shownOf(t, d), d));
   if (!has.length || !all) return null;
   const copy = sel.also ?? (sel.startMs >= COPY_AT ? sel : null);
-  const [a, b] = copy ? [copy.startMs - COPY_AT, copy.endMs - COPY_AT] : [toOut(d, sel.startMs), toOut(d, sel.endMs, "prev")];
+  const [a, b] = copy ? [copy.startMs - COPY_AT, copy.endMs - COPY_AT] : [toOut(d, sel.startMs), toOut(d, sel.parts?.[sel.parts.length - 1].endMs ?? sel.endMs, "prev")];
   return {
     at: b > a ? `${formatDuration(a)}–${formatDuration(b)}` : CUT,
     from: has[0],

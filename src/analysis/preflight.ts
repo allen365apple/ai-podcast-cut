@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:19（台北時間）
+// 最後更新：2026-12-31 05:08（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：修好的破音不再列；修不掉的另外講
+// 修改摘要：說得出哪幾項檢查過沒問題
 // 輸出前的檢查：按下輸出之前就看得出來的事。只有整集是空的才擋，其他都是「可以先聽一下」，不處理也能輸出。
 import type { CutRange } from "./cuts";
 import type { QcFinding } from "./audioQc";
@@ -84,6 +84,16 @@ export function preflight(d: Derived, qc: readonly QcFinding[] | null, range: Cu
   // 只有這一種聽不出來，所以沒有位置
   if (qc?.some((f) => f.kind === "dc_offset")) found.push({ id: "qc-dc", title: "波形偏一邊", detail: "錄音設備造成的，聽不出來，只是剪接的地方比較容易有「啪」一聲。修了比較保險。", spots: [] });
   return found;
+}
+
+/** 檢查過、沒有問題的那幾項叫什麼。沒查成的不算。clipsOk：破音這一項真的查完了。 */
+export function cleared(findings: readonly PreflightFinding[], clipsOk: boolean): string[] {
+  const has = (id: PreflightFinding["id"]) => findings.some((f) => f.id === id);
+  return [
+    ...(clipsOk && !has("qc-clipping") && !has("qc-clip-left") ? ["破音"] : []),
+    ...(has("qc-jump") ? [] : ["忽大忽小"]),
+    ...(has("qc-dead-air") ? [] : ["很長的空白"]),
+  ];
 }
 
 /** 沒展開時列的那幾處：最明顯的，依時間排。 */

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:55（台北時間）
+// 最後更新：2026-12-31 05:10（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：卡片不能復原的原因、復原使用者自己的步驟
+// 修改摘要：「搬到…」、輸出前檢查過的那一行
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -3079,6 +3079,18 @@ const en: Catalog = {
   "不能復原了": "Can't undo",
   "這之後還改過別的，要先復原後面的，才退得到這裡\n按 ⌘Z 會從最新的一步一步退": "Other changes came after this, so undo those first\n⌘Z steps back from the newest",
   "太久以前，或換過瀏覽器，復原紀錄裡沒有這幾步了\n要回到更早的樣子，用選單「檔案」的「回到舊版本」": "Too long ago, or a different browser: these steps are no longer in the undo history\nTo go further back, use File > Go back to an earlier version",
+  "搬到…": "Move to…",
+  "把選的這段搬到別的地方：按了之後，點要放在哪一句前面": "Move the selection: press this, then click the sentence it should go before",
+  "點一句，放到它前面": "Click a sentence to place it before",
+  "它本來就在那裡，點別的地方": "It is already there. Click somewhere else",
+  "這一段已經剪掉了，先放回來": "This part is cut. Restore it first",
+  "這一段現在散在好幾個地方，一次選一處": "This part is now in several places. Select one of them",
+  "先選一段字、一個章節，或主要錄音的一段": "Select some words, a chapter, or a part of the main recording first",
+  "選的幾段沒有連在一起，一次選一處": "The selected parts are not next to each other. Select one place",
+  "檢查過，沒有{list}": "Checked: no {list}",
+  "其他檢查過，沒有{list}": "Also checked: no {list}",
+  "聲音還在分析，還沒檢查有沒有破音、忽大忽小": "Still analyzing the audio. Clipping and volume jumps have not been checked yet",
+  "破音": "clipping",
 };
 
 

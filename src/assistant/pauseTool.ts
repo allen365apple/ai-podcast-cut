@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:10（台北時間）
+// 最後更新：2026-12-31 05:08（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：縮短停頓重新整理之後也退得回去
+// 修改摘要：停頓的位置跟畫面、卡片上寫的同一個數字
 import { findPauses, PAUSE_LIMITS, PAUSE_OVER_MS, PAUSE_TO_MS, pauseCut, pauseSrc, saidInside, tightenWords, type Pause } from "../analysis/pauses";
 import { t as tr } from "../i18n";
 import type { Transcript } from "../analysis/types";
@@ -12,7 +12,7 @@ import { derivedOf, timelineOf } from "../tracks/current";
 import { endOf, lenOf, type Timeline } from "../tracks/model";
 import * as ops from "../tracks/ops";
 import { change } from "./editTools";
-import { bool, clock, given, lengthLine, mergeSince, needMain, num, open, pastNow, ToolError, where, WHERE, type Args, type ToolOut, type ToolSpec } from "./kit";
+import { bool, given, lengthLine, mergeSince, needMain, num, open, pastNow, ToolError, where, WHERE, type Args, type ToolOut, type ToolSpec } from "./kit";
 
 /** 比這短的是音效：放在停頓裡多半是故意的，不縮。配樂鋪在下面沒關係，它會接著放。 */
 const SFX_MS = 10_000;
@@ -94,8 +94,8 @@ function shortenPauses(mediaId: string, args: Args): ToolOut {
   const text = useTranscript.getState().byMedia[mediaId];
   const rule = `停 ${sec(over)}以上才算`;
   const whereSay = part ? part.say : "整集";
-  const left = said.length ? `\n另外 ${said.length} 處很安靜，但逐字稿上那裡有一整句話，沒有算進去：${said.slice(0, 10).map((p) => clock(p.startMs)).join("、")}。請他自己聽一下。` : "";
-  const rows = (ps: readonly Pause[]) => ps.slice(0, LIST_MAX).map((p) => `${clock(p.startMs)} 停了 ${sec(p.endMs - p.startMs)}`).join("\n") + (ps.length > LIST_MAX ? `\n…還有 ${ps.length - LIST_MAX} 處` : "");
+  const left = said.length ? `\n另外 ${said.length} 處很安靜，但逐字稿上那裡有一整句話，沒有算進去：${said.slice(0, 10).map((p) => formatDuration(p.startMs)).join("、")}。請他自己聽一下。` : "";
+  const rows = (ps: readonly Pause[]) => ps.slice(0, LIST_MAX).map((p) => `${formatDuration(p.startMs)} 停了 ${sec(p.endMs - p.startMs)}`).join("\n") + (ps.length > LIST_MAX ? `\n…還有 ${ps.length - LIST_MAX} 處` : "");
   if (!list.length) {
     const next = over > 1000 ? pausesOf(mediaId, 1000)?.list.length : 0;
     const hint = next ? `停 1 秒以上的有 ${next} 處，可以問他要不要縮。` : "";

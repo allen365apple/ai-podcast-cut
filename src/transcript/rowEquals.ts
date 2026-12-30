@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:16（台北時間）
+// 最後更新：2026-12-31 05:06（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加了效果的字有標記
+// 修改摘要：從這裡播放用的是成品時間
 import type { Word } from "../analysis/types";
 import type { CutBarInfo, NudgeCut } from "./CutBar";
 import { picked, type CutRun, type Marked, type Para } from "./paragraphs";
@@ -40,8 +40,8 @@ export interface RowProps {
   /** 加了效果（回音、變聲…）的字 → 效果的名字；head：那一段的第一個字，名字寫在它前面。 */
   fx: ReadonlyMap<number, FxMark>;
   onParaClick: (p: Para) => void;
-  /** 從逐字稿的這個時間開始播。 */
-  onPlayAt: (ms: number) => void;
+  /** 從這一段開始播。位置按下去才算：前面剪了一點點，這一列不會重畫。 */
+  onPlayAt: (p: Para) => void;
   onCutToggle: (r: CutRun) => void;
   onCutRestore: (r: CutRun) => void;
   onCutHear: (r: CutRun) => void;

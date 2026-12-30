@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:55（台北時間）
+// 最後更新：2026-12-31 05:06（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：復原到使用者自己做的那一步，卡片上寫明是他做的；紀錄沒了不自己亂放回
+// 修改摘要：搬動過的內容：給 AI 看的逐字稿照成品的順序
 // AI 對話窗格裡，AI 能用的剪輯工具：看現在的狀態、讀逐字稿、找字、剪掉／放回幾句、改章節、下標記、跳過去聽。
 // 句子一律用編號，從 1 開始（跟人講的「第幾句」同一種數法；「分析章節」另外問 AI，那邊的編號不給人看）；時間一律是成品時間（時間軸上看到的）。
 // 每個會改東西的工具都是一筆復原。兩條路共用：Claude 走內建的工具橋接，ChatGPT／Gemini 由對話那邊直接呼叫。
@@ -18,6 +18,7 @@ import { activeRange } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { formatDuration } from "../time";
 import { copyToFront, cutRanges, restoreRange, selectedSource } from "../timeline/actions";
+import { orderOf, sentenceOrder, startOf } from "../transcript/order";
 import { withOrigin } from "../journal/store";
 import { derivedOf } from "../tracks/current";
 import { toOut, toSrc, type Derived } from "../tracks/derive";
@@ -49,26 +50,42 @@ const gone = (t: Transcript, d: Derived, i: number): boolean => coverage(d.cuts,
 
 const at = (d: Derived, srcMs: number) => formatDuration(toOut(d, srcMs));
 
-/** 給 AI 看的逐字稿：一行一句「編號 文字」，每半分鐘標一次成品時間，剪掉的句子前面有 ✂。 */
-export function linesOf(t: Transcript, d: Derived, from: number, to: number, max = READ_MAX): { text: string; next: number | null } {
-  const out: string[] = [];
+/** 這一次讀到第幾句為止：編號切，下一次才說得清楚從哪接著讀。 */
+function pageEnd(t: Transcript, from: number, to: number, max: number): number {
   let size = 0;
-  let stampAt = -Infinity;
   for (let i = from; i <= to; i++) {
     const s = sentenceText(t, i);
+    size += s ? s.length + String(nth(i)).length + 4 : 0;
+    if (size > max && i > from) return i - 1;
+  }
+  return to;
+}
+
+/**
+ * 給 AI 看的逐字稿：一行一句「編號 文字」，照成品的順序（搬動過的話編號會跳），
+ * 每半分鐘和編號跳開的地方標一次成品時間，剪掉的句子前面有 ✂。
+ */
+export function linesOf(t: Transcript, d: Derived, from: number, to: number, max = READ_MAX): { text: string; next: number | null } {
+  const end = pageEnd(t, from, to, max);
+  const order = orderOf(t.words, d);
+  const list = (sentenceOrder(t, d) ?? t.sentences.map((_, i) => i)).filter((i) => i >= from && i <= end);
+  const out: string[] = [];
+  let stampAt = -Infinity;
+  let was = list[0] - 1;
+  for (const i of list) {
+    const s = sentenceText(t, i);
+    const jump = i !== was + 1;
+    was = i;
     if (!s) continue;
     const cut = gone(t, d, i);
-    const outMs = toOut(d, t.sentences[i].startMs);
-    if (!cut && outMs >= stampAt) {
+    const outMs = startOf(d, t.words, t.sentences[i].wordIds, order);
+    if (!cut && (jump || outMs >= stampAt)) {
       out.push(`[${formatDuration(outMs)}]`);
       stampAt = outMs + STAMP_EVERY_MS;
     }
-    const line = `${nth(i)} ${cut ? "✂ " : ""}${s}`;
-    size += line.length + 1;
-    if (size > max && out.length) return { text: out.join("\n"), next: i };
-    out.push(line);
+    out.push(`${nth(i)} ${cut ? "✂ " : ""}${s}`);
   }
-  return { text: out.join("\n"), next: null };
+  return { text: `${order ? "（有搬動過：下面照成品的先後排，所以句子編號會跳。講位置用時間。）\n" : ""}${out.join("\n")}`, next: end < to ? end + 1 : null };
 }
 
 /** 一段來源時間 → 第幾句到第幾句。 */
@@ -154,7 +171,7 @@ const TEXT_TOOLS: ToolSpec[] = [
   },
   {
     name: "read_transcript",
-    description: "讀逐字稿。一行一句「編號 文字」，[m:ss] 是成品時間，前面有 ✂ 的句子已經被剪掉。不給 from、to 就是整集；太長會分段，回覆最後會告訴你從哪一句接著讀。",
+    description: "讀逐字稿。一行一句「編號 文字」，照成品的先後排（搬動過的地方編號會跳），[m:ss] 是成品時間，前面有 ✂ 的句子已經被剪掉。不給 from、to 就是整集；太長會分段，回覆最後會告訴你從哪一句接著讀。",
     inputSchema: { type: "object", properties: { from: LINE, to: LINE }, additionalProperties: false },
     run: (mediaId, args) => {
       const { t, d } = need(mediaId);

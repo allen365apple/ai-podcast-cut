@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:54（台北時間）
+// 最後更新：2026-12-31 05:10（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：把使用者的步驟重做回來，不會變成算 AI 做的
+// 修改摘要：切出一段的做法搬到 tracks/move.ts，手動搬移共用
 // 給 AI 用的工具共用的零件。工具本身在 tools.ts（逐字稿）、editTools.ts（時間軸）、soundTools.ts（聲音）、hear.ts（聽）。
 import { cutRangeOf } from "../analysis/outline";
 import type { CutRange } from "../analysis/cuts";
@@ -14,7 +14,7 @@ import { formatDuration, formatMs } from "../time";
 import { COLORS } from "../tracks/colors";
 import { derivedOf, timelineOf } from "../tracks/current";
 import { srcRanges, type Derived } from "../tracks/derive";
-import { endOf, type Timeline } from "../tracks/model";
+import { type Timeline } from "../tracks/model";
 import type { Part } from "./record";
 
 /** 工具跑完：`text` 給 AI 看，`label` 是對話裡那一行給人看的，`edit` = 有改到剪輯（可以復原）。 */
@@ -217,15 +217,6 @@ export function where(mediaId: string, args: Args): Place {
     if (!r) throw new ToolError(`要講是哪一段。${WHERE_HELP}現在沒有選取。`);
   }
   return { runs: [r], src: srcRanges(d, r), say: `${formatDuration(r.startMs)}–${formatDuration(r.endMs)}` };
-}
-
-/** 主軌上在這幾段裡的片段，先在頭尾切開。回切好的時間軸，和每一段裡的片段 id（依時間）。 */
-export function carveOut(tl: Timeline, runs: readonly CutRange[], split: (tl: Timeline, ms: number, ids: readonly string[]) => Timeline): { tl: Timeline; ids: string[][] } {
-  const inside = (x: Timeline, r: CutRange) => x.tracks[0].clips.filter((c) => endOf(c) > r.startMs && c.startMs < r.endMs);
-  let next = tl;
-  for (const r of runs) for (const ms of [r.startMs, r.endMs]) next = split(next, ms, inside(next, r).map((c) => c.id));
-  // 離邊緣太近的切不動，所以認片段時放寬一點
-  return { tl: next, ids: runs.map((r) => inside(next, r).filter((c) => c.startMs >= r.startMs - 40 && endOf(c) <= r.endMs + 40).map((c) => c.id)) };
 }
 
 type Past = readonly object[];

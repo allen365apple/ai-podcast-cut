@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:14（台北時間）
+// 最後更新：2026-12-31 05:05（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：剪掉一整句時，記號上寫得出那句的開頭
+// 修改摘要：搬動過的內容：選到好幾塊也標得出來，複製出來的文字照成品順序
 // 逐字稿的排版資料。純函式，不碰 DOM。
 import type { Sentence, Transcript, Word } from "../analysis/types";
 
@@ -21,6 +21,8 @@ export interface Para {
 export interface Marked {
   startMs: number;
   endMs: number;
+  /** 選到的在錄音裡是好幾塊（中間有搬過的）：只算這幾塊，startMs、endMs 是第一塊的。 */
+  parts?: { startMs: number; endMs: number }[];
   also?: { startMs: number; endMs: number };
 }
 
@@ -112,20 +114,22 @@ export function peek(words: readonly Word[], s: Pick<Sentence, "wordIds">, r: Pi
 export const idsOf = (r: Pick<CutRun, "from" | "to">): number[] => Array.from({ length: r.to - r.from + 1 }, (_, i) => r.from + i);
 
 /** 剪掉 r 之後，前面留著的最後幾個字、後面留著的最前幾個字。 */
-export function around(words: readonly Word[], cut: ReadonlySet<number>, r: CutRun): { before: string; after: string } {
+export function around(words: readonly Word[], cut: ReadonlySet<number>, r: CutRun, order?: { ids: readonly number[]; pos: readonly number[] } | null): { before: string; after: string } {
+  const at = (n: number) => (order ? order.ids[n] : n);
   const take = (from: number, step: 1 | -1) => {
     const got: Word[] = [];
     let n = 0;
-    for (let i = from; words[i] && n < AROUND_CHARS; i += step) {
-      if (cut.has(i)) continue;
-      got.push(words[i]);
-      n += words[i].text.trim().length;
+    for (let i = from; words[at(i)] && n < AROUND_CHARS; i += step) {
+      const id = at(i);
+      if (cut.has(id)) continue;
+      got.push(words[id]);
+      n += words[id].text.trim().length;
     }
     if (step < 0) got.reverse();
     return got.map((w, i) => spaced(w.text, got[i + 1]?.text)).join("");
   };
-  const before = take(r.from - 1, -1);
-  const after = take(r.to + 1, 1);
+  const before = take((order ? order.pos[r.from] : r.from) - 1, -1);
+  const after = take((order ? order.pos[r.to] : r.to) + 1, 1);
   return { before: before && `…${before}`, after: after && `${after}…` };
 }
 
@@ -157,6 +161,7 @@ export function caretAt(words: readonly Word[], idx: number, ms: number, cut: Re
 /** 選到的字：一半以上在範圍裡，跟「剪掉哪些字」同一個標準，反白的就是會剪掉的。 */
 export function picked(w: Pick<Word, "startMs" | "endMs">, sel: Marked | null): boolean {
   if (sel?.also && picked(w, sel.also)) return true;
+  if (sel?.parts) return sel.parts.some((p) => picked(w, p));
   return !!sel && 2 * (Math.min(w.endMs, sel.endMs) - Math.max(w.startMs, sel.startMs)) >= w.endMs - w.startMs && w.endMs > sel.startMs && w.startMs < sel.endMs;
 }
 
@@ -173,7 +178,7 @@ export function spaced(text: string, next: string | undefined): string {
  * 選到的字變成可以貼到別處的文字：跟畫面上一樣分行（byPara＝併成段落，否則一句一行），段落裡句子之間空一格（有標點就不用）。
  * 剪掉的字不帶；選的全部都是剪掉的，就照樣給那些字。
  */
-export function textOfSelection(t: Pick<Transcript, "words" | "sentences">, sel: Marked, cut: ReadonlySet<number>, byPara: boolean): string {
+export function textOfSelection(t: Pick<Transcript, "words" | "sentences">, sel: Marked, cut: ReadonlySet<number>, byPara: boolean, blocks: readonly Para[] = paragraphs(t.sentences)): string {
   const chosen = t.words.filter((w) => picked(w, sel));
   const kept = chosen.filter((w) => !cut.has(w.id));
   const ids = new Set((kept.length ? kept : chosen).map((w) => w.id));
@@ -181,6 +186,5 @@ export function textOfSelection(t: Pick<Transcript, "words" | "sentences">, sel:
     const list = s.wordIds.filter((id) => ids.has(id)).map((id) => t.words[id]);
     return list.map((w, i) => spaced(w.text, list[i + 1]?.text)).join("").trim();
   };
-  const blocks = paragraphs(t.sentences);
   return (byPara ? blocks : lines(blocks)).map((p) => p.sentences.map(said).filter(Boolean).join(" ").replace(/([，。、？！；：…]) /g, "$1")).filter(Boolean).join("\n");
 }

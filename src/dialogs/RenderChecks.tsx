@@ -1,9 +1,9 @@
-// 最後更新：2026-12-31 04:23（台北時間）
+// 最後更新：2026-12-31 05:08（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：破音還沒查完、查不成、查不準，都在這裡講
+// 修改摘要：沒問題的也寫一行：檢查過，沒有破音…
 import { useEffect, useRef, useState } from "react";
-import { Headphones, MoveRight, Play, Square, TriangleAlert } from "lucide-react";
-import { firstSpots, type PreflightFinding, type Spot } from "../analysis/preflight";
+import { Check, Headphones, MoveRight, Play, Square, TriangleAlert } from "lucide-react";
+import { cleared, firstSpots, type PreflightFinding, type Spot } from "../analysis/preflight";
 import { heardMs, pause, playRange, seek } from "../engine/player";
 import { useT } from "../i18n";
 import type { ClipState } from "../pipeline/clips";
@@ -30,7 +30,7 @@ const clock = (ms: number) => formatMs(ms, { millis: false });
  * 輸出前可以先聽的地方。點了就在視窗裡播那幾秒，視窗不關、播放線聽完回原位；
  * 想去改才按「到時間軸」。fix：那一項的一鍵修（沒有就不顯示）。
  */
-export default function RenderChecks({ findings, clips, outMs, fix, onClose }: { findings: PreflightFinding[]; clips: ClipState; outMs: number; fix: (id: PreflightFinding["id"]) => { done: boolean; run: () => void; label?: string } | null; onClose: () => void }) {
+export default function RenderChecks({ findings, checked, clips, outMs, fix, onClose }: { findings: PreflightFinding[]; /** 聲音分析完了，檢查過了。 */ checked: boolean; clips: ClipState; outMs: number; fix: (id: PreflightFinding["id"]) => { done: boolean; run: () => void; label?: string } | null; onClose: () => void }) {
   const t = useT();
   const [open, setOpen] = useState<string[]>([]);
   /** 最後試聽的是哪一項的哪裡。同一秒可能有兩項，光看時間分不出來。 */
@@ -77,13 +77,25 @@ export default function RenderChecks({ findings, clips, outMs, fix, onClose }: {
         {t(stop.title)}
       </div>
     );
-  const note = CLIPS[clips];
-  if (!findings.length)
-    return note ? (
-      <p className="text-xs text-fg/50" data-testid="render-clips">
-        {t(note)}
-      </p>
-    ) : null;
+  const fine = checked ? cleared(findings, clips === "ok") : [];
+  const note = checked ? CLIPS[clips] : "聲音還在分析，還沒檢查有沒有破音、忽大忽小";
+  /** 沒問題的也講一聲：什麼都不寫，看起來像沒檢查。 */
+  const rest = (
+    <>
+      {fine.length > 0 && (
+        <p className="flex items-start gap-1.5 leading-5 text-fg/55" data-testid="render-fine">
+          <Icon icon={Check} size={14} className="mt-[3px] shrink-0 text-success" />
+          <span>{t(findings.length ? "其他檢查過，沒有{list}" : "檢查過，沒有{list}", { list: fine.map((x) => t(x)).join(t("、")) })}</span>
+        </p>
+      )}
+      {note && (
+        <p className="leading-5 text-fg/50" data-testid="render-clips">
+          {t(note)}
+        </p>
+      )}
+    </>
+  );
+  if (!findings.length) return <div className="flex flex-col gap-1 text-xs">{rest}</div>;
 
   const chip = (id: string, s: Spot) => {
     const last = heard?.id === id && heard.ms === s.ms;
@@ -149,11 +161,7 @@ export default function RenderChecks({ findings, clips, outMs, fix, onClose }: {
           );
         })}
       </div>
-      {note && (
-        <p className="mt-1 leading-6 text-fg/50" data-testid="render-clips">
-          {t(note)}
-        </p>
-      )}
+      <div className="mt-1.5 flex flex-col gap-1">{rest}</div>
     </section>
   );
 }
