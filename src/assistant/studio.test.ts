@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:03（台北時間）
+// 最後更新：2026-12-31 03:16（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：目標響度、逐段平衡也能復原；「上架」AI 按不到
+// 修改摘要：專案裡沒有的音檔：叫 AI 打開選檔視窗
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const played = vi.fn();
@@ -237,7 +237,7 @@ describe("AI 用整個剪輯台", () => {
     expect(timelineOf(M).tracks.flatMap((x) => x.clips).find((c) => c.mediaId === "ding")).toMatchObject({ startMs: 7000, gainDb: -6 });
     fails("add_audio", { audio: "海浪" }, /片頭曲/);
     useProject.setState({ media: [media(M, "a.wav", 10_000)] } as never);
-    fails("add_audio", { audio: "海浪" }, /拖進來/);
+    fails("add_audio", { audio: "海浪" }, /pick: true/);
   });
 
   it("動一個片段、軌道的設定；主軌不能刪", () => {

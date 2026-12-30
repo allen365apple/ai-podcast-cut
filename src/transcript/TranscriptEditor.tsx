@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 13:41（台北時間）
+// 最後更新：2026-12-31 03:15（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：複製出來的那一份上面標示「此為複製片段」，捲下去也看得到
+// 修改摘要：剪掉一整句的記號寫出開頭幾個字，不用點開也知道剪了什麼
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LocateFixed, Play } from "lucide-react";
 import { coverage, type Cut } from "../analysis/cuts";
@@ -15,7 +15,7 @@ import { derivedOf } from "../tracks/current";
 import type { Derived } from "../tracks/derive";
 import CutBar, { type CutBarInfo, type NudgeCut } from "./CutBar";
 import { COPY_AT, nowInShown, outOfShown, withCopies, type Shown } from "./copies";
-import { around, caretAt, cutRuns, idsOf, keepOpen, lineHeight, lines, paragraphs, picked, spaced, stillOpen, type CutRun, type Marked, type Para } from "./paragraphs";
+import { around, caretAt, cutRuns, idsOf, keepOpen, lineHeight, lines, paragraphs, peek, picked, spaced, stillOpen, type CutRun, type Marked, type Para } from "./paragraphs";
 import { sameRow, type RowProps } from "./rowEquals";
 import { hearRange, seamOf } from "./seam";
 import PickBar from "./PickBar";
@@ -505,7 +505,7 @@ const ParaRow = memo(function ParaRow({
                       className={`cut-mark ${off && picked(w, selection) ? "cut-mark--sel" : ""}`}
                       title={t("剪掉了 {len}：{text}", { len: formatMs(run.endMs - run.startMs, { millis: false }), text: cutText(run) })}
                     >
-                      ⋯
+                      {off && peek(words, s, run) ? <s className="decoration-fg/40">{peek(words, s, run)}</s> : "⋯"}
                     </button>
                   )}
                   {!off && (

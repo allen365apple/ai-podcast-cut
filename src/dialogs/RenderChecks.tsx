@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 13:54（台北時間）
+// 最後更新：2026-12-31 03:15（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新檔：輸出視窗上半部，成品多長、可以先聽一下的地方（在視窗裡直接試聽）
+// 修改摘要：一鍵修以外，也能放「去哪裡調」的按鈕
 import { useEffect, useRef, useState } from "react";
 import { Headphones, MoveRight, Play, Square, TriangleAlert } from "lucide-react";
 import { firstSpots, type PreflightFinding, type Spot } from "../analysis/preflight";
@@ -21,7 +21,7 @@ const clock = (ms: number) => formatMs(ms, { millis: false });
  * 輸出前可以先聽的地方。點了就在視窗裡播那幾秒，視窗不關、播放線聽完回原位；
  * 想去改才按「到時間軸」。fix：那一項的一鍵修（沒有就不顯示）。
  */
-export default function RenderChecks({ findings, outMs, fix, onClose }: { findings: PreflightFinding[]; outMs: number; fix: (id: PreflightFinding["id"]) => { done: boolean; run: () => void } | null; onClose: () => void }) {
+export default function RenderChecks({ findings, outMs, fix, onClose }: { findings: PreflightFinding[]; outMs: number; fix: (id: PreflightFinding["id"]) => { done: boolean; run: () => void; label?: string } | null; onClose: () => void }) {
   const t = useT();
   const [open, setOpen] = useState<string[]>([]);
   /** 最後試聽的是哪一項的哪裡。同一秒可能有兩項，光看時間分不出來。 */
@@ -126,7 +126,7 @@ export default function RenderChecks({ findings, outMs, fix, onClose }: { findin
                     <span className="px-1.5 text-success">{t("已加修復")}</span>
                   ) : (
                     <button type="button" className="h-6 rounded px-1.5 text-accent hover:bg-accent/10" onClick={repair.run} data-testid={`repair-${f.id}`}>
-                      {t("一鍵修")}
+                      {repair.label ?? t("一鍵修")}
                     </button>
                   ))}
               </div>

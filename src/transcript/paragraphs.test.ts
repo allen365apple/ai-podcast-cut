@@ -1,10 +1,10 @@
-// 最後更新：2026-12-29 18:11（台北時間）
+// 最後更新：2026-12-31 03:16（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補：選到的字複製成文字
+// 修改摘要：剪掉一整句的記號寫開頭幾個字
 import { describe, expect, it } from "vitest";
 import type { Sentence, Word } from "../analysis/types";
 import { cutWordIds } from "../analysis/cuts";
-import { around, caretAt, cutRuns, keepOpen, lineHeight, lines, paragraphs, picked, spaced, stillOpen, textOfSelection } from "./paragraphs";
+import { around, caretAt, cutRuns, keepOpen, lineHeight, lines, paragraphs, peek, picked, spaced, stillOpen, textOfSelection } from "./paragraphs";
 
 /** 每句 n 個字、每字 100 ms，後面停 gap 毫秒。 */
 function make(list: [n: number, gap: number][]): Sentence[] {
@@ -19,6 +19,14 @@ function make(list: [n: number, gap: number][]): Sentence[] {
 }
 const sizes = (list: [number, number][]) => paragraphs(make(list)).map((p) => p.sentences.length);
 const word = (id: number, startMs: number, endMs: number): Word => ({ id, segId: 0, text: "字", norm: "字", startMs, endMs, prob: 1 });
+
+it("剪掉的記號：一整句以上寫開頭十個字，句子中間少幾個字不寫", () => {
+  const words = [..."呃我重講一次喔你可以坐在旁邊"].map((text, id) => ({ ...word(id, id * 100, id * 100 + 90), text }));
+  const ids = (from: number, to: number) => ({ wordIds: words.slice(from, to + 1).map((w) => w.id) });
+  expect(peek(words, ids(0, 6), { from: 0, to: 6 })).toBe("呃我重講一次喔");
+  expect(peek(words, ids(0, 6), { from: 0, to: 13 })).toBe("呃我重講一次喔你可以…");
+  expect(peek(words, ids(0, 6), { from: 1, to: 3 })).toBe("");
+});
 
 describe("併成段落", () => {
   it("每一句都在、順序不變，一段不超過上限", () => {

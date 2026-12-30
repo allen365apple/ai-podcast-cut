@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 02:14（台北時間）
+// 最後更新：2026-12-31 03:16（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拿掉 AI 助手打開動畫用的計數
+// 修改摘要：旁邊的面板拉寬時，逐字稿至少留看得下去的寬度
 // 版面：媒體、逐字稿、章節、聲音、效果、時間軸、AI 對話七塊各放在哪裡、多寬。個人習慣，存在 localStorage，不進專案檔。
 //
 // 畫面分成四區加上浮動：最左、最右兩區從上到下佔滿；中間分上排、下排。每一區裡的面板由左到右排。
@@ -222,6 +222,8 @@ function order(a: Area, id: PanelId): number {
 export const SPLIT = 4;
 /** 自動撐滿的那一塊至少這麼寬。 */
 const MIN_FILL = 200;
+/** 逐字稿撐滿時想留的寬度：扣掉時間和播放鍵，一行還有十幾個字，才讀得下去。 */
+const TEXT_FILL = 370;
 const MIN_TOP = 120;
 /** 浮著的面板最上面那一列的高度。 */
 const FLOAT_HEAD = 44;
@@ -273,7 +275,13 @@ export function arrange(l: Layout, W: number, H: number, shown: ReadonlySet<Pane
   const sides = [...L, ...R];
   const want = sides.reduce((n, id) => n + fitW(id, l.w[id]), 0);
   // 左右兩區加起來最多佔六成寬，中間才不會被擠扁
-  const room = Math.max(0, Math.min(W - MIN_FILL - sides.length * SPLIT, Math.round(W * 0.6)));
+  // 中間有逐字稿的那一排：先留得下逐字稿和旁邊那幾塊最窄的樣子，左右兩區再拿剩下的；但左右兩區也不會被壓到比自己的下限窄
+  const need = Math.max(0, ...(["top", "bottom"] as const).map((a) => {
+    const list = slotsOf(l, a, shown).map((x) => x[0]);
+    return fillOf(list) === "transcript" ? TEXT_FILL + list.reduce((n, id) => n + (id === "transcript" ? 0 : W_LIMIT[id][0] + SPLIT), 0) : 0;
+  }));
+  const least = sides.reduce((n, id) => n + W_LIMIT[id][0], 0);
+  const room = Math.max(0, Math.min(W - MIN_FILL - sides.length * SPLIT, Math.round(W * 0.6), Math.max(least, W - need - sides.length * SPLIT)));
   const k = want > room && want > 0 ? room / want : 1;
   const sw = (id: PanelId) => Math.floor(fitW(id, l.w[id]) * k);
   let x0 = 0;
@@ -301,9 +309,17 @@ export function arrange(l: Layout, W: number, H: number, shown: ReadonlySet<Pane
     const fixed = list.filter((id) => id !== fill);
     const gaps = (list.length - 1) * SPLIT;
     const sum = fixed.reduce((n, id) => n + fitW(id, l.w[id]), 0);
-    const avail = Math.max(0, centre.width - gaps - MIN_FILL);
+    // 逐字稿旁邊的面板先讓到自己的下限，逐字稿還是太窄才一起縮
+    const least = fixed.reduce((n, id) => n + W_LIMIT[id][0], 0);
+    const text = fill === "transcript" ? Math.max(MIN_FILL, Math.min(TEXT_FILL, centre.width - gaps - least)) : MIN_FILL;
+    const avail = Math.max(0, centre.width - gaps - text);
     const kk = sum > avail && sum > 0 ? avail / sum : 1;
-    const fw = (id: PanelId) => Math.floor(fitW(id, l.w[id]) * kk);
+    // 還放得下每一塊的下限，就只縮下限以上的部分
+    const soft = sum > avail && avail >= least && sum > least ? (avail - least) / (sum - least) : null;
+    const fw = (id: PanelId) => {
+      const w = fitW(id, l.w[id]);
+      return Math.floor(soft === null ? w * kk : W_LIMIT[id][0] + (w - W_LIMIT[id][0]) * soft);
+    };
     let x = centre.left;
     list.forEach((id, i) => {
       const width = id === fill ? Math.max(0, centre.width - gaps - fixed.reduce((n, f) => n + fw(f), 0)) : fw(id);

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:00（台北時間）
+// 最後更新：2026-12-31 03:15（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：可以帶著先設好的選項打開
+// 修改摘要：忽大忽小：逐段平衡幫得上就一鍵打開，不然帶去聲音面板調
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Folder, FolderOpen, TriangleAlert, Volume1, Volume2 } from "lucide-react";
 import { api, errMessage, type RenderProgress } from "../api";
@@ -41,6 +41,7 @@ import { useProject } from "../store/project";
 import { useSettings } from "../store/settings";
 import { usePublish } from "../store/shownotes";
 import { useSound } from "../store/sound";
+import { useSoundPanel } from "../store/soundPanel";
 import { useTranscript } from "../store/transcript";
 import { formatMs } from "../time";
 import { useDerived } from "../tracks/current";
@@ -200,7 +201,29 @@ export default function RenderDialog({
   const repairPlans = useMemo(() => (qc ? repairsForQc(qc.all, media?.probe?.duration_ms ?? 0) : []), [qc, media]);
   const applyRepair = (plan: RepairPlan) =>
     void withUndoToast(t("已加修復：{label}（輸出時套用）", { label: plan.label }), () => useEdits.getState().addEffects(mediaId, plan.effects, plan.label));
+  // 忽大忽小：逐段平衡關著、打開真的會變少，才給一鍵修（先算過，不是按了才知道）；其他的要用聽的調，帶去聲音面板
+  const jumps = (o: { leveling: boolean }) => qcFor(mediaId, { ...o, targetLufs: target, preserveDynamics })?.all.filter((f) => f.kind === "level_jump").length ?? 0;
+  const jumpsNow = findings.find((f) => f.id === "qc-jump")?.spots.length ?? 0;
+  const jumpsLeveled = useMemo(() => (jumpsNow && !leveling ? jumps({ leveling: true }) : null), [jumpsNow, leveling, qc]); // eslint-disable-line react-hooks/exhaustive-deps
   const fixOf = (id: PreflightFinding["id"]) => {
+    if (id === "qc-jump") {
+      if (jumpsLeveled !== null && jumpsLeveled < jumps({ leveling: false }))
+        return {
+          done: false,
+          run: () => {
+            setLeveling(true);
+            toast.success(jumpsLeveled ? t("打開逐段平衡了，還剩 {n} 處", { n: jumpsLeveled }) : t("打開逐段平衡了，忽大忽小都不見了"));
+          },
+        };
+      return {
+        done: false,
+        label: t("去聲音面板調"),
+        run: () => {
+          onClose();
+          useSoundPanel.getState().show("sound");
+        },
+      };
+    }
     const plan = repairPlans.find((p) => p.kind === (id === "qc-clipping" ? "clipping" : id === "qc-dc" ? "dc_offset" : null));
     return plan ? { done: alreadyRepaired(plan.kind, plan, storedEffects), run: () => applyRepair(plan) } : null;
   };

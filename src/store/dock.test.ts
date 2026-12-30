@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 08:04（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：面板疊成分頁的測試
+// 最後更新：2026-12-31 03:16（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：AI 對話拉很寬，逐字稿還讀得下去
 import { beforeEach, describe, expect, it } from "vitest";
 import { arrange, BAND, docked, EDGE, fillOf, floated, homed, raised, readLayout, SPLIT, START, targetAt, widened, TIMELINE_CHROME, TIMELINE_MIN, useDock, type Layout, type PanelId } from "./dock";
 
@@ -107,6 +107,18 @@ describe("arrange", () => {
     expect(a.rects.transcript!.width).toBeGreaterThanOrEqual(200);
     const used = a.rects.media!.width + a.rects.transcript!.width + a.rects.chapters!.width + 2 * SPLIT;
     expect(used).toBeLessThanOrEqual(700);
+  });
+
+  it("AI 對話拉到最寬：逐字稿還有 370 寬，旁邊的先讓；預設的樣子不變", () => {
+    const shown = new Set<PanelId>(["media", "transcript", "chapters", "timeline", "ai"]);
+    const wide = { ...START, w: { ...START.w, ai: 760 } };
+    const a = arrange(wide, 1440, 850, shown).rects;
+    expect(a.transcript!.width).toBeGreaterThanOrEqual(370);
+    expect([a.media!.width, a.chapters!.width]).toEqual([180, 240]);
+    expect(a.ai!.width).toBeGreaterThan(600);
+    // 視窗小到大家都放不下：AI 對話不會被壓到比自己的下限窄
+    expect(arrange(wide, 1000, 700, shown).rects.ai!.width).toBeGreaterThanOrEqual(300);
+    expect(arrange(START, 1512, 786, shown).rects.ai!.width).toBe(380);
   });
 
   it("左右兩區加起來最多佔六成寬；視窗變矮時上排至少留四分之一", () => {

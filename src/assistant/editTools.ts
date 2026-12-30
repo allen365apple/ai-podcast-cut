@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:06（台北時間）
+// 最後更新：2026-12-31 03:15（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：輸出視窗跟使用者按的同一個入口；說明提到先設好選項的工具
+// 修改摘要：專案裡沒有的音效可以打開選檔視窗、選好直接放到那個位置；講清楚輸出預設就有字幕
 // 時間軸上做得到的事，做成 AI 能用的工具。都走使用者自己按的時候同一批函式，每個工具一筆復原。
 // 不動使用者的選取：他可能正在選別的東西。
 import { placeBed } from "../analysis/bedPlacement";
@@ -11,7 +11,10 @@ import { openRender } from "../commands/openRender";
 import { findFixes } from "../analysis/glossary";
 import { ownXfade, xfadeFit } from "../engine/mix";
 import { pause, playRange, seek } from "../engine/player";
+import { errMessage } from "../api";
+import { MEDIA_EXTENSIONS } from "../brand";
 import { t as tr } from "../i18n";
+import { withOrigin } from "../journal/store";
 import { fixNow, revertRun } from "../pipeline/glossary";
 import { lanesOf } from "../stems/model";
 import { openDialog } from "../store/dialogs";
@@ -28,8 +31,9 @@ import { COLORS } from "../tracks/colors";
 import { trackName } from "../tracks/names";
 import * as ops from "../tracks/ops";
 import { partColor } from "../tracks/parts";
+import { pickOpenFiles, toast } from "../ui";
 import { audioFrom, isMusic, zoneOf, type Zone } from "../tracks/zones";
-import { bool, carveOut, clock, colorIn, given, int, LINE, lengthLine, mergeSince, need, needMain, nth, num, NUM, open, pastNow, sentence, text, timeOf, ToolError, where, WHERE, WHERE_HELP, type Args, type ToolOut, type ToolSpec } from "./kit";
+import { bool, carveOut, clock, colorIn, given, int, LINE, lengthLine, mergeSince, need, needMain, nth, num, NUM, open, pastNow, runsOf, sentence, text, timeOf, ToolError, where, WHERE, WHERE_HELP, type Args, type ToolOut, type ToolSpec } from "./kit";
 
 /** 一次最多列這麼多個片段。 */
 const CLIPS_MAX = 150;
@@ -380,23 +384,48 @@ function timelineOption(mediaId: string, args: Args): ToolOut {
   throw new ToolError("action 要是 auto_join_on、auto_join_off、close_gaps、add_track 或 remove_empty_tracks。");
 }
 
+/** 第 N 句講完的地方（成品時間）。那一句複製過就用正片那一份。 */
+function endOfSentence(mediaId: string, v: unknown): number {
+  const { t } = need(mediaId);
+  const i = sentence(t, v, "after_sentence");
+  const runs = runsOf(timelineOf(mediaId), mediaId, { startMs: t.sentences[i].startMs, endMs: t.sentences[i].endMs });
+  if (!runs.length) throw new ToolError(`第 ${nth(i)} 句已經剪掉了，換一句或給時間。`);
+  return runs[runs.length - 1].endMs;
+}
+
+/** 專案裡沒有的音檔：打開選檔視窗，使用者選好就放到講好的位置。選檔是他自己選，取消就什麼都不做。 */
+function pickThenAdd(mediaId: string, args: Args): ToolOut {
+  open(mediaId);
+  // 位置有問題現在就講，不要等他選完檔才說放不了
+  if (given(args.after_sentence)) endOfSentence(mediaId, args.after_sentence);
+  else if (given(args.at) && !["start", "end"].includes(text(args.at, 20))) timeOf(args.at, "at");
+  void (async () => {
+    const [path] = await pickOpenFiles([{ name: tr("音訊 / 影片"), extensions: MEDIA_EXTENSIONS }]);
+    if (!path) return;
+    const id = await useProject.getState().openMedia(path, { activate: false });
+    toast.success(withOrigin("ai", () => addAudio(mediaId, { ...args, pick: false, audio: id })).label);
+  })().catch((e) => toast.error(errMessage(e)));
+  return { label: tr("打開選檔視窗"), text: "選檔視窗打開了。使用者選好音檔就會自動放到你講的位置；他按取消就不會放。你不會知道他選了什麼，請他選就好，不要說已經放好了。" };
+}
+
 /** 起點音量跟使用者自己放的時候一樣：錄音原音量，配樂、音效小聲。 */
 function addAudio(mediaId: string, args: Args): ToolOut {
+  if (bool(args.pick)) return pickThenAdd(mediaId, args);
   const { tl } = open(mediaId);
   const { media } = useProject.getState();
   const q = text(args.audio, 200);
   const others = media.filter((m) => m.id !== mediaId && m.probe);
   const item = others.find((m) => m.id === q) ?? others.find((m) => m.name === q) ?? others.find((m) => q && m.name.toLowerCase().includes(q.toLowerCase()));
-  if (!item) throw new ToolError(others.length ? `專案裡沒有這個音檔。有的是：${others.map((m) => `「${m.name}」`).join("、")}。` : "專案裡還沒有別的音檔。請使用者先把音樂或音效拖進來（或用「加片頭／片尾音樂」選檔），你再放。");
+  if (!item) throw new ToolError(others.length ? `專案裡沒有這個音檔。有的是：${others.map((m) => `「${m.name}」`).join("、")}。都不是他要的，就給 pick: true 打開選檔視窗讓他選。` : "專案裡還沒有別的音檔。給 pick: true 打開選檔視窗，使用者選好就會直接放到你講的位置。");
   const full = Math.round(item.probe!.duration_ms);
   const [inMs, cut] = [given(args.from_time) ? timeOf(args.from_time, "from_time") : 0, given(args.length) ? timeOf(args.length, "length") : full];
   const len = Math.min(cut, full - inMs);
   if (len < 20) throw new ToolError(`這個音檔只有 ${clock(full)}。`);
-  const at = text(args.at, 20) || "start";
+  const at = given(args.after_sentence) ? "sentence" : text(args.at, 20) || "start";
   // 節目最後＝錄音區最晚結束的那一條；補錄的可能比主錄音還後面
   const over = Math.max(...tl.tracks.filter((x) => zoneOf(x) === "voice").map(trackEnd));
   const bed = at === "end" ? placeBed("outro", len, over) : null;
-  const startMs = at === "start" ? 0 : bed ? bed.outStartMs : timeOf(args.at, "at");
+  const startMs = at === "start" ? 0 : bed ? bed.outStartMs : at === "sentence" ? endOfSentence(mediaId, args.after_sentence) : timeOf(args.at, "at");
   const voice = zoneIn(args.zone) === "voice";
   const music = !voice && (isMusic(len) || at === "start" || at === "end");
   const fade = Math.round(Math.max(0, Math.min(num(args.fade_ms, "fade_ms") ?? (music ? 2000 : 0), len / 3)));
@@ -524,15 +553,15 @@ export const EDIT_TOOLS: ToolSpec[] = [
   },
   {
     name: "add_audio",
-    description: '把專案裡已經有的音檔放進時間軸：預設當配樂、片頭片尾、音效；是另外錄的人聲就給 zone: voice，放進錄音區、原音量（沒有逐字稿，不會跟著主錄音一起剪）。audio 是 get_timeline 列的 id 或檔名；at 給 "start"（片頭）、"end"（片尾，結束在節目最後）或 m:ss。可以不給：gain_db、fade_ms、duck（講話時變小聲）、from_time（從音檔的哪裡開始）、length（用多長，m:ss）。專案裡沒有的檔要使用者自己加。',
-    inputSchema: S({ audio: { type: "string" }, at: { type: "string" }, gain_db: DB, fade_ms: DB, duck: FLAG, from_time: AT, length: AT, zone: ZONE }, ["audio"]),
+    description: '把專案裡已經有的音檔放進時間軸：預設當配樂、片頭片尾、音效；是另外錄的人聲就給 zone: voice，放進錄音區、原音量（沒有逐字稿，不會跟著主錄音一起剪）。audio 是 get_timeline 列的 id 或檔名；at 給 "start"（片頭）、"end"（片尾，結束在節目最後）或 m:ss。可以不給：gain_db、fade_ms、duck（講話時變小聲）、from_time（從音檔的哪裡開始）、length（用多長，m:ss）。要放在某一句講完的地方就給 after_sentence（句子編號），不用給 at。使用者講了放哪裡就照他的，沒講音效要放哪裡就先問。專案裡沒有他要的檔：給 pick: true（不用給 audio），會打開選檔視窗，他選好就直接放到那個位置。',
+    inputSchema: S({ audio: { type: "string" }, at: { type: "string" }, gain_db: DB, fade_ms: DB, duck: FLAG, from_time: AT, length: AT, zone: ZONE, after_sentence: LINE, pick: FLAG }),
     run: addAudio,
   },
   { name: "edit_marker", description: "改標記的名字、顏色、位置（at 或 before_sentence），或拿掉（marker 是第幾個，照 get_state 列的順序，從 1 算）。", inputSchema: S({ marker: NUM, title: { type: "string" }, color: { type: "string" }, at: AT, before_sentence: LINE, delete: FLAG }, ["marker"]), run: editMarker },
   { name: "show_part", description: `在時間軸上幫使用者選起一段；play: true 就直接播給他聽，stop: true 停止播放。你自己聽不到這個。${WHERE_HELP}`, inputSchema: S({ ...WHERE, play: FLAG, stop: FLAG }), run: showPart },
   {
     name: "open_window",
-    description: "打開視窗讓使用者自己按：export 輸出成品（要先設好格式、範圍、檔名就用 prepare_export）、captions 字幕、intro_outro 片頭片尾音樂、glossary 詞表、shortcuts 快捷鍵、sound 聲音面板、effects 效果面板。輸出一定由他按，你不能替他輸出。",
+    description: "打開視窗讓使用者自己按：export 輸出成品（預設就會同時存聲音檔和 SRT 字幕檔，不用另外開字幕視窗；要先設好格式、範圍、檔名就用 prepare_export）、captions 只要字幕或逐字稿（SRT、VTT、純文字）、intro_outro 片頭片尾音樂、glossary 詞表、shortcuts 快捷鍵、sound 聲音面板、effects 效果面板。輸出一定由他按，你不能替他輸出。",
     inputSchema: S({ window: { type: "string", enum: Object.keys(WINDOWS) } }, ["window"]),
     run: (id, args) => {
       open(id);

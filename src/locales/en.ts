@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:13（台北時間）
+// 最後更新：2026-12-31 03:15（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補上縮短停頓的文字
+// 修改摘要：第一輪試用後補的文字
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -1857,7 +1857,6 @@ const en: Catalog = {
   "只留有命中的句子（做精華用）": "Keep only matching lines (for a highlight reel)",
   "只看這個人說的話": "Show only this speaker",
   "吸附（N）": "Snap (N)",
-  "命中的全部剪掉": "Cut every match",
   "啟用": "On",
   "定位（V）—— 拖曳移動播放線": "Position (V) — drag to move the playhead",
   "已自動暫存": "Draft saved",
@@ -2438,8 +2437,6 @@ const en: Catalog = {
   "沒有送出回報": "Report not sent",
   "有想法？送給做剪輯台的人": "Have an idea? Send it to the people who make this app",
   "發現問題？送出去讓人修好它": "Found a problem? Send it so it gets fixed",
-  "會變成公開的 GitHub issue，附上版本和電腦系統。不會顯示你的名字。": "This becomes a public GitHub issue with the app version and your system. Your name is not shown.",
-  "會變成公開的 GitHub issue，附上版本、電腦系統和最近的錯誤訊息。不會顯示你的名字。": "This becomes a public GitHub issue with the app version, your system and recent error messages. Your name is not shown.",
   "先不要": "Not now",
   "在 GitHub 打開": "Open on GitHub",
   "會公開在 GitHub，誰都看得到。不要寫還沒上架的內容。": "This will be public on GitHub. Leave out anything not yet released.",
@@ -3020,6 +3017,15 @@ const en: Catalog = {
   "找太長的停頓：{n} 處": "Long pauses found: {n}",
   "縮短 {n} 處停頓（少了 {len}）": "Shortened {n} pauses ({len} saved)",
   "縮短停頓": "Shorten pauses",
+  "按「送出」後，下面這段話會放到公開的網頁（GitHub），誰都看得到。會附上剪輯台版本和電腦系統，沒有你的名字。": "When you press Send, the text below goes on a public web page (GitHub) that anyone can read. It includes the app version and your system, but not your name.",
+  "按「送出」後，下面這段話會放到公開的網頁（GitHub），誰都看得到。會附上剪輯台版本、電腦系統和最近的錯誤訊息，沒有你的名字。": "When you press Send, the text below goes on a public web page (GitHub) that anyone can read. It includes the app version, your system and recent error messages, but not your name.",
+  "找到的 {n} 處全部剪掉，共 {len}": "Cut all {n} matches ({len} in total)",
+  "打開逐段平衡了，還剩 {n} 處": "Section leveling is on; {n} left",
+  "打開逐段平衡了，忽大忽小都不見了": "Section leveling is on; no more jumps in volume",
+  "去聲音面板調": "Adjust in Sound panel",
+  "打開選檔視窗": "Opened the file picker",
+  "放在播放線 {at}": "Placed at the playhead, {at}",
+  "移到開頭": "Move to start",
 };
 
 

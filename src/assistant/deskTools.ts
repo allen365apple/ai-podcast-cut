@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:02（台北時間）
+// 最後更新：2026-12-31 03:15（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新檔：專案名稱、輸出視窗的選項、畫面怎麼看、詞表、上架資料，AI 也做得到
+// 修改摘要：輸出的說明寫清楚：預設就是聲音檔加字幕檔
 // 時間軸和聲音以外的事，做成 AI 能用的工具。改到內容的（名稱、詞表、上架資料）各是一筆復原；
 // 只改看法的（速率、縮放、面板）不算剪輯，回答裡講原本是什麼，要改回去再設一次。
 // 輸出、上架、刪檔、付費、改允許權限都不在這裡：只幫忙設好或打開，最後一下是人按。
@@ -383,7 +383,7 @@ export const DESK_TOOLS: ToolSpec[] = [
   {
     name: "prepare_export",
     description:
-      "打開輸出視窗並先設好選項，最後的「輸出」由使用者按。只給他講到的：what（both 聲音＋字幕、audio、srt）；range（all 整集、marks 入點到出點）或 start、end 只出一段；preset（youtube-talk、podcast、music-platform、broadcast、editorial，或他自己存的名字）；format；quality（mp3、m4a 的音質：standard、small 檔案小、best 最高）；bit_depth（wav、flac、aiff）；target_lufs；leveling 逐段平衡；keep_dynamics 不壓縮；stems 另存分軌；file_name。視窗開著時再呼叫一次，會留著你之前設的、換掉這次講的（他自己在視窗裡改的不會留）。",
+      "打開輸出視窗並先設好選項，最後的「輸出」由使用者按。只給他講到的：what（both 聲音檔＋SRT 字幕檔，一次兩個都存，這是預設；audio 只要聲音；srt 只要字幕）；range（all 整集、marks 入點到出點）或 start、end 只出一段；preset（youtube-talk、podcast、music-platform、broadcast、editorial，或他自己存的名字）；format；quality（mp3、m4a 的音質：standard、small 檔案小、best 最高）；bit_depth（wav、flac、aiff）；target_lufs；leveling 逐段平衡；keep_dynamics 不壓縮；stems 另存分軌；file_name。視窗開著時再呼叫一次，會留著你之前設的、換掉這次講的（他自己在視窗裡改的不會留）。",
     inputSchema: S({
       what: { type: "string", ...one(Object.keys(WANT)) },
       range: { type: "string", ...one(["all", "marks"]) },

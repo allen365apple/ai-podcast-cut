@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:07（台北時間）
+// 最後更新：2026-12-31 03:15（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：打開輸出視窗搬到 openRender.ts
+// 修改摘要：用按鈕加的音檔放在播放線：講一聲放在哪，按一下就能移到開頭
 import { api, errMessage } from "../api";
 import { MEDIA_EXTENSIONS } from "../brand";
 import { t } from "../i18n";
@@ -22,7 +22,9 @@ import { commitMedia, onSeam, restoreSelected, splitAtPlayhead, trimToPlayhead }
 import { NEW_VOICE, planMedia } from "../timeline/mediaPlan";
 import { attachStems, byName, MULTI, openMulti, outPaths } from "../stems/import";
 import { useWaiting } from "../store/waiting";
-import { timelineOf } from "../tracks/current";
+import { editTimeline, timelineOf } from "../tracks/current";
+import { moveClips } from "../tracks/ops";
+import { formatMs } from "../time";
 import { endOf, findClip } from "../tracks/model";
 import type { Zone } from "../tracks/zones";
 import { pickOpenFile, pickOpenFiles, pickSaveFile, toast, uiConfirm } from "../ui";
@@ -138,14 +140,34 @@ export async function addTo(zone: Zone, paths?: readonly string[]): Promise<void
     return makeMain(inList.id);
   }
   if (!mainId()) return useWaiting.getState().add(list);
-  let at = heardMs();
-  for (const p of list.filter((x) => !isProject(x))) {
+  const from = heardMs();
+  let at = from;
+  const files = list.filter((x) => !isProject(x));
+  for (const p of files) {
     try {
       at = placeAt(await useProject.getState().openMedia(p, { activate: false }), at, zone === "voice" ? NEW_VOICE : null) ?? at;
     } catch (e) {
       notOpened(p, e);
     }
   }
+  // 用選檔視窗加的（拖進來的自己看得到放在哪）：畫面可能正好捲在別的地方，講清楚放在哪
+  if (!paths && files.length === 1 && at > from && from >= 500) sayPlaced(from);
+}
+
+/** 剛放好、還選著的那一段在播放線上；要放開頭的按一下就過去。 */
+function sayPlaced(at: number): void {
+  const main = mainId();
+  const [id] = useTimeline.getState().clips;
+  if (!main || !id) return;
+  const toFront = () => {
+    if (mainId() !== main) return;
+    const f = findClip(timelineOf(main), id);
+    if (f && editTimeline(main, "移動片段", (tl) => moveClips(tl, [id], id, { track: f.track.id, startMs: 0 }).tl, false)) {
+      useTimeline.getState().setClips([id]);
+      seek(0);
+    }
+  };
+  toast.info(t("放在播放線 {at}", { at: formatMs(at, { millis: false }) }), { label: t("移到開頭"), onClick: toFront });
 }
 
 /** 一次進來好幾個檔（拖進來的）：跟在「開啟音檔」裡一次選好幾個一樣。 */

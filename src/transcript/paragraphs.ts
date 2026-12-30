@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 13:36（台北時間）
+// 最後更新：2026-12-31 03:14（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：複製出來的每一段都記得是哪一份，上面才標得出「此為複製片段」
+// 修改摘要：剪掉一整句時，記號上寫得出那句的開頭
 // 逐字稿的排版資料。純函式，不碰 DOM。
 import type { Sentence, Transcript, Word } from "../analysis/types";
 
@@ -91,6 +91,21 @@ export function cutRuns(words: readonly Word[], cut: ReadonlySet<number>): CutRu
     } else out.push({ from: id, to: id, startMs: w.startMs, endMs: w.endMs });
   }
   return out;
+}
+
+/** 記號上最多寫幾個字。 */
+const PEEK_CHARS = 10;
+
+/**
+ * 剪掉的地方記號上寫什麼：剪了一整句以上就寫開頭幾個字，看得出剪了什麼；只是句子中間少幾個字就不寫（空的），
+ * 不然一行裡會擠滿剪掉的字。
+ */
+export function peek(words: readonly Word[], s: Pick<Sentence, "wordIds">, r: Pick<CutRun, "from" | "to">): string {
+  if (r.from > s.wordIds[0] || r.to < s.wordIds[s.wordIds.length - 1]) return "";
+  const list = words.slice(r.from, Math.min(r.to + 1, r.from + PEEK_CHARS + 1));
+  const text = list.map((w, i) => spaced(w.text, list[i + 1]?.text)).join("").trim();
+  const chars = [...text];
+  return chars.length > PEEK_CHARS || r.to - r.from >= list.length ? `${chars.slice(0, PEEK_CHARS).join("")}…` : text;
 }
 
 /** 一串字的每一個 id。 */
