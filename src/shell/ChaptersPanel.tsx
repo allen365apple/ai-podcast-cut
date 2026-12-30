@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:04（台北時間）
+// 最後更新：2026-12-31 04:33（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：一章被隔成幾段就列幾行，清單加起來剛好是整集
+// 修改摘要：被隔開的章節各列一列，1/2 接在章名後面，不擠到章名
 import { Fragment, useEffect, useMemo, useRef } from "react";
 import { ArchiveRestore, Bot, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ListOrdered, MessagesSquare, Paintbrush, Play, RefreshCw, Scissors, WandSparkles } from "lucide-react";
 import { coverage, type Cut, type CutRange } from "../analysis/cuts";
@@ -356,12 +356,13 @@ function Row({
         <span className="mono w-[46px] shrink-0 text-right text-[11px] text-fg/40">{formatDuration(at)}</span>
         <span className={`min-w-0 flex-1 text-[13px] leading-snug ${head ? "font-medium" : ""} ${gone ? "text-fg/35 line-through" : head ? "text-fg" : "text-fg/75"}`}>
           {title}
+          {/* 接在字後面，跟著換行：自己佔一欄的話，窄的時候章名會被擠成一字一行 */}
+          {part && (
+            <span title={t("這一章被隔成 {n} 段，這是第 {i} 段", { n: row!.of, i: row!.nth })} className="mono ml-1.5 whitespace-nowrap rounded-xs bg-fg/8 px-1 text-[11px] font-normal text-fg/60" data-testid="chapter-split">
+              {row!.nth}/{row!.of}
+            </span>
+          )}
         </span>
-        {part && (
-          <span title={t("這一章被隔成 {n} 段，這是第 {i} 段", { n: row!.of, i: row!.nth })} className="mono shrink-0 self-center rounded-xs bg-fg/8 px-1 text-[11px] text-fg/60" data-testid="chapter-split">
-            {row!.nth}/{row!.of}
-          </span>
-        )}
         {chat && (
           <span title={t("閒聊或試音")} className="shrink-0 self-center text-warning">
             <Icon icon={MessagesSquare} size={13} />
