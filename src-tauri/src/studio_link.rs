@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 19:28（台北時間）
+// 最後更新：2026-12-30 20:11（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
-// 修改摘要：多一種「對話」：可以選模型和強度、邊寫邊送、按停止就停；另外算每日上限
+// 修改摘要：領到對話後剪輯台開始忙就不做；停止、中斷、逾時、關掉剪輯台時 AI 程式整組結束
 //! 連接網頁版的上架工作台。
 //!
 //! 工作台自己沒有 AI。使用者在網頁上按了「產文案」，題目由這裡領回來，
@@ -16,7 +16,8 @@
 //! - Codex 的個人規則檔（AGENTS.md）關不掉，會跟著題目一起送給 ChatGPT；所以題目最前面先說只做這一題，
 //!   收到答案再檢查有沒有混進規則（見 `ONLY_THIS`、`leaked`）。
 //! - 只用訂閱：環境裡的 API 金鑰一律不帶，不會默默變成按次計費。訂閱的登入資料不讀也不傳。
-//! - 剪輯台在輸出、分析、錄音的時候不領新工作；AI 程式用低優先權跑。
+//! - 剪輯台在輸出、分析、錄音的時候不領新工作；領到之後才開始忙的，文案等一下再做，其他的不做。AI 程式用低優先權跑。
+//! - 停止、中斷、逾時、剪輯台結束時，AI 程式和它開的程式一起結束（見 `leash`）。
 //! - 對話（`chat`）可以指定用哪一家、哪個模型、多用力想，但只收這台電腦列得出來的那幾個；
 //!   邊寫邊把寫到一半的送過去，網頁按了停止就停。
 
@@ -40,7 +41,7 @@ use tokio::task::JoinSet;
 
 use crate::commands::AppState;
 use crate::error::{AppError, AppResult};
-use crate::{agent, codex, proc, store};
+use crate::{agent, codex, leash, proc, store};
 
 const CONFIG_FILE: &str = "studio-link.json";
 /// 一次領工作的回應最多這麼大（封面的檢查圖是 base64 夾在裡面）。
@@ -212,6 +213,11 @@ struct Fail {
 impl Fail {
     fn new(kind: FailKind, message: impl Into<String>) -> Fail {
         Fail { kind, message: message.into(), resets_at: None }
+    }
+
+    /// 網頁會認這一句（工作台的 `BUSY_REPLY`），要改兩邊一起改。
+    fn busy() -> Fail {
+        Fail::new(FailKind::Failed, "剪輯台正在忙")
     }
 }
 
@@ -542,7 +548,10 @@ async fn work<D: Desk>(api: Arc<Api>, desk: Arc<D>, view: Arc<Mutex<View>>, runn
     let (tell, heard) = watch::channel(Partial::default());
     // 按了停止就丟掉那個 future，AI 程式跟著結束；網頁已經不等了，也不用回報
     let body = tokio::select! {
-        r = desk.answer(task, tell) => Some(match r {
+        r = async {
+            // 報到要等很久，等的時候可能已經開始輸出了。人在畫面上等的不排隊，直接說在忙
+            if lane != Lane::Write && desk.busy() { Err(Fail::busy()) } else { desk.answer(task, tell).await }
+        } => Some(match r {
             Ok(a) if a.text.len() <= MAX_ANSWER => json!({ "key": key, "text": a.text, "model": a.model.chars().take(60).collect::<String>(), "usage": a.usage, "searched": a.searched }),
             Ok(_) => json!({ "key": key, "error": Fail::new(FailKind::Failed, "AI 回得太長") }),
             Err(f) => json!({ "key": key, "error": f }),
@@ -694,7 +703,10 @@ async fn run(c: Command, dir: &Path, stdin: String, timeout: Duration, mut on_li
     let mut c = low_priority(c);
     only_subscription(&mut c);
     c.current_dir(dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    leash::own_group(&mut c);
     let mut child = c.spawn().map_err(|_| Fail::new(FailKind::Login, "AI 程式打不開"))?;
+    // 不管怎麼離開這裡（做完、逾時、被丟掉、剪輯台結束），都整組結束。拴不住還是照做，只是少一層保險
+    let _leash = leash::Leash::tie(&child).inspect_err(|e| eprintln!("[studio-link] AI 程式拴不住：{e}"));
     keep_awake(child.id());
     if let Some(mut pipe) = child.stdin.take() {
         tokio::spawn(async move {
@@ -1121,6 +1133,10 @@ impl Desk for ThisMac {
         // 領到之後才換 AI 的話，新的那個也要先檢查過
         if self.check(&backend, false).await.problem.is_some() {
             return Err(Fail::new(FailKind::Login, "這個 AI 現在不能用"));
+        }
+        // 上面的檢查可能要十幾秒，真的要開 AI 之前再看一次
+        if task.lane != Lane::Write && self.busy() {
+            return Err(Fail::busy());
         }
         let dir = Scratch::new().map_err(|_| Fail::new(FailKind::Failed, "暫存資料夾開不了"))?;
         let r = match backend.as_str() {

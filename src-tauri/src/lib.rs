@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 16:55（台北時間）
+// 最後更新：2026-12-30 20:11（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
-// 修改摘要：掛上「連接上架工作台」
+// 修改摘要：加上 leash：AI 程式整組拴住，剪輯台結束時一起結束
 mod agent;
 mod agy;
 mod ai_setup;
@@ -17,6 +17,7 @@ mod formats;
 mod interchange;
 mod fx;
 mod hear;
+mod leash;
 mod llm;
 mod mcp;
 mod merge;
