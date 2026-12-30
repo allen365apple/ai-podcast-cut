@@ -1,11 +1,12 @@
-// 最後更新：2026-12-30 14:06（台北時間）
+// 最後更新：2026-12-30 14:12（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：可以一起輸出字幕檔
+// 修改摘要：只輸出入點到出點時也能接著上架，上架台照同一段
 import { useMemo, useState, type ReactNode } from "react";
 import { ArrowDownToLine, ChevronDown, ChevronRight, Folder, FolderOpen, Send, TriangleAlert } from "lucide-react";
 import { api, errMessage, type RenderDone, type RenderProgress } from "../api";
 import type { CutRange } from "../analysis/cuts";
 import type { AudioEffect } from "../analysis/effects";
+import { isEpisode } from "../analysis/shownotes";
 import {
   LOUDNESS_TARGETS,
   allPresets,
@@ -61,7 +62,7 @@ const clock = (ms: number) => formatMs(ms, { millis: false });
 export default function RenderDialog({
   mediaId,
   onClose,
-  range: marked = null,
+  range: marks = null,
 }: {
   mediaId: string;
   onClose: () => void;
@@ -69,9 +70,11 @@ export default function RenderDialog({
   range?: CutRange | null;
 }) {
   const t = useT();
+  const d = useDerived(mediaId);
+  // 標到的剛好是全部，就是整集
+  const marked = marks && (marks.startMs > 0 || marks.endMs < d.outMs) ? marks : null;
   const [part, setPart] = useState(!!marked);
   const range = part ? marked : null;
-  const d = useDerived(mediaId);
   const medias = useProject((s) => s.media);
   const media = medias.find((m) => m.id === mediaId) ?? null;
   const ceiling = useEdits((s) => s.sounds[mediaId]?.ceilingDb) ?? TRUE_PEAK_DBTP;
@@ -124,15 +127,15 @@ export default function RenderDialog({
   const [progress, setProgress] = useState<RenderProgress | null>(null);
   const [stemStep, setStemStep] = useState<StemProgress | null>(null);
   const job = useJobs((s) => (busy ? s.jobs.find((j) => j.kind === "render" && j.mediaId === mediaId && j.status === "running") : undefined));
-  const [done, setDone] = useState<{ r: RenderDone; outMs: number; stems: string[]; whole: boolean; srt: string | null } | null>(null);
+  const [done, setDone] = useState<{ r: RenderDone; outMs: number; stems: string[]; episode: boolean; srt: string | null } | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   // 剪輯經驗：要不要存（每台電腦記得上次的選擇）、這次存出來的那一份
   const [keepNotes, setKeepNotes] = useState(readKeep);
   const [notes, setNotes] = useState<SavedNotes | null>(null);
   const [srt, setSrt] = useState(readSrt);
-  // 整集輸出好了、也有逐字稿：下一步就是上架（只輸出一段的不算）
+  // 這一集輸出好了、也有逐字稿：下一步就是上架（只剪一小段出去用的不算）
   const hasWords = useTranscript((s) => (s.byMedia[mediaId]?.sentences.length ?? 0) > 0);
-  const next = isWeb() && !!done?.whole && hasWords;
+  const next = isWeb() && !!done?.episode && hasWords;
 
   const built = useMemo(
     () => (media ? buildRenderPlan(mediaId, { format, outPath, leveling, targetLufs: target, rangeMs: range }) : null),
@@ -189,9 +192,10 @@ export default function RenderDialog({
       // 字幕存不成功不算輸出失敗
       if (r.out_path && captions) srtFile = await saveSrt(r.out_path, captions).catch((e) => (toast.error(t("字幕檔沒有存成功：{why}", { why: errMessage(e) })), null));
       else if (captions === "") toast.info(t("這一段沒有人說話，沒有存字幕檔"));
-      setDone({ r, outMs: built.outMs, stems: split?.labels.slice(1) ?? [], whole: !range, srt: srtFile });
-      // 整集的成品（不是只輸出一段、也不是分軌）：記下在哪裡，上架台可以直接帶人去找
-      if (r.out_path && !range && !split) usePublish.getState().setOutput(mediaId, { path: r.out_path, at: new Date().toISOString(), outMs: d.outMs });
+      const episode = !range || isEpisode(range, d.outMs);
+      setDone({ r, outMs: built.outMs, stems: split?.labels.slice(1) ?? [], episode, srt: srtFile });
+      // 這一集的成品：記下在哪裡、是哪一段。上架台帶人去找檔案，也只讀那一段
+      if (r.out_path && episode) usePublish.getState().setOutput(mediaId, { path: r.out_path, at: new Date().toISOString(), outMs: d.outMs, ...(range ? { range } : {}) });
       // 整集輸出好了才存剪輯經驗；存不成功不算輸出失敗
       if (r.out_path && !range && keepNotes) {
         try {

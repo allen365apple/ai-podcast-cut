@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 14:06（台北時間）
+// 最後更新：2026-12-30 14:09（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：字幕檔的字串
+// 修改摘要：上架台範圍的字串
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2931,6 +2931,7 @@ const en: Catalog = {
   "在成品旁邊多存一份同名的 .srt，時間照剪完的算，剪掉的話不會出現\n上架時可以給 AI 看，也能傳到 YouTube": "Saves an .srt with the same name next to the export. Times follow the finished cut, and removed lines are left out.\nHand it to an AI when publishing, or upload it to YouTube.",
   "字幕檔沒有存成功：{why}": "Couldn't save the subtitles: {why}",
   "這一段沒有人說話，沒有存字幕檔": "Nobody speaks in this part, so no subtitle file was saved",
+  "上次只輸出入點到出點（{a}–{b}），這裡也只看那一段。\n要換範圍，回剪輯台再輸出一次。": "Your last export was In to Out only ({a}–{b}), so this page reads just that part.\nTo change it, export again from the editor.",
 };
 
 

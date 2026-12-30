@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 04:02（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：左邊多了剪輯台交過來的東西；設定讀好之後帶入團隊共用的詞表與規則包
+// 最後更新：2026-12-30 14:09（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：只看輸出的那一段，標出是入點到出點
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, BookMarked, Copy, FileAudio, FolderOpen, ListTree, Quote, ScrollText, Send, Sparkles, TriangleAlert, Upload, X } from "lucide-react";
 import { CHAPTER_TITLE_MAX, chapterLines, chapterText, EMPTY_META, episodeFromName, markerTime, META_MAX, type ChapterLine, type Meta } from "../analysis/shownotes";
@@ -161,7 +161,7 @@ function Desk({ mediaId, name }: { mediaId: string; name: string }) {
   const hotwords = useSettings((x) => x.s.hotwords);
   const corrections = useSettings((x) => x.s.corrections);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const hand = useMemo(() => handoffOf(mediaId), [mediaId, parts, transcript, d, hotwords, corrections]);
+  const hand = useMemo(() => handoffOf(mediaId), [mediaId, parts, transcript, d, output?.range, hotwords, corrections]);
   const first = (hand?.teaser ? pack?.teaser : pack?.plain) ?? "";
   const start = hand?.teaser ? t("精華片段") : t("開場");
   const lines = useMemo(() => chapterLines(hand?.hints ?? [], { titles, first, start }), [hand, titles, first, start]);
@@ -212,8 +212,9 @@ function Desk({ mediaId, name }: { mediaId: string; name: string }) {
               <TriangleAlert size={13} />
             </span>
           )}
-          <span title={t("成品現在的長度")} className="mono shrink-0 text-[11px] tabular-nums text-fg/45">
-            {formatMs(d.outMs, { millis: false })}
+          <span title={output?.range ? t("上次只輸出入點到出點（{a}–{b}），這裡也只看那一段。\n要換範圍，回剪輯台再輸出一次。", { a: formatMs(output.range.startMs, { millis: false }), b: formatMs(output.range.endMs, { millis: false }) }) : t("成品現在的長度")} className="mono shrink-0 text-[11px] tabular-nums text-fg/45" data-testid="publish-length">
+            {output?.range && <span className="mr-1 font-sans">{t("入點到出點")}</span>}
+            {formatMs(hand?.outMs ?? d.outMs, { millis: false })}
           </span>
           {output && <IconButton icon={FolderOpen} label={t("在資料夾裡找到成品檔")} onClick={() => void api.openPath(output.path).catch(() => toast.error(t("成品檔不在原來的位置了。")))} />}
         </div>

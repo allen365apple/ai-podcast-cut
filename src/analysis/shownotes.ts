@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:47（台北時間）
+// 最後更新：2026-12-30 14:09（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：章節時間指正片那一份：複製到中間的不算
+// 修改摘要：成品記得是輸出哪一段，上架台只看那一段
 // 上架台：剪完、輸出完之後，把這一集寫成可以直接貼上平台的文案（標題、簡介、章節、社群貼文、封面文字）。
 //
 // 這裡只有「怎麼做」，沒有任何一個節目自己的東西：寫作規則、固定要接在後面的段落、一定要有的 hashtag
@@ -11,6 +11,7 @@
 // 2. **網址**。AI 寫的網址一律丟掉，只留使用者自己填的。
 // 3. **固定段落**。徵稿、聯絡方式那些由程式接上去，AI 的欄位裡不該出現。
 import { bodyOf, type Keep } from "../tracks/derive";
+import type { CutRange } from "./cuts";
 import { wordSurvives, type Cue } from "./captions";
 import type { OutlinePart } from "./outline";
 import type { Transcript, Word } from "./types";
@@ -365,18 +366,39 @@ export interface Suspect {
   count: number;
 }
 
-/** 輸出的成品檔。outMs = 輸出當下的成品長度，之後又剪過就會跟現在的對不上。 */
+/** 輸出的成品檔。outMs = 輸出當下整條時間軸剪完多長，之後又剪過就會跟現在的對不上。 */
 export interface Output {
   path: string;
   at: string;
   outMs: number;
+  /** 用入點、出點只輸出這一段（剪完之後的時間）；沒有 = 整條時間軸。 */
+  range?: CutRange;
+}
+
+/** 一集至少這麼長。 */
+const EPISODE_MS = 10 * 60_000;
+
+/**
+ * 只輸出入點到出點時，那一段是不是這一集：後面還放著備用片段時，會用入出點框住正片。
+ * 太短的是剪一小段出去用，不能拿它當成整集去寫文案。
+ */
+export const isEpisode = (range: CutRange, outMs: number): boolean => {
+  const len = range.endMs - range.startMs;
+  return len >= EPISODE_MS || len > outMs / 2;
+};
+
+function sanitizeRange(raw: unknown): CutRange | null {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const ok = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
+  return ok(r.startMs) && ok(r.endMs) && r.endMs > r.startMs ? { startMs: r.startMs, endMs: r.endMs } : null;
 }
 
 export function sanitizeOutput(raw: unknown): Output | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
   if (typeof r.path !== "string" || !r.path.trim()) return null;
-  return { path: r.path.slice(0, 4000), at: typeof r.at === "string" ? r.at.slice(0, 40) : "", outMs: typeof r.outMs === "number" && Number.isFinite(r.outMs) && r.outMs >= 0 ? r.outMs : 0 };
+  const range = sanitizeRange(r.range);
+  return { path: r.path.slice(0, 4000), at: typeof r.at === "string" ? r.at.slice(0, 40) : "", outMs: typeof r.outMs === "number" && Number.isFinite(r.outMs) && r.outMs >= 0 ? r.outMs : 0, ...(range ? { range } : {}) };
 }
 
 const TITLES_MAX = 400;
