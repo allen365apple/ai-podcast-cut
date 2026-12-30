@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 04:20（台北時間）
+// 最後更新：2026-12-30 13:37（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：開頭精華的顏色與複製來源的字串
+// 修改摘要：拿掉沒有用到的「選擇檔案…」
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2066,7 +2066,6 @@ const en: Catalog = {
   "正在準備聲音": "Preparing audio",
   "可以拖到時間軸": "Drag to the timeline",
   "放進音檔": "Place audio",
-  "選擇檔案…": "Choose file…",
   "收掉空白": "Close gap",
   "備註": "Note",
   "取消靜音": "Unmute",

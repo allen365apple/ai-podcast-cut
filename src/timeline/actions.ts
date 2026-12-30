@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 04:19（台北時間）
+// 最後更新：2026-12-30 13:37（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：複製到最前面的精華自己有顏色；選到精華按 C 只換精華的顏色
+// 修改摘要：拿掉只有右鍵「放進音檔」在用的 placeMedia
 // 在時間軸上做的每一件事：剪、切、修、搬、貼、音量、接點、標記。
 // 直接操作 store，滑鼠、快捷鍵、選單、逐字稿、章節共用。鎖住的軌道動不了時講一聲。
 import { baseOf, coverage, cutWordIds, wordCut, wordRestore, type Cut, type CutRange } from "../analysis/cuts";
@@ -27,7 +27,7 @@ import { erase, heardIn, moveEdge, nextColor, paint, sectionRuns, SLIVER_MS, upT
 import { copyToClipboard, toast } from "../ui";
 import { withOrigin } from "../journal/store";
 import { clearSelectedLane, laneSource, muteSelectedLane } from "../stems/actions";
-import { planAudio, planMedia, type AudioTrack, type Placed } from "./mediaPlan";
+import { planAudio, type AudioTrack, type Placed } from "./mediaPlan";
 
 const active = () => useProject.getState().activeMediaId;
 const transcriptOf = (id: string) => useTranscript.getState().byMedia[id] ?? null;
@@ -664,17 +664,6 @@ export function placeAudio(mediaId: string, clip: Omit<Clip, "id">, track: Audio
   const c: Clip = { ...clip, id: clipId() };
   editTimeline(mediaId, "放進音檔", (tl) => planAudio(tl, c, track), false);
   if (active() === mediaId) sel().setClips([c.id]);
-}
-
-/** 把媒體清單裡的檔案放進時間軸（右鍵選單）。放到哪裡、多大聲，見 planMedia。 */
-export function placeMedia(id: string, ms: number, track: string | null): void {
-  const media = active();
-  const len = useProject.getState().media.find((m) => m.id === id)?.probe?.duration_ms;
-  if (!media || !len) return;
-  const tl = timelineOf(media);
-  const placed = planMedia(tl, { id, ms: len }, ms, track);
-  if (placed) commitMedia(tl, placed);
-  else if (tl.tracks[0].locked && tl.tracks[0].id === track) sayLocked();
 }
 
 /** 把算好的結果存起來（一筆復原）並選起來。base 是算的時候的時間軸，之後又改過就不算。 */
