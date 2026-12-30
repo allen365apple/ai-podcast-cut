@@ -1,8 +1,8 @@
-// 最後更新：2026-12-31 02:14（台北時間）
+// 最後更新：2026-12-31 02:16（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：只留機器人圖示，顏色跟旁邊幾顆不一樣
 // 工具列右上角的機器人：開關最右邊的 AI 對話窗格。小圓點是現在選的 AI 能不能用。
-// 選哪一家、哪個模型在窗格的輸入框下面（assistant/AiPanel.tsx）。
+// 選哪一家、哪個模型在窗格裡送出旁邊的標誌（assistant/AiPanel.tsx）。
 import { Bot } from "lucide-react";
 import { useT } from "../i18n";
 import { aiLabel, choiceOf, EFFORT_LABEL } from "../llm/models";

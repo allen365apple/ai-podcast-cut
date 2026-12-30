@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 02:01（台北時間）
+// 最後更新：2026-12-31 02:16（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：「忽大忽小」的說明改成現況
+// 修改摘要：選 AI 的地方改成送出旁邊的標誌
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2775,7 +2775,7 @@ const en: Catalog = {
   "AI 想聽聲音": "The AI wants to listen",
   "要把這一段剪好的聲音傳給 {ai} 聽嗎？只傳這一段，不傳整集。": "Send this edited clip to {ai} so it can listen? Only this clip is sent, not the whole episode.",
   "不要": "No",
-  "之後這一家就不再問。要關掉：按下面 AI 的名字": "You won't be asked again for this AI. To turn it off, click the AI's name below",
+  "之後這一家就不再問。要關掉：按送出旁邊的 AI 標誌": "You won't be asked again for this AI. To turn it off, click the AI logo next to Send",
   "可以": "Allow",
   "開：你請它聽的時候，直接把那一段剪好的聲音傳給它。": "On: when you ask it to listen, that edited clip is sent straight away.",
   "關：每次要傳之前先問你。": "Off: asks you before sending.",

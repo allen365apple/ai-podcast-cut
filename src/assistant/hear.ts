@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 01:44（台北時間）
+// 最後更新：2026-12-31 02:16（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：第幾句改成從 1 數
+// 修改摘要：選 AI 的地方改成送出旁邊的標誌
 // 聽一段：把剪好的那一小段做成跟播放一樣的聲音，交給使用者選的那一家 AI 聽，再把它聽到的寫成文字放回對話。
 //
 // 實測（2026-12-29）：聽得到的只有 ChatGPT 的 GPT-6.3 Astra 和 Gemini Neon；Claude 收不了聲音。
@@ -214,7 +214,7 @@ async function listenTo(mediaId: string, args: Args, wait: Wait): Promise<ToolOu
   };
 }
 
-export const CANNOT_HEAR = "你現在用的這個 AI 聽不到聲音。直接跟使用者說，請他按輸入框下面的名字，換成 ChatGPT 的 GPT-6.3 Astra 或 Gemini Neon 再問一次。";
+export const CANNOT_HEAR = "你現在用的這個 AI 聽不到聲音。直接跟使用者說，請他按送出旁邊的 AI 標誌，換成 ChatGPT 的 GPT-6.3 Astra 或 Gemini Neon 再問一次。";
 
 export const HEAR_TOOL: ToolSpec = {
   name: "listen",
