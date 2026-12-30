@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 17:27（台北時間）
+// 最後更新：2026-12-30 19:31（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
-// 修改摘要：Codex 個人規則不擋了；多一種「正在想關鍵字」
+// 修改摘要：多一種「正在回覆網頁上的對話」
 import { api, type StudioLink } from "../api";
 
 let linked = false;
@@ -39,6 +39,7 @@ const WORKING: Record<string, string> = {
   mention_links: "正在找連結",
   split_title: "正在切標題",
   keywords: "正在想關鍵字",
+  chat: "正在回覆網頁上的對話",
 };
 
 /** 狀態底下那一行（繁中原文，顯示時再翻）。沒事就不顯示。 */
