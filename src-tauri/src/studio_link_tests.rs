@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 19:31（台北時間）
+// 最後更新：2026-12-30 20:11（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
-// 修改摘要：補測試：對話的模型核對、邊寫邊送、按停止
+// 修改摘要：補測試：剛開始忙就不做對話和快問；停止、中斷、逾時都不留下程序
 use super::*;
 use axum::extract::State as Ax;
 use axum::http::{HeaderMap, StatusCode};
@@ -322,6 +322,9 @@ struct Fake {
     busy: AtomicBool,
     slow: AtomicBool,
     dropped: Arc<AtomicBool>,
+    /// 真的開程式來做（外面一層、裡面一層），兩個的編號寫在這個資料夾。
+    #[cfg(unix)]
+    real: Option<Scratch>,
 }
 
 struct Flag(Arc<AtomicBool>);
@@ -348,6 +351,10 @@ impl Desk for Fake {
     async fn answer(&self, t: Task, tell: Tell) -> Result<Answer, Fail> {
         let _flag = Flag(self.dropped.clone());
         tell.send_replace(Partial { text: "寫到一半".into(), searching: false });
+        #[cfg(unix)]
+        if let Some(dir) = &self.real {
+            run(leash::tests::two_layers(&dir.0.join("pids")), &dir.0, String::new(), t.lane.timeout(), |_| {}).await?;
+        }
         if self.slow.load(SeqCst) {
             tokio::time::sleep(Duration::from_secs(600)).await;
         }
@@ -606,4 +613,83 @@ async fn an_old_link_cannot_change_what_the_new_one_shows() {
     link.stop(View::default());
     old.unwrap().lock().phase = Phase::Online;
     assert_eq!(link.view(), View::default());
+}
+
+/// 報到要等很久，等的時候使用者按了輸出，網頁剛好送來一句話。
+#[tokio::test]
+async fn a_chat_that_arrives_after_an_export_started_is_not_done() {
+    busy_when_it_arrives("chat", chat(KEY)).await;
+}
+
+#[tokio::test]
+async fn a_quick_question_that_arrives_after_an_export_started_is_not_done() {
+    busy_when_it_arrives("quick", task("keywords", "quick")).await;
+}
+
+async fn busy_when_it_arrives(lane: &'static str, work: Value) {
+    let desk = Arc::new(Fake::default());
+    let partials: Arc<Mutex<usize>> = Arc::default();
+    let results: Arc<Mutex<Vec<Value>>> = Arc::default();
+    let (d, p, r) = (desk.clone(), partials.clone(), results.clone());
+    let app = Router::new()
+        .route(
+            "/api/connector/poll",
+            post(move |Json(b): Json<Value>| async move {
+                let open = b["lanes"].as_array().is_some_and(|l| l.contains(&json!(lane)));
+                if open {
+                    d.busy.store(true, SeqCst);
+                }
+                Json(json!({ "tasks": if open { vec![work.clone()] } else { vec![] } }))
+            }),
+        )
+        .route("/api/connector/partial", post(move || async move { *p.lock() += 1; Json(json!({})) }))
+        .route("/api/connector/result", post(move |Json(b): Json<Value>| async move { r.lock().push(b); Json(json!({ "ok": true })) }));
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = Url::parse(&format!("http://{}/", l.local_addr().unwrap())).unwrap();
+    tokio::spawn(async move { axum::serve(l, app).await });
+    let api = Arc::new(Api::new(base, "ec_test".into()).unwrap());
+    let t = tokio::spawn(serve(api, desk.clone(), Arc::default(), Duration::from_millis(20)));
+    until("有回報", || !results.lock().is_empty()).await;
+    t.abort();
+    assert!(results.lock()[0].get("text").is_none(), "輸出中還是做了：{:?}", results.lock()[0]);
+    assert_eq!(results.lock()[0]["error"], json!({ "kind": "failed", "message": "剪輯台正在忙" }));
+    assert_eq!((*partials.lock(), desk.dropped.load(SeqCst)), (0, false), "AI 被叫起來了");
+}
+
+// ---- 真的開程式：外面一層、裡面一層，像 npm 裝的 codex。怎麼停都不能留下程序 ----
+
+#[cfg(unix)]
+async fn rig_with_programs(work: Value) -> (Rig, Vec<String>) {
+    let dir = Scratch::new().unwrap();
+    let pids = dir.0.join("pids");
+    let r = rig(vec![work], Fake { real: Some(dir), ..Default::default() }).await;
+    let ai = leash::tests::started(&pids).await;
+    (r, ai)
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn stopping_leaves_no_program_behind() {
+    let (r, ai) = rig_with_programs(chat(KEY)).await;
+    r.site.stop.lock().push(KEY.into());
+    assert!(leash::tests::all_gone(&ai).await, "按停止之後還有程式在跑");
+    r.task.abort();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn disconnecting_leaves_no_program_behind() {
+    let (r, ai) = rig_with_programs(task("generate", "write")).await;
+    r.task.abort();
+    assert!(leash::tests::all_gone(&ai).await, "中斷連接之後還有程式在跑");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn running_out_of_time_leaves_no_program_behind() {
+    let dir = Scratch::new().unwrap();
+    let pids = dir.0.join("pids");
+    let (r, ai) = tokio::join!(run(leash::tests::two_layers(&pids), &dir.0, String::new(), Duration::from_secs(2), |_| {}), leash::tests::started(&pids));
+    assert_eq!(r.err().unwrap().message, "AI 太久沒有回應");
+    assert!(leash::tests::all_gone(&ai).await, "逾時之後還有程式在跑");
 }
