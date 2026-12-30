@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 16:55（台北時間）
+// 最後更新：2026-12-30 17:02（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
-// 修改摘要：加上連接上架工作台的三個指令
+// 修改摘要：上架工作台的狀態多兩種原因：官方程式太舊、Codex 有個人規則檔
 import { invoke } from "@tauri-apps/api/core";
 import type { Heard as HeardTone } from "./sound/spec";
 import type { RenderFxRegion, RenderRangeFx } from "./analysis/fx/regions";
@@ -527,7 +527,7 @@ export interface StudioEpisode {
 export interface StudioLink {
   host: string | null;
   phase: "off" | "connecting" | "online" | "offline" | "revoked";
-  problem: "login" | "engine" | "busy" | "cap" | null;
+  problem: "login" | "engine" | "busy" | "cap" | "old" | "rules" | null;
   /** 正在做的工作種類。 */
   working: string[];
 }

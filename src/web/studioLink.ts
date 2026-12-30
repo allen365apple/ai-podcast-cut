@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 16:55（台北時間）
+// 最後更新：2026-12-30 17:02（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
-// 修改摘要：記住有沒有連接工作台，按「上架」時用
+// 修改摘要：多兩種說明：Claude Code 太舊、Codex 有個人規則檔
 import { api, type StudioLink } from "../api";
 
 let linked = false;
@@ -28,6 +28,8 @@ const PROBLEM: Record<NonNullable<StudioLink["problem"]>, string> = {
   engine: "這裡只能用 Claude 或 ChatGPT 的訂閱，請在上面換一個",
   busy: "剪輯台正在忙，忙完再接工作",
   cap: "今天接的工作到上限了，明天繼續",
+  old: "Claude Code 太舊，更新後會自動開始",
+  rules: "你的 Codex 有個人規則（AGENTS.md），會混進文案，請在上面改用 Claude",
 };
 
 const WORKING: Record<string, string> = {

@@ -2976,6 +2976,8 @@ const en: Catalog = {
   "這裡只能用 Claude 或 ChatGPT 的訂閱，請在上面換一個": "Only Claude or ChatGPT subscriptions work here. Pick one above",
   "剪輯台正在忙，忙完再接工作": "The editor is busy. It will take work when it's done",
   "今天接的工作到上限了，明天繼續": "Today's limit is reached. It continues tomorrow",
+  "Claude Code 太舊，更新後會自動開始": "Claude Code is too old. It starts after you update",
+  "你的 Codex 有個人規則（AGENTS.md），會混進文案，請在上面改用 Claude": "Your Codex has personal rules (AGENTS.md) that would leak into the copy. Choose Claude above",
   "正在寫文案": "Writing copy",
   "正在重寫文案": "Rewriting copy",
   "正在排封面": "Laying out the cover",

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 14:16（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：輸出預設集記得音質
+// 最後更新：2026-12-30 17:04（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
+// 修改摘要：測試版的憑證放測試資料夾，不碰使用者的鑰匙圈
 //! App 設定持久化 + OS keychain。
 //!
 //! - `settings.json` 放 `<app_config_dir>`（原子寫入：tmp + rename）。
@@ -286,8 +286,24 @@ pub async fn write_json<T: Serialize>(app: &AppHandle, file: &str, value: &T) ->
 
 // ---- keychain ----
 
+/// 開發版用獨立資料夾（`AICUT_DATA_DIR`）跑的時候，憑證放那個資料夾裡，不碰使用者的鑰匙圈：
+/// 開發版每編一次，系統就當成新的程式，會一直跳出來要密碼；測試也不該拿到使用者真的金鑰。
+/// 正式版沒有這條路。
+fn test_keys() -> Option<PathBuf> {
+    if cfg!(debug_assertions) { data_dir("config").map(|d| d.join("test-keys.json")) } else { None }
+}
+
+fn read_test_keys(file: &Path) -> std::collections::BTreeMap<String, String> {
+    std::fs::read(file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
 /// 寫入 keychain。secret 為空字串時視為「刪除該項」。
 pub fn kc_set(account: &str, secret: &str) -> AppResult<()> {
+    if let Some(file) = test_keys() {
+        let mut all = read_test_keys(&file);
+        if secret.is_empty() { all.remove(account) } else { all.insert(account.into(), secret.into()) };
+        return std::fs::write(&file, serde_json::to_vec(&all).unwrap_or_default()).map_err(|e| AppError::Storage(e.to_string()));
+    }
     let entry = keyring::Entry::new(KEYCHAIN_SERVICE, account)
         .map_err(|e| AppError::Storage(format!("keychain 開啟失敗：{e}")))?;
     if secret.is_empty() {
@@ -302,6 +318,9 @@ pub fn kc_set(account: &str, secret: &str) -> AppResult<()> {
 
 /// 讀取 keychain。不存在或任何錯誤都回 None（不洩漏 secret，只記 account）。
 pub fn kc_get(account: &str) -> Option<String> {
+    if let Some(file) = test_keys() {
+        return read_test_keys(&file).remove(account);
+    }
     let entry = match keyring::Entry::new(KEYCHAIN_SERVICE, account) {
         Ok(e) => e,
         Err(e) => {

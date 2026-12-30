@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 16:55（台北時間）
+// 最後更新：2026-12-30 17:02（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
-// 修改摘要：新建。連接上架工作台的測試：用本機的假工作台和假 AI
+// 修改摘要：補測試：檔案路徑不展開、個人規則檔、中斷後不會又連上、領工作的間隔與件數
 use super::*;
 use axum::extract::State as Ax;
 use axum::http::{HeaderMap, StatusCode};
@@ -73,8 +73,43 @@ fn api_keys_never_reach_the_ai() {
     only_subscription(&mut c);
     let names: Vec<_> = c.as_std().get_envs().filter(|(_, v)| v.is_some()).map(|(k, _)| k.to_string_lossy().into_owned()).collect();
     assert!(names.contains(&"PATH".to_string()));
-    assert!(names.iter().all(|n| KEEP_ENV.contains(&n.as_str())));
+    assert!(names.iter().all(|n| KEEP_ENV.contains(&n.as_str()) || n == NO_ATTACHMENTS.0));
     assert!(!KEEP_ENV.iter().any(|k| k.contains("KEY") || k.contains("TOKEN") || k.contains("BASE_URL")));
+}
+
+#[tokio::test]
+async fn file_paths_in_the_question_are_never_opened() {
+    // 真的開一個程式來看它收到什麼：中間包了 nice 也要帶得到
+    if cfg!(windows) {
+        return;
+    }
+    let dir = Scratch::new().unwrap();
+    let got = run(proc::cmd("/usr/bin/env"), &dir.0, String::new(), Duration::from_secs(20)).await.unwrap();
+    assert!(got.stdout.lines().any(|l| l == "CLAUDE_CODE_DISABLE_ATTACHMENTS=1"));
+}
+
+#[test]
+fn old_claude_is_not_used() {
+    for ok in ["2.1.358 (Claude Code)", "2.1.400", "2.2.0 (Claude Code)", "3.0.1"] {
+        assert!(claude_new_enough(ok), "{ok}");
+    }
+    for bad in ["2.1.357 (Claude Code)", "2.0.999", "1.9.9", "2.1", "", "Claude Code"] {
+        assert!(!claude_new_enough(bad), "{bad}");
+    }
+}
+
+#[test]
+fn personal_codex_rules_are_noticed() {
+    let home = Scratch::new().unwrap();
+    assert!(!codex_rules(&home.0));
+    std::fs::write(home.0.join("AGENTS.md"), " \n").unwrap();
+    assert!(!codex_rules(&home.0));
+    std::fs::write(home.0.join("AGENTS.override.md"), "規則").unwrap();
+    assert!(codex_rules(&home.0));
+    // 讀不到（這裡是資料夾）就當作有
+    let odd = Scratch::new().unwrap();
+    std::fs::create_dir(odd.0.join("AGENTS.md")).unwrap();
+    assert!(codex_rules(&odd.0));
 }
 
 fn ran(lines: &[Value]) -> Ran {
@@ -104,21 +139,48 @@ fn claude_answer_and_quota() {
 }
 
 #[test]
-fn codex_answer_is_dropped_if_it_touched_the_computer() {
+fn codex_answer_is_dropped_if_it_used_other_tools() {
     let end = json!({ "type": "turn.completed", "usage": { "input_tokens": 8, "output_tokens": 2 } });
-    assert_eq!(codex_answer(&ran(&[end.clone()]), "{}", "").unwrap().usage, Usage { input: 8, output: 2 });
-    for kind in ["command_execution", "file_change"] {
-        let bad = json!({ "type": "item.completed", "item": { "type": kind } });
-        assert_eq!(codex_answer(&ran(&[bad, end.clone()]), "{}", "").unwrap_err().kind, FailKind::Failed);
+    let said = json!({ "type": "item.completed", "item": { "type": "agent_message" } });
+    let item = |v: Value| json!({ "type": "item.completed", "item": v });
+    assert_eq!(codex_answer(&ran(&[said, end.clone()]), "{}", "", false).unwrap().usage, Usage { input: 8, output: 2 });
+    for bad in ["command_execution", "file_change", "mcp_tool_call", "tool_call", "something_new", ""] {
+        for web in [false, true] {
+            assert_eq!(codex_answer(&ran(&[item(json!({ "type": bad, "tool": "other" })), end.clone()]), "{}", "", web).unwrap_err().kind, FailKind::Failed, "{bad}");
+        }
+    }
+    // 搜尋只有找連結時可以
+    for search in [json!({ "type": "web_search" }), json!({ "type": "tool_call", "tool": "exec" })] {
+        assert!(codex_answer(&ran(&[item(search.clone()), end.clone()]), "{}", "", true).is_ok());
+        assert!(codex_answer(&ran(&[item(search), end.clone()]), "{}", "", false).is_err());
     }
 }
 
 #[test]
 fn chatgpt_schema_closes_every_object() {
-    let s = strict(&json!({ "type": "object", "properties": { "a": { "type": "array", "items": { "type": "object" } } } }));
+    let s = strict(&json!({ "type": "object", "properties": { "a": { "type": "array", "items": { "type": "object" } } }, "required": ["a"] }));
     assert_eq!(s["additionalProperties"], false);
     assert_eq!(s["properties"]["a"]["items"]["additionalProperties"], false);
     assert!(s["properties"].get("additionalProperties").is_none());
+}
+
+#[test]
+fn optional_fields_are_listed_but_may_be_empty() {
+    let s = strict(&json!({ "type": "object", "properties": { "a": { "type": "string" }, "b": { "type": "object", "properties": { "c": { "type": "number" } } } }, "required": ["a"] }));
+    let mut must: Vec<&str> = s["required"].as_array().unwrap().iter().filter_map(|k| k.as_str()).collect();
+    must.sort_unstable();
+    assert_eq!(must, ["a", "b"]);
+    assert_eq!(s["properties"]["a"], json!({ "type": "string" }));
+    assert_eq!(s["properties"]["b"]["anyOf"][1], json!({ "type": "null" }));
+    let inner = &s["properties"]["b"]["anyOf"][0];
+    assert_eq!((&inner["required"], &inner["additionalProperties"]), (&json!(["c"]), &json!(false)));
+}
+
+#[test]
+fn empty_fields_are_dropped_from_the_answer() {
+    let got: Value = serde_json::from_str(&without_nulls(r#"{"a":"x","b":null,"c":[{"d":null,"e":0}]}"#)).unwrap();
+    assert_eq!(got, json!({ "a": "x", "c": [{ "e": 0 }] }));
+    assert_eq!(without_nulls("不是 JSON"), "不是 JSON");
 }
 
 #[test]
@@ -133,7 +195,9 @@ fn only_a_subscription_login_counts() {
 fn errors_become_reasons() {
     assert_eq!(why("You've hit your limit · resets 3pm").kind, FailKind::Limit);
     assert_eq!(why("Not logged in · Please run /login").kind, FailKind::Login);
-    assert_eq!(why("boom").kind, FailKind::Failed);
+    // 原文可能有這台電腦的路徑，不能送出去
+    let f = why("boom at /Users/someone/secret.txt");
+    assert_eq!((f.kind, f.message.as_str()), (FailKind::Failed, "AI 程式沒做完"));
 }
 
 #[test]
@@ -355,4 +419,81 @@ async fn a_strange_id_never_becomes_a_url() {
 async fn passes_on_why_an_episode_was_refused() {
     let (base, _) = site_that_says(StatusCode::BAD_REQUEST, json!({ "error": "集數太長了。" })).await;
     assert_eq!(hand_over(&Api::new(base, "ec_x".into()).unwrap(), &json!({})).await, Err(NetError::Refused("集數太長了。".into())));
+}
+
+/// 一直馬上回同一批內容的工作台。回傳被問了幾次、收到幾次回報。
+async fn site_that_rushes(tasks: Value) -> (Url, Arc<Mutex<(usize, usize)>>) {
+    let n: Arc<Mutex<(usize, usize)>> = Arc::default();
+    let (a, b) = (n.clone(), n.clone());
+    let app = Router::new()
+        .route(
+            "/api/connector/poll",
+            post(move || async move {
+                a.lock().0 += 1;
+                Json(json!({ "tasks": tasks }))
+            }),
+        )
+        .route(
+            "/api/connector/result",
+            post(move || async move {
+                b.lock().1 += 1;
+                Json(json!({ "ok": true }))
+            }),
+        );
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = Url::parse(&format!("http://{}/", l.local_addr().unwrap())).unwrap();
+    tokio::spawn(async move { axum::serve(l, app).await });
+    (base, n)
+}
+
+#[tokio::test]
+async fn a_rushing_site_cannot_make_it_spin() {
+    // 沒有工作、或一大串不認得的工作，都一樣要隔一下再問，而且一次只看前面幾件
+    for tasks in [json!([]), Value::Array(vec![task("run_command", "write"); 50])] {
+        let (base, n) = site_that_rushes(tasks.clone()).await;
+        let api = Arc::new(Api::new(base, "ec_test".into()).unwrap());
+        let t = tokio::spawn(serve(api, Arc::new(Fake::default()), Arc::default(), Duration::from_secs(2)));
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        t.abort();
+        let (polls, results) = *n.lock();
+        assert!((1..=3).contains(&polls), "問了 {polls} 次");
+        assert!(results <= polls * MAX_TASKS, "回報了 {results} 次");
+    }
+}
+
+// ---- 等的時候按了中斷 ----
+
+fn some_api() -> Arc<Api> {
+    Arc::new(Api::new(Url::parse("https://studio.example.com/").unwrap(), "ec_test".into()).unwrap())
+}
+
+#[tokio::test]
+async fn disconnecting_while_waiting_does_not_connect_again() {
+    let link = Link::default();
+    // 剪輯台剛打開，還在等鑰匙圈
+    let turn = link.turn();
+    assert!(link.show_if(turn, View::connecting(&some_api().base)));
+    link.stop(View::default());
+    // 等到了，可是使用者已經按了中斷
+    assert!(!link.begin(turn, some_api(), |_, _| panic!("不該開始")));
+    assert!(!link.show_if(turn, View { phase: Phase::Revoked, ..Default::default() }));
+    assert!(link.stop_if(turn, View::connecting(&some_api().base)).is_none());
+    assert_eq!(link.view(), View::default());
+    assert!(link.api().is_none());
+}
+
+#[tokio::test]
+async fn an_old_link_cannot_change_what_the_new_one_shows() {
+    let link = Link::default();
+    let mut old = None;
+    let mut keep = |v: Arc<Mutex<View>>| {
+        old = Some(v);
+        tauri::async_runtime::spawn(std::future::pending())
+    };
+    assert!(link.begin(link.turn(), some_api(), |_, v| keep(v)));
+    assert_eq!(link.view().phase, Phase::Connecting);
+    assert!(link.api().is_some());
+    link.stop(View::default());
+    old.unwrap().lock().phase = Phase::Online;
+    assert_eq!(link.view(), View::default());
 }

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 16:55（台北時間）
+// 最後更新：2026-12-30 17:01（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
-// 修改摘要：新建。連接網頁版的上架工作台：主人在網頁上按的 AI 工作由這台電腦的訂閱做；按「上架」把這一集帶過去
+// 修改摘要：照審查補強：題目裡的檔案路徑不展開、個人規則不帶進去、中斷後不會又連上、領工作有間隔
 //! 連接網頁版的上架工作台。
 //!
 //! 工作台自己沒有 AI。使用者在網頁上按了「產文案」，題目由這裡領回來，
@@ -10,8 +10,9 @@
 //! - **只有這裡主動連出去**，工作台連不進來。只跟連接時的那個網址說話，只走 https、不跟轉址。
 //! - 工作台只會給「同一個人按的」工作；憑證放在系統的鑰匙圈，兩邊都能撤銷。
 //! - **送來的東西一律當資料**：題目走 stdin 或暫存檔，種類、大小、圖片格式都先檢查。
-//!   AI 在鎖住的狀態下跑（`CHAT_LOCKDOWN`／`codex::LOCKDOWN`）：不能跑指令、不能碰檔案，
+//!   AI 在鎖住的狀態下跑（`CHAT_LOCKDOWN`／`codex::lockdown`）：不能跑指令、不能碰檔案，
 //!   只有「找連結」能上網搜尋。
+//! - 題目裡寫的 `@檔案路徑` 不會被展開；這台電腦上的個人規則檔也不會混進題目（見 `NO_ATTACHMENTS`、`codex_rules`）。
 //! - 只用訂閱：環境裡的 API 金鑰一律不帶，不會默默變成按次計費。訂閱的登入資料不讀也不傳。
 //! - 剪輯台在輸出、分析、錄音的時候不領新工作；AI 程式用低優先權跑。
 
@@ -48,7 +49,10 @@ const MAX_ANSWER: usize = 900 * 1024;
 /// 一天最多做幾件，免得工作台出狀況時把額度燒光。
 const DAILY_CAP: usize = 60;
 /// 工作台三分鐘沒聽到回報就會把工作收回去，所以手上有工作時要一直報到。
+/// 沒接到工作時，兩次之間至少隔它的十分之一（1 秒）。
 const BREATHER: Duration = Duration::from_secs(10);
+/// 一次回應最多處理幾件：每一條線一件，多的不看。
+const MAX_TASKS: usize = 2;
 /// 領到之後剛好開始輸出：先等，最多等這麼久。
 const HOLD: Duration = Duration::from_secs(10 * 60);
 
@@ -185,6 +189,10 @@ pub enum Problem {
     Busy,
     /// 今天的件數到了。
     Cap,
+    /// 官方程式太舊，缺少需要的鎖。
+    Old,
+    /// Codex 有全域規則檔（AGENTS.md），關不掉，會跟著題目一起送出去。
+    Rules,
 }
 
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -332,7 +340,10 @@ async fn serve<D: Desk>(api: Arc<Api>, desk: Arc<D>, view: Arc<Mutex<View>>, bre
     let mut jobs = JoinSet::new();
     let mut taken: VecDeque<Instant> = VecDeque::new();
     let mut wait = Duration::from_secs(2);
+    // 第一次只報到、不領工作：工作台會馬上回，畫面不用等到它的長等待結束才顯示「已連接」
+    let mut hello = true;
     loop {
+        let round = Instant::now();
         while jobs.try_join_next().is_some() {}
         while taken.front().is_some_and(|t| t.elapsed() > Duration::from_secs(86_400)) {
             taken.pop_front();
@@ -343,7 +354,7 @@ async fn serve<D: Desk>(api: Arc<Api>, desk: Arc<D>, view: Arc<Mutex<View>>, bre
         }
         let (keys, lanes) = {
             let r = running.lock();
-            let free: Vec<Lane> = [Lane::Write, Lane::Quick].into_iter().filter(|l| health.problem.is_none() && !r.contains_key(l)).collect();
+            let free: Vec<Lane> = [Lane::Write, Lane::Quick].into_iter().filter(|l| !hello && health.problem.is_none() && !r.contains_key(l)).collect();
             (r.values().cloned().collect::<Vec<_>>(), free)
         };
         view.lock().problem = health.problem;
@@ -356,7 +367,8 @@ async fn serve<D: Desk>(api: Arc<Api>, desk: Arc<D>, view: Arc<Mutex<View>>, bre
             Ok(v) => {
                 wait = Duration::from_secs(2);
                 view.lock().phase = Phase::Online;
-                for raw in v.get("tasks").and_then(|t| t.as_array()).cloned().unwrap_or_default() {
+                let mut took = false;
+                for raw in v.get("tasks").and_then(|t| t.as_array()).into_iter().flatten().take(MAX_TASKS).cloned() {
                     let key = raw.get("key").and_then(|k| k.as_str()).unwrap_or_default().to_string();
                     let task = serde_json::from_value::<Task>(raw).ok().filter(|t| t.check() && lanes.contains(&t.lane));
                     let Some(task) = task.filter(|t| !running.lock().contains_key(&t.lane)) else {
@@ -366,13 +378,19 @@ async fn serve<D: Desk>(api: Arc<Api>, desk: Arc<D>, view: Arc<Mutex<View>>, bre
                         }
                         continue;
                     };
+                    took = true;
                     taken.push_back(Instant::now());
                     running.lock().insert(task.lane, task.key.clone());
                     view.lock().working.push(task.purpose.clone());
                     jobs.spawn(work(api.clone(), desk.clone(), view.clone(), running.clone(), freed.clone(), task));
                 }
-                if lanes.is_empty() {
+                if lanes.is_empty() && !hello {
                     let _ = tokio::time::timeout(breather, freed.notified()).await;
+                }
+                // 正常的工作台沒工作時會讓我們等著；萬一它一直馬上回，也不能跟著一直問
+                hello = false;
+                if !took {
+                    tokio::time::sleep((breather / 10).saturating_sub(round.elapsed())).await;
                 }
             }
             Err(NetError::Revoked) => {
@@ -419,7 +437,6 @@ async fn work<D: Desk>(api: Arc<Api>, desk: Arc<D>, view: Arc<Mutex<View>>, runn
 
 // ------------------------------------------------------------------ 用這台電腦的訂閱做
 
-/// 只帶必要的環境變數：API 金鑰、改接別家服務的設定都不會傳進去。
 /// 帳號資料夾要留著，不然會找不到使用者登入的那一個帳號。
 const KEEP_ENV: [&str; 34] = [
     "HOME", "PATH", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "LC_ALL", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy",
@@ -427,8 +444,35 @@ const KEEP_ENV: [&str; 34] = [
     "HOMEPATH", "USERNAME", "PROGRAMFILES", "ProgramData", "SystemDrive", "windir",
 ];
 
+/// claude 看到題目裡有 `@檔案路徑` 會自己去讀那個檔案，關掉工具也擋不住，只有這個開關有用。
+/// base64 的圖片不受影響。舊版不認得，所以要先看版本（`CLAUDE_MIN`）。
+const NO_ATTACHMENTS: (&str, &str) = ("CLAUDE_CODE_DISABLE_ATTACHMENTS", "1");
+/// 實際試過開關有用的版本（2026-12-30）。
+const CLAUDE_MIN: [u32; 3] = [2, 1, 358];
+
+/// `2.1.358 (Claude Code)` → 夠不夠新。看不懂就當太舊。
+fn claude_new_enough(version: &str) -> bool {
+    let n: Vec<u32> = version.split_whitespace().next().unwrap_or_default().split('.').map_while(|x| x.parse().ok()).collect();
+    n.len() == 3 && n[..] >= CLAUDE_MIN[..]
+}
+
+/// Codex 的全域規則檔有沒有內容。它沒有開關可以不載入（0.180 試過），會跟著題目一起送出去、也會影響寫法。
+/// 讀不到就當作有。
+fn codex_rules(home: &Path) -> bool {
+    ["AGENTS.override.md", "AGENTS.md"].iter().any(|f| match std::fs::read(home.join(f)) {
+        Ok(b) => !b.trim_ascii().is_empty(),
+        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+    })
+}
+
+fn codex_home() -> Option<std::path::PathBuf> {
+    std::env::var_os("CODEX_HOME").filter(|h| !h.is_empty()).map(Into::into).or_else(|| dirs::home_dir().map(|h| h.join(".codex")))
+}
+
+/// 只帶必要的環境變數：API 金鑰、改接別家服務的設定都不會傳進去。
 fn only_subscription(c: &mut Command) {
     c.env_clear();
+    c.env(NO_ATTACHMENTS.0, NO_ATTACHMENTS.1);
     for k in KEEP_ENV {
         if let Some(v) = std::env::var_os(k) {
             c.env(k, v);
@@ -501,7 +545,9 @@ fn why(message: &str) -> Fail {
     if has(&["unexpected argument", "unknown option", "unknown feature flag"]) {
         return Fail::new(FailKind::Failed, "這台電腦的 AI 程式太舊，請更新");
     }
-    Fail::new(FailKind::Failed, message.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(120).collect::<String>())
+    // 原文可能帶著這台電腦的路徑或帳號，只留在本機的紀錄
+    eprintln!("[studio-link] AI 沒做完：{}", message.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(300).collect::<String>());
+    Fail::new(FailKind::Failed, "AI 程式沒做完")
 }
 
 /// claude 的參數。鎖法用對話那一份（`CHAT_LOCKDOWN`），只有找連結時把「沒有工具」換成「只有網路搜尋」。
@@ -597,27 +643,58 @@ async fn ask_claude(task: &Task, dir: &Path, model: &str, effort: &str, quotas: 
     r
 }
 
-/// ChatGPT 要求每一層物件都寫明「不能有其他欄位」。
+/// ChatGPT 要求每一層物件都寫明「不能有其他欄位」，而且每一欄都要列成必填。
+/// 本來可以省略的欄位改成「可以填 null」，收到答案後再用 `without_nulls` 拿掉。
 fn strict(v: &Value) -> Value {
-    match v {
-        Value::Array(a) => Value::Array(a.iter().map(strict).collect()),
-        Value::Object(o) => {
-            let mut out: serde_json::Map<String, Value> = o.iter().map(|(k, v)| (k.clone(), strict(v))).collect();
-            if o.get("type").and_then(|t| t.as_str()) == Some("object") {
-                out.insert("additionalProperties".into(), Value::Bool(false));
+    let Value::Object(o) = v else {
+        return if let Value::Array(a) = v { Value::Array(a.iter().map(strict).collect()) } else { v.clone() };
+    };
+    let mut out: serde_json::Map<String, Value> = o.iter().map(|(k, v)| (k.clone(), strict(v))).collect();
+    if o.get("type").and_then(|t| t.as_str()) == Some("object") {
+        out.insert("additionalProperties".into(), Value::Bool(false));
+        if let Some(Value::Object(props)) = out.get_mut("properties") {
+            let must: Vec<&str> = o.get("required").and_then(|r| r.as_array()).into_iter().flatten().filter_map(|k| k.as_str()).collect();
+            for (k, p) in props.iter_mut() {
+                if !must.contains(&k.as_str()) {
+                    *p = json!({ "anyOf": [p.take(), { "type": "null" }] });
+                }
             }
-            Value::Object(out)
+            let all: Vec<Value> = props.keys().cloned().map(Value::String).collect();
+            out.insert("required".into(), Value::Array(all));
         }
-        _ => v.clone(),
+    }
+    Value::Object(out)
+}
+
+/// 沒填的欄位（null）拿掉，變回工作台原本要的樣子。不是 JSON 就原樣留著，讓工作台自己判斷。
+fn without_nulls(text: &str) -> String {
+    fn clean(v: Value) -> Value {
+        match v {
+            Value::Array(a) => Value::Array(a.into_iter().map(clean).collect()),
+            Value::Object(o) => Value::Object(o.into_iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k, clean(v))).collect()),
+            v => v,
+        }
+    }
+    serde_json::from_str::<Value>(text).map_or_else(|_| text.to_string(), |v| clean(v).to_string())
+}
+
+/// 鎖住時只會出現這幾種事件；上網搜尋時多了搜尋和包著它的那一層。
+/// 出現別的（跑指令、改檔案、外掛工具、以後的新工具）代表鎖法沒鎖到，答案不收。
+fn codex_event_ok(e: &Value, web: bool) -> bool {
+    let Some(item) = e.get("item") else { return true };
+    let s = |k: &str| item.get(k).and_then(|t| t.as_str()).unwrap_or_default();
+    match s("type") {
+        "agent_message" | "reasoning" | "todo_list" | "error" => true,
+        "web_search" => web,
+        "tool_call" => web && s("tool") == "exec",
+        _ => false,
     }
 }
 
-fn codex_answer(ran: &Ran, last: &str, model: &str) -> Result<Answer, Fail> {
+fn codex_answer(ran: &Ran, last: &str, model: &str, web: bool) -> Result<Answer, Fail> {
     let events = json_lines(&ran.stdout);
-    // 鎖住了就不該有這兩種；真的出現代表這一版的鎖法失效，答案不收
-    let touched = events.iter().any(|e| matches!(e.pointer("/item/type").and_then(|t| t.as_str()), Some("command_execution" | "file_change")));
-    if touched {
-        return Err(Fail::new(FailKind::Failed, "ChatGPT 想動這台電腦，已經擋下來"));
+    if !events.iter().all(|e| codex_event_ok(e, web)) {
+        return Err(Fail::new(FailKind::Failed, "ChatGPT 用了不該用的工具，答案沒有收"));
     }
     if ran.ok && !last.trim().is_empty() {
         let n = |k: &str| events.iter().rev().find_map(|e| e.pointer(&format!("/usage/{k}")).and_then(|x| x.as_u64())).unwrap_or(0);
@@ -629,6 +706,10 @@ fn codex_answer(ran: &Ran, last: &str, model: &str) -> Result<Answer, Fail> {
 
 async fn ask_codex(task: &Task, dir: &Path, model: &str, effort: &str) -> Result<Answer, Fail> {
     let bin = codex::resolve_codex_bin().await.ok_or_else(|| Fail::new(FailKind::Login, "這台電腦還沒安裝 Codex"))?;
+    // 上次檢查之後才加的規則也要擋
+    if codex_home().is_none_or(|h| codex_rules(&h)) {
+        return Err(Fail::new(FailKind::Login, "Codex 有自己的規則檔，先不用它"));
+    }
     let disk = |_| Fail::new(FailKind::Failed, "暫存檔寫不進去");
     let (schema, out) = (dir.join("schema.json"), dir.join("answer.txt"));
     let shape = task.schema.as_ref().map_or_else(|| json!({ "type": "object", "properties": { "text": { "type": "string" } }, "required": ["text"], "additionalProperties": false }), strict);
@@ -644,10 +725,12 @@ async fn ask_codex(task: &Task, dir: &Path, model: &str, effort: &str) -> Result
     c.arg("-");
     let ran = run(c, dir, format!("{}\n\n{}", task.system, task.prompt), task.lane.timeout()).await?;
     let mut last = tokio::fs::read_to_string(&out).await.unwrap_or_default();
-    if task.schema.is_none() {
+    if task.schema.is_some() {
+        last = without_nulls(&last);
+    } else {
         last = serde_json::from_str::<Value>(&last).ok().and_then(|v| v.get("text")?.as_str().map(String::from)).unwrap_or(last);
     }
-    codex_answer(&ran, &last, model)
+    codex_answer(&ran, &last, model, task.web)
 }
 
 /// 確認是用訂閱登入，不是 API 金鑰。回方案名稱。
@@ -686,7 +769,10 @@ impl ThisMac {
                 c.args(["auth", "status"]);
                 if let Some(plan) = proc::probe(c).await.and_then(|(_, out)| claude_plan(&out)) {
                     h.account = plan;
-                    h.problem = None;
+                    let mut c = agent::make_cmd(&bin);
+                    c.arg("--version");
+                    let new = proc::probe(c).await.is_some_and(|(_, v)| claude_new_enough(&v));
+                    h.problem = (!new).then_some(Problem::Old);
                 }
             }
             "codex" => {
@@ -698,7 +784,11 @@ impl ThisMac {
                 // 這一句有的版本寫在 stderr
                 if let Ok(Ok(o)) = tokio::time::timeout(Duration::from_secs(10), c.output()).await {
                     let said = [o.stdout, o.stderr].concat();
-                    h.problem = (!String::from_utf8_lossy(&said).contains("ChatGPT")).then_some(Problem::Login);
+                    h.problem = if !String::from_utf8_lossy(&said).contains("ChatGPT") {
+                        Some(Problem::Login)
+                    } else {
+                        codex_home().is_none_or(|h| codex_rules(&h)).then_some(Problem::Rules)
+                    };
                 }
             }
             _ => h.problem = Some(Problem::Engine),
@@ -736,6 +826,10 @@ impl Desk for ThisMac {
         let (backend, model, effort) = self.choice();
         // 人在畫面上等的那種不用想太久
         let effort = if task.lane == Lane::Quick { "low".to_string() } else { effort };
+        // 領到之後才換 AI 的話，新的那個也要先檢查過
+        if self.health().await.problem.is_some() {
+            return Err(Fail::new(FailKind::Login, "這個 AI 現在不能用"));
+        }
         let dir = Scratch::new().map_err(|_| Fail::new(FailKind::Failed, "暫存資料夾開不了"))?;
         let r = match backend.as_str() {
             "claude" => ask_claude(&task, &dir.0, &model, &effort, &self.quotas).await,
@@ -787,60 +881,159 @@ async fn keychain<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
     tokio::task::spawn_blocking(f).await.map_err(|e| AppError::Storage(e.to_string()))
 }
 
+/// 正在跑的那一條連接。
+#[derive(Default)]
+struct Running {
+    /// 每中斷或改連一次就加一。等鑰匙圈、等工作台回話的人，等完要對得上才能動手，
+    /// 不然使用者已經按了中斷，它還會自己連回去。
+    turn: u64,
+    task: Option<tauri::async_runtime::JoinHandle<()>>,
+    api: Option<Arc<Api>>,
+    /// 每一條連接各用一份：被中斷的那一條就算慢半拍才寫，也只寫到沒人看的舊的。
+    view: Arc<Mutex<View>>,
+}
+
+impl Running {
+    fn halt(&mut self, view: View) -> u64 {
+        if let Some(t) = self.task.take() {
+            t.abort();
+        }
+        self.api = None;
+        self.turn += 1;
+        self.view = Arc::new(Mutex::new(view));
+        self.turn
+    }
+}
+
 #[derive(Default)]
 pub struct Link {
-    view: Arc<Mutex<View>>,
-    task: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
-    api: Mutex<Option<Arc<Api>>>,
+    now: Mutex<Running>,
+    /// 設定檔和鑰匙圈要一起改，一次只能有一個人在改。
+    saving: tokio::sync::Mutex<()>,
 }
 
 impl Link {
-    fn stop(&self) {
-        if let Some(t) = self.task.lock().take() {
-            t.abort();
-        }
-        *self.api.lock() = None;
+    fn turn(&self) -> u64 {
+        self.now.lock().turn
     }
 
-    fn begin(&self, app: &AppHandle, base: Url, token: String) -> AppResult<()> {
-        self.stop();
-        *self.view.lock() = View { host: Some(host_of(&base)), phase: Phase::Connecting, ..Default::default() };
-        let api = Arc::new(Api::new(base, token)?);
-        *self.api.lock() = Some(api.clone());
+    fn api(&self) -> Option<Arc<Api>> {
+        self.now.lock().api.clone()
+    }
+
+    fn view(&self) -> View {
+        self.now.lock().view.lock().clone()
+    }
+
+    /// 停掉現在的，畫面換成 `view`。
+    fn stop(&self, view: View) {
+        self.now.lock().halt(view);
+    }
+
+    /// 編號還對得上才停，回傳新的編號；對不上代表等的時候使用者已經中斷或改連了。
+    fn stop_if(&self, turn: u64, view: View) -> Option<u64> {
+        let mut n = self.now.lock();
+        (n.turn == turn).then(|| n.halt(view))
+    }
+
+    fn show_if(&self, turn: u64, view: View) -> bool {
+        let n = self.now.lock();
+        if n.turn == turn {
+            *n.view.lock() = view;
+        }
+        n.turn == turn
+    }
+
+    /// 編號還對得上才開始跑。
+    fn begin(&self, turn: u64, api: Arc<Api>, run: impl FnOnce(Arc<Api>, Arc<Mutex<View>>) -> tauri::async_runtime::JoinHandle<()>) -> bool {
+        let mut n = self.now.lock();
+        if n.turn != turn {
+            return false;
+        }
+        *n.view.lock() = View::connecting(&api.base);
+        n.api = Some(api.clone());
+        n.task = Some(run(api, n.view.clone()));
+        true
+    }
+}
+
+impl View {
+    fn connecting(base: &Url) -> View {
+        View { host: Some(host_of(base)), phase: Phase::Connecting, ..Default::default() }
+    }
+}
+
+/// 領工作的迴圈。只有工作台說「不認得你了」才會自己結束，那時把沒用的憑證也清掉。
+fn run_link(app: &AppHandle, turn: u64) -> impl FnOnce(Arc<Api>, Arc<Mutex<View>>) -> tauri::async_runtime::JoinHandle<()> {
+    let app = app.clone();
+    move |api, view| {
         let desk = Arc::new(ThisMac { app: app.clone(), quotas: Mutex::default(), checked: Mutex::default() });
-        *self.task.lock() = Some(tauri::async_runtime::spawn(serve(api, desk, self.view.clone(), BREATHER)));
-        Ok(())
+        tauri::async_runtime::spawn(async move {
+            serve(api, desk, view, BREATHER).await;
+            // 另外開一個去清：這一個隨時會被中斷，清到一半不行
+            tauri::async_runtime::spawn(async move {
+                let link = app.state::<Link>();
+                let _one = link.saving.lock().await;
+                if link.turn() == turn {
+                    let saved: Saved = store::read_json(&app, CONFIG_FILE).await.unwrap_or_default();
+                    let _ = forget(saved.id).await;
+                }
+            });
+        })
+    }
+}
+
+/// 把憑證從鑰匙圈拿掉，回傳原本的。
+async fn forget(id: String) -> AppResult<Option<String>> {
+    if id.is_empty() {
+        return Ok(None);
+    }
+    keychain(move || {
+        let old = store::kc_get(&account(&id));
+        let _ = store::kc_set(&account(&id), "");
+        old
+    })
+    .await
+}
+
+/// 跟工作台說這台不用了。說不到也沒關係。
+async fn say_goodbye(base: Url, token: String) {
+    if let Ok(api) = Api::new(base, token) {
+        let _ = tokio::time::timeout(Duration::from_secs(5), api.post("unpair", &json!({}))).await;
     }
 }
 
 /// 剪輯台打開時呼叫：以前連接過就接回去。沒連接過什麼都不做，也不連網路。
 pub fn start(app: &AppHandle) {
     let app = app.clone();
+    let turn = app.state::<Link>().turn();
     tauri::async_runtime::spawn(async move {
         let saved: Saved = store::read_json(&app, CONFIG_FILE).await.unwrap_or_default();
         let Some(base) = Url::parse(&saved.url).ok().and_then(|u| origin(&u)) else { return };
         let link = app.state::<Link>();
         // 鑰匙圈可能要等一下；畫面先知道有連接，按「上架」才不會開錯地方
-        *link.view.lock() = View { host: Some(host_of(&base)), phase: Phase::Connecting, ..Default::default() };
-        let id = saved.id.clone();
-        match keychain(move || store::kc_get(&account(&id))).await {
-            Ok(Some(token)) => {
-                let _ = link.begin(&app, base, token);
-            }
-            _ => *link.view.lock() = View { host: Some(host_of(&base)), phase: Phase::Revoked, ..Default::default() },
+        if !link.show_if(turn, View::connecting(&base)) {
+            return;
         }
+        let id = saved.id.clone();
+        let token = keychain(move || store::kc_get(&account(&id))).await.ok().flatten();
+        match token.and_then(|t| Api::new(base.clone(), t).ok()) {
+            Some(api) => link.begin(turn, Arc::new(api), run_link(&app, turn)),
+            None => link.show_if(turn, View { phase: Phase::Revoked, ..View::connecting(&base) }),
+        };
     });
 }
 
 #[tauri::command]
 pub fn studio_link_status(link: State<'_, Link>) -> View {
-    link.view.lock().clone()
+    link.view()
 }
 
 /// 貼上工作台給的連接碼。同一個人只留一台電腦：新的連上，舊的那台就失效。
 #[tauri::command]
 pub async fn studio_link_connect(app: AppHandle, link: State<'_, Link>, code: String) -> AppResult<View> {
     let (base, code) = parse_link(&code).ok_or_else(|| AppError::Invalid("這不是工作台的連接碼".into()))?;
+    let turn = link.turn();
     let api = Api::new(base.clone(), String::new())?;
     let name = proc::probe(proc::cmd("hostname")).await.map(|(_, n)| n).unwrap_or_default();
     let name: String = name.trim().trim_end_matches(".local").chars().filter(|c| !c.is_control()).take(60).collect();
@@ -851,20 +1044,46 @@ pub async fn studio_link_connect(app: AppHandle, link: State<'_, Link>, code: St
     let token = said.get("token").and_then(|t| t.as_str()).filter(|t| t.starts_with("ec_") && t.len() <= 200).map(String::from);
     let token = token.ok_or_else(|| AppError::Agent("工作台回的內容不對".into()))?;
 
-    link.stop();
-    let old: Saved = store::read_json(&app, CONFIG_FILE).await.unwrap_or_default();
+    // 等工作台回話的時候按了中斷：剛拿到的憑證不要了
+    let gone = || AppError::Invalid("連接到一半被中斷了，要用的話再連一次".into());
+    let Some(turn) = link.stop_if(turn, View::connecting(&base)) else {
+        say_goodbye(base, token).await;
+        return Err(gone());
+    };
+    let _one = link.saving.lock().await;
+    if link.turn() != turn {
+        say_goodbye(base, token).await;
+        return Err(gone());
+    }
+    if let Err(e) = remember(&app, &base, &token).await {
+        link.stop_if(turn, View::default());
+        say_goodbye(base, token).await;
+        return Err(e);
+    }
+    let api = Arc::new(Api::new(base.clone(), token.clone())?);
+    if !link.begin(turn, api, run_link(&app, turn)) {
+        // 剛存好就被中斷：排在後面的中斷會把存的東西清掉
+        return Err(gone());
+    }
+    Ok(link.view())
+}
+
+async fn remember(app: &AppHandle, base: &Url, token: &str) -> AppResult<()> {
+    let old: Saved = store::read_json(app, CONFIG_FILE).await.unwrap_or_default();
     let id = if old.id.is_empty() { uuid::Uuid::new_v4().to_string() } else { old.id };
-    let (acct, secret) = (account(&id), token.clone());
+    let (acct, secret) = (account(&id), token.to_string());
     keychain(move || store::kc_set(&acct, &secret)).await??;
-    store::write_json(&app, CONFIG_FILE, &Saved { url: base.to_string(), id }).await?;
-    link.begin(&app, base, token)?;
-    Ok(link.view.lock().clone())
+    let saved = store::write_json(app, CONFIG_FILE, &Saved { url: base.to_string(), id: id.clone() }).await;
+    if saved.is_err() {
+        let _ = forget(id).await;
+    }
+    saved
 }
 
 /// 只有使用者按「上架」才會呼叫。內容由畫面組好，這裡只送到連接著的那個網址。
 #[tauri::command]
 pub async fn studio_link_handoff(link: State<'_, Link>, episode: Value) -> AppResult<String> {
-    let api = link.api.lock().clone().ok_or_else(|| AppError::Invalid("還沒連接工作台".into()))?;
+    let api = link.api().ok_or_else(|| AppError::Invalid("還沒連接工作台".into()))?;
     hand_over(&api, &episode).await.map_err(|e| {
         AppError::Agent(match e {
             NetError::Offline => "連不上工作台，檢查一下網路".into(),
@@ -877,24 +1096,16 @@ pub async fn studio_link_handoff(link: State<'_, Link>, episode: Value) -> AppRe
 /// 中斷：做到一半的也停，憑證丟掉，順便跟工作台說一聲（說不到也算中斷了）。
 #[tauri::command]
 pub async fn studio_link_disconnect(app: AppHandle, link: State<'_, Link>) -> AppResult<View> {
-    link.stop();
-    *link.view.lock() = View::default();
+    link.stop(View::default());
+    let _one = link.saving.lock().await;
     let saved: Saved = store::read_json(&app, CONFIG_FILE).await.unwrap_or_default();
+    // 憑證先清：設定檔就算寫不進去，也不會留著能用的憑證
+    let token = forget(saved.id).await;
     store::write_json(&app, CONFIG_FILE, &Saved::default()).await?;
-    if !saved.id.is_empty() {
-        let acct = account(&saved.id);
-        let token = keychain(move || {
-            let t = store::kc_get(&acct);
-            let _ = store::kc_set(&acct, "");
-            t
-        })
-        .await?;
-        if let (Some(token), Some(base)) = (token, Url::parse(&saved.url).ok().and_then(|u| origin(&u))) {
-            let api = Api::new(base, token)?;
-            let _ = tokio::time::timeout(Duration::from_secs(5), api.post("unpair", &json!({}))).await;
-        }
+    if let (Some(token), Some(base)) = (token?, Url::parse(&saved.url).ok().and_then(|u| origin(&u))) {
+        say_goodbye(base, token).await;
     }
-    Ok(View::default())
+    Ok(link.view())
 }
 
 #[cfg(test)]
