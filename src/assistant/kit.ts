@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:00（台北時間）
+// 最後更新：2026-12-31 03:25（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：改專案名稱、詞表這類不在剪輯內容裡的東西也是一筆復原；併成一筆時每一筆的都留著
+// 修改摘要：檢查「只能是這幾個」的兩個小零件搬過來共用
 // 給 AI 用的工具共用的零件。工具本身在 tools.ts（逐字稿）、editTools.ts（時間軸）、soundTools.ts（聲音）、hear.ts（聽）。
 import { cutRangeOf } from "../analysis/outline";
 import type { CutRange } from "../analysis/cuts";
@@ -88,6 +88,20 @@ export function num(v: unknown, name: string): number | undefined {
 }
 export const bool = (v: unknown): boolean | undefined => (typeof v === "boolean" ? v : v === "true" ? true : v === "false" ? false : undefined);
 export const given = (v: unknown): boolean => v !== undefined && v !== null && v !== "";
+
+/** 給的字要是清單裡的一個；沒給回 undefined。 */
+export function among<T extends string>(v: unknown, name: string, list: readonly T[]): T | undefined {
+  if (!given(v)) return undefined;
+  const hit = list.find((x) => x === String(v).trim());
+  if (!hit) throw new ToolError(`${name} 只有：${list.join("、")}。`);
+  return hit;
+}
+/** 給的數字要是清單裡的一個；沒給回 undefined。 */
+export function step(v: unknown, name: string, list: readonly number[]): number | undefined {
+  const n = num(v, name);
+  if (n !== undefined && !list.includes(n)) throw new ToolError(`${name} 只有：${list.join("、")}。`);
+  return n;
+}
 
 export const NUM = { type: "integer", minimum: 0 } as const;
 /** 第幾句：跟 AI、跟人都從 1 數；程式裡面的索引從 0 開始，進出只在 `sentence` 和 `nth` 換。 */

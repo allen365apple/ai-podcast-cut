@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:16（台北時間）
+// 最後更新：2026-12-31 03:25（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：旁邊的面板拉寬時，逐字稿至少留看得下去的寬度
+// 修改摘要：面板可以說「寬一點、窄一點、高一點、矮一點、恢復原本」
 // 版面：媒體、逐字稿、章節、聲音、效果、時間軸、AI 對話七塊各放在哪裡、多寬。個人習慣，存在 localStorage，不進專案檔。
 //
 // 畫面分成四區加上浮動：最左、最右兩區從上到下佔滿；中間分上排、下排。每一區裡的面板由左到右排。
@@ -506,6 +506,51 @@ export function homed(l: Layout, id: PanelId): Layout {
   return { ...next, areas: { ...next.areas, [h.area]: [...list.slice(0, at), id, ...list.slice(at)] } };
 }
 
+// ---- 用說的調大小 ----
+
+export const SIZES = ["wider", "narrower", "taller", "shorter", "reset"] as const;
+export type Size = (typeof SIZES)[number];
+/** 一次調多少。 */
+const STEP = 1.2;
+
+/**
+ * 把一塊調大、調小或恢復原本（跟拉把手改的是同樣的值）。自動撐滿的那一塊（逐字稿、時間軸）自己沒有寬度，
+ * 變寬就是旁邊的都讓一點。回字串＝做不到：full 從上到下佔滿、沒有高度可調；limit 已經到底；none 畫面還沒排好。
+ */
+export function resized(l: Layout, id: PanelId, how: Size, W: number, H: number, shown: ReadonlySet<PanelId>): Layout | "full" | "limit" | "none" {
+  const a = arrange(l, W, H, shown);
+  const [r, place] = [a.rects[id], a.place[id]];
+  if (!W || !H || !r || !place) return "none";
+  const tall = how === "taller" || how === "shorter";
+  const k = how === "wider" || how === "taller" ? STEP : 1 / STEP;
+  const row = [...slotsOf(l, place === "bottom" ? "bottom" : "top", shown)].map((s) => s[0]);
+  const lead = a.tabs[id]?.[0] ?? id;
+  const fills = (place === "top" || place === "bottom") && fillOf(row) === lead;
+  /** 撐滿的那一塊旁邊，拉得動的那幾塊。 */
+  const beside = fills ? [...new Set([...row, ...slotsOf(l, "left", shown).map((s) => s[0]), ...slotsOf(l, "right", shown).map((s) => s[0])])].filter((p) => p !== lead) : [];
+  const both = !!a.bars.find((b) => b.key === "bands");
+  let next = l;
+  if (how === "reset") {
+    if (place === "float") next = { ...l, box: { ...l.box, [id]: { ...l.box[id], w: START.box[id].w, h: START.box[id].h } } };
+    else {
+      for (const p of fills ? beside : [id]) next = widened(next, p, START.w[p]);
+      if (both && (place === "top" || place === "bottom")) next = { ...next, bottomH: START.bottomH };
+    }
+  } else if (place === "float") {
+    const min = id === "timeline" ? { w: 420, h: TIMELINE_MIN } : { w: 240, h: 160 };
+    next = { ...l, box: { ...l.box, [id]: { ...l.box[id], ...(tall ? { h: Math.round(fit(r.height * k, min.h, H)) } : { w: Math.round(fit(r.width * k, min.w, W)) }) } } };
+  } else if (tall) {
+    if (!both || place === "left" || place === "right") return "full";
+    const bottom = a.bars.find((b) => b.key === "bands")!.rect.top;
+    const h = place === "bottom" ? r.height * k : H - SPLIT - bottom * k;
+    next = { ...l, bottomH: Math.round(fit(h, 200, H * 0.75 - SPLIT)) };
+  } else if (fills) for (const p of beside) next = widened(next, p, (a.rects[p]?.width ?? l.w[p]) / k);
+  else next = widened(l, id, r.width * k);
+  const now = arrange(next, W, H, shown).rects[id]!;
+  const change = tall ? now.height - r.height : how === "reset" ? Math.abs(now.width - r.width) + Math.abs(now.height - r.height) : now.width - r.width;
+  return (how === "reset" ? change > 0 : k > 1 ? change > 3 : change < -3) ? next : "limit";
+}
+
 // ---- store ----
 
 /** 拖曳中：外框跟著游標走的位置，以及放開會停到哪。 */
@@ -530,6 +575,8 @@ interface DockStore {
   tabs: Arranged["tabs"];
   /** 開著、但被同一欄別的分頁蓋住的。 */
   back: PanelId[];
+  /** 現在整塊有多大（DockLayout 量的）；還沒畫出來是 0。 */
+  view: { w: number; h: number };
   /** 把這一塊的分頁翻到最前面。 */
   raise: (id: PanelId) => void;
 }
@@ -548,6 +595,7 @@ export const useDock = create<DockStore>((set, get) => ({
   drag: null,
   tabs: {},
   back: [],
+  view: { w: 0, h: 0 },
   raise: (id) => {
     const was = get().layout;
     const layout = raised(was, id);

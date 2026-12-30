@@ -1,14 +1,16 @@
-// 最後更新：2026-12-31 03:15（台北時間）
+// 最後更新：2026-12-31 03:25（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：輸出的說明寫清楚：預設就是聲音檔加字幕檔
+// 修改摘要：輸出可以另存成新的預設；面板說得動寬一點、窄一點、恢復；可以匯入上架規則包
 // 時間軸和聲音以外的事，做成 AI 能用的工具。改到內容的（名稱、詞表、上架資料）各是一筆復原；
 // 只改看法的（速率、縮放、面板）不算剪輯，回答裡講原本是什麼，要改回去再設一次。
 // 輸出、上架、刪檔、付費、改允許權限都不在這裡：只幫忙設好或打開，最後一下是人按。
-import { allPresets, LOUDNESS_TARGETS, parseUserPresets, type ExportDraft } from "../analysis/exportPresets";
+import { allPresets, LOUDNESS_TARGETS, parseUserPresets, saveUserPreset, toStored, type ExportDraft, type ExportPreset } from "../analysis/exportPresets";
+import { effectiveBitDepth } from "../analysis/convertPlan";
 import { FORMATS, hasRates, RATES as QUALITY, RENDER_FORMATS, type BitDepth, type Rate, type RenderFormat } from "../analysis/formats";
 import { fromSettings, mergeGlossary, parseGlossary, serializeGlossary, tidy, toSettings, type Entry } from "../analysis/glossary";
 import { applySections } from "../analysis/outline";
 import { CHAPTER_TITLE_MAX, chapterLines, EMPTY_META, episodeFromName, META_MAX, type Meta } from "../analysis/shownotes";
+import { api, errMessage } from "../api";
 import { setRate } from "../engine/player";
 import { t as tr } from "../i18n";
 import { handoffOf } from "../pipeline/shownotes";
@@ -18,42 +20,29 @@ import { cleanName, fileSafe } from "../project/format";
 import { useChapterFold } from "../store/chapterFold";
 import { shownChapters } from "../store/chapters";
 import { openDialog, useDialogs, type DialogPropMap } from "../store/dialogs";
-import { ALLOWED, docked, floated, homed, useDock, type Area, type PanelId } from "../store/dock";
+import { ALLOWED, docked, floated, homed, resized, SIZES, useDock, type Area, type PanelId } from "../store/dock";
 import { useEdits } from "../store/edits";
 import { useJobs } from "../store/jobs";
 import { freeOutlineOf, outlineOf, useOutline } from "../store/outline";
 import { usePlayback } from "../store/playback";
 import { useProject } from "../store/project";
 import { useSettings } from "../store/settings";
-import { usePublish, type PublishState } from "../store/shownotes";
+import { packNow, putPack, usePublish, type PublishState } from "../store/shownotes";
 import { useSound } from "../store/sound";
 import { useSoundPanel } from "../store/soundPanel";
 import { clampZoom, markedRange, useTimeline, ZOOM_STEP } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { TEXT_GAP, TEXT_SIZE, useUi, type TextView } from "../store/ui";
 import { formatDuration } from "../time";
+import { pickOpenFile, toast } from "../ui";
 import { MAX_ROW_H, MIN_ROW_H } from "../timeline/geometry";
 import { trackName } from "../tracks/names";
-import { bool, given, int, need, num, NUM, obj, open, swap, text, timeOf, ToolError, type Args, type ToolOut, type ToolSpec } from "./kit";
+import { among, bool, given, int, need, num, NUM, obj, open, step, swap, text, timeOf, ToolError, type Args, type ToolOut, type ToolSpec } from "./kit";
 
 const S = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, ...(required.length ? { required } : {}), additionalProperties: false });
 const FLAG = { type: "boolean" } as const;
 const STR = { type: "string" } as const;
 const one = (values: readonly unknown[]) => ({ enum: [...values] });
-
-/** 給的字要是清單裡的一個；沒給回 undefined。 */
-function among<T extends string>(v: unknown, name: string, list: readonly T[]): T | undefined {
-  if (!given(v)) return undefined;
-  const hit = list.find((x) => x === String(v).trim());
-  if (!hit) throw new ToolError(`${name} 只有：${list.join("、")}。`);
-  return hit;
-}
-/** 給的數字要是清單裡的一個；沒給回 undefined。 */
-function step(v: unknown, name: string, list: readonly number[]): number | undefined {
-  const n = num(v, name);
-  if (n !== undefined && !list.includes(n)) throw new ToolError(`${name} 只有：${list.join("、")}。`);
-  return n;
-}
 
 // ---- 專案名稱 ----
 
@@ -107,6 +96,9 @@ function prepareExport(mediaId: string, args: Args): ToolOut {
     mine.name = name;
   }
 
+  const keepAs = text(args.save_as, 40);
+  if (keepAs && presets.some((p) => p.label === keepAs)) throw new ToolError(`已經有叫「${keepAs}」的預設了，換一個名字；要改掉原本那個，請使用者在視窗的「進階」裡按「另存」。`);
+
   // 視窗已經開著：上次設好的留著，只換這次講的
   const opened = useDialogs.getState().stack.find((e) => e.id === "render")?.props as DialogPropMap["render"] | undefined;
   let range = opened ? (opened.range ?? null) : markedRange(d.outMs);
@@ -127,9 +119,21 @@ function prepareExport(mediaId: string, args: Args): ToolOut {
     if (bool(args.stems)) throw new ToolError(part ? "只輸出一段的時候不能另存分軌。" : "只有一條軌有聲音，沒有東西可以分軌。");
     draft.stems = false;
   }
+  const f = draft.format ?? "mp3";
+  let saved = false;
+  if (keepAs) {
+    const p = useProject.getState();
+    const user = parseUserPresets(useSettings.getState().s.export_presets);
+    const shape = { format: f, targetLufs: draft.targetLufs ?? (p.targetLufs || useSettings.getState().s.target_lufs || -16), leveling: draft.leveling ?? p.leveling, stems: draft.stems ?? false, rate: draft.rate ?? "standard", bitDepth: effectiveBitDepth(f, draft.bitDepth ?? 16) ?? 16 } satisfies Partial<ExportPreset>;
+    const next = saveUserPreset(user, keepAs, shape);
+    const get = () => useSettings.getState().s.export_presets;
+    saved = swap(mediaId, "存輸出預設", get, (v) => void useSettings.getState().save({ export_presets: v }), next.map(toStored) as ReturnType<typeof get>);
+    // 視窗裡直接顯示剛存的那一個
+    draft.preset = next[next.length - 1].id;
+    Object.assign(draft, shape);
+  }
   openDialog("render", { range, draft });
 
-  const f = draft.format ?? "mp3";
   const says = [
     part ? `${formatDuration(part.startMs)}–${formatDuration(part.endMs)}` : "整集",
     draft.what ? WANT[draft.what] : "",
@@ -141,7 +145,8 @@ function prepareExport(mediaId: string, args: Args): ToolOut {
     draft.name ? `檔名「${draft.name}」` : "",
   ].filter(Boolean);
   const manual = draft.targetLufs !== undefined && typeof useEdits.getState().sounds[mediaId]?.gainDb === "number";
-  return { label: tr("打開輸出視窗，先設好選項"), text: `輸出視窗打開了，設成：${says.join("、")}。還沒有輸出：請使用者看一下，自己按「輸出」。${manual ? "注意：總音量是手動的，目標響度不會生效；要照目標就先用 set_sound 把 master_gain_db 設成 auto。" : ""}這些只管這一次輸出，不會改到專案。` };
+  const kept = saved ? `存成輸出預設「${keepAs}」了，以後可以直接選；要刪掉它由使用者在「進階」裡按。` : "";
+  return { ...(saved ? { edit: true } : {}), label: saved ? tr("存成輸出預設「{name}」，打開輸出視窗", { name: keepAs }) : tr("打開輸出視窗，先設好選項"), text: `${kept}輸出視窗打開了，設成：${says.join("、")}。還沒有輸出：請使用者看一下，自己按「輸出」。${manual ? "注意：總音量是手動的，目標響度不會生效；要照目標就先用 set_sound 把 master_gain_db 設成 auto。" : ""}這些只管這一次輸出，不會改到專案。` };
 }
 
 // ---- 畫面怎麼看 ----
@@ -157,6 +162,7 @@ const PANEL: Record<string, { id: PanelId; name: string }> = {
   ai: { id: "ai", name: "AI 助手" },
 };
 const PLACE = { left: "左邊", right: "右邊", top: "上排", bottom: "下排", float: "浮著", home: "原位" } as const;
+const SIZE = { wider: "寬一點", narrower: "窄一點", taller: "高一點", shorter: "矮一點", reset: "恢復原本的大小" } as const;
 const ZOOM = { fit: "符合畫面", in: "放大", out: "縮小" } as const;
 
 /** 現在看得到哪幾塊（跟 ProShell 同一個算法）。 */
@@ -211,7 +217,20 @@ function setView(mediaId: string, args: Args): ToolOut {
     const { id, name: say } = PANEL[name];
     const show = bool(args.show);
     const place = among(args.place, "place", Object.keys(PLACE) as (keyof typeof PLACE)[]);
-    if (show === undefined && !place) throw new ToolError("給了 panel 就要給 show 或 place。");
+    const size = among(args.size, "size", SIZES);
+    if (show === undefined && !place && !size) throw new ToolError("給了 panel 就要給 show、place 或 size。");
+    if (size && (show !== undefined || place)) throw new ToolError("size 要分開給：先打開或換好位置，再調大小。");
+    if (size) {
+      const now = shown();
+      if (!now.has(id)) throw new ToolError(`「${say}」現在關著，先打開再調大小。`);
+      const { layout, view } = useDock.getState();
+      const next = resized(layout, id, size, view.w, view.h, now);
+      if (typeof next === "string") throw new ToolError(next === "full" ? `「${say}」在這個位置本來就從上到下佔滿，不能調高度。` : next === "limit" ? `「${say}」已經不能再${SIZE[size]}了。` : "現在看不到剪輯畫面，不能調大小。");
+      plan(`「${say}」${SIZE[size]}`, () => {
+        useDock.getState().set(() => next);
+        useDock.getState().keep();
+      });
+    }
     if (show !== undefined && ["media", "transcript", "timeline", "ai"].includes(id)) throw new ToolError(id === "ai" ? "AI 助手這一塊要使用者自己開關，不然這段對話會看不到。" : `「${say}」一直都在，不能關掉。`);
     if (show === false && place) throw new ToolError("關掉的時候不用給 place。");
     if (place && place !== "home" && !ALLOWED[id].includes(place)) throw new ToolError(`「${say}」只能放在：${ALLOWED[id].join("、")}。`);
@@ -222,7 +241,7 @@ function setView(mediaId: string, args: Args): ToolOut {
         set((l) => (place === "float" ? floated(l, id) : place === "home" ? (l.floating.includes(id) ? homed(l, id) : l) : docked(l, id, place as Area, Number.MAX_SAFE_INTEGER, shown())));
         keep();
       });
-  } else if (given(args.show) || given(args.place)) throw new ToolError(`要給 panel：${Object.keys(PANEL).join("、")}。`);
+  } else if (given(args.show) || given(args.place) || given(args.size)) throw new ToolError(`要給 panel：${Object.keys(PANEL).join("、")}。`);
 
   if (given(args.track) || given(args.track_height)) {
     const n = int(args.track);
@@ -324,8 +343,25 @@ function deskText(mediaId: string): string {
   ].join("\n");
 }
 
+/** 選一個規則包檔（.json）換上。選檔是人選的，換錯了按復原就回到原本那一份。 */
+function importRules(mediaId: string): ToolOut {
+  void (async () => {
+    const file = await pickOpenFile([{ name: tr("上架規則包（JSON）"), extensions: ["json"] }]);
+    if (!file) return;
+    const [doc] = await api.timelineFileRead(file);
+    const was = packNow();
+    const why = usePublish.getState().importPack(doc?.text ?? "");
+    if (why) return void toast.error(tr(why));
+    const now = packNow();
+    useEdits.getState().note(mediaId, "換上架規則包", { undo: () => putPack(was), redo: () => putPack(now) });
+    toast.success(tr("規則包換好了，下次寫文案就照它的規則"));
+  })().catch((e) => toast.error(errMessage(e)));
+  return { label: tr("打開選檔視窗"), text: "選檔視窗打開了，使用者選好規則包（.json）就會換上；他按取消就不會換，不要說已經換好了。" };
+}
+
 function publishInfo(mediaId: string, args: Args): ToolOut {
   need(mediaId);
+  if (bool(args.import_rules)) return importRules(mediaId);
   const was = deskOf(mediaId) ?? NONE;
   const did: string[] = [];
   const meta = { ...was.meta };
@@ -383,7 +419,7 @@ export const DESK_TOOLS: ToolSpec[] = [
   {
     name: "prepare_export",
     description:
-      "打開輸出視窗並先設好選項，最後的「輸出」由使用者按。只給他講到的：what（both 聲音檔＋SRT 字幕檔，一次兩個都存，這是預設；audio 只要聲音；srt 只要字幕）；range（all 整集、marks 入點到出點）或 start、end 只出一段；preset（youtube-talk、podcast、music-platform、broadcast、editorial，或他自己存的名字）；format；quality（mp3、m4a 的音質：standard、small 檔案小、best 最高）；bit_depth（wav、flac、aiff）；target_lufs；leveling 逐段平衡；keep_dynamics 不壓縮；stems 另存分軌；file_name。視窗開著時再呼叫一次，會留著你之前設的、換掉這次講的（他自己在視窗裡改的不會留）。",
+      "打開輸出視窗並先設好選項，最後的「輸出」由使用者按。只給他講到的：what（both 聲音檔＋SRT 字幕檔，一次兩個都存，這是預設；audio 只要聲音；srt 只要字幕）；range（all 整集、marks 入點到出點）或 start、end 只出一段；preset（youtube-talk、podcast、music-platform、broadcast、editorial，或他自己存的名字）；format；quality（mp3、m4a 的音質：standard、small 檔案小、best 最高）；bit_depth（wav、flac、aiff）；target_lufs；leveling 逐段平衡；keep_dynamics 不壓縮；stems 另存分軌；file_name；save_as 把這一組選項存成新的輸出預設（他說要存才給名字）。視窗開著時再呼叫一次，會留著你之前設的、換掉這次講的（他自己在視窗裡改的不會留）。",
     inputSchema: S({
       what: { type: "string", ...one(Object.keys(WANT)) },
       range: { type: "string", ...one(["all", "marks"]) },
@@ -398,13 +434,14 @@ export const DESK_TOOLS: ToolSpec[] = [
       keep_dynamics: FLAG,
       stems: FLAG,
       file_name: STR,
+      save_as: STR,
     }),
     run: prepareExport,
   },
   {
     name: "set_view",
     description:
-      'speed 播放速率；zoom 時間軸縮放，或給 start、end 放大到那一段；listen 聽整集聲音處理前（before）還是處理後（after）；transcript_view 逐字稿怎麼排（focus 只亮現在這句、line 一句一行、para 一段一段）、text_size 字級、line_gap 行距 %；panel 配 show 開關面板、配 place 換位置（home 是浮著的停回去）；track（第幾條）配 track_height 調軌道高度（像素，"auto" 是預設）；fold_mics 收起麥克風；chapter_view 章節看照顏色（color）還是 AI 自己分（free）、expand_chapters 全部展開或收合。都只改看的和聽的，不動剪輯。',
+      'speed 播放速率；zoom 時間軸縮放，或給 start、end 放大到那一段；listen 聽整集聲音處理前（before）還是處理後（after）；transcript_view 逐字稿怎麼排（focus 只亮現在這句、line 一句一行、para 一段一段）、text_size 字級、line_gap 行距 %；panel 配 show 開關面板、配 place 換位置（home 是浮著的停回去）、配 size 調大小（wider、narrower、taller、shorter，還不夠就再呼叫一次；reset 恢復原本）；track（第幾條）配 track_height 調軌道高度（像素，"auto" 是預設）；fold_mics 收起麥克風；chapter_view 章節看照顏色（color）還是 AI 自己分（free）、expand_chapters 全部展開或收合。都只改看的和聽的，不動剪輯。',
     inputSchema: S({
       speed: { type: "number", ...one(RATES) },
       zoom: { type: "string", ...one(Object.keys(ZOOM)) },
@@ -417,6 +454,7 @@ export const DESK_TOOLS: ToolSpec[] = [
       panel: { type: "string", ...one(Object.keys(PANEL)) },
       show: FLAG,
       place: { type: "string", ...one(Object.keys(PLACE)) },
+      size: { type: "string", ...one(SIZES) },
       track: NUM,
       track_height: { type: ["number", "string"] },
       fold_mics: FLAG,
@@ -433,8 +471,8 @@ export const DESK_TOOLS: ToolSpec[] = [
   },
   {
     name: "publish_info",
-    description: "上架要用的資料：什麼都不給就是看現在填了什麼、文案寫了什麼。要改就給：episode_no 集數、guests 來賓、sponsor 工商、links 連結、notes 其他交代（空字串是清掉）；chapter_titles 改上架用的章節名字（chapter 是第幾個，title 給空字串就改回原本的，不動剪輯台的章節）；文案寫好之後還能 pick_title 挑第幾個標題、改 description 和 post（要給改完的全文）。工商和連結只填使用者給你的原文，不要自己編。你不能替他上架或寫文案那一步，那要他自己按。",
-    inputSchema: S({ episode_no: STR, guests: STR, sponsor: STR, links: STR, notes: STR, chapter_titles: { type: "array", items: S({ chapter: NUM, title: STR }, ["chapter", "title"]) }, pick_title: NUM, description: STR, post: STR }),
+    description: "上架要用的資料：什麼都不給就是看現在填了什麼、文案寫了什麼。要改就給：episode_no 集數、guests 來賓、sponsor 工商、links 連結、notes 其他交代（空字串是清掉）；chapter_titles 改上架用的章節名字（chapter 是第幾個，title 給空字串就改回原本的，不動剪輯台的章節）；文案寫好之後還能 pick_title 挑第幾個標題、改 description 和 post（要給改完的全文）。import_rules: true 打開選檔視窗，讓使用者選上架規則包換上。工商和連結只填使用者給你的原文，不要自己編。你不能替他上架或寫文案那一步，那要他自己按。",
+    inputSchema: S({ episode_no: STR, guests: STR, sponsor: STR, links: STR, notes: STR, chapter_titles: { type: "array", items: S({ chapter: NUM, title: STR }, ["chapter", "title"]) }, pick_title: NUM, description: STR, post: STR, import_rules: FLAG }),
     run: publishInfo,
   },
 ];

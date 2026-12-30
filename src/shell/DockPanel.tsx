@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 02:14（台北時間）
+// 最後更新：2026-12-31 03:25（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拿掉 AI 助手的變形動畫；它的窗格、標題列、分頁有自己的顏色
+// 修改摘要：量到的大小放進版面的 store，AI 調面板大小時要看
 // 版面：媒體、逐字稿、章節、聲音、效果、時間軸、AI 對話都可以拖著換位置。
 // 抓著每一塊最上面那一列拖：靠到視窗左右邊、或拖到別塊的左右邊，出現框框時放開就停進去；其他地方放開就浮著。
 // 章節、聲音、效果、AI 對話拖到彼此的中間放開，就疊在同一欄、用分頁切換；抓著分頁拖出去就拆開。
@@ -227,6 +227,7 @@ export function DockLayout({ shown, panels }: { shown: ReadonlySet<PanelId>; pan
     live = ref.current ? { a, shown, W: size.w, H: size.h, host: ref.current } : null;
     return () => void (live = null);
   }, [a, shown, size]);
+  useLayoutEffect(() => useDock.setState({ view: size }), [size]);
   // 疊在一起的有哪些、誰被蓋住：標題列的分頁和右上角的開關要看
   const stacked = JSON.stringify([a.tabs, a.back]);
   useLayoutEffect(() => {

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:00（台北時間）
+// 最後更新：2026-12-31 03:23（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：輸出視窗打開時可以先設好的選項
+// 修改摘要：寫回設定檔的形狀搬到這裡，AI 也能存新的預設
 // 輸出預設集（Premiere / Audition 的 Export Presets）。
 //
 // 每一集輸出前都要重複做同樣四個決定：格式、目標響度、要不要逐段平衡、要不要分軌。
@@ -169,6 +169,11 @@ export function saveUserPreset(user: ExportPreset[], label: string, shape: Prese
 
 export function removeUserPreset(user: ExportPreset[], id: string): ExportPreset[] {
   return user.filter((p) => p.id !== id);
+}
+
+/** 前端的形狀 → 設定檔的形狀（Rust 端是 snake_case）。 */
+export function toStored(p: ExportPreset) {
+  return { id: p.id, label: p.label, format: p.format, target_lufs: p.targetLufs, leveling: p.leveling, stems: p.stems, rate: p.rate && p.rate !== "standard" ? p.rate : "", bit_depth: p.bitDepth ?? 0 };
 }
 
 /** 從設定檔讀回來時擋掉壞資料 —— 手改過的設定檔不該讓輸出對話框整個掛掉。 */

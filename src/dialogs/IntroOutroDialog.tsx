@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-31 03:23（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：改用多軌時間軸的資料
+// 修改摘要：可以帶著先設好的選項打開
 import { useState } from "react";
 import { Music } from "lucide-react";
 import { AUDIO_EXTENSIONS } from "../brand";
@@ -8,6 +8,7 @@ import { placeBed } from "../analysis/bedPlacement";
 import { errMessage } from "../api";
 import { withUndoToast } from "../commands/undoToast";
 import { useT } from "../i18n";
+import type { MusicDraft } from "../store/dialogs";
 import { useProject } from "../store/project";
 import { placeAudio } from "../timeline/actions";
 import { useDerived } from "../tracks/current";
@@ -22,15 +23,15 @@ type Where = "intro" | "outro";
 const FADE_MS = 2000;
 
 /** 加片頭 / 片尾音樂：選一個音樂檔 → 放到開頭或結尾的配樂軌 → 講話時自動變小聲。 */
-export default function IntroOutroDialog({ mediaId, onClose }: { mediaId: string; onClose: () => void }) {
+export default function IntroOutroDialog({ mediaId, draft, onClose }: { mediaId: string; draft?: MusicDraft; onClose: () => void }) {
   const t = useT();
   const media = useProject((s) => s.media);
   const main = media.find((m) => m.id === mediaId) ?? null;
   const beds = media.filter((m) => m.id !== mediaId && m.probe);
-  const [bedId, setBedId] = useState<string>(beds[0]?.id ?? "");
-  const [where, setWhere] = useState<Where>("intro");
-  const [gainDb, setGainDb] = useState(-12);
-  const [duck, setDuck] = useState(true);
+  const [bedId, setBedId] = useState<string>(draft?.media ?? beds[0]?.id ?? "");
+  const [where, setWhere] = useState<Where>(draft?.where ?? "intro");
+  const [gainDb, setGainDb] = useState(draft?.gainDb ?? -12);
+  const [duck, setDuck] = useState(draft?.duck ?? true);
   const [busy, setBusy] = useState(false);
   const bed = media.find((m) => m.id === bedId) ?? null;
 

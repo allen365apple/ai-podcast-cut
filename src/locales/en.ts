@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:15（台北時間）
+// 最後更新：2026-12-31 03:26（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：第一輪試用後補的文字
+// 修改摘要：AI 能設好其他視窗、改設定、取消自己的工作
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -3026,6 +3026,24 @@ const en: Catalog = {
   "打開選檔視窗": "Opened the file picker",
   "放在播放線 {at}": "Placed at the playhead, {at}",
   "移到開頭": "Move to start",
+  "上架規則包（JSON）": "Publishing rules (JSON)",
+  "打開轉檔視窗，先設好選項": "Opened Convert with the options set",
+  "打開合併視窗，先設好選項": "Opened Merge with the options set",
+  "打開片頭片尾視窗，先設好選項": "Opened Intro/Outro with the options set",
+  "打開字幕視窗，先選好格式": "Opened Captions with the format chosen",
+  "之後輸出到 {dir}": "Exports will go to {dir}",
+  "打開選資料夾的視窗": "Opened the folder picker",
+  "看設定": "Checked the settings",
+  "設定：{what}": "Settings: {what}",
+  "看正在跑的工作": "Checked running jobs",
+  "取消「{what}」": "Canceled “{what}”",
+  "存成輸出預設「{name}」，打開輸出視窗": "Saved export preset “{name}” and opened Export",
+  "存輸出預設": "Save export preset",
+  "改語音辨識模型": "Change speech model",
+  "改辨識語言": "Change recognition language",
+  "改預設的目標響度": "Change default loudness target",
+  "改輸出資料夾": "Change export folder",
+  "換上架規則包": "Change publishing rules",
 };
 
 

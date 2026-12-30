@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:15（台北時間）
+// 最後更新：2026-12-31 03:23（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：忽大忽小：逐段平衡幫得上就一鍵打開，不然帶去聲音面板調
+// 修改摘要：寫回設定檔的形狀搬到 exportPresets
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Folder, FolderOpen, TriangleAlert, Volume1, Volume2 } from "lucide-react";
 import { api, errMessage, type RenderProgress } from "../api";
@@ -14,8 +14,8 @@ import {
   parseUserPresets,
   removeUserPreset,
   saveUserPreset,
+  toStored,
   type ExportDraft,
-  type ExportPreset,
 } from "../analysis/exportPresets";
 import { effectiveBitDepth } from "../analysis/convertPlan";
 import { FORMATS, hasRates, rateKbps, RATES, RENDER_FORMATS, type BitDepth, type Rate } from "../analysis/formats";
@@ -58,11 +58,6 @@ type Want = "both" | "audio" | "srt";
 
 const NO_EFFECTS: AudioEffect[] = [];
 const CANCELED = "已取消";
-
-/** 前端的形狀 → 設定檔的形狀（Rust 端是 snake_case）。 */
-function toStored(p: ExportPreset) {
-  return { id: p.id, label: p.label, format: p.format, target_lufs: p.targetLufs, leveling: p.leveling, stems: p.stems, rate: p.rate && p.rate !== "standard" ? p.rate : "", bit_depth: p.bitDepth ?? 0 };
-}
 
 const WANTS: [Want, string][] = [["both", "聲音＋字幕"], ["audio", "只有聲音"], ["srt", "只有字幕"]];
 const RATE_LABEL: Record<Rate, string> = { standard: "標準", small: "檔案小", best: "最高" };

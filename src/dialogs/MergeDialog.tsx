@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:44（台北時間）
+// 最後更新：2026-12-31 03:23（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
+// 修改摘要：可以帶著先設好的選項和檔案打開
 import { useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, Layers, Plus, X } from "lucide-react";
 import { api, errMessage } from "../api";
@@ -9,24 +9,31 @@ import { effectiveJoinMs, mergeChannels, mergeOutPath, mergeTotalMs, moveItem, n
 import { loudnessProfile } from "../analysis/profile";
 import { useT } from "../i18n";
 import { newJobId, useJobs } from "../store/jobs";
-import { useProject } from "../store/project";
+import type { MergeDraft } from "../store/dialogs";
+import { useProject, type MediaItem } from "../store/project";
 import { useTranscript } from "../store/transcript";
 import { formatMs } from "../time";
 import { Button, Field, Modal, Segmented, Hint } from "../ui/index";
 import { pickOpenFiles, pickSaveFile, toast } from "../ui";
 
+/** 媒體清單裡的檔變成要合併的一項。 */
+function itemOf(m: MediaItem): MergeItem {
+  const local = useTranscript.getState().local[m.id];
+  return { id: m.id, path: m.path, name: m.name, durationMs: m.probe?.duration_ms ?? 0, lufs: local ? (loudnessProfile(local)?.episodeLufs ?? null) : null, gainDb: 0, channels: m.probe?.audio?.channels };
+}
+
 /**
  * 合併檔案：幾個音檔接成一個（留白或交越），輸出 wav 放在第一個檔旁邊並加進媒體清單。
  * 不動任何來源檔。
  */
-export default function MergeDialog({ onClose }: { onClose: () => void }) {
+export default function MergeDialog({ draft, onClose }: { draft?: MergeDraft; onClose: () => void }) {
   const t = useT();
   const media = useProject((s) => s.media);
-  const [items, setItems] = useState<MergeItem[]>([]);
-  const [join, setJoin] = useState<MergeJoin>("gap");
-  const [joinMs, setJoinMs] = useState(500);
-  const [level, setLevel] = useState(false);
-  const [chan, setChan] = useState<MergeChannelChoice>("auto");
+  const [items, setItems] = useState<MergeItem[]>(() => (draft?.media ?? []).flatMap((id) => media.filter((m) => m.id === id).map(itemOf)));
+  const [join, setJoin] = useState<MergeJoin>(draft?.join ?? "gap");
+  const [joinMs, setJoinMs] = useState(draft?.joinMs ?? 500);
+  const [level, setLevel] = useState(draft?.level ?? false);
+  const [chan, setChan] = useState<MergeChannelChoice>(draft?.channels ?? "auto");
   const [outPath, setOutPath] = useState<string>("");
   const [busy, setBusy] = useState(false);
 
@@ -55,12 +62,7 @@ export default function MergeDialog({ onClose }: { onClose: () => void }) {
     setItems((cur) => [...cur, ...added]);
   };
   const addFromProject = async () => {
-    const added: MergeItem[] = [];
-    for (const m of media) {
-      if (items.some((i) => i.path === m.path)) continue;
-      const local = useTranscript.getState().local[m.id];
-      added.push({ id: m.id, path: m.path, name: m.name, durationMs: m.probe?.duration_ms ?? 0, lufs: local ? (loudnessProfile(local)?.episodeLufs ?? null) : null, gainDb: 0, channels: m.probe?.audio?.channels });
-    }
+    const added = media.filter((m) => !items.some((i) => i.path === m.path)).map(itemOf);
     setItems((cur) => [...cur, ...added]);
   };
 

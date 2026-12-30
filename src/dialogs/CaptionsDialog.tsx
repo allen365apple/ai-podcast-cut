@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-31 03:23（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：改用多軌時間軸的資料
+// 修改摘要：可以先選好格式打開
 import { useMemo, useState } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
 import { Captions, ClipboardCopy, Save } from "lucide-react";
@@ -34,12 +34,12 @@ const FORMATS: { id: CaptionFormat; label: string; hint: string }[] = [
  *
  * 邏輯全在 `analysis/captions.ts`，這裡只負責選格式、預覽、存檔。
  */
-export default function CaptionsDialog({ mediaId, onClose }: { mediaId: string | null; onClose: () => void }) {
+export default function CaptionsDialog({ mediaId, format: first = "srt", onClose }: { mediaId: string | null; format?: CaptionFormat; onClose: () => void }) {
   const t = useT();
   const media = useProject((s) => s.media.find((m) => m.id === mediaId) ?? null);
   const transcript = useTranscript((s) => (mediaId ? s.byMedia[mediaId] : undefined));
   const { keeps } = useDerived(mediaId);
-  const [format, setFormat] = useState<CaptionFormat>("srt");
+  const [format, setFormat] = useState<CaptionFormat>(first);
 
   const cues = useMemo(() => (transcript ? buildCues({ words: transcript.words, sentences: transcript.sentences, keeps }) : []), [transcript, keeps]);
   const text = useMemo(() => renderCaptions(cues, format), [cues, format]);

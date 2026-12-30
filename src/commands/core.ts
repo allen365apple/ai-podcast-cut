@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 14:28（台北時間）
+// 最後更新：2026-12-31 03:23（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增錄音軌；輸出、上架換圖示
+// 修改摘要：語音辨識、匯入逐字稿回傳進行中的工作，AI 才知道哪個是自己開始的
 import { ArrowLeftFromLine, ArrowRightFromLine, Unlink2, ArchiveRestore, PanelBottom, ArrowLeftToLine, BookMarked, Bot, Bug, ListChecks, ArrowRightToLine, AppWindow, PanelTop, Captions, ChevronsLeft, ChevronsRight, Cog, Crop, FileInput, FileMusic, FilePlus, FileText, Flag, FolderOpen, History, Info, Keyboard, Languages, Layers, LayoutPanelTop, ListOrdered, MoveHorizontal, Mic, Music, Palette, Play, Redo2, Save, Scissors, Search, Copy, CopyPlus, ClipboardPaste, ArrowUpToLine, ArrowDownToLine, ListPlus, SkipBack, SkipForward, Slice, SquareDashed, Undo2, Volume2, ScanText, ZoomIn, ZoomOut, AudioLines } from "lucide-react";
 import { ExportIcon, PublishIcon } from "../ui/actionIcons";
 import { LANGUAGES, useLang } from "../i18n";
@@ -102,7 +102,7 @@ export const CORE_COMMANDS: Command[] = [
       toast.info(next ? t("輸出時會逐段平衡音量") : t("輸出時不做逐段平衡"));
     },
   },
-  { id: "file.importTranscript", title: "匯入逐字稿（SRT / VTT）…", group: "file", section: "檔案", icon: FileText, keywords: ["import", "srt", "vtt", "subtitle", "transcript"], enabled: needsNotAnalyzing, run: () => void A.importTranscript() },
+  { id: "file.importTranscript", title: "匯入逐字稿（SRT / VTT）…", group: "file", section: "檔案", icon: FileText, keywords: ["import", "srt", "vtt", "subtitle", "transcript"], enabled: needsNotAnalyzing, run: () => A.importTranscript() },
   {
     id: "file.importTimeline",
     title: "匯入別的軟體的剪接（XML / DRT）…",
@@ -354,9 +354,7 @@ export const CORE_COMMANDS: Command[] = [
     simpleOrder: 1,
     keywords: ["analyze", "transcribe"],
     enabled: needsNotAnalyzing,
-    run: () => {
-      void A.recognize();
-    },
+    run: () => A.recognize(),
   },
   {
     id: "ai.music.introOutro",

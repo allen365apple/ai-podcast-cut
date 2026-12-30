@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:02（台北時間）
+// 最後更新：2026-12-31 03:25（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：上架會把這一集送出去，不能從選單指令按；逐段平衡改走能復原的 set_sound
+// 修改摘要：AI 按出來的工作記得是它開始的，才取消得掉
 // 補齊「人做得到、AI 做不到」的事：一段的名字、單一章節的名字顏色範圍，以及選單上其他的指令。
 import type { CutRange } from "../analysis/cuts";
 import { command, allCommands } from "../commands/registry";
@@ -17,6 +17,7 @@ import { namedParts, originsOf } from "../tracks/parts";
 import { heardIn, nextColor, paint, SLIVER_MS, type Section } from "../tracks/sections";
 import { toast } from "../ui";
 import { change } from "./editTools";
+import { claim, STARTS } from "./ownJobs";
 import { bool, carveOut, clock, colorIn, given, int, needMain, NUM, open, pastNow, text, ToolError, where, WHERE, WHERE_HELP, type Args, type ToolOut, type ToolSpec } from "./kit";
 
 const S = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, ...(required.length ? { required } : {}), additionalProperties: false });
@@ -126,7 +127,7 @@ function editChapter(mediaId: string, args: Args): ToolOut {
  * 「上架」不一樣：連著網頁版工作台時，按下去就把這一集的字幕和資料送出去了，所以一定要人按。
  * 有寫原因的，AI 按了會看到，才知道改用什麼。
  */
-const NOT_FOR_AI = new Map<string, string>([
+export const NOT_FOR_AI = new Map<string, string>([
   ...["edit.undo", "edit.redo", "file.new", "file.open", "file.recent", "view.webWindow", "view.ai", "help.palette", "playback.shuttle", "file.save", "file.saveAs"].map((id): [string, string] => [id, "這個指令要使用者自己按。"]),
   ["file.publish", "「上架」要使用者自己按（畫面右上角）：按下去可能會把這一集送到網頁版的工作台。你可以先用 publish_info 把資料填好。"],
   ["export.leveling", "這個用 set_sound 的 leveling 改，才能復原。"],
@@ -152,7 +153,7 @@ function menuCommand(mediaId: string, args: Args): ToolOut {
   if (!can.ok) throw new ToolError(`現在不能用：${can.why}。`);
   const before = pastNow();
   const was = c.checked?.();
-  const out = c.run();
+  const out = STARTS[id] ? claim(STARTS[id], c.run) : c.run();
   if (out instanceof Promise) out.catch((e: unknown) => toast.error(e instanceof Error ? e.message : String(e)));
   const later = out instanceof Promise;
   const edit = pastNow() !== before;
