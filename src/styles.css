@@ -1,6 +1,6 @@
-/* 最後更新：2026-12-31 02:14（台北時間） */
+/* 最後更新：2026-12-31 02:31（台北時間） */
 /* 誰幫忙的：Claude Code（Claude Opus 5.6） */
-/* 修改摘要：AI 助手自己的顏色；拿掉按鈕變成窗格的動畫 */
+/* 修改摘要：AI 助手輸入那一列的大小集中在 --u，窄窗格整列縮小 */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -245,6 +245,16 @@ input[type="range"]:focus-visible {
 .ai-head {
   background: rgb(var(--c-ai) / var(--ai-head));
   border-color: rgb(var(--c-ai) / 0.3);
+}
+/* 輸入那一列的大小都跟著 --u（按鈕的高）；窗格拉很窄就整列縮小，不折成兩行 */
+.ai-ask {
+  --u: 37px;
+  container-type: inline-size;
+}
+@container (max-width: 270px) {
+  .ai-ask > * {
+    --u: 30px;
+  }
 }
 .ai-bubble {
   background: rgb(var(--c-ai) / var(--ai-bubble));

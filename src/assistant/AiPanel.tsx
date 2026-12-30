@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 02:16（台北時間）
+// 最後更新：2026-12-31 02:31（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：輸入那一列排成一行，選 AI 只留標誌；輸入框、常用指令跟著窗格的顏色
+// 修改摘要：選 AI 和送出放進輸入框裡，常用指令獨立在外面；選的 AI 不能用時輸入框直接說為什麼
 // AI 對話窗格：跟自己接的 AI（Claude、ChatGPT、Gemini、API 金鑰）聊這一集，也能請它動手剪。
 // 預設開在最右邊，跟其他面板一樣可以拖走或浮著。右上角的機器人就是它的開關。
 //
@@ -16,7 +16,7 @@ import { DockFrame, DockHeader } from "../shell/DockPanel";
 import { byRounds, useChat, who } from "../store/chat";
 import { useHear } from "../store/hear";
 import { selectActiveMedia, useProject } from "../store/project";
-import { aiName, aiState, isApiBackend, useSettings } from "../store/settings";
+import { aiName, aiState, isApiBackend, useSettings, type AiState } from "../store/settings";
 import { useTranscript } from "../store/transcript";
 import { useUi } from "../store/ui";
 import { BrandIcon, brandOf, Button, Icon, IconButton, Switch } from "../ui/index";
@@ -33,8 +33,11 @@ const NO_QUOTES: Quote[] = [];
 /** 離最下面這麼近就算「在最下面」，新的字進來會跟著捲。 */
 const NEAR_END = 48;
 const BOX_MAX = 200;
-/** 送出、停止：中性色（粉紅實心只給輸出和自動調整）。 */
-const ROUND_SEND = "grid h-[37px] w-[37px] shrink-0 place-items-center rounded-full bg-fg/90 text-app transition-opacity hover:opacity-85 aria-disabled:cursor-default aria-disabled:opacity-25";
+/** 送出、停止：中性色（粉紅實心只給輸出和自動調整）。大小跟著 `.ai-ask` 的 --u。 */
+const ROUND = "grid h-[var(--u)] w-[var(--u)] shrink-0 place-items-center rounded-full";
+const ROUND_SEND = `${ROUND} bg-fg/90 text-app transition-opacity hover:opacity-85 aria-disabled:cursor-default aria-disabled:opacity-25`;
+/** 選的 AI 不能用的時候，輸入框直接說為什麼。 */
+const WHY: Partial<Record<AiState, string>> = { login: "{ai} 還沒登入", missing: "{ai} 還沒安裝", unset: "還沒填 API 金鑰" };
 
 /** 常用指令：按鈕上只寫短的，按下去放進輸入框的是完整的那一段（可以先改再送）。 */
 const STARTERS: { icon: LucideIcon; label: string; say: string }[] = [
@@ -61,7 +64,8 @@ export default function AiPanel() {
   const queue = useChat((s) => (mediaId ? (s.queue[mediaId] ?? NO_QUEUE) : NO_QUEUE));
   const quotes = useChat((s) => (mediaId ? (s.quotes[mediaId] ?? NO_QUOTES) : NO_QUOTES));
   const backend = useSettings((x) => x.s.agent_backend || "claude");
-  const ready = useSettings((x) => aiState(backend, x) === "ready");
+  const ai = useSettings((x) => aiState(backend, x));
+  const ready = ai === "ready";
   const hasText = useTranscript((s) => !!(mediaId && s.byMedia[mediaId]?.sentences.length));
   const busy = !!running && running.mediaId === mediaId;
   // 換了 AI 的地方（畫面上的小提示，不存進對話）
@@ -95,13 +99,21 @@ export default function AiPanel() {
     const el = list.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [mediaId]);
-  // 輸入框跟著內容長高
+  // 輸入框跟著內容長高；窗格拉寬拉窄會重新折行，也要再量一次
+  const [boxWidth, setBoxWidth] = useState(0);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const seen = new ResizeObserver(() => setBoxWidth(el.clientWidth));
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [mediaId]);
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
     el.style.height = "0px";
     el.style.height = `${Math.min(BOX_MAX, el.scrollHeight)}px`;
-  }, [draft]);
+  }, [draft, boxWidth]);
 
   // 從逐字稿引用一段進來：直接就能打字
   const had = useRef(NO_QUOTES);
@@ -225,60 +237,65 @@ export default function AiPanel() {
       {mediaId && (
         <div className="shrink-0 px-3 pb-2.5 pt-1.5">
           {busy && <HearAsk />}
-          {/* 常用指令、輸入框、哪一家 AI、送出排成一行：字打多了只有輸入框往上長高 */}
-          <div className="flex items-end gap-1.5">
-            <Commands disabled={!ready} onPick={fill} />
-            <div className="min-w-0 flex-1 rounded-[20px] border border-ai/30 bg-fg/[0.03] px-[13px] py-[7px] focus-within:border-ai/70">
-              {quotes.length > 0 && (
-                <ul className="mb-1.5 mt-0.5 space-y-1" data-testid="ai-quotes">
-                  {quotes.map((q, i) => (
-                    <li key={`${q.from}-${q.to}-${i}`} className="flex items-start gap-1.5 border-l-2 border-fg/40 pl-2 text-xs leading-snug text-fg/65" title={q.text}>
-                      <span className="line-clamp-2 min-w-0 flex-1 break-words">
-                        <span className="mr-1.5 tabular-nums text-fg/60">{t(q.at)}</span>
-                        {q.text}
-                      </span>
-                      <IconButton icon={X} label={q.reply ? t("不回覆這一則") : t("不引用這段")} iconSize={13} box="w-5 h-5" onClick={() => useChat.getState().unquote(mediaId, i)} />
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <textarea
-                ref={box}
-                value={draft}
-                rows={1}
-                disabled={!ready}
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={onKey}
-                placeholder={ready ? (busy ? t("可以先打下一句，Enter 排著") : t("問這一集，或請它動手剪")) : t("先接上 AI")}
-                aria-label={t("跟 AI 說的話")}
-                className="block max-h-[200px] w-full resize-none bg-transparent text-[14px] leading-[21px] text-fg outline-none placeholder:text-fg/60 disabled:cursor-not-allowed"
-                data-testid="ai-input"
-              />
+          {/* 常用指令自己一顆；打字、哪一家 AI、送出在同一個框裡。字打多了框往上長高，按鈕留在最下面 */}
+          <div className="ai-ask">
+            <div className="flex items-end gap-1.5">
+              <Commands disabled={!ready} onPick={fill} />
+              <div data-ai-box className="min-w-0 flex-1 rounded-[calc((var(--u)+9px)/2)] border border-ai/50 bg-fg/[0.03] p-[3.5px] transition-colors focus-within:border-ai">
+                {quotes.length > 0 && (
+                  <ul className="mx-2.5 mb-0.5 mt-1.5 space-y-1" data-testid="ai-quotes">
+                    {quotes.map((q, i) => (
+                      <li key={`${q.from}-${q.to}-${i}`} className="flex items-start gap-1.5 border-l-2 border-fg/40 pl-2 text-xs leading-snug text-fg/65" title={q.text}>
+                        <span className="line-clamp-2 min-w-0 flex-1 break-words">
+                          <span className="mr-1.5 tabular-nums text-fg/60">{t(q.at)}</span>
+                          {q.text}
+                        </span>
+                        <IconButton icon={X} label={q.reply ? t("不回覆這一則") : t("不引用這段")} iconSize={13} box="w-5 h-5" onClick={() => useChat.getState().unquote(mediaId, i)} />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div className="flex items-end gap-1">
+                  <textarea
+                    ref={box}
+                    value={draft}
+                    rows={1}
+                    disabled={!ready}
+                    onChange={(e) => setDraft(e.target.value)}
+                    onKeyDown={onKey}
+                    placeholder={ready ? (busy ? t("可以先打下一句，Enter 排著") : t("問這一集，或請它動手剪")) : t(WHY[ai] ?? "先接上 AI", { ai: t(aiName(backend)) })}
+                    aria-label={t("跟 AI 說的話")}
+                    className="block max-h-[200px] min-h-[var(--u)] min-w-0 flex-1 resize-none bg-transparent py-[calc((var(--u)-21px)/2)] pl-2.5 pr-0.5 text-[14px] leading-[21px] text-fg outline-none placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap placeholder:text-fg/70 disabled:cursor-not-allowed"
+                    data-testid="ai-input"
+                  />
+                  <AiPicker />
+                  {/* 還在回：空著，送出的位置就是停止；打了下一句，兩顆都在 */}
+                  {busy && (
+                    <button type="button" onClick={() => useChat.getState().stop()} title={t("停止")} aria-label={t("停止")} className={draft.trim() ? `${ROUND} bg-fg/10 text-fg/80 transition-colors hover:bg-fg/15 hover:text-fg` : ROUND_SEND} data-testid="ai-stop">
+                      <Icon icon={Square} size={13} className="fill-current" />
+                    </button>
+                  )}
+                  {(!busy || !!draft.trim()) && (
+                    <button
+                      type="button"
+                      onClick={() => send()}
+                      aria-disabled={!ready || (!draft.trim() && !queue.length)}
+                      title={`${busy ? t("排在後面送出") : t("送出")}\n${t("Enter 送出\nShift+Enter 換行")}`}
+                      aria-label={busy ? t("排在後面送出") : t("送出")}
+                      className={ROUND_SEND}
+                      data-testid="ai-send"
+                    >
+                      <Icon icon={ArrowUp} size={17} />
+                    </button>
+                  )}
+                </div>
+              </div>
             </div>
-            <AiPicker />
-            {/* 還在回：空著是停止，打了字就是排在後面送出 */}
-            {busy && !draft.trim() ? (
-              <button type="button" onClick={() => useChat.getState().stop()} title={t("停止")} aria-label={t("停止")} className={ROUND_SEND} data-testid="ai-stop">
-                <Icon icon={Square} size={13} className="fill-current" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => send()}
-                aria-disabled={!ready || (!draft.trim() && !queue.length)}
-                title={`${busy ? t("排在後面送出") : t("送出")}\n${t("Enter 送出\nShift+Enter 換行")}`}
-                aria-label={busy ? t("排在後面送出") : t("送出")}
-                className={ROUND_SEND}
-                data-testid="ai-send"
-              >
-                <Icon icon={ArrowUp} size={17} />
-              </button>
-            )}
           </div>
         </div>
       )}
       {!mediaId && (
-        <div className="flex shrink-0 px-3 pb-3">
+        <div className="ai-ask shrink-0 px-3 pb-3">
           <AiPicker />
         </div>
       )}
@@ -303,7 +320,7 @@ function Asked({ text, waiting = false }: { text: string; waiting?: boolean }) {
   );
 }
 
-/** 輸入框左邊的「常用指令」：按了往上展開，選一個放進輸入框（不直接送出）。 */
+/** 輸入框外面左邊的「常用指令」：按了往上展開，選一個放進輸入框（不直接送出）。 */
 function Commands({ disabled, onPick }: { disabled: boolean; onPick: (say: string) => void }) {
   const t = useT();
   const [at, setAt] = useState<{ btn: HTMLElement; rect: DOMRect } | null>(null);
@@ -318,8 +335,8 @@ function Commands({ disabled, onPick }: { disabled: boolean; onPick: (say: strin
         icon={MessageSquareText}
         label={t("常用指令")}
         iconSize={17}
-        box="h-[37px] w-[37px]"
-        className={`!rounded-full ${at ? "" : "bg-ai/15"}`}
+        box="h-[var(--u)] w-[var(--u)]"
+        className={`mb-[4.5px] !rounded-full ${at ? "ring-[1.5px] ring-ai/70" : "bg-ai/15"}`}
         active={!!at}
         disabled={disabled}
         aria-haspopup="menu"
@@ -417,9 +434,12 @@ function AiPicker() {
       const r = chip.current?.getBoundingClientRect();
       if (!r) return;
       const width = Math.min(416, window.innerWidth - 16);
-      const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8));
+      // 右邊跟輸入框切齊，開在整個框的上面；還沒有輸入框時對著這顆鈕的左邊
+      const b = chip.current?.closest("[data-ai-box]")?.getBoundingClientRect();
+      const left = Math.max(8, Math.min(b ? b.right - width : r.left, window.innerWidth - width - 8));
+      const top = b?.top ?? r.top;
       // 上面放得下就往上開（輸入框在最下面），放不下才往下
-      setAt(r.top > 360 ? { left, bottom: window.innerHeight - r.top + 6, width } : { left, top: r.bottom + 6, width });
+      setAt(top > 360 ? { left, bottom: window.innerHeight - top + 8, width } : { left, top: (b?.bottom ?? r.bottom) + 8, width });
     };
     place();
     window.addEventListener("resize", place);
@@ -453,16 +473,16 @@ function AiPicker() {
         aria-expanded={open}
         aria-label={`${t("選 AI")} ${picked}${state === "login" ? ` ${t("要登入")}` : ""}`}
         title={`${picked}${state === "login" ? `\n${t("要登入")}` : ""}\n${t("換了之後下一句就是跟新的那一個講，前面聊的會交給它")}${byRounds(backend) ? `\n${t("ChatGPT、Gemini 的回答是整段出現，不會一個字一個字跑")}` : ""}${wide && backend === "claude" ? `\n${t("Claude 現在可以用這台電腦上的工具")}` : ""}`}
-        className={`flex h-[37px] shrink-0 items-center gap-0.5 rounded-full px-1.5 transition-colors ${open ? "bg-fg/10 text-fg" : "text-fg/65 hover:bg-fg/10 hover:text-fg"}`}
+        className={`flex h-[var(--u)] w-[calc(var(--u)*1.3)] shrink-0 items-center justify-center gap-0.5 rounded-full transition-colors ${open ? "bg-fg/10 text-fg" : "text-fg/65 hover:bg-fg/10 hover:text-fg"}`}
         data-testid="ai-picker"
       >
         {/* 提醒疊在標誌的角落，不佔寬度 */}
         <span className="relative grid shrink-0 place-items-center">
-          {brandOf(backend) ? <BrandIcon id={brandOf(backend)!} size={17} tint /> : <Icon icon={Bot} size={17} />}
+          <span className={state === "ready" || state === "checking" ? "" : "opacity-40"}>{brandOf(backend) ? <BrandIcon id={brandOf(backend)!} size={18} tint /> : <Icon icon={Bot} size={18} />}</span>
           {wide && backend === "claude" && <Icon icon={LockOpen} size={11} className="ai-pane absolute -bottom-1 -right-1 rounded-full text-warning" />}
           {state !== "ready" && state !== "checking" && <span className="absolute -right-1 -top-1 h-1.5 w-1.5 rounded-full bg-warning" aria-hidden />}
         </span>
-        <Icon icon={ChevronDown} size={11} className="shrink-0 text-fg/60" />
+        <Icon icon={ChevronDown} size={11} className="shrink-0 text-fg/70" />
       </button>
       {open &&
         at &&

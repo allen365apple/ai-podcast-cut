@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 02:16（台北時間）
+// 最後更新：2026-12-31 02:31（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：選 AI 的地方改成送出旁邊的標誌
+// 修改摘要：AI 還沒登入、還沒安裝時輸入框裡的字
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2393,6 +2393,9 @@ const en: Catalog = {
   "不送這一句": "Don't send this one",
   "可以先打下一句，Enter 排著": "Type your next message; Enter queues it",
   "先接上 AI": "Connect an AI first",
+  "{ai} 還沒登入": "{ai} isn't signed in",
+  "{ai} 還沒安裝": "{ai} isn't installed",
+  "還沒填 API 金鑰": "No API key yet",
   "Enter 送出\nShift+Enter 換行": "Enter to send\nShift+Enter for a new line",
   "跟 AI 說的話": "Message to the AI",
   "排在後面送出": "Send after this reply",
