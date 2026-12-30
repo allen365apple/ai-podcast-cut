@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 14:00（台北時間）
+// 最後更新：2026-12-30 14:06（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：輸出視窗精簡後的新字串
+// 修改摘要：字幕檔的字串
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2927,6 +2927,10 @@ const en: Catalog = {
   "這個位置不能存檔。換一個位置再輸出。": "Files can't be saved here. Pick another location and export again.",
   "錄音檔或資料夾不在原來的地方。接回隨身碟、放回原位再輸出。": "The recording or folder has moved. Reconnect the drive or put it back, then export again.",
   "再按一次輸出。還是不行，就到 AI 窗格按「回報 Bug」。": "Try Export again. If it still fails, press “Report a bug” in the AI panel.",
+  "一起輸出字幕檔": "Also export subtitles",
+  "在成品旁邊多存一份同名的 .srt，時間照剪完的算，剪掉的話不會出現\n上架時可以給 AI 看，也能傳到 YouTube": "Saves an .srt with the same name next to the export. Times follow the finished cut, and removed lines are left out.\nHand it to an AI when publishing, or upload it to YouTube.",
+  "字幕檔沒有存成功：{why}": "Couldn't save the subtitles: {why}",
+  "這一段沒有人說話，沒有存字幕檔": "Nobody speaks in this part, so no subtitle file was saved",
 };
 
 

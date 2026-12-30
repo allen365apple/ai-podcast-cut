@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 13:59（台北時間）
+// 最後更新：2026-12-30 14:06（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：整個輸出視窗精簡：一打開就能按輸出，少用的收進「進階」；輸出中、成功、失敗各有清楚的畫面
+// 修改摘要：可以一起輸出字幕檔
 import { useMemo, useState, type ReactNode } from "react";
 import { ArrowDownToLine, ChevronDown, ChevronRight, Folder, FolderOpen, Send, TriangleAlert } from "lucide-react";
 import { api, errMessage, type RenderDone, type RenderProgress } from "../api";
@@ -28,6 +28,7 @@ import { readKeep, rememberKeep, saveNotes, type SavedNotes } from "../journal/s
 import { useShare } from "../journal/share";
 import { qcFor } from "../pipeline/audioQc";
 import { buildRenderPlan, defaultOutPath, runRender, withSuffix, type RenderFormat } from "../pipeline/render";
+import { readSrt, rememberSrt, saveSrt, srtOf } from "../pipeline/subtitles";
 import { renderStems, stemsOf, type StemProgress } from "../pipeline/stems";
 import { fileSafe } from "../project/format";
 import { outlook } from "../sound/spec";
@@ -123,11 +124,12 @@ export default function RenderDialog({
   const [progress, setProgress] = useState<RenderProgress | null>(null);
   const [stemStep, setStemStep] = useState<StemProgress | null>(null);
   const job = useJobs((s) => (busy ? s.jobs.find((j) => j.kind === "render" && j.mediaId === mediaId && j.status === "running") : undefined));
-  const [done, setDone] = useState<{ r: RenderDone; outMs: number; stems: string[]; whole: boolean } | null>(null);
+  const [done, setDone] = useState<{ r: RenderDone; outMs: number; stems: string[]; whole: boolean; srt: string | null } | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   // 剪輯經驗：要不要存（每台電腦記得上次的選擇）、這次存出來的那一份
   const [keepNotes, setKeepNotes] = useState(readKeep);
   const [notes, setNotes] = useState<SavedNotes | null>(null);
+  const [srt, setSrt] = useState(readSrt);
   // 整集輸出好了、也有逐字稿：下一步就是上架（只輸出一段的不算）
   const hasWords = useTranscript((s) => (s.byMedia[mediaId]?.sentences.length ?? 0) > 0);
   const next = isWeb() && !!done?.whole && hasWords;
@@ -174,6 +176,8 @@ export default function RenderDialog({
     pause();
     try {
       const opts = { format, outPath, leveling, targetLufs: target, rangeMs: range, preserveDynamics };
+      // 這一刻的內容：輸出要一陣子，字幕要跟按下去的時候一樣
+      const captions = srt ? srtOf(mediaId, range) : null;
       const split = stems && canSplit ? await renderStems(mediaId, d.tl, opts, setStemStep) : null;
       const r = split?.done ?? (await runRender(mediaId, opts, setProgress));
       if (!r.ok) {
@@ -181,7 +185,11 @@ export default function RenderDialog({
         if (r.error !== CANCELED) setFailed(r.error ?? t("未知錯誤"));
         return;
       }
-      setDone({ r, outMs: built.outMs, stems: split?.labels.slice(1) ?? [], whole: !range });
+      let srtFile: string | null = null;
+      // 字幕存不成功不算輸出失敗
+      if (r.out_path && captions) srtFile = await saveSrt(r.out_path, captions).catch((e) => (toast.error(t("字幕檔沒有存成功：{why}", { why: errMessage(e) })), null));
+      else if (captions === "") toast.info(t("這一段沒有人說話，沒有存字幕檔"));
+      setDone({ r, outMs: built.outMs, stems: split?.labels.slice(1) ?? [], whole: !range, srt: srtFile });
       // 整集的成品（不是只輸出一段、也不是分軌）：記下在哪裡，上架台可以直接帶人去找
       if (r.out_path && !range && !split) usePublish.getState().setOutput(mediaId, { path: r.out_path, at: new Date().toISOString(), outMs: d.outMs });
       // 整集輸出好了才存剪輯經驗；存不成功不算輸出失敗
@@ -292,15 +300,31 @@ export default function RenderDialog({
           </Button>
         </div>
       </Field>
-      <NotesOption
-        on={keepNotes}
-        setOn={(v) => {
-          setKeepNotes(v);
-          rememberKeep(v);
-        }}
-        disabled={!!range}
-        off={range ? t("輸出整集才會存") : undefined}
-      />
+      <div className="space-y-2">
+        <label className={`flex items-center gap-2 ${hasWords ? "" : "text-fg/45"}`} title={t("在成品旁邊多存一份同名的 .srt，時間照剪完的算，剪掉的話不會出現\n上架時可以給 AI 看，也能傳到 YouTube")}>
+          <input
+            type="checkbox"
+            checked={srt && hasWords}
+            disabled={!hasWords}
+            onChange={(e) => {
+              setSrt(e.target.checked);
+              rememberSrt(e.target.checked);
+            }}
+            data-testid="render-srt"
+          />
+          {t("一起輸出字幕檔")}
+          {!hasWords && <span className="text-xs">（{t("還沒有逐字稿")}）</span>}
+        </label>
+        <NotesOption
+          on={keepNotes}
+          setOn={(v) => {
+            setKeepNotes(v);
+            rememberKeep(v);
+          }}
+          disabled={!!range}
+          off={range ? t("輸出整集才會存") : undefined}
+        />
+      </div>
       <div>
         <button type="button" aria-expanded={more} onClick={() => setMore(!more)} className="flex h-7 max-w-full items-center gap-1.5 text-fg/70 hover:text-fg" data-testid="render-more">
           <Icon icon={more ? ChevronDown : ChevronRight} size={14} />
@@ -470,7 +494,7 @@ export default function RenderDialog({
       {busy ? (
         working()
       ) : done ? (
-        <RenderResult done={done.r} outMs={done.outMs} stems={done.stems} notes={notes} loud={loudnessNote({ outputLufs: done.r.output_lufs, outputTp: done.r.output_tp, targetLufs: target, truePeakDbtp: ceiling, manual })} />
+        <RenderResult done={done.r} outMs={done.outMs} stems={done.stems} srt={done.srt} notes={notes} loud={loudnessNote({ outputLufs: done.r.output_lufs, outputTp: done.r.output_tp, targetLufs: target, truePeakDbtp: ceiling, manual })} />
       ) : (
         form()
       )}

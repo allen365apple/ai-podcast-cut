@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 20:42（台北時間）
+// 最後更新：2026-12-30 14:06（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：結尾靜音的片段也算進成品長度
+// 修改摘要：只輸出一段的算法搬去跟字幕、上架台共用
 // 輸出：時間軸 → 混音清單 → Rust（混音、聲音處理、響度、編碼）；進度與完成由事件回報。
 import { listen } from "@tauri-apps/api/event";
 import type { CutRange } from "../analysis/cuts";
@@ -22,7 +22,7 @@ import { useTranscript } from "../store/transcript";
 import { channelsOf } from "../sound/live";
 import { packSound } from "../sound/spec";
 import { sourceMs, timelineOf } from "../tracks/current";
-import { derive, type Keep } from "../tracks/derive";
+import { derive, span } from "../tracks/derive";
 import type { Timeline, Track } from "../tracks/model";
 import { toast } from "../ui";
 
@@ -90,23 +90,13 @@ export interface BuiltPlan {
   droppedFx: AudioEffect[];
 }
 
-/** 只留 [from, to) 裡的保留段，時間從 0 算。 */
-function sliceKeeps(keeps: readonly Keep[], from: number, to: number): Keep[] {
-  return keeps.flatMap((k) => {
-    const a = Math.max(k.outStartMs, from);
-    const b = Math.min(k.outEndMs, to);
-    return b > a ? [{ ...k, srcStartMs: k.srcStartMs + a - k.outStartMs, srcEndMs: k.srcStartMs + b - k.outStartMs, outStartMs: a - from, outEndMs: b - from }] : [];
-  });
-}
-
 export function buildRenderPlan(mediaId: string, opts: RenderOptions): BuiltPlan | null {
   const media = useProject.getState().media.find((m) => m.id === mediaId);
   if (!media?.probe) return null;
   const tl = opts.timeline ?? timelineOf(mediaId);
   const { byMedia, local: analyses } = useTranscript.getState();
   const d = derive(tl, mediaId, sourceMs(mediaId));
-  const from = Math.max(0, Math.round(opts.rangeMs?.startMs ?? 0));
-  const to = Math.min(d.outMs, Math.round(opts.rangeMs?.endMs ?? d.outMs));
+  const { from, to, keeps } = span(d, opts.rangeMs);
   if (to <= from) return null;
 
   const local = analyses[mediaId];
@@ -117,7 +107,7 @@ export function buildRenderPlan(mediaId: string, opts: RenderOptions): BuiltPlan
   const voice = clips.some((c) => !c.bed);
 
   const effects = voice ? [...(useEdits.getState().effects[mediaId] ?? []), ...(opts.extraEffects ?? [])] : [];
-  const fx = fxRegionsToOut(effects, sliceKeeps(d.keeps, from, to));
+  const fx = fxRegionsToOut(effects, keeps);
   const spec = useEdits.getState().sounds[mediaId] ?? null;
   // 手動調過總音量就照他的；試聽要跟現在聽到的一樣大聲
   const gain = opts.gainDb ?? spec?.gainDb ?? (opts.preview ? useSound.getState().fits[mediaId]?.gain_db : null);

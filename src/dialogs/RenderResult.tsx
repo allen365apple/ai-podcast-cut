@@ -1,8 +1,8 @@
-// 最後更新：2026-12-30 13:58（台北時間）
+// 最後更新：2026-12-30 14:06（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新檔：輸出成功的畫面：檔名、長度、大小、音量有沒有對準
+// 修改摘要：列出一起存的字幕檔
 import { useEffect, useState } from "react";
-import { ChevronDown, ChevronRight, CircleCheck, Folder } from "lucide-react";
+import { Captions, ChevronDown, ChevronRight, CircleCheck, Folder } from "lucide-react";
 import { api, type RenderDone } from "../api";
 import type { LoudnessNote } from "../analysis/loudness/compliance";
 import { useT } from "../i18n";
@@ -13,7 +13,7 @@ import { Icon } from "../ui/index";
 import { sizeText, splitPath } from "./renderText";
 
 /** 輸出成功。打開位置、去上架的按鈕在視窗下面。 */
-export default function RenderResult({ done, outMs, stems, loud, notes }: { done: RenderDone; outMs: number; stems: string[]; loud: LoudnessNote; notes: SavedNotes | null }) {
+export default function RenderResult({ done, outMs, stems, srt, loud, notes }: { done: RenderDone; outMs: number; stems: string[]; /** 一起存的字幕檔在哪裡。 */ srt: string | null; loud: LoudnessNote; notes: SavedNotes | null }) {
   const t = useT();
   const path = done.out_path ?? "";
   const { dir } = splitPath(path);
@@ -33,6 +33,12 @@ export default function RenderResult({ done, outMs, stems, loud, notes }: { done
         <div className="mt-1 text-base font-medium text-fg">{t("輸出成功")}</div>
         <div className="max-w-full break-all text-fg/85">{path.slice(dir.length + 1)}</div>
         <div className="tabular-nums text-xs text-fg/55">{[formatMs(outMs, { millis: false }), ...(bytes ? [sizeText(bytes)] : [])].join("　")}</div>
+        {srt && (
+          <div className="flex max-w-full items-center gap-1.5 text-xs text-fg/70" title={srt} data-testid="render-srt-file">
+            <Icon icon={Captions} size={12} className="shrink-0" />
+            <span className="break-all">{srt.split(/[\\/]/).pop()}</span>
+          </div>
+        )}
         {stems.length > 0 && <div className="text-xs text-fg/55">{t("另外存了分軌：{names}", { names: stems.join("、") })}</div>}
         <div className="flex max-w-full items-center gap-1.5 text-xs text-fg/45" title={dir}>
           <Icon icon={Folder} size={12} className="shrink-0" />
