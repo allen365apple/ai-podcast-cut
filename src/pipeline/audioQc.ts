@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 02:01（台北時間）
+// 最後更新：2026-12-31 04:19（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：忽大忽小照這次輸出會套用的處理算
+// 修改摘要：破音看真的聲音，修過的照修過之後算
 // 把聲音體檢接到 App 的狀態上：拿本機分析、目前的剪輯和聲音設定，回一份清單給輸出視窗和 AI 用。
 //
 // 掃描本身是純函式（analysis/audioQc.ts、analysis/loudness/heard.ts）。這裡只負責「找到資料」與「快取結果」——
@@ -15,6 +15,7 @@ import { useEdits } from "../store/edits";
 import { useProject } from "../store/project";
 import { useTranscript } from "../store/transcript";
 import { derivedOf } from "../tracks/current";
+import { clipsOf, useClips, type Clips, type ClipState } from "./clips";
 
 /** 這次輸出會怎麼處理，跟專案不一樣的才給。 */
 export interface QcOutput {
@@ -31,6 +32,8 @@ export interface QcResult {
   findings: QcFinding[];
   /** 忽大忽小查得出來嗎：混音裡有別的錄音還沒分析完就不行，清單裡不會有這一種。 */
   levels: boolean;
+  /** 破音查到哪了；不是 ok 就不能說沒有破音。 */
+  clips: ClipState;
 }
 
 /** 記住上一次的答案：要看的東西都沒變就不重算。 */
@@ -42,6 +45,7 @@ function remember<T>() {
   };
 }
 const scans = remember<QcFinding[]>();
+const clipped = remember<Clips>();
 const jumps = remember<QcFinding[] | null>();
 const results = remember<QcResult>();
 const all = { ...DEFAULT_QC, maxPerKind: Infinity };
@@ -89,8 +93,11 @@ export function qcFor(mediaId: string | null | undefined, output: QcOutput = {})
   const d = derivedOf(mediaId);
   const scan = scans([local, d], () => scanAudio(local, d.keeps.map((k) => ({ startMs: k.srcStartMs, endMs: k.srcEndMs })), all));
   const found = jumpsOf(mediaId, output);
-  return results([scan, found], () => {
-    const list = [...scan, ...(found ?? [])];
-    return { all: list, findings: worstOf(list), levels: found !== null };
+  const { raw, wet } = useClips.getState();
+  const inKeeps = (ms: number) => d.keeps.some((k) => ms >= k.srcStartMs && ms < k.srcEndMs);
+  const clips = clipped([mediaId, d, raw, wet, useEdits.getState().effects[mediaId], useProject.getState().media], () => clipsOf(mediaId, inKeeps));
+  return results([scan, found, clips], () => {
+    const list = [...clips.findings, ...scan, ...(found ?? [])];
+    return { all: list, findings: worstOf(list), levels: found !== null, clips: clips.state };
   });
 }

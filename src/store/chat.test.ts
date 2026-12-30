@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:33（台北時間）
+// 最後更新：2026-12-31 04:08（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補上第一輪測試修正的測試
+// 修改摘要：測連自己改的一起退、⌘Z 之後卡片標已復原、復原紀錄的名字
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const claudeSend = vi.fn(async (..._a: unknown[]) => {});
@@ -36,7 +36,7 @@ import type { Transcript } from "../analysis/types";
 import { textOf } from "../assistant/record";
 import { derivedOf } from "../tracks/current";
 import { useWebLink } from "../web/env";
-import { canRedo, canUndo, installChat, moreOf, spotsOf, useChat } from "./chat";
+import { canRedo, canUndo, installChat, joinLabels, offerOf, spotsOf, useChat } from "./chat";
 import { useEdits } from "./edits";
 import { useOutline } from "./outline";
 import { useProject } from "./project";
@@ -180,26 +180,63 @@ describe("AI 對話", () => {
     expect(sent()[1]).not.toContain("做到一半");
   });
 
-  it("前面的也復原：退最近一步之後還有別的，按了一路退；之後又改過就不給按", () => {
-    const past = () => useEdits.getState().past;
+  it("只退一步：不放「全部復原」；他要全部退、中間夾著他自己改的，才列出來讓他按，按了還拿得回來", () => {
+    const { getState: ed } = useEdits;
     chat().send(M, "剪");
     tool("cut_sentences", { ranges: [{ from: 2, to: 3 }] }, "a");
     answer("好了");
+    ed().addMarker(M, 5000);
     chat().send(M, "再剪");
     tool("cut_sentences", { ranges: [{ from: 7, to: 8 }] }, "b");
     answer("好了");
     chat().send(M, "剛剛的復原");
     tool("undo_last", {}, "c");
     answer("退了");
-    const id = msgs()[msgs().length - 1].id;
-    expect(moreOf(id, past())).toEqual({ n: 1, yours: 0 });
-    useEdits.getState().addMarker(M, 5000);
-    expect(moreOf(id, past())).toBeNull();
-    useEdits.getState().undo();
-    chat().undoMore(M, id);
-    expect([past().length, derivedOf(M).outMs, moreOf(id, past())]).toEqual([0, 10_000, null]);
+    const id = () => msgs()[msgs().length - 1].id;
+    const card = () => msgs()[msgs().length - 1].parts.find((p) => p.kind === "undo");
+    const can = () => offerOf(id(), ed().past, ed().future);
+    expect([card(), can()]).toEqual([undefined, null]);
+    chat().send(M, "你做的全部退掉");
+    tool("undo_last", { scope: "conversation" }, "d");
+    answer("中間有你自己改的");
+    expect(card()).toMatchObject({ steps: [{ label: expect.stringContaining("第 2–3 句") }, { label: "新增標記", yours: true }] });
+    expect(can()).toBe("undo");
+    chat().undoMore(M, id());
+    expect([ed().past.length, derivedOf(M).outMs, can(), card()]).toMatchObject([0, 10_000, "redo", { done: true }]);
+    chat().undoMore(M, id());
+    expect([ed().past.length, can()]).toEqual([2, "undo"]);
+    ed().addMarker(M, 6000);
+    expect(can()).toBeNull();
+    ed().undo();
+    chat().undoMore(M, id());
     chat().send(M, "嗨");
-    expect(sent()[1]).toContain("前面的也復原");
+    expect(sent()[1]).toContain("退掉了 2 步");
+    expect(sent()[1]).not.toContain("拿回來");
+  });
+
+  it("復原紀錄寫出做了什麼；一句話做好幾件併成一筆，也看得出是哪幾件", () => {
+    chat().send(M, "剪兩段");
+    tool("cut_sentences", { ranges: [{ from: 2, to: 3 }] }, "a");
+    tool("cut_sentences", { ranges: [{ from: 7, to: 8 }] }, "b");
+    answer("好了");
+    const { past } = useEdits.getState();
+    expect(past).toHaveLength(1);
+    expect(past[0].label).toMatch(/第 2–3 句.*、.*第 7–8 句/);
+    expect(joinLabels(["一二三四五六七八九十".repeat(4), "一二三四五六七八九十".repeat(3), "三"])).toMatch(/^一.*…等 3 個?處$/);
+  });
+
+  it("用 ⌘Z 退掉：那張卡片也標成已復原，重做就拿掉", () => {
+    chat().send(M, "剪");
+    tool("cut_sentences", { ranges: [{ from: 2, to: 3 }] }, "a");
+    answer("好了");
+    const undone = () => msgs()[1].parts.flatMap((p) => (p.kind === "step" && p.edit ? [!!p.undone] : []));
+    useEdits.getState().undo();
+    expect(undone()).toEqual([true]);
+    useEdits.getState().redo();
+    expect(undone()).toEqual([false]);
+    useEdits.getState().undo();
+    useEdits.getState().addMarker(M, 5000);
+    expect(undone()).toEqual([true]);
   });
 
   it("整則復原：它做的兩個修改一次回去，下一句會告訴它", () => {

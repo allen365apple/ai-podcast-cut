@@ -1,6 +1,6 @@
-/* 最後更新：2026-12-31 02:31（台北時間） */
+/* 最後更新：2026-12-31 04:16（台北時間） */
 /* 誰幫忙的：Claude Code（Claude Opus 5.6） */
-/* 修改摘要：AI 助手輸入那一列的大小集中在 --u，窄窗格整列縮小 */
+/* 修改摘要：逐字稿標出加了效果的字 */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -352,6 +352,11 @@ svg.lucide {
 .word-chip--cut {
   color: rgb(var(--c-fg) / 0.4);
   text-decoration: line-through 1.5px rgb(var(--c-danger) / 0.9);
+}
+/* 加了效果的字（回音、變聲這類） */
+.word-chip--fx {
+  text-decoration: underline dotted 1.5px rgb(var(--c-info));
+  text-underline-offset: 0.3em;
 }
 .word-chip--active {
   background-color: rgb(var(--c-accent) / 0.28);

@@ -1,19 +1,18 @@
-// 最後更新：2026-12-31 03:42（台北時間）
+// 最後更新：2026-12-31 04:07（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：每一句附的現況也講哪一軌靜音，不用再去查
+// 修改摘要：一句話做的寫出內容；連自己改的一起退之前先列清單；用 ⌘Z 退掉的也標出來
 // AI 對話窗格裡，AI 能用的剪輯工具：看現在的狀態、讀逐字稿、找字、剪掉／放回幾句、改章節、下標記、跳過去聽。
 // 句子一律用編號，從 1 開始（跟人講的「第幾句」同一種數法；「分析章節」另外問 AI，那邊的編號不給人看）；時間一律是成品時間（時間軸上看到的）。
 // 每個會改東西的工具都是一筆復原。兩條路共用：Claude 走內建的工具橋接，ChatGPT／Gemini 由對話那邊直接呼叫。
 import { coverage, wordCut, type CutRange } from "../analysis/cuts";
-import { applySections, chapterSpans, cutRangeOf, normalizeOutline, sentenceText, spanOf, type ShownPart } from "../analysis/outline";
+import { chapterSpans, cutRangeOf, normalizeOutline, sentenceText, spanOf } from "../analysis/outline";
 import { findText } from "../analysis/textSearch";
 import type { Transcript } from "../analysis/types";
 import { heardMs, seekSrc } from "../engine/player";
 import { t as tr } from "../i18n";
 import { chapterize } from "../pipeline/chapterize";
-import { inOrder, shownChapters } from "../store/chapters";
 import { useEdits } from "../store/edits";
-import { freeOutlineOf, outlineOf, outlineSide, useOutline } from "../store/outline";
+import { outlineOf, outlineSide, useOutline } from "../store/outline";
 import { useProject } from "../store/project";
 import { activeRange } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
@@ -21,9 +20,10 @@ import { formatDuration } from "../time";
 import { copyToFront, cutRanges, restoreRange, selectedSource } from "../timeline/actions";
 import { withOrigin } from "../journal/store";
 import { derivedOf } from "../tracks/current";
-import { outStart, toOut, toSrc, type Derived } from "../tracks/derive";
+import { toOut, toSrc, type Derived } from "../tracks/derive";
 import { trackName } from "../tracks/names";
 import { clipRangeOf, GONE, outAfter, pickRows } from "./pick";
+import { chapterLines, chaptersOf } from "./chapterList";
 import { DESK_TOOLS } from "./deskTools";
 import { EDIT_TOOLS } from "./editTools";
 import { HEAR_TOOL } from "./hear";
@@ -69,25 +69,6 @@ export function linesOf(t: Transcript, d: Derived, from: number, to: number, max
     out.push(line);
   }
   return { text: out.join("\n"), next: null };
-}
-
-/** 現在畫面上的章節（照顏色的那一份；沒塗顏色就是 AI 自己分的）。 */
-function chaptersOf(mediaId: string, t: Transcript): ShownPart[] {
-  const sections = useEdits.getState().sections[mediaId] ?? [];
-  const main = outlineOf(mediaId);
-  return shownChapters(main, freeOutlineOf(mediaId), sections, "color", applySections(main, sections, t)).parts;
-}
-
-function chapterLines(mediaId: string, t: Transcript, d: Derived): string {
-  const parts = chaptersOf(mediaId, t);
-  if (!parts.length) return "章節：還沒分。";
-  const rows = inOrder(parts, d, t).map((p, i) => {
-    const span = p.section ?? spanOf(t, p.from, p.to);
-    const left = Math.round((span.endMs - span.startMs) * (1 - coverage(d.cuts, span)));
-    const state = coverage(d.cuts, span) >= GONE ? "（整段已剪掉）" : `${formatDuration(outStart(d, span))} 起，還留 ${formatDuration(left)}`;
-    return `${i + 1}. 第 ${nth(p.from)}–${nth(p.to)} 句，${state}：「${p.title}」`;
-  });
-  return `章節（${parts.length} 段）：\n${rows.join("\n")}`;
 }
 
 /** 一段來源時間 → 第幾句到第幾句。 */
@@ -162,7 +143,7 @@ const TEXT_TOOLS: ToolSpec[] = [
           `${titled ? `專案名稱：${titled}。` : ""}錄音：${name}。原始長度 ${formatDuration(d.srcMs)}，${lengthLine(d)}${d.cuts.length ? `已剪掉 ${d.cuts.length} 處，共 ${formatDuration(cutMs)}。` : "還沒剪過。"}`,
           `逐字稿 ${t.sentences.length} 句（編號 1–${t.sentences.length}）。`,
           screenLine(mediaId),
-          chapterLines(mediaId, t, d),
+          chapterLines(mediaId, d),
           partLines(d, chapterSpans(chaptersOf(mediaId, t), t)),
           markers.length ? `標記：${markers.join("、")}` : "標記：沒有。",
         ]
@@ -373,7 +354,7 @@ const TEXT_TOOLS: ToolSpec[] = [
   {
     name: "undo_last",
     description:
-      '復原。scope 不給或 "last"：退最近那一步，不管是誰做的（你回一次話做的全部算一步）；「復原」「剛剛那一步」「上一步」都是這個，跟他講退掉的是誰做的什麼。scope "conversation"：把你在這段對話做的全部退掉，他明講「你做的全部」「這次對話的全部」才用；中間夾著他自己改的就不會動，會放一顆按鈕讓他決定。scope "own"：你自己做完覺得不對要收回（不是他要求的）用這個，最上面那步是他做的就不會動。',
+      '復原。scope 不給或 "last"：退最近那一步，不管是誰做的（你回一次話做的全部算一步）；「復原」「剛剛那一步」「上一步」都是這個，跟他講退掉的是誰做的什麼。scope "conversation"：把你在這段對話做的全部退掉，他明講「你做的全部」「這次對話的全部」才用；中間夾著他自己改的就不會動，會列出來讓他決定。scope "own"：你自己做完覺得不對要收回（不是他要求的）用這個，最上面那步是他做的就不會動。',
     inputSchema: { type: "object", properties: { scope: { type: "string", enum: ["last", "own", "conversation"] } }, additionalProperties: false },
     run: (mediaId, args) => {
       open(mediaId);
@@ -385,6 +366,10 @@ const TEXT_TOOLS: ToolSpec[] = [
     },
   },
 ];
+
+/** 復原紀錄只留最近的；更早的要靠自動留的舊版本。 */
+const VERSIONS = "要回到更早的樣子，可以打開「回到舊版本」（menu_command 的 file.versions）讓他自己挑一份。";
+const NO_MORE = `沒有可以復原的了。${VERSIONS}`;
 
 const whose = (p: object) => (isMine(p) ? "你" : "使用者自己");
 
@@ -400,27 +385,25 @@ function sinceFirst(mediaId: string): { list: { label: string }[]; yours: number
 function undoLast(mediaId: string): ToolOut {
   const { past, undo } = useEdits.getState();
   const last = past[past.length - 1];
-  if (!last) throw new ToolError("沒有可以復原的了。");
+  if (!last) throw new ToolError(NO_MORE);
   undo();
-  const rest = sinceFirst(mediaId);
-  const now = lengthLine(derivedOf(mediaId));
+  const rest = sinceFirst(mediaId)?.list.filter(isMine).length;
   return {
     edit: true,
     label: tr("復原「{what}」", { what: last.label }),
-    text: `復原了${whose(last)}做的「${last.label}」。${now}${rest ? `你在這段對話做的還有別的沒退，畫面上放了一顆「前面的也復原」給他按，不用再問。` : ""}`,
-    ...(rest ? { more: { first: rest.list[0], top: rest.list[rest.list.length - 1] } } : {}),
+    text: `復原了${whose(last)}做的「${last.label}」。${lengthLine(derivedOf(mediaId))}${rest ? `你在這段對話做的還有 ${rest} 步沒退；他要的是全部退掉的話，用 scope "conversation"。` : ""}`,
   };
 }
 
 function undoMine(mediaId: string): ToolOut {
   const all = sinceFirst(mediaId);
-  if (!all) throw new ToolError("這段對話裡你做的修改都已經不在復原紀錄裡了（退過了，或頁面重新整理過）。");
+  if (!all) throw new ToolError(`這段對話裡你做的修改都已經不在復原紀錄裡了（退過了，或太久以前）。${VERSIONS}`);
   const { list, yours } = all;
   if (yours)
     return {
       label: tr("看復原紀錄"),
-      text: `還沒有復原：你做的那幾步中間，夾著使用者自己改的 ${yours} 步（${list.filter((p) => !isMine(p)).map((p) => `「${p.label}」`).join("、")}），要退就會連他的一起退。畫面上放了一顆按鈕，按了會連他改的一起退 ${list.length} 步。跟他講清楚夾著什麼，讓他自己決定。`,
-      more: { first: list[0], top: list[list.length - 1] },
+      text: `還沒有復原：你做的那幾步中間，夾著使用者自己改的 ${yours} 步（${list.filter((p) => !isMine(p)).map((p) => `「${p.label}」`).join("、")}），要退就會連他的一起退。畫面上列了這 ${list.length} 步和一顆「全部復原」，讓他看過自己決定；你一句話講夾著什麼就好，不要再列一次。`,
+      more: list,
     };
   for (let i = 0; i < list.length; i++) useEdits.getState().undo();
   return { edit: true, label: tr("復原這次對話做的 {n} 步", { n: list.length }), text: `你在這段對話做的 ${list.length} 步都復原了：${list.map((p) => `「${p.label}」`).join("、")}。${lengthLine(derivedOf(mediaId))}` };
@@ -530,11 +513,11 @@ function setChapters(mediaId: string, args: Record<string, unknown>): ToolOut {
       useOutline.getState().set(mediaId, { ...outline, ...(stored?.basis ? { basis: stored.basis } : {}) });
     }
     tied.done();
-    return { edit: titles.size > 0, label: tr("改了 {n} 段的章節名字", { n: titles.size }), text: `分段沒變，改了 ${titles.size} 段的名字。\n${chapterLines(mediaId, t, derivedOf(mediaId))}` };
+    return { edit: titles.size > 0, label: tr("改了 {n} 段的章節名字", { n: titles.size }), text: `分段沒變，改了 ${titles.size} 段的名字。\n${chapterLines(mediaId, derivedOf(mediaId))}` };
   }
   const n = chapterize(mediaId, outline, { revise: sections.length > 0 });
   if (!n) throw new ToolError(locked(mediaId) ?? "章節套不上去。");
-  return { edit: true, label: tr("章節重新分成 {n} 段", { n }), text: `章節現在是 ${n} 段，時間軸已經照著切開上色。使用者自己取過名字、而且範圍沒變的段落會留著他取的名字；要改那幾段的名字就再呼叫一次（分段不變、只換 title）。\n${chapterLines(mediaId, t, derivedOf(mediaId))}` };
+  return { edit: true, label: tr("章節重新分成 {n} 段", { n }), text: `章節現在是 ${n} 段，時間軸已經照著切開上色。使用者自己取過名字、而且範圍沒變的段落會留著他取的名字；要改那幾段的名字就再呼叫一次（分段不變、只換 title）。\n${chapterLines(mediaId, derivedOf(mediaId))}` };
 }
 
 /** AI 能用的每一個工具。 */

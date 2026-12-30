@@ -1,10 +1,11 @@
-// 最後更新：2026-12-30 20:11（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
-// 修改摘要：加上 leash：AI 程式整組拴住，剪輯台結束時一起結束
+// 最後更新：2026-12-31 04:18（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：破音改成一個樣本一個樣本看
 mod agent;
 mod agy;
 mod ai_setup;
 mod align;
+mod clips;
 mod codex;
 mod convert;
 mod asr_models;
@@ -157,6 +158,7 @@ pub fn run() {
             commands::pcm_read,
             commands::render_start,
             commands::sound_noise,
+            commands::clip_scan,
             commands::sound_measure,
             commands::sound_listen,
             commands::render_cancel,

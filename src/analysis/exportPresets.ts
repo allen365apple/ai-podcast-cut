@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:23（台北時間）
+// 最後更新：2026-12-31 04:15（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：寫回設定檔的形狀搬到這裡，AI 也能存新的預設
+// 修改摘要：−16 只寫 Apple：Spotify 官方沒有給 Podcast 數字
 // 輸出預設集（Premiere / Audition 的 Export Presets）。
 //
 // 每一集輸出前都要重複做同樣四個決定：格式、目標響度、要不要逐段平衡、要不要分軌。
@@ -36,8 +36,8 @@ export interface ExportPreset {
 }
 
 /**
- * 內建預設。平台規範查核日期 2026-12-25：
- * - Apple Podcasts：−16 LKFS ±1、真實峰值 ≤ −1（podcasters.apple.com/support/audio-requirements）
+ * 內建預設。平台規範查核日期 2026-12-31：
+ * - Apple Podcasts：−16 LKFS ±1、真實峰值 ≤ −1（podcasters.apple.com/support/893-audio-requirements）
  * - Spotify Podcast：Delivery Specification v1.10 沒有響度要求；廣告規格是 −16 ±1.5、峰值 ≤ −2
  * - Spotify 音樂：播放時調到 −14、峰值 ≤ −1（support.spotify.com 的 Loudness normalization）
  * - YouTube：官方沒公布數字；−14 是外界實測的播放基準，只會把太大聲的壓小
@@ -116,7 +116,7 @@ export interface ExportDraft extends Partial<Pick<ExportPreset, "format" | "targ
 /** 目標響度的選項（輸出與設定共用）。 */
 export const LOUDNESS_TARGETS: { value: number; label: string }[] = [
   { value: -14, label: "−14　YouTube" },
-  { value: -16, label: "−16　Apple / Spotify Podcast" },
+  { value: -16, label: "−16　Apple Podcast" },
   { value: -19, label: "−19　單聲道 Podcast" },
   { value: -23, label: "−23　廣播 EBU R128" },
 ];

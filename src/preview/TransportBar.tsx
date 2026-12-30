@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:00（台北時間）
+// 最後更新：2026-12-31 04:28（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：播放速率的清單搬到 shuttle.ts
+// 修改摘要：很窄的時候倒退、快轉可以收掉
 import { useState } from "react";
 import { Crosshair, FastForward, Pause, Play, Rewind, Target, Unlink } from "lucide-react";
 import { useFxBusy } from "../engine/fx";
@@ -15,8 +15,8 @@ import { useDerived } from "../tracks/current";
 import LoudnessMeter from "./LoudnessMeter";
 import { nextShuttle, RATES, shuttleLabel, SHUTTLE_STOPPED } from "./shuttle";
 
-/** 播放那一組：倒退、播放、快轉、速率、現在位置。`total`：要不要顯示剪完的總長（窄的時候收掉）。 */
-export function PlayControls({ total = true }: { total?: boolean }) {
+/** 播放那一組：倒退、播放、快轉、速率、現在位置。`total`：要不要顯示剪完的總長；`skip`：要不要倒退、快轉那兩顆（窄的時候收掉）。 */
+export function PlayControls({ total = true, skip = true }: { total?: boolean; skip?: boolean }) {
   const t = useT();
   const playing = usePlayback((s) => s.playing);
   const outMs = usePlayback((s) => s.outMs);
@@ -28,12 +28,7 @@ export function PlayControls({ total = true }: { total?: boolean }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   return (
     <>
-      <IconButton
-        icon={Rewind}
-        label={t("倒退（J）—— 再按加速")}
-        active={shuttle.dir < 0}
-        onClick={() => setShuttle(nextShuttle(shuttle, "J"))}
-      />
+      {skip && <IconButton icon={Rewind} label={t("倒退（J）—— 再按加速")} active={shuttle.dir < 0} onClick={() => setShuttle(nextShuttle(shuttle, "J"))} />}
       <IconButton
         icon={playing || shuttle.dir ? Pause : Play}
         label={playing || shuttle.dir ? t("暫停（Space）") : t("播放（Space）")}
@@ -44,7 +39,7 @@ export function PlayControls({ total = true }: { total?: boolean }) {
           else togglePlayback();
         }}
       />
-      <IconButton icon={FastForward} label={t("快轉（L）—— 再按快 0.5 倍，到 5 倍回 1 倍")} active={shuttle.dir > 0} onClick={() => setShuttle(nextShuttle(shuttle, "L"))} />
+      {skip && <IconButton icon={FastForward} label={t("快轉（L）—— 再按快 0.5 倍，到 5 倍回 1 倍")} active={shuttle.dir > 0} onClick={() => setShuttle(nextShuttle(shuttle, "L"))} />}
       {/* 快轉、倒退的倍數跟速率用同一格：出現的時候旁邊的時間不會被推走 */}
       <span className="grid w-[3.75rem] shrink-0 place-items-center">
       {shuttle.dir !== 0 ? (

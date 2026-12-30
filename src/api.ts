@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 17:02（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
-// 修改摘要：上架工作台的狀態多兩種原因：官方程式太舊、Codex 有個人規則檔
+// 最後更新：2026-12-31 04:18（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：查破音的指令
 import { invoke } from "@tauri-apps/api/core";
 import type { Heard as HeardTone } from "./sound/spec";
 import type { RenderFxRegion, RenderRangeFx } from "./analysis/fx/regions";
@@ -8,6 +8,13 @@ import type { RenderFormat } from "./analysis/formats";
 import type { MixClip } from "./engine/mix";
 
 /** 專案的一份舊版本。at = 那時候存檔的時間（毫秒）；out_ms = 成品多長，看不出來是 0。 */
+export interface ClipSpot {
+  start_ms: number;
+  end_ms: number;
+  /** 幾個波峰被切平。 */
+  tops: number;
+}
+
 export interface ProjectVersion {
   name: string;
   at: number;
@@ -569,6 +576,8 @@ export const api = {
   localSeparateRun: (jobId: string, path: string, stems: string, outDir: string | null) =>
     invoke<SeparateStem[]>("local_separate_run", { jobId, path, stems, outDir }),
   /** 播放前先準備好聲音：48 kHz 的 WAV 不用等，其他格式要先解開一次。 */
+  /** 哪裡破音（錄音上的時間）。parts 有給就只查那幾段修過之後的樣子，一段回一份；沒給是整個檔，回一份。 */
+  clipScan: (path: string, parts?: { start_ms: number; end_ms: number; chain: RenderRangeFx[] }[]) => invoke<ClipSpot[][]>("clip_scan", { path, parts: parts ?? null }),
   pcmPrepare: (path: string) => invoke<void>("pcm_prepare", { path }),
   /** 從第 start 格讀 frames 格：48 kHz、左右交錯的 f32。檔案以外是 0。 */
   pcmRead: (path: string, start: number, frames: number) => invoke<ArrayBuffer>("pcm_read", { path, start, frames }),

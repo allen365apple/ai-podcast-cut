@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 08:01（台北時間）
+// 最後更新：2026-12-31 04:13（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：沒調過聲音的節目，播放也跟輸出一樣大聲；響度固定在面板最下面
+// 修改摘要：還沒播過就不畫，空的那條看起來像壞掉的縮放拉桿；位置照樣留著
 import { useEffect, useState } from "react";
 import { meterFraction, rangeLoudness, SILENCE_LUFS, verdict } from "../analysis/meter";
 import { heardLevels } from "../engine/player";
@@ -50,7 +50,8 @@ export default function LoudnessMeter() {
 
   return (
     <span
-      className="flex items-center gap-1.5 shrink-0"
+      className={`flex items-center gap-1.5 shrink-0 ${lufs === null ? "invisible" : ""}`}
+      data-testid="loudness-meter"
       title={`${t("響度")}：${label}\n${t("目標")} ${target} LUFS${vs != null ? `\n${t("選取範圍原本跟整集差")} ${vs >= 0 ? "+" : ""}${vs.toFixed(1)}` : ""}`}
     >
       <span className="h-1.5 w-16 overflow-hidden rounded-sm bg-fg/10">

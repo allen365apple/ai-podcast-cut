@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:32（台北時間）
+// 最後更新：2026-12-31 04:19（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：靜音只影響聲音；搬動之後章節、效果、配樂的位置都對
+// 修改摘要：修好的破音不再列；修不掉的另外講
 // 輸出前的檢查：按下輸出之前就看得出來的事。只有整集是空的才擋，其他都是「可以先聽一下」，不處理也能輸出。
 import type { CutRange } from "./cuts";
 import type { QcFinding } from "./audioQc";
@@ -20,7 +20,7 @@ export interface Spot {
 }
 
 export interface PreflightFinding {
-  id: "empty" | "muted" | "qc-clipping" | "qc-jump" | "qc-dead-air" | "duck" | "qc-dc";
+  id: "empty" | "muted" | "qc-clipping" | "qc-clip-left" | "qc-jump" | "qc-dead-air" | "duck" | "qc-dc";
   /** true = 不能輸出。 */
   blocker?: boolean;
   title: string;
@@ -52,7 +52,8 @@ function loudMusic(d: Derived): Spot[] {
 }
 
 const TIP: Partial<Record<QcFinding["kind"], (v: number) => Pick<Spot, "tip" | "vars">>> = {
-  clipping: (v) => ({ tip: "連續 {n} 毫秒頂到最大", vars: { n: Math.round(v) } }),
+  clipping: (v) => ({ tip: "{n} 個波峰被切平", vars: { n: Math.round(v) } }),
+  clip_left: (v) => ({ tip: "修過還有 {n} 個波峰是平的", vars: { n: Math.round(v) } }),
   level_jump: (v) => ({ tip: v > 0 ? "突然變大 {db} dB" : "突然變小 {db} dB", vars: { db: Math.round(Math.abs(v)) } }),
   dead_air: (v) => ({ tip: "空白 {s} 秒", vars: { s: (v / 1000).toFixed(1) } }),
 };
@@ -73,7 +74,8 @@ export function preflight(d: Derived, qc: readonly QcFinding[] | null, range: Cu
 
   const out: PreflightFinding[] = [
     { id: "qc-jump", title: "忽大忽小", detail: "調過之後，前後音量還是差很多的地方。點了聽到的就是輸出的聲音。覺得不平：聲音面板把「小聲拉大」往右拉，或切出那一段調音量。", spots: of("level_jump") },
-    { id: "qc-clipping", title: "可能破音", detail: "錄音當下開太大聲，波形頂到最大了。聽得出來再修就好。", spots: of("clipping") },
+    { id: "qc-clipping", title: "可能破音", detail: "錄音當下開太大聲，波形的頂端被切平了。聽得出來再修就好。", spots: of("clipping") },
+    { id: "qc-clip-left", title: "修過還是有點破", detail: "錄音時就破了，只能減輕。聽起來很刺耳的話，剪掉那一句或重錄。", spots: of("clip_left") },
     { id: "qc-dead-air", title: "很長的空白", detail: "剪完之後還有 4 秒以上沒有聲音。刻意留的就不用管。", spots: of("dead_air") },
     { id: "duck", title: "說話時配樂沒變小聲", detail: "配樂會一直維持原本的大小。聽起來會蓋過說話的話，打開那一軌左邊的「有人說話時自動變小聲」。", spots: inside(loudMusic(d)) },
   ];

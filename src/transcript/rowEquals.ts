@@ -1,9 +1,14 @@
-// 最後更新：2026-12-29 20:51（台北時間）
+// 最後更新：2026-12-31 04:16（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：選取可以同時標正片和複製出來的那一份
+// 修改摘要：加了效果的字有標記
 import type { Word } from "../analysis/types";
 import type { CutBarInfo, NudgeCut } from "./CutBar";
 import { picked, type CutRun, type Marked, type Para } from "./paragraphs";
+
+export interface FxMark {
+  name: string;
+  head: boolean;
+}
 
 export interface RowProps {
   /** 量高度用（虛擬清單）。每次繪製都是新的函式，所以**不比較**它。 */
@@ -32,6 +37,8 @@ export interface RowProps {
   /** 正在聽哪一串接起來的樣子（它的第一個字）；沒有是 -1。 */
   hearingId: number;
   selection: Marked | null;
+  /** 加了效果（回音、變聲…）的字 → 效果的名字；head：那一段的第一個字，名字寫在它前面。 */
+  fx: ReadonlyMap<number, FxMark>;
   onParaClick: (p: Para) => void;
   /** 從逐字稿的這個時間開始播。 */
   onPlayAt: (ms: number) => void;
@@ -74,6 +81,7 @@ export function sameRow(a: RowProps, b: RowProps): boolean {
     for (const id of s.wordIds) {
       if (a.cutWordIds.has(id) !== b.cutWordIds.has(id) || a.hidden.has(id) !== b.hidden.has(id)) return false;
       if ((a.hearingId === id) !== (b.hearingId === id)) return false;
+      if (a.fx !== b.fx && (a.fx.get(id)?.name !== b.fx.get(id)?.name || a.fx.get(id)?.head !== b.fx.get(id)?.head)) return false;
       const m = a.marks.get(id);
       const n = b.marks.get(id);
       if (m?.to !== n?.to || m?.endMs !== n?.endMs) return false;

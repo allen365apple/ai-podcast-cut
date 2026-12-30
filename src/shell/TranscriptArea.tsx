@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 13:47（台北時間）
+// 最後更新：2026-12-31 04:16（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：「問 AI」跟時間軸共用同一個做法
+// 修改摘要：逐字稿也看得到哪一句加了效果
 import { useCallback, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, Copy, Pencil, Scissors } from "lucide-react";
 import { coverage } from "../analysis/cuts";
@@ -17,6 +17,8 @@ import { quoteOf } from "../assistant/quote";
 import { usePlayback } from "../store/playback";
 import { selectActiveMedia, useProject } from "../store/project";
 import { useSettings } from "../store/settings";
+import { useEdits } from "../store/edits";
+import type { AudioEffect } from "../analysis/effects";
 import { useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { useUi } from "../store/ui";
@@ -36,6 +38,8 @@ const seekShown = (ms: number) => (ms >= COPY_AT ? seek(ms - COPY_AT) : seekSrc(
 
 /** 選著的字從逐字稿的哪個時間開始；選的不是字回 null。 */
 const pickedText = () => (useTimeline.getState().words || useTimeline.getState().range?.word ? markedInText() : null);
+
+const NO_EFFECTS: AudioEffect[] = [];
 
 /**
  * 逐字稿區：標題與檢視列、搜尋列、逐字稿本體（或還沒有逐字稿時的佔位）、字的右鍵。
@@ -57,6 +61,7 @@ export default function TranscriptArea() {
   const transcriptRef = useRef(transcript);
   transcriptRef.current = transcript;
   const shown = useMemo(() => (transcript ? shownOf(transcript, d) : null), [transcript, d]);
+  const effects = useEdits((s) => (mediaId ? s.effects[mediaId] : undefined)) ?? NO_EFFECTS;
   const shownRef = useRef(shown);
   shownRef.current = shown;
   const mediaIdRef = useRef(mediaId);
@@ -189,6 +194,7 @@ export default function TranscriptArea() {
           transcript={transcript}
           shown={shown}
           d={d}
+          effects={effects}
           selection={selection}
           onSelect={onSelect}
           onSelectEnd={toStart}

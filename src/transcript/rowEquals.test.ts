@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 17:28（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：預設只亮現在這句、加行距、每一列前面有播放鈕、縮放以播放線為中心
+// 最後更新：2026-12-31 04:23（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：效果記號也要比
 import { describe, expect, it } from "vitest";
 import { sameRow, type RowProps } from "./rowEquals";
 import type { CutRun, Para } from "./paragraphs";
@@ -38,6 +38,7 @@ function base(over: Partial<RowProps> = {}): RowProps {
     bars: new Map(),
     hearingId: -1,
     selection: null,
+    fx: new Map(),
     onParaClick: noop,
     onPlayAt: noop,
     onCutToggle: noop,
@@ -49,6 +50,12 @@ function base(over: Partial<RowProps> = {}): RowProps {
 }
 
 describe("sameRow", () => {
+  it("這一段的字加了效果要重畫，別段的不用", () => {
+    const a = base();
+    expect(sameRow(a, { ...a, fx: new Map([[20, { name: "回音", head: true }]]) })).toBe(true);
+    expect(sameRow(a, { ...a, fx: new Map([[11, { name: "回音", head: true }]]) })).toBe(false);
+  });
+
   it("前面剪掉一段：時間往前移的那一段要重畫，不到一秒的不用", () => {
     const a = base();
     expect(sameRow(a, { ...a, atMs: 1400 })).toBe(true);
@@ -133,7 +140,7 @@ describe("sameRow", () => {
   it("每一個會影響畫面的欄位都被比到（漏一個就是靜默的 UI bug）", () => {
     // 這個測試釘住「欄位清單」：新增 prop 卻忘了進比較器時，這裡會紅。
     const compared = new Set([
-      "para", "size", "lineH", "dim", "onPlayAt", "atMs", "words", "activeWordId", "caretWordId", "cutWordIds", "hidden", "marks", "bars", "hearingId", "selection",
+      "para", "size", "lineH", "dim", "onPlayAt", "atMs", "words", "activeWordId", "caretWordId", "cutWordIds", "hidden", "marks", "fx", "bars", "hearingId", "selection",
       "onParaClick", "onCutToggle", "onCutRestore", "onCutHear", "onCutNudge", "hitWordIds", "activeHitWordIds",
     ]);
     const actual = Object.keys(base({ hitWordIds: new Set(), activeHitWordIds: new Set() }));

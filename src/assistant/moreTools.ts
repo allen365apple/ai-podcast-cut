@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:25（台北時間）
+// 最後更新：2026-12-31 04:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：AI 按出來的工作記得是它開始的，才取消得掉
+// 修改摘要：「第幾章」跟清單的順序一致，章節搬動過也不會改錯
 // 補齊「人做得到、AI 做不到」的事：一段的名字、單一章節的名字顏色範圍，以及選單上其他的指令。
 import type { CutRange } from "../analysis/cuts";
 import { command, allCommands } from "../commands/registry";
@@ -17,8 +17,9 @@ import { namedParts, originsOf } from "../tracks/parts";
 import { heardIn, nextColor, paint, SLIVER_MS, type Section } from "../tracks/sections";
 import { toast } from "../ui";
 import { change } from "./editTools";
+import { chapterAt } from "./chapterList";
 import { claim, STARTS } from "./ownJobs";
-import { bool, carveOut, clock, colorIn, given, int, needMain, NUM, open, pastNow, text, ToolError, where, WHERE, WHERE_HELP, type Args, type ToolOut, type ToolSpec } from "./kit";
+import { bool, carveOut, clock, colorIn, given, needMain, NUM, open, pastNow, text, ToolError, where, WHERE, WHERE_HELP, type Args, type ToolOut, type ToolSpec } from "./kit";
 
 const S = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, ...(required.length ? { required } : {}), additionalProperties: false });
 const FLAG = { type: "boolean" } as const;
@@ -79,7 +80,7 @@ function namePart(mediaId: string, args: Args): ToolOut {
 
 // ---- 單獨一個章節 ----
 
-/** 現在的章節，照錄音的先後（跟 get_state 列的順序一樣）。 */
+/** 塗了顏色的章節，照錄音的先後。 */
 const listOf = (mediaId: string): Section[] => useEdits.getState().sections[mediaId] ?? [];
 
 function editChapter(mediaId: string, args: Args): ToolOut {
@@ -89,10 +90,12 @@ function editChapter(mediaId: string, args: Args): ToolOut {
   const color = colorIn(args.color);
   const { commit } = useEdits.getState();
   if (given(args.chapter)) {
-    const n = int(args.chapter);
-    const s = n === null ? undefined : list[n - 1];
-    if (!s) throw new ToolError(list.length ? `chapter 要是 1 到 ${list.length}（照 get_state 列的順序）。` : "時間軸上還沒有塗顏色的章節。要改 AI 分好的章節用 set_chapters；要把某一段變成章節，給那一段和 title。");
-    const name = s.title || tr("第 {n} 章", { n: n! });
+    const none = "時間軸上還沒有塗顏色的章節。要改 AI 分好的章節用 set_chapters；要把某一段變成章節，給那一段和 title。";
+    if (!list.length) throw new ToolError(none);
+    const { n, part } = chapterAt(mediaId, args.chapter, "chapter");
+    const s = list.find((x) => x.id === part.section?.id);
+    if (!s) throw new ToolError(`第 ${n} 章還沒有塗顏色，改用 set_chapters。`);
+    const name = s.title || tr("第 {n} 章", { n });
     if (bool(args.remove)) {
       commit(mediaId, "拿掉章節顏色", { sections: list.filter((x) => x !== s) }, false);
       return { edit: true, label: tr("拿掉章節「{title}」的顏色", { title: name }), text: "拿掉了，聲音沒有動。" };
@@ -102,7 +105,7 @@ function editChapter(mediaId: string, args: Args): ToolOut {
     if (next.title === s.title && next.color === s.color) throw new ToolError("沒有變化：本來就是這樣。");
     commit(mediaId, "調整章節", { sections: list.map((x) => (x === s ? next : x)) }, false);
     const what = [title && title !== s.title ? `改名「${title}」` : "", color !== undefined && color !== s.color ? `換成${COLORS[color].name}色` : ""].filter(Boolean).join("、");
-    return { edit: true, label: tr("{part}：{what}", { part: tr("第 {n} 章", { n: n! }), what }), text: `第 ${n} 章${what}。` };
+    return { edit: true, label: tr("{part}：{what}", { part: tr("第 {n} 章", { n }), what }), text: `第 ${n} 章${what}。` };
   }
   // 把一段塗成一個章節
   const p = where(mediaId, args);

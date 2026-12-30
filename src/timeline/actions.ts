@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 13:59（台北時間）
+// 最後更新：2026-12-31 04:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增錄音軌或音效配樂軌；別的錄音可以放進錄音區
+// 修改摘要：可以只剪成品的某一段（被隔開的章節）
 // 在時間軸上做的每一件事：剪、切、修、搬、貼、音量、接點、標記。
 // 直接操作 store，滑鼠、快捷鍵、選單、逐字稿、章節共用。鎖住的軌道動不了時講一聲。
 import { baseOf, coverage, cutWordIds, wordCut, wordRestore, type Cut, type CutRange } from "../analysis/cuts";
@@ -66,6 +66,13 @@ export function cutRanges(mediaId: string, ranges: readonly CutRange[], label = 
   if (!done && timelineOf(mediaId).tracks[0].locked) toast.info(t(LOCKED));
   return done;
 }
+
+/** 剪掉成品的這一段。同一段錄音別的地方還有的話，那一份不動。 */
+export const cutOut = (mediaId: string, out: CutRange, label: string): boolean => {
+  const done = editTimeline(mediaId, label, (tl) => ops.cutRange(tl, out.startMs, out.endMs));
+  if (!done && timelineOf(mediaId).tracks[0].locked) toast.info(t(LOCKED));
+  return done;
+};
 
 /** 這幾段剪掉之後成品多長（只算，不動時間軸）。 */
 export const outAfterCut = (mediaId: string, ranges: readonly CutRange[]): number => durationOf(ops.cutSource(timelineOf(mediaId), mediaId, ranges, hasWordIn(mediaId)));

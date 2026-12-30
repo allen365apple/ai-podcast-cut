@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 01:44（台北時間）
+// 最後更新：2026-12-31 04:07（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：長段在句號切開；看沒查成的後來有沒有補回來
+// 修改摘要：一句話做的寫出內容；連自己改的一起退之前先列清單；用 ⌘Z 退掉的也標出來
 // 只管畫面：對話紀錄裡一則回答還是一則（純函式，測得到）。
 import { markdown, type Token } from "./markdown";
 import type { Part } from "./record";
@@ -12,7 +12,7 @@ export type Item =
   | { kind: "steps"; key: string; steps: Step[]; live: boolean }
   /** 這一則改到剪輯的每一筆，整則只有一張。 */
   | { kind: "changes"; key: string; edits: Step[] }
-  | Extract<Part, { kind: "pick" | "report" }> & { key: string };
+  | Extract<Part, { kind: "pick" | "report" | "undo" }> & { key: string };
 
 const SOLID = new Set(["list", "table", "code", "blockquote", "html"]);
 const LEADS_IN = /[：:]\s*(?:\*\*)?\s*$/;
@@ -108,7 +108,7 @@ export function itemsOf(parts: readonly Part[], live: boolean): Item[] {
     // 開始講話了：前面那一組就是查完了
     if (group) group.live = false;
     group = null;
-    if (p.kind !== "text") return void out.push({ ...p, key: p.kind === "report" ? p.id : "pick" });
+    if (p.kind !== "text") return void out.push({ ...p, key: p.kind === "report" ? p.id : p.kind });
     const all = bubblesOf(p.text);
     const ready = live && i === parts.length - 1 ? finished(p.text, all) : all;
     for (const tokens of ready.flatMap(shorter)) out.push({ kind: "say", key: `t${says++}`, tokens, size: tokens.reduce((n, x) => n + x.raw.length, 0) });

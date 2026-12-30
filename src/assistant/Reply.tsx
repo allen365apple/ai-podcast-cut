@@ -1,18 +1,18 @@
-// 最後更新：2026-12-31 03:31（台北時間）
+// 最後更新：2026-12-31 04:07（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：停止之後不接著做；每一句都附最新的剪輯狀態；一句話做的事一次復原
+// 修改摘要：一句話做的寫出內容；連自己改的一起退之前先列清單；用 ⌘Z 退掉的也標出來
 // 怎麼拆在 bubbles.ts。回到一半時一則一則出現，中間是「正在輸入」；打開舊對話、窗格收起來再打開，直接全部顯示。
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronRight, Copy, Ear, Reply as ReplyIcon, RotateCcw, Terminal, Undo2, X } from "lucide-react";
+import { Check, ChevronRight, Copy, Ear, Reply as ReplyIcon, RotateCcw, Terminal, X } from "lucide-react";
 import type { CutRange } from "../analysis/cuts";
 import { heardMs, pause, playRange, seek } from "../engine/player";
 import { useT } from "../i18n";
-import { canRedo, canUndo, moreOf, spotsOf, useChat } from "../store/chat";
+import { canRedo, canUndo, offerOf, spotsOf, useChat } from "../store/chat";
 import { useEdits } from "../store/edits";
 import { useHear } from "../store/hear";
 import { usePlayback } from "../store/playback";
 import { copyToClipboard } from "../ui";
-import { Button, Icon, IconButton } from "../ui/index";
+import { Icon, IconButton } from "../ui/index";
 import { itemsOf, madeUp, typingMs, type Item, type Step } from "./bubbles";
 import PickList from "./PickList";
 import { replyTo } from "./quote";
@@ -84,6 +84,7 @@ export default function Reply({ m, live, last, startedAt, mediaId, onRetry, onGr
       );
     if (x.kind === "steps") return <Steps key={x.key} steps={x.steps} parts={m.parts} live={x.live} />;
     if (x.kind === "changes") return <Changes key={x.key} edits={x.edits} live={live} mediaId={mediaId} msgId={m.id} fresh={i >= old} />;
+    if (x.kind === "undo") return <UndoAll key={x.key} part={x} live={live} mediaId={mediaId} msgId={m.id} fresh={i >= old} />;
     return (
       <div key={x.key} className={`w-full max-w-[26rem] py-0.5 ${i >= old ? "bubble-in" : ""}`}>
         {x.kind === "pick" ? <PickList part={x} mediaId={mediaId} msgId={m.id} /> : <ReportCard part={x} mediaId={mediaId} msgId={m.id} />}
@@ -99,7 +100,6 @@ export default function Reply({ m, live, last, startedAt, mediaId, onRetry, onGr
           {m.error}
         </p>
       )}
-      {!typing && <UndoMore mediaId={mediaId} msgId={m.id} />}
       {!typing && (
         <div className="flex min-h-7 items-center pl-1 text-[11.5px] text-fg/70" data-testid="ai-foot">
           <span className="mr-1 truncate">{[m.stopped ? t("已停止") : null, m.ms ? t("{n} 秒", { n: Math.max(1, Math.round(m.ms / 1000)) }) : null].filter(Boolean).join(" · ")}</span>
@@ -109,19 +109,6 @@ export default function Reply({ m, live, last, startedAt, mediaId, onRetry, onGr
         </div>
       )}
     </li>
-  );
-}
-
-/** 剛剛那一步退掉了，前面還有同一段對話做的：要不要一起退，讓他自己按。 */
-function UndoMore({ mediaId, msgId }: { mediaId: string; msgId: string }) {
-  const t = useT();
-  const past = useEdits((s) => s.past);
-  const more = moreOf(msgId, past);
-  if (!more) return null;
-  return (
-    <Button size="sm" icon={Undo2} title={more.yours ? t("裡面有 {n} 步是你自己改的", { n: more.yours }) : undefined} onClick={() => useChat.getState().undoMore(mediaId, msgId)} data-testid="ai-undo-more">
-      {more.yours ? t("連我改的一起復原（{n} 步）", { n: more.n }) : t("前面的也復原（{n} 步）", { n: more.n })}
-    </Button>
   );
 }
 
@@ -210,6 +197,45 @@ function Changes({ edits, live, mediaId, msgId, fresh }: { edits: readonly Step[
       {list.length < n && (
         <button type="button" className="min-h-6 text-[12.5px] text-fg/70 hover:text-fg" onClick={() => setAll(true)}>
           {t("還有 {n} 處", { n: n - list.length })}
+        </button>
+      )}
+    </section>
+  );
+}
+
+/** 要退就會連他自己改的一起退：先列出是哪幾步，看過再按。退了還能全部拿回來。 */
+function UndoAll({ part, live, mediaId, msgId, fresh }: { part: Extract<Part, { kind: "undo" }>; live: boolean; mediaId: string; msgId: string; fresh: boolean }) {
+  const t = useT();
+  const past = useEdits((s) => s.past);
+  const future = useEdits((s) => s.future);
+  const [all, setAll] = useState(false);
+  const can = live ? null : offerOf(msgId, past, future);
+  const n = part.steps.length;
+  // 新的在上面：按下去先退的就是最上面那一步
+  const steps = [...part.steps].reverse();
+  const list = all || n <= LINES + 1 ? steps : steps.slice(0, LINES);
+  const done = can === "redo" || (can === null && !!part.done);
+  return (
+    <section aria-label={t("要一起退的 {n} 步", { n })} className={`${CARD} my-0.5 w-[86%] px-[13px] py-[9px] text-[13px] leading-[1.55] ${fresh ? "bubble-in" : ""}`} data-testid="ai-undo-all" data-undone={done || undefined}>
+      <div className="flex min-h-7 flex-wrap items-center justify-between gap-x-2">
+        <b className="font-semibold text-fg">{done ? t("已復原 {n} 步", { n }) : t("要一起退的 {n} 步", { n })}</b>
+        {can && (
+          <button type="button" className={`${LINK} -mr-1.5`} onClick={() => useChat.getState().undoMore(mediaId, msgId)} data-testid="ai-undo-more">
+            {can === "undo" ? t("全部復原") : t("拿回來")}
+          </button>
+        )}
+      </div>
+      <ul className="text-[12.5px] text-fg/70">
+        {list.map((s, i) => (
+          <li key={i} className={`break-words ${done ? "text-fg/45 line-through decoration-fg/40" : ""}`}>
+            {s.yours && <span className="mr-1 rounded-xs bg-warning/15 px-1 text-[11px] text-warning">{t("你改的")}</span>}
+            {s.label}
+          </li>
+        ))}
+      </ul>
+      {list.length < n && (
+        <button type="button" className="min-h-6 text-[12.5px] text-fg/70 hover:text-fg" onClick={() => setAll(true)}>
+          {t("還有 {n} 步", { n: n - list.length })}
         </button>
       )}
     </section>

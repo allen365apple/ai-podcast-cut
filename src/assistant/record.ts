@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:44（台北時間）
+// 最後更新：2026-12-31 04:07（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：只是問長度、剪了什麼、哪軌靜音，照每句附的現況直接答，不再去查
+// 修改摘要：一句話做的寫出內容；連自己改的一起退之前先列清單；用 ⌘Z 退掉的也標出來
 // 對話紀錄怎麼交給 AI（純函式）。
 //
 // 對話是窗格自己記的，不靠哪一家 AI 記：換 AI、對方的記憶過期、主程式重開，都把紀錄整理成一段文字交給接手的那一個，
@@ -17,6 +17,8 @@ export type Part =
   | { kind: "text"; text: string }
   | { kind: "pick"; items: CutItem[]; picked: number[]; targetMs?: number; use?: PickUse }
   | { kind: "report"; id: string; type: Kind; title: string; text: string; extra: string; status: "pending" | "sent" | "declined"; number?: number; state?: ReportState }
+  /** 要退就會連使用者自己改的一起退的清單，由舊到新。yours＝他自己改的，done＝退掉了。 */
+  | { kind: "undo"; steps: { label: string; yours?: true }[]; done?: boolean }
   | { kind: "step"; label: string; ok: boolean; edit?: boolean; undone?: boolean; outside?: boolean; callId?: string; ear?: boolean; tool?: string };
 
 /** 清單裡的一段：哪一句到哪一句（索引，從 0；講給 AI 和人聽時從 1 數）。at＝第一句的起點（來源毫秒），逐字稿換過就對不上。 */
@@ -63,7 +65,7 @@ export const pickLine = (items: readonly CutItem[], picked: readonly number[]): 
 function lineOf(m: Msg): string {
   if (m.role === "user") return `使用者：${textOf(m)}`;
   const did = m.parts.flatMap((p) =>
-    p.kind === "report" ? [`〔放了一張回報卡片：${p.title}，${p.status === "pending" ? "使用者還沒決定" : p.status === "sent" ? "使用者送出了" : "使用者選了不送"}〕`] : p.kind === "pick" ? [`〔列了${p.use === "front" ? "精華" : "可以剪"}的清單讓使用者勾：${p.items.map(itemLine).join("、")}。${pickLine(p.items, p.picked)}〕`] : p.kind !== "step" ? [] : p.outside ? [`〔用了這台電腦上的工具${p.ok ? "" : "，沒做成"}〕${p.label}`] : p.edit && p.ok ? [`〔已經做了${p.undone ? "，後來又復原" : ""}〕${p.label}`] : [],
+    p.kind === "report" ? [`〔放了一張回報卡片：${p.title}，${p.status === "pending" ? "使用者還沒決定" : p.status === "sent" ? "使用者送出了" : "使用者選了不送"}〕`] : p.kind === "pick" ? [`〔列了${p.use === "front" ? "精華" : "可以剪"}的清單讓使用者勾：${p.items.map(itemLine).join("、")}。${pickLine(p.items, p.picked)}〕`] : p.kind === "undo" ? [`〔列了 ${p.steps.length} 步讓使用者決定要不要全部退掉：${p.done ? "他按了，都退掉了" : "他還沒按，或按了又拿回來"}〕`] : p.kind !== "step" ? [] : p.outside ? [`〔用了這台電腦上的工具${p.ok ? "" : "，沒做成"}〕${p.label}`] : p.edit && p.ok ? [`〔已經做了${p.undone ? "，後來又復原" : ""}〕${p.label}`] : [],
   );
   const said = textOf(m) || (m.stopped ? "（回到一半被使用者按停）" : m.error ? "（這一次出錯，沒有回答）" : "");
   return [`AI${m.by ? `（${m.by}）` : ""}：${said}`, ...did].join("\n");

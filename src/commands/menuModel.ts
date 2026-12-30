@@ -1,8 +1,9 @@
-// 最後更新：2026-12-29 16:50（台北時間）
+// 最後更新：2026-12-31 04:15（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：單一指令也拿得到選單項目，給別的右鍵選單用
+// 修改摘要：選取選單照新的那句話判斷
 import { t } from "../i18n";
 import type { MenuItem } from "../ui/MenuPanel";
+import { PICK_FIRST } from "./guards";
 import { command, commandsIn, runCommandObject } from "./registry";
 import { formatShortcut } from "./shortcut";
 import type { Command, CommandGroup, Surface } from "./types";
@@ -113,7 +114,7 @@ function byIds(ids: string[], opts: ToMenuOpts = {}): MenuItem[] {
 export const menuOf = (id: string): MenuItem[] => byIds([id]);
 
 /** 選取選單裡「先選一段」是廢話 —— 選單本身就隱含有選取，這些原因的項目直接不畫。 */
-const SELECTION_WHY = ["先選一段", "先選一段剪掉的", "只能用在主要的錄音上"] as const;
+const SELECTION_WHY = [PICK_FIRST, "先選一段剪掉的", "只能用在主要的錄音上"] as const;
 
 /** 波形上有選取時的右鍵選單。 */
 export function selectionMenuItems(): MenuItem[] {

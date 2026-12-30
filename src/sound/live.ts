@@ -1,12 +1,13 @@
-// 最後更新：2026-12-31 02:38（台北時間）
+// 最後更新：2026-12-31 04:19（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：左右一樣的錄音，估壓縮器時扣回合成一軌多出來的 3 dB
+// 修改摘要：調完有沒有變平均，講得出來；破音在背景先查好
 // 聲音設定 → 播放器與後端要的數字。設定變了就重量一次響度，總音量才會一直對著目標。
 import { api, errMessage, type SoundFit, type SoundJob, type SoundPlan } from "../api";
 import { levelCurve, levelPlan, type LevelPlan } from "../analysis/loudness/plan";
 import { aimSqueeze, comfyRange, spreadDb, squeezed, type Squeeze } from "../analysis/loudness/spread";
 import { mixFor, sampleMain } from "../engine/input";
 import type { LocalAnalysis } from "../analysis/peaks";
+import { readClips } from "../pipeline/clips";
 import { useEdits } from "../store/edits";
 import { useProject } from "../store/project";
 import { useSound } from "../store/sound";
@@ -73,6 +74,12 @@ export interface Spread {
   after: number;
 }
 
+/** 差這麼多以內，聽起來就是平穩的。 */
+const EVEN_DB = 7;
+export type Evened = "even" | "better" | "same" | "worse";
+/** 調完有沒有變平均。差不到 1 dB 聽不出來，算沒變。 */
+export const evened = ({ before, after }: Spread): Evened => (after <= EVEN_DB ? "even" : before - after >= 1 ? "better" : after - before >= 1 ? "worse" : "same");
+
 let squeeze: { of: Leveled; key: string; after: number } | null = null;
 /** 說話最小聲和最大聲原本差多少、調完大概差多少。還沒分析完、沒人說話回 null。 */
 export function spreadOf(mediaId: string): Spread | null {
@@ -94,13 +101,12 @@ let rest: { d: Derived; local: LocalAnalysis; vad: unknown; key: string; db: num
  * 不指定差距時（只有逐段平衡，加上壓縮器原本的樣子）調完差多少：「小聲拉大」從這裡起算。還沒分析完、沒人說話回 null。
  * 自己留一份，不跟 leveled 搶位置：拖拉桿時兩邊輪流問，會每一格都重算。
  */
-export function restSpread(mediaId: string): number | null {
+export function restSpread(mediaId: string, s: SoundSpec = specOf(mediaId)): number | null {
   const { byMedia, local: all } = useTranscript.getState();
   const local = all[mediaId];
   if (!local) return null;
   const d = derivedOf(mediaId);
   const vad = byMedia[mediaId]?.vad;
-  const s = specOf(mediaId);
   const c = s.compWas ? { ...s.comp, ...s.compWas } : s.comp;
   const key = `${c.on}|${c.threshold}|${c.ratio}|${c.attackMs}|${c.releaseMs}|${foldOf(mediaId)}`;
   if (rest?.d !== d || rest.local !== local || rest.vad !== vad || rest.key !== key) {
@@ -252,7 +258,7 @@ export function installSound(retune: () => void): () => void {
   measureSoon(0);
   const sides = () => {
     const id = active();
-    if (id) void readSides(id);
+    if (id) void readSides(id).then(() => readClips(id));
   };
   sides();
   const uns = [

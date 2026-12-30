@@ -1,8 +1,10 @@
-// 最後更新：2026-12-31 03:11（台北時間）
+// 最後更新：2026-12-31 04:10（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新檔：把太長的停頓一次縮到指定的長度
+// 修改摘要：縮短停頓重新整理之後也退得回去
 import { findPauses, PAUSE_LIMITS, PAUSE_OVER_MS, PAUSE_TO_MS, pauseCut, pauseSrc, saidInside, tightenWords, type Pause } from "../analysis/pauses";
 import { t as tr } from "../i18n";
+import type { Transcript } from "../analysis/types";
+import { keepable, useEdits, type Side } from "../store/edits";
 import { useTranscript } from "../store/transcript";
 import { useProject } from "../store/project";
 import { formatDuration } from "../time";
@@ -10,12 +12,15 @@ import { derivedOf, timelineOf } from "../tracks/current";
 import { endOf, lenOf, type Timeline } from "../tracks/model";
 import * as ops from "../tracks/ops";
 import { change } from "./editTools";
-import { bool, clock, given, lengthLine, mergeSince, needMain, num, open, pastNow, swap, ToolError, where, WHERE, type Args, type ToolOut, type ToolSpec } from "./kit";
+import { bool, clock, given, lengthLine, mergeSince, needMain, num, open, pastNow, ToolError, where, WHERE, type Args, type ToolOut, type ToolSpec } from "./kit";
 
 /** 比這短的是音效：放在停頓裡多半是故意的，不縮。配樂鋪在下面沒關係，它會接著放。 */
 const SFX_MS = 10_000;
 /** 清單最多列幾個。 */
 const LIST_MAX = 40;
+
+/** 對話的卡片上寫出前幾處。 */
+const SHOWN = 8;
 
 const sec = (ms: number) => `${Number((ms / 1000).toFixed(1))} 秒`;
 
@@ -34,6 +39,39 @@ export function pausesOf(mediaId: string, overMs: number): { list: Pause[]; said
   const all = tl.tracks[0].muted ? [] : findPauses(tl.tracks[0].clips, (id) => local[id], overMs).filter((p) => !busy(tl, p));
   const said = all.filter((p) => saidInside(p, mediaId, byMedia[mediaId]));
   return { list: all.filter((p) => !said.includes(p)), said };
+}
+
+/** [第幾個, 原本從, 原本到, 改成從, 改成到]，只記有動到的。 */
+type Moved = [number, number, number, number, number][];
+interface Times {
+  words: Moved;
+  sentences: Moved;
+}
+type Span = { startMs: number; endMs: number };
+
+/** 字的時間換過去、換回來。整份逐字稿很大，只記動到的那幾個字；中途換過逐字稿就不動。 */
+function timeSide(mediaId: string, x: Times): Side {
+  const turn = (back: boolean) => () => {
+    const t = useTranscript.getState().byMedia[mediaId];
+    if (!t) return;
+    const at = (m: Moved[number]) => (back ? { was: [m[3], m[4]], to: [m[1], m[2]] } : { was: [m[1], m[2]], to: [m[3], m[4]] });
+    const fits = (list: readonly Span[], ms: Moved) => ms.every((m) => list[m[0]]?.startMs === at(m).was[0] && list[m[0]].endMs === at(m).was[1]);
+    if (!fits(t.words, x.words) || !fits(t.sentences, x.sentences)) return;
+    const put = <T extends Span>(list: readonly T[], ms: Moved): T[] => {
+      const next = [...list];
+      for (const m of ms) next[m[0]] = { ...next[m[0]], startMs: at(m).to[0], endMs: at(m).to[1] };
+      return next;
+    };
+    useTranscript.getState().setTranscript(mediaId, { ...t, words: put(t.words, x.words), sentences: put(t.sentences, x.sentences) });
+  };
+  return { undo: turn(true), redo: turn(false), keep: () => ({ kind: "word-times", data: x }) };
+}
+keepable("word-times", timeSide);
+
+function retime(mediaId: string, was: Transcript, now: Transcript): void {
+  const diff = (a: readonly Span[], b: readonly Span[]): Moved => a.flatMap((x, i) => (x === b[i] ? [] : [[i, x.startMs, x.endMs, b[i].startMs, b[i].endMs] as Moved[number]]));
+  useTranscript.getState().setTranscript(mediaId, now);
+  useEdits.getState().note(mediaId, "縮短停頓", timeSide(mediaId, { words: diff(was.words, now.words), sentences: diff(was.sentences, now.sentences) }));
 }
 
 const seconds = (args: Args, key: string, or: number, min: number): number => {
@@ -81,7 +119,7 @@ function shortenPauses(mediaId: string, args: Args): ToolOut {
   );
   if (text) {
     const tight = tightenWords(text, gone);
-    if (tight !== text) swap(mediaId, "縮短停頓", () => useTranscript.getState().byMedia[mediaId], (v) => useTranscript.getState().setTranscript(mediaId, v), tight);
+    if (tight !== text) retime(mediaId, text, tight);
   }
   const main = tl.tracks[0].id;
   // 從後面往前剪，前面的時間才不會跑掉
@@ -91,7 +129,7 @@ function shortenPauses(mediaId: string, args: Args): ToolOut {
   const saved = d.outMs - now.outMs;
   return {
     edit: true,
-    label: tr("縮短 {n} 處停頓（少了 {len}）", { n: cuts.length, len: formatDuration(saved) }),
+    label: tr("縮短 {n} 處停頓（少了 {len}）：{at}", { n: cuts.length, len: formatDuration(saved), at: cuts.slice(0, SHOWN).map((x) => formatDuration(x.p.startMs)).join("、") + (cuts.length > SHOWN ? "…" : "") }),
     text: `${whereSay}縮短了 ${cuts.length} 處停頓（${rule}），每一處都留 ${sec(to)}，總共少了 ${sec(saved)}。按一次復原就全部回去。剪之前的位置：\n${rows(cuts.map((x) => x.p))}${left}\n${lengthLine(derivedOf(mediaId))}`,
   };
 }

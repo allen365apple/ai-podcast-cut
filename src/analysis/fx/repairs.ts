@@ -35,7 +35,7 @@ export function repairsForQc(findings: readonly QcFinding[], durationMs: number)
     out.push({
       kind: "clipping",
       effects: clips.map((r) => ({ id: effectId("declip", r.startMs, r.endMs, undefined, params), kind: "declip", startMs: r.startMs, endMs: r.endMs, params, origin: "qc" })),
-      label: `修：去削波 ${clips.length} 處`,
+      label: `修破音 ${clips.length} 處`,
     });
   }
   if (findings.some((f) => f.kind === "dc_offset") && durationMs > 0) {
@@ -43,7 +43,7 @@ export function repairsForQc(findings: readonly QcFinding[], durationMs: number)
     out.push({
       kind: "dc_offset",
       effects: [{ id: effectId("dc", 0, durationMs, undefined, params), kind: "dc", startMs: 0, endMs: durationMs, params, origin: "qc" }],
-      label: "修：DC 偏移",
+      label: "波形置中",
     });
   }
   return out;

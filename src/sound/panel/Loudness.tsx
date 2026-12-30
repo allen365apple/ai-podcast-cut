@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 02:38（台北時間）
+// 最後更新：2026-12-31 04:28（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：量到左右一不一樣之後，調完約差多少跟著更新
+// 修改摘要：目標選單變窄時跟著縮，不超出面板
 import { useRef } from "react";
 import { LOUDNESS_TARGETS } from "../../analysis/exportPresets";
 import { SILENCE_LUFS } from "../../analysis/meter";
@@ -11,10 +11,17 @@ import { useProject } from "../../store/project";
 import { useSound } from "../../store/sound";
 import { useTranscript } from "../../store/transcript";
 import { Select, Slider, Spinner, Switch } from "../../ui/index";
-import { restSpread, spreadOf, targetOf } from "../live";
+import { evened, restSpread, spreadOf, targetOf, type Evened } from "../live";
 import { liftMax, liftOf, outlook, rangeOfLift, START } from "../spec";
 import { regrab, setRange } from "../tune";
 import { NumberBox, signed, useFrame } from "./controls";
+
+const EVENED: Record<Evened, [say: string, tone: string]> = {
+  even: ["已經很平均", "text-success"],
+  better: ["有變平均", "text-success"],
+  same: ["差不多沒變", "text-warning"],
+  worse: ["差距變大了", "text-danger"],
+};
 
 /** 響度條：目標左邊 24、右邊 6。 */
 const [BELOW, ABOVE] = [24, 6];
@@ -75,7 +82,7 @@ export default function Loudness({ mediaId }: { mediaId: string }) {
             <span className="text-[11px] text-fg/45">LUFS</span>
           </div>
         </div>
-        <label className="ml-auto w-[10rem]" title={t("目標響度")}>
+        <label className="ml-auto w-[10rem] min-w-0 shrink" title={`${t("目標響度")}\n${t("−16：Apple Podcasts 官方建議（±1）\n−14：YouTube 沒公布，外界實測的播放音量\nSpotify 沒規定 Podcast 要多大聲")}`}>
           <span className="mb-1 block h-4 text-[11px] text-fg/55">{t("目標")}</span>
           <Select
             aria-label={t("目標響度")}
@@ -166,8 +173,9 @@ function LevelRange({ mediaId }: { mediaId: string }) {
         <NumberBox label={t("小聲拉大")} value={lift} range={span} unit="dB" onChange={setLift} />
       </div>
       {spread && (
-        <div data-testid="sound-spread" className="mono -mt-0.5 text-right text-[11px] leading-4 tabular-nums text-fg/55">
-          {on ? t("原本差 {a} dB，調完約差 {b} dB", { a: spread.before.toFixed(1), b: spread.after.toFixed(1) }) : t("原本差 {a} dB", { a: spread.before.toFixed(1) })}
+        <div data-testid="sound-spread" className="-mt-0.5 flex flex-wrap justify-end gap-x-2 text-[11px] leading-4 tabular-nums text-fg/55">
+          {on && <span className={EVENED[evened(spread)][1]}>{t(EVENED[evened(spread)][0])}</span>}
+          <span className="mono">{on ? t("原本差 {a} dB，調完約差 {b} dB", { a: spread.before.toFixed(1), b: spread.after.toFixed(1) }) : t("原本差 {a} dB", { a: spread.before.toFixed(1) })}</span>
         </div>
       )}
     </div>

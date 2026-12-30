@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:33（台北時間）
+// 最後更新：2026-12-31 04:08（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補上第一輪測試修正的測試
+// 修改摘要：章節清單改列從哪到哪
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const played = vi.fn();
@@ -156,7 +156,7 @@ describe("AI 用整個剪輯台", () => {
     for (const to of [{ at: "start" }, { before_sentence: 3 }, { at: "end" }]) {
       run("copy_part", { from: 7, to: 8, ...to });
       const late = "at" in to && to.at === "end" ? 0 : 2;
-      expect(at()).toMatch(new RegExp(`第 7–10 句，0:0${5 + late} 起`));
+      expect(at()).toMatch(new RegExp(`第 7–10 句，(0:0${5 + late}|.*隔成.*)`));
       expect(at()).toContain(`第 8 句（0:0${7 + late}）`);
       expect(chapterHints(outlineOf(M)!.parts, tr(), derivedOf(M).keeps).find((h) => h.title === "乙")?.ms).toBeCloseTo(6000 + late * 1000, -3);
       undo();
@@ -198,7 +198,7 @@ describe("AI 用整個剪輯台", () => {
     run("copy_part", { from: 5, to: 7, move: true, at: "end" });
     const rows = run("get_state").text.split("\n").filter((x) => /^\d\. 第/.test(x));
     expect(rows.map((x) => x.replace(/.*「(.)」/, "$1"))).toEqual(["甲", "丙", "乙"]);
-    expect(rows.map((x) => /0:0(\d) 起/.exec(x)?.[1])).toEqual(["0", "3", "7"]);
+    expect(rows.map((x) => /0:0(\d)–/.exec(x)?.[1])).toEqual(["0", "3", "7"]);
   });
 
   it("主軌靜音：章節、長度照樣在", () => {

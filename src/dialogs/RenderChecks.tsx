@@ -1,11 +1,12 @@
-// 最後更新：2026-12-31 03:42（台北時間）
+// 最後更新：2026-12-31 04:23（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：沒有位置可以聽、又有按鈕可以按的，只放按鈕
+// 修改摘要：破音還沒查完、查不成、查不準，都在這裡講
 import { useEffect, useRef, useState } from "react";
 import { Headphones, MoveRight, Play, Square, TriangleAlert } from "lucide-react";
 import { firstSpots, type PreflightFinding, type Spot } from "../analysis/preflight";
 import { heardMs, pause, playRange, seek } from "../engine/player";
 import { useT } from "../i18n";
+import type { ClipState } from "../pipeline/clips";
 import { usePlayback } from "../store/playback";
 import { formatMs } from "../time";
 import { Button } from "../ui/index";
@@ -15,13 +16,21 @@ import Icon from "../ui/Icon";
 const BEFORE_MS = 2000;
 const AFTER_MS = 3000;
 
+/** 沒有列出破音不等於沒有：還沒查完、查不成、查不準要講。 */
+const CLIPS: Record<ClipState, string> = {
+  ok: "",
+  busy: "正在查有沒有破音…",
+  fail: "破音這次沒有查成，自己聽一下",
+  unsure: "MP3、M4A 這類檔案的破音查不準，自己聽一下",
+};
+
 const clock = (ms: number) => formatMs(ms, { millis: false });
 
 /**
  * 輸出前可以先聽的地方。點了就在視窗裡播那幾秒，視窗不關、播放線聽完回原位；
  * 想去改才按「到時間軸」。fix：那一項的一鍵修（沒有就不顯示）。
  */
-export default function RenderChecks({ findings, outMs, fix, onClose }: { findings: PreflightFinding[]; outMs: number; fix: (id: PreflightFinding["id"]) => { done: boolean; run: () => void; label?: string } | null; onClose: () => void }) {
+export default function RenderChecks({ findings, clips, outMs, fix, onClose }: { findings: PreflightFinding[]; clips: ClipState; outMs: number; fix: (id: PreflightFinding["id"]) => { done: boolean; run: () => void; label?: string } | null; onClose: () => void }) {
   const t = useT();
   const [open, setOpen] = useState<string[]>([]);
   /** 最後試聽的是哪一項的哪裡。同一秒可能有兩項，光看時間分不出來。 */
@@ -68,7 +77,13 @@ export default function RenderChecks({ findings, outMs, fix, onClose }: { findin
         {t(stop.title)}
       </div>
     );
-  if (!findings.length) return null;
+  const note = CLIPS[clips];
+  if (!findings.length)
+    return note ? (
+      <p className="text-xs text-fg/50" data-testid="render-clips">
+        {t(note)}
+      </p>
+    ) : null;
 
   const chip = (id: string, s: Spot) => {
     const last = heard?.id === id && heard.ms === s.ms;
@@ -134,6 +149,11 @@ export default function RenderChecks({ findings, outMs, fix, onClose }: { findin
           );
         })}
       </div>
+      {note && (
+        <p className="mt-1 leading-6 text-fg/50" data-testid="render-clips">
+          {t(note)}
+        </p>
+      )}
     </section>
   );
 }

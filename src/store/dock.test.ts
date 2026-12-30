@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:16（台北時間）
+// 最後更新：2026-12-31 04:23（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：AI 對話拉很寬，逐字稿還讀得下去
+// 修改摘要：左右兩區下限加起來超過六成時可以多給一點
 import { beforeEach, describe, expect, it } from "vitest";
 import { arrange, BAND, docked, EDGE, fillOf, floated, homed, raised, readLayout, SPLIT, START, targetAt, widened, TIMELINE_CHROME, TIMELINE_MIN, useDock, type Layout, type PanelId } from "./dock";
 
@@ -121,11 +121,13 @@ describe("arrange", () => {
     expect(arrange(START, 1512, 786, shown).rects.ai!.width).toBe(380);
   });
 
-  it("左右兩區加起來最多佔六成寬；視窗變矮時上排至少留四分之一", () => {
+  it("左右兩區加起來最多佔六成寬，下限加起來更多才放寬到三分之二；視窗變矮時上排至少留四分之一", () => {
     const sides = docked(docked(START, "chapters", "left", 0, ALL), "transcript", "right", 0, ALL);
     const a = arrange({ ...sides, w: { ...sides.w, chapters: 600, transcript: 900 } }, 1000, 600, ALL);
-    expect(a.rects.chapters!.width + a.rects.transcript!.width + a.rects.tools!.width).toBeLessThanOrEqual(600);
-    expect(a.centre.width).toBeGreaterThanOrEqual(380);
+    expect(a.rects.chapters!.width + a.rects.transcript!.width + a.rects.tools!.width).toBeLessThanOrEqual(660);
+    expect(a.centre.width).toBeGreaterThanOrEqual(320);
+    const two = arrange({ ...sides, w: { ...sides.w, chapters: 600, transcript: 900 } }, 1600, 600, ALL);
+    expect(two.rects.chapters!.width + two.rects.transcript!.width + two.rects.tools!.width).toBeLessThanOrEqual(960);
     const short = arrange({ ...START, bottomH: 900 }, W, 600, NO_TOOLS);
     expect(short.rects.media!.height).toBe(150);
     expect(short.rects.timeline!.height).toBe(600 - 150 - SPLIT);

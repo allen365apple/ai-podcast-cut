@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:42（台北時間）
+// 最後更新：2026-12-31 04:23（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：主要錄音靜音時，直接給「取消靜音」；一鍵修打開逐段平衡後可以復原
+// 修改摘要：修過的破音重新查過才算數
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Folder, FolderOpen, TriangleAlert, Volume1, Volume2 } from "lucide-react";
 import { api, errMessage, type RenderProgress } from "../api";
@@ -30,6 +30,7 @@ import { NotesOption } from "../journal/NotesShare";
 import { readKeep, rememberKeep, saveNotes, type SavedNotes } from "../journal/save";
 import { useShare } from "../journal/share";
 import { qcFor } from "../pipeline/audioQc";
+import { readClips, useClips } from "../pipeline/clips";
 import { buildRenderPlan, defaultOutPath, runRender, withSuffix, type RenderFormat } from "../pipeline/render";
 import { readSrt, rememberSrt, saveSrt, srtOf } from "../pipeline/subtitles";
 import { renderStems, stemsOf, type StemProgress } from "../pipeline/stems";
@@ -186,14 +187,17 @@ export default function RenderDialog({
   // 輸出前可以先聽的地方：忽大忽小、破音、長空白這些，逐字稿看不出來
   // 波形可能這時候才算好，算好了就補上
   const waves = useTranscript((s) => s.local);
-  const qc = useMemo(() => qcFor(mediaId, { leveling, targetLufs: target, preserveDynamics }), [mediaId, d, waves, sound, leveling, target, preserveDynamics]); // eslint-disable-line react-hooks/exhaustive-deps
+  const clips = useClips();
+  const storedEffects = useEdits((s) => s.effects[mediaId] ?? NO_EFFECTS);
+  // 沒查過的查一次；加了修復，修過的地方再查一次
+  useEffect(() => void readClips(mediaId), [mediaId, storedEffects]);
+  const qc = useMemo(() => qcFor(mediaId, { leveling, targetLufs: target, preserveDynamics }), [mediaId, d, waves, sound, leveling, target, preserveDynamics, clips, storedEffects]); // eslint-disable-line react-hooks/exhaustive-deps
   // 點了聽到的就是輸出的聲音
   useEffect(() => useSound.setState({ asExport: { leveling } }), [leveling]);
   useEffect(() => () => useSound.setState({ asExport: null }), []);
   const findings = useMemo(() => preflight(d, qc?.all ?? null, range), [d, qc, range]);
   const blocked = hasBlocker(findings);
   // 聲音體檢的一鍵修：削波 → 去削波效果、DC → 整檔 DC 修正（輸出時才套，可 undo）
-  const storedEffects = useEdits((s) => s.effects[mediaId] ?? NO_EFFECTS);
   const repairPlans = useMemo(() => (qc ? repairsForQc(qc.all, media?.probe?.duration_ms ?? 0) : []), [qc, media]);
   const applyRepair = (plan: RepairPlan) =>
     void withUndoToast(t("已加修復：{label}（輸出時套用）", { label: plan.label }), () => useEdits.getState().addEffects(mediaId, plan.effects, plan.label));
@@ -402,7 +406,7 @@ export default function RenderDialog({
         options={WANTS.map(([value, label]) => ({ value, label: t(label), disabled: value !== "audio" && !hasWords, title: value === "audio" ? undefined : t(hasWords ? "字幕存成 .srt，時間照剪完的算，剪掉的話不會出現\n上架時可以給 AI 看，也能傳到 YouTube" : "還沒有逐字稿") }))}
       />
       {summary}
-      {!onlySrt && <RenderChecks findings={findings} outMs={d.outMs} fix={fixOf} onClose={onClose} />}
+      {!onlySrt && <RenderChecks findings={findings} clips={qc?.clips ?? "ok"} outMs={d.outMs} fix={fixOf} onClose={onClose} />}
       {/* 目標響度收在「進階」，總音量是手動的時候它不管用：會差多少要在外面看得到 */}
       {!onlySrt && miss && (
         <div className="flex items-center gap-2 rounded-md border border-warning/40 py-1.5 pl-3 pr-1.5" data-testid="render-off-target">

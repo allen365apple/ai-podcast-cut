@@ -1,11 +1,11 @@
-// 最後更新：2026-12-29 03:20（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：章節清單看哪一種記在瀏覽器裡：重新整理、開上架台那一頁都照同一種
+// 最後更新：2026-12-31 04:10（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：換掉大綱的那一筆，重新整理之後也退得回去
 import { create } from "zustand";
 import { basisOf, transcriptKey, type Outline } from "../analysis/outline";
 import type { Transcript } from "../analysis/types";
 import type { Section } from "../tracks/sections";
-import { useEdits, type Side } from "./edits";
+import { keepable, useEdits, type Side } from "./edits";
 import { useProject } from "./project";
 import { useTranscript } from "./transcript";
 
@@ -144,8 +144,11 @@ const pairOf = (mediaId: string): OutlinePair => {
   return { main: s.byMedia[mediaId] ?? null, free: s.free[mediaId] ?? null };
 };
 
+/** 同一次分析出來的那一份。重新整理之後物件是新的，靠分析的時間認。 */
+const sameOne = (a: Outline | null, b: Outline | null): boolean => a === b || (!!a && !!b && a.madeAt === b.madeAt && a.transcript === b.transcript && a.basis === b.basis);
+
 /** 同一份，或同一種分法、中途只換過名字和小重點的。 */
-const sameSplit = (a: Outline | null, b: Outline | null): boolean => a === b || (!!a && !!b && !!a.basis && a.basis === b.basis && a.transcript === b.transcript);
+const sameSplit = (a: Outline | null, b: Outline | null): boolean => sameOne(a, b) || (!!a && !!b && !!a.basis && a.basis === b.basis && a.transcript === b.transcript);
 
 /**
  * 把 `placed`（那一筆修改放進去的）換回 `back`。只換還是那一筆放的那一份：
@@ -160,7 +163,7 @@ function swapOutline(mediaId: string, placed: OutlinePair, back: OutlinePair): O
     seen.main = now.main;
     if (now.main !== back.main) store.set(mediaId, back.main);
   }
-  if (now.free === placed.free && now.free !== back.free) store.setFree(mediaId, back.free);
+  if (sameOne(now.free, placed.free) && now.free !== back.free) store.setFree(mediaId, back.free);
   return seen;
 }
 
@@ -170,11 +173,15 @@ function swapOutline(mediaId: string, placed: OutlinePair, back: OutlinePair): O
  */
 export function outlineSide(mediaId: string): { side: Side; done: () => void } {
   const rec = { before: pairOf(mediaId), after: pairOf(mediaId) };
-  return {
-    side: {
-      undo: () => void (rec.after = swapOutline(mediaId, rec.after, rec.before)),
-      redo: () => void (rec.before = swapOutline(mediaId, rec.before, rec.after)),
-    },
-    done: () => void (rec.after = pairOf(mediaId)),
-  };
+  return { side: sideOf(mediaId, rec), done: () => void (rec.after = pairOf(mediaId)) };
 }
+interface Swapped {
+  before: OutlinePair;
+  after: OutlinePair;
+}
+const sideOf = (mediaId: string, rec: Swapped): Side => ({
+  undo: () => void (rec.after = swapOutline(mediaId, rec.after, rec.before)),
+  redo: () => void (rec.before = swapOutline(mediaId, rec.before, rec.after)),
+  keep: () => ({ kind: "outline", data: { ...rec } }),
+});
+keepable<Swapped>("outline", (mediaId, rec) => sideOf(mediaId, { ...rec }));

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:42（台北時間）
+// 最後更新：2026-12-31 04:10（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：逐字稿字級和行距可以說「大一點」「小一點」，一次只動一小格
+// 修改摘要：改專案名稱重新整理之後也退得回去
 // 時間軸和聲音以外的事，做成 AI 能用的工具。改到內容的（名稱、詞表、上架資料）各是一筆復原；
 // 只改看法的（速率、縮放、面板）不算剪輯，回答裡講原本是什麼，要改回去再設一次。
 // 輸出、上架、刪檔、付費、改允許權限都不在這裡：只幫忙設好或打開，最後一下是人按。
@@ -37,7 +37,7 @@ import { formatDuration } from "../time";
 import { pickOpenFile, toast } from "../ui";
 import { MAX_ROW_H, MIN_ROW_H } from "../timeline/geometry";
 import { trackName } from "../tracks/names";
-import { among, bool, given, int, need, num, NUM, obj, open, step, swap, text, timeOf, ToolError, type Args, type ToolOut, type ToolSpec } from "./kit";
+import { among, bool, given, int, need, num, NUM, obj, open, step, swap, swapKind, text, timeOf, ToolError, type Args, type ToolOut, type ToolSpec } from "./kit";
 
 const S = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, ...(required.length ? { required } : {}), additionalProperties: false });
 const FLAG = { type: "boolean" } as const;
@@ -49,14 +49,17 @@ const one = (values: readonly unknown[]) => ({ enum: [...values] });
 const bare = (file: string) => file.replace(/\.[^.]+$/, "");
 const episodeOf = (mediaId: string) => useProject.getState().media.find((m) => m.id === mediaId)?.name ?? "";
 
+const nameNow = () => useProject.getState().name;
+const setName = (v: string | null) => useProject.getState().setName(v);
+swapKind("name", nameNow, setName);
+
 function renameProject(mediaId: string, args: Args): ToolOut {
   open(mediaId);
   const file = bare(episodeOf(mediaId));
   const want = cleanName(args.name);
   if (!want && !bool(args.clear)) throw new ToolError("要給 name，或 clear: true 改回用錄音的檔名。");
   const name = want && want !== file ? want : null;
-  const { setName } = useProject.getState();
-  if (!swap(mediaId, "改專案名稱", () => useProject.getState().name, setName, name)) throw new ToolError(`沒有變化：本來就叫「${name ?? file}」。`);
+  if (!swap(mediaId, "改專案名稱", nameNow, setName, name, "name")) throw new ToolError(`沒有變化：本來就叫「${name ?? file}」。`);
   return { edit: true, label: tr("專案名稱改成「{name}」", { name: name ?? file }), text: `改好了，現在叫「${name ?? file}」。輸出的檔名也會用這個名字；原本的錄音檔沒有動。` };
 }
 

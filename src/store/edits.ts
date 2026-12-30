@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:00（台北時間）
+// 最後更新：2026-12-31 04:10（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：可以只記一筆復原：改的是專案名稱、詞表這類不在剪輯內容裡的東西
+// 修改摘要：復原紀錄重新整理之後還在：順手換掉的東西也說得出怎麼換回去
 // 每個錄音的剪輯：軌道與片段、範圍效果（降噪…）、標記。每次修改是一筆可復原的動作。
 import { create } from "zustand";
 import type { AudioEffect } from "../analysis/effects";
@@ -32,9 +32,37 @@ interface Snapshot {
 export interface Side {
   undo: () => void;
   redo: () => void;
+  /** 寫成存得起來的樣子，重新整理之後 `sideFrom` 才做得回來。沒有的就只活到重新整理。 */
+  keep?: () => Kept | null;
+}
+export interface Kept {
+  kind: string;
+  data: unknown;
 }
 
-interface Patch {
+const kinds = new Map<string, (mediaId: string, data: never) => Side>();
+/** 登記一種存得起來的「順手換掉的東西」。 */
+export const keepable = <T>(kind: string, make: (mediaId: string, data: T) => Side): void => void kinds.set(kind, make as never);
+/** 存著的那一份 → 可以用的。不認得的回 null。 */
+export function sideFrom(mediaId: string, k: Kept): Side | null {
+  if (k.kind === MANY) {
+    const list = (k.data as Kept[]).map((x) => sideFrom(mediaId, x));
+    return list.every((x) => x !== null) ? joinSides(list as Side[]) : null;
+  }
+  return kinds.get(k.kind)?.(mediaId, k.data as never) ?? null;
+}
+const MANY = "many";
+/** 好幾個併成一個：照順序重做、倒著復原。 */
+export const joinSides = (list: readonly Side[]): Side => ({
+  undo: () => [...list].reverse().forEach((x) => x.undo()),
+  redo: () => list.forEach((x) => x.redo()),
+  keep: () => {
+    const data = list.map((x) => x.keep?.() ?? null);
+    return data.every((x) => x !== null) ? { kind: MANY, data } : null;
+  },
+});
+
+export interface Patch {
   label: string;
   mediaId: string;
   before: Snapshot;

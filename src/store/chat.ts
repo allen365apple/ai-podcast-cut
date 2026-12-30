@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:35（台北時間）
+// 最後更新：2026-12-31 04:10（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：ChatGPT、Gemini 用工具時說的話只當進度，答案只出現一次
+// 修改摘要：重新整理之後卡片上的「復原」還在；⌘Z 退掉的也標出來
 // AI 對話窗格的對話：一個錄音一串，窗格自己記（存在這台電腦的瀏覽器裡），不靠哪一家 AI 記。
 //
 // 兩種送法，畫面看起來一樣：
@@ -28,6 +28,7 @@ import { newTimeline, type Timeline } from "../tracks/model";
 import { useWebLink } from "../web/env";
 import { useEdits } from "./edits";
 import { useHear } from "./hear";
+import { setTags } from "./history";
 import { agentBackend, aiName, isApiBackend, primaryModel, useSettings } from "./settings";
 import { useTranscript } from "./transcript";
 
@@ -137,7 +138,7 @@ interface ChatStore {
   unqueue: (mediaId: string, index: number) => void;
   /** 把這一則 AI 做的修改全部復原。 */
   undo: (mediaId: string, msgId: string) => void;
-  /** 復原之後，連前面的也一起退。 */
+  /** 照清單連自己改的一起退；退了再按一次就全部拿回來。 */
   undoMore: (mediaId: string, msgId: string) => void;
   /** 復原了又反悔：整則再套用回去。 */
   redo: (mediaId: string, msgId: string) => void;
@@ -149,20 +150,17 @@ interface ChatStore {
   cutPicked: (mediaId: string, msgId: string) => void;
 }
 
-/** 每一則 AI 的回覆在復原紀錄裡留下的那幾筆（只在記憶體裡）。 */
+/** 每一則 AI 的回覆在復原紀錄裡留下的那幾筆。復原之後它們在重做紀錄裡，還是這幾筆。 */
 const made = new Map<string, object[]>();
-/** 這一則復原之後，前面還有同一段對話做的：按鈕按下去一路退到 first。 */
-const offers = new Map<string, NonNullable<ToolOut["more"]>>();
+/** 「連我改的一起退」的清單對應到哪幾筆，由舊到新。 */
+const offers = new Map<string, object[]>();
 
-/** 「前面的也復原」現在還能不能按：之後又改過東西就不能，免得連新改的一起退掉。n＝幾步，yours＝裡面幾步是使用者自己做的。 */
-export function moreOf(msgId: string, past: readonly object[]): { n: number; yours: number } | null {
-  const o = offers.get(msgId);
-  const at = o && past[past.length - 1] === o.top ? past.indexOf(o.first) : -1;
-  return at < 0 ? null : { n: past.length - at, yours: past.slice(at).filter((p) => !isMine(p)).length };
-}
+const onTop = (list: readonly object[] | undefined, past: readonly object[]): boolean => !!list?.length && list.length <= past.length && list.every((p, i) => past[past.length - list.length + i] === p);
+const onNext = (list: readonly object[] | undefined, future: readonly object[]): boolean => !!list?.length && list.length <= future.length && list.every((p, i) => future[future.length - 1 - i] === p);
 
-/** 按了「復原」的那幾則：還能不能再套用回去。 */
-const undid = new Map<string, object[]>();
+/** 「連我改的一起退」現在能按什麼：之後又改過東西就都不能，免得連新改的一起退掉。 */
+export const offerOf = (msgId: string, past: readonly object[], future: readonly object[]): "undo" | "redo" | null => (onTop(offers.get(msgId), past) ? "undo" : onNext(offers.get(msgId), future) ? "redo" : null);
+
 /** 下一次送出時順便告訴 AI 的事（例如使用者把它的修改復原了）。 */
 const tell = new Map<string, string[]>();
 /** 使用者剛從哪幾則的清單剪了東西，下一次送出時告訴 AI。 */
@@ -171,15 +169,27 @@ const cutFrom = new Map<string, Set<string>>();
 const notes = new Map<string, Done[]>();
 
 /** 這一則做的修改現在還能不能一次復原：它們要還在復原紀錄的最上面。 */
-export function canUndo(msgId: string, past: readonly object[]): boolean {
-  const list = made.get(msgId);
-  return !!list?.length && list.length <= past.length && list.every((p, i) => past[past.length - list.length + i] === p);
-}
+export const canUndo = (msgId: string, past: readonly object[]): boolean => onTop(made.get(msgId), past);
 
 /** 復原之後還能不能再套用：它們要還在重做紀錄的最上面。 */
-export function canRedo(msgId: string, future: readonly object[]): boolean {
-  const list = undid.get(msgId);
-  return !!list?.length && list.length <= future.length && list.every((p, i) => future[future.length - 1 - i] === p);
+export const canRedo = (msgId: string, future: readonly object[]): boolean => onNext(made.get(msgId), future);
+
+/** 哪一筆是哪一則 AI 的回覆做的：重新整理之後要認得回來（見 store/history.ts）。 */
+const madeBy = (p: object): string | undefined => [...made].find(([, list]) => list.includes(p))?.[0];
+
+/** 好幾筆併成一筆時的名字：寫得下的都寫，寫不下的講還有幾處。 */
+const JOIN_MAX = 60;
+export function joinLabels(labels: readonly string[]): string {
+  const list = [...new Set(labels)];
+  let n = 1;
+  while (n < list.length && list.slice(0, n + 1).join("、").length <= JOIN_MAX) n++;
+  return n < list.length ? t("{what}…等 {n} 處", { what: list.slice(0, n).join("、"), n: list.length }) : list.join("、");
+}
+/** 復原紀錄上的名字換成看得懂的。同一筆物件改字，別的地方才認得出是同一筆。 */
+function rename(list: readonly object[], label: string): void {
+  if (!list.length) return;
+  for (const p of list) (p as { label: string }).label = label;
+  useEdits.setState((s) => ({ past: [...s.past] }));
 }
 
 /** 這一則改過的地方，「試聽」要播哪幾段。只在還能整則復原時算：之後又改過，位置就對不上了。 */
@@ -190,6 +200,8 @@ export function spotsOf(mediaId: string, msgId: string): CutRange[] {
   return changedSpots(tl(list[0].before?.timeline), tl(list[list.length - 1].after?.timeline), derivedOf(mediaId).outMs);
 }
 
+/** 使用者按了那張「連我改的一起退」。 */
+const ALL_BACK = "〔使用者照你列的清單，";
 const UNDONE = "〔使用者把你上一次做的修改復原了，剪輯回到你動手之前的樣子〕";
 
 /** 現在選的這一個叫什麼（哪一家・模型）。 */
@@ -221,10 +233,15 @@ export const useChat = create<ChatStore>((set, get) => {
   const landed = (r: Pick<Running, "mediaId" | "msgId">, tool: string, out: ToolOut, edits: readonly object[]) => {
     // 它自己復原掉、或併進下一筆的，已經不在紀錄裡了
     const past = new Set(pastNow());
+    if (out.edit) rename(edits.filter((p) => past.has(p)), out.label);
     const mine = [...(made.get(r.msgId) ?? []), ...edits].filter((p) => past.has(p));
     if (mine.length || made.has(r.msgId)) made.set(r.msgId, mine);
     const { pick, report, more } = out;
-    if (more) offers.set(r.msgId, more);
+    if (more) {
+      offers.set(r.msgId, [...more]);
+      const steps = more.map((p) => ({ label: t((p as { label: string }).label), ...(isMine(p) ? {} : { yours: true as const }) }));
+      patch(r.mediaId, r.msgId, (m) => ({ ...m, parts: [...m.parts.filter((p) => p.kind !== "undo"), { kind: "undo", steps }] }));
+    }
     // 同一則裡重列一次：換掉前一份，不要疊兩份清單
     if (pick) patch(r.mediaId, r.msgId, (m) => ({ ...m, parts: [...m.parts.filter((p) => p.kind !== "pick"), pick] }));
     // 還沒決定的那張換成新的；送過、不送的留著
@@ -289,12 +306,10 @@ export const useChat = create<ChatStore>((set, get) => {
     const list = made.get(r.msgId);
     const past = pastNow();
     if (!list || list.length < 2 || !canUndo(r.msgId, past)) return;
-    mergeSince(past.slice(0, -list.length), t("AI 改的 {n} 處", { n: list.length }));
+    mergeSince(past.slice(0, -list.length), joinLabels(list.map((p) => (p as { label: string }).label)));
     const one = pastNow().slice(-1);
     own(one);
     made.set(r.msgId, one);
-    const o = offers.get(r.msgId);
-    if (o && list.includes(o.top)) offers.delete(r.msgId);
   };
 
   const finish = (r: Running, done: Partial<Msg> = {}) => {
@@ -474,6 +489,34 @@ export const useChat = create<ChatStore>((set, get) => {
     else reply(call(r, c.name, c.args));
   };
 
+  // 卡片上的「已復原」照復原紀錄走：在對話裡按、按 ⌘Z、請 AI 退，都一樣
+  useEdits.subscribe((s, was) => {
+    if (s.past === was.past && s.future === was.future) return;
+    const [past, future, gone] = [new Set<object>(s.past), new Set<object>(s.future), new Set<object>(was.past)];
+    for (const [msgId, list] of made) {
+      const now = list.every((p) => past.has(p)) ? false : list.every((p) => future.has(p)) && list.some((p) => gone.has(p)) ? true : null;
+      if (now === null || !list.length) continue;
+      const hit = Object.entries(get().threads).find(([, th]) => th.messages.some((m) => m.id === msgId));
+      const msg = hit?.[1].messages.find((m) => m.id === msgId);
+      if (!hit || !msg?.parts.some((p) => p.kind === "step" && p.edit && !!p.undone !== now)) continue;
+      patch(hit[0], msgId, (m) => ({ ...m, parts: m.parts.map((p) => (p.kind === "step" && p.edit ? { ...p, undone: now } : p)) }));
+      if (get().running?.msgId !== msgId) save(get().threads);
+    }
+  });
+
+  // 重新整理之後，哪幾步是哪一則回覆做的也接回來
+  setTags({
+    read: (p) => madeBy(p) ?? (isMine(p) || undefined),
+    back: (steps) => {
+      const lists = new Map<string, object[]>();
+      for (const { patch: p, ai } of steps) {
+        own([p]);
+        if (ai !== true) lists.set(ai, [...(lists.get(ai) ?? []), p]);
+      }
+      for (const [msgId, list] of lists) made.set(msgId, list);
+    },
+  });
+
   let installed = false;
   install = () => {
     if (installed) return;
@@ -519,7 +562,7 @@ export const useChat = create<ChatStore>((set, get) => {
       if (get().running?.mediaId === mediaId) get().stop();
       for (const m of thread(mediaId).messages) {
         made.delete(m.id);
-        undid.delete(m.id);
+        offers.delete(m.id);
       }
       tell.delete(mediaId);
       cutFrom.delete(mediaId);
@@ -555,27 +598,23 @@ export const useChat = create<ChatStore>((set, get) => {
       const list = made.get(msgId);
       if (!list || !canUndo(msgId, useEdits.getState().past)) return;
       for (let i = 0; i < list.length; i++) useEdits.getState().undo();
-      made.delete(msgId);
-      undid.set(msgId, list);
-      patch(mediaId, msgId, (m) => ({ ...m, parts: m.parts.map((p) => (p.kind === "step" && p.edit ? { ...p, undone: true } : p)) }));
       tell.set(mediaId, [...(tell.get(mediaId) ?? []), UNDONE]);
       save(get().threads);
     },
     undoMore: (mediaId, msgId) => {
-      const more = moreOf(msgId, pastNow());
-      if (!more || get().running) return;
-      const labels = useEdits.getState().past.slice(-more.n).map((p) => `「${p.label}」`);
-      for (let i = 0; i < more.n; i++) useEdits.getState().undo();
-      offers.delete(msgId);
-      tell.set(mediaId, [...(tell.get(mediaId) ?? []), `〔使用者按了「前面的也復原」，又退了 ${more.n} 步：${labels.join("、")}〕`]);
+      const list = offers.get(msgId);
+      const { past, future, undo, redo } = useEdits.getState();
+      const can = offerOf(msgId, past, future);
+      if (!list || !can || get().running) return;
+      for (let i = 0; i < list.length; i++) (can === "undo" ? undo : redo)();
+      patch(mediaId, msgId, (m) => ({ ...m, parts: m.parts.map((p) => (p.kind === "undo" ? { ...p, done: can === "undo" } : p)) }));
+      tell.set(mediaId, [...(tell.get(mediaId) ?? []).filter((x) => !x.startsWith(ALL_BACK)), ...(can === "undo" ? [`${ALL_BACK}退掉了 ${list.length} 步（連他自己改的）〕`] : [`${ALL_BACK}又全部拿回來了〕`])]);
+      save(get().threads);
     },
     redo: (mediaId, msgId) => {
-      const list = undid.get(msgId);
+      const list = made.get(msgId);
       if (!list || !canRedo(msgId, useEdits.getState().future)) return;
       for (let i = 0; i < list.length; i++) useEdits.getState().redo();
-      undid.delete(msgId);
-      made.set(msgId, list);
-      patch(mediaId, msgId, (m) => ({ ...m, parts: m.parts.map((p) => (p.kind === "step" && p.edit ? { ...p, undone: false } : p)) }));
       // 還沒告訴 AI 復原過：就當沒發生
       const told = tell.get(mediaId) ?? [];
       const at = told.lastIndexOf(UNDONE);

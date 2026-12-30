@@ -1,11 +1,11 @@
-// 最後更新：2026-12-31 03:00（台北時間）
+// 最後更新：2026-12-31 04:10（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：自動調整替人打開的逐段平衡，復原時一起關回去
+// 修改摘要：自動調整的復原重新整理之後還在
 // 聲音面板的動作：改設定、自動調整。每一次拖曳是一筆復原。
 import { api, errMessage } from "../api";
 import { withUndoToast } from "../commands/undoToast";
 import { t } from "../i18n";
-import { useEdits, type Side } from "../store/edits";
+import { keepable, useEdits, type Side } from "../store/edits";
 import { useProject } from "../store/project";
 import { useSound } from "../store/sound";
 import { useSoundPanel } from "../store/soundPanel";
@@ -59,6 +59,12 @@ export function clearSound(): void {
 /** 讓畫面先畫出新的一步，再做會卡住畫面的計算。 */
 const paint = () => new Promise((r) => setTimeout(r, 40));
 let run = 0;
+/** 逐段平衡是整個專案的開關、不在剪輯內容裡：替他打開的話，復原這一筆時一起關回去。 */
+const levelSide = (): Side => {
+  const level = (on: boolean) => () => useProject.getState().setLeveling(on);
+  return { undo: level(false), redo: level(true), keep: () => ({ kind: "leveling", data: null }) };
+};
+keepable("leveling", levelSide);
 /** 還沒套用就停掉時，要放回去的東西。 */
 let putBack: (() => void) | null = null;
 
@@ -101,14 +107,12 @@ export async function autoSound(): Promise<void> {
     });
     // 大小聲差距也由它挑：照整集量到的，夠平就不指定，不夠就指定一個聽起來平穩的差距。
     // 建議的壓縮器當成原本的樣子，再照差距算該多用力
-    // 逐段平衡是整個專案的開關、不在剪輯內容裡：替他打開的話，復原這一筆時一起關回去
-    const level = (on: boolean) => () => useProject.getState().setLeveling(on);
     const apply = () =>
       tune("自動調整聲音", (s) => {
         const base = { ...suggest(heard), ceilingDb: s.ceilingDb };
         const next = withRange(base, rangeFor(id, base));
         return withAim(next, aimFor(id, next));
-      }, was ? undefined : { undo: level(false), redo: level(true) });
+      }, was ? undefined : levelSide());
     putBack = null;
     // 蓋掉手動調過的才講，而且一按就回得去；第一次用不必吵人。
     // 替他打開逐段平衡的話也要講

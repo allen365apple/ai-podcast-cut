@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:32（台北時間）
+// 最後更新：2026-12-31 04:08（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：搬動之後章節、選取、效果、配樂的位置都對
+// 修改摘要：選音檔時對話等著，選好接著做下一件；放進去的算 AI 做的，一次退得掉
 // 時間軸上做得到的事，做成 AI 能用的工具。都走使用者自己按的時候同一批函式，每個工具一筆復原。
 // 不動使用者的選取：他可能正在選別的東西。
 import { placeBed } from "../analysis/bedPlacement";
@@ -33,7 +33,8 @@ import * as ops from "../tracks/ops";
 import { partColor } from "../tracks/parts";
 import { pickOpenFiles, toast } from "../ui";
 import { audioFrom, isMusic, zoneOf, type Zone } from "../tracks/zones";
-import { bool, carveOut, clock, colorIn, given, int, LINE, lengthLine, mergeSince, need, needMain, nth, num, NUM, open, pastNow, runsOf, sentence, text, timeOf, ToolError, where, WHERE, WHERE_HELP, type Args, type ToolOut, type ToolSpec } from "./kit";
+import { chapterAt, listedChapters, splitChapters, splitLine } from "./chapterList";
+import { bool, carveOut, clock, colorIn, editsSince, given, int, LINE, lengthLine, mergeSince, need, needMain, nth, num, NUM, open, own, pastNow, runsOf, sentence, text, timeOf, ToolError, where, WHERE, WHERE_HELP, type Args, type Place, type ToolOut, type ToolSpec, type Wait } from "./kit";
 
 /** 一次最多列這麼多個片段。 */
 const CLIPS_MAX = 150;
@@ -125,9 +126,16 @@ function timelineText(mediaId: string, args: Args): string {
     .join("\n");
 }
 
-/** 「放到哪裡」：開頭、結尾、某個時間、某一句前面。 */
+/** 「放到哪裡」：開頭、結尾、某個時間、某一句前面、某一章的前面或後面。 */
 function spotOf(mediaId: string, args: Args): { at: number; say: string } {
   const { tl, d } = open(mediaId);
+  for (const side of ["after_chapter", "before_chapter"] as const) {
+    if (!given(args[side])) continue;
+    const { part, rows, n } = chapterAt(mediaId, args[side], side);
+    if (!rows.length) throw new ToolError(`第 ${n} 章整段剪掉了，換一章或給時間。`);
+    const title = part.title || tr("第 {n} 章", { n });
+    return side === "after_chapter" ? { at: rows[rows.length - 1].own!.endMs, say: tr("「{title}」後面", { title }) } : { at: rows[0].own!.startMs, say: tr("「{title}」前面", { title }) };
+  }
   if (given(args.before_sentence)) {
     const { t } = need(mediaId);
     const i = sentence(t, args.before_sentence, "before_sentence");
@@ -136,20 +144,30 @@ function spotOf(mediaId: string, args: Args): { at: number; say: string } {
   const at = text(args.at, 20) || (typeof args.at === "number" ? String(args.at) : "");
   if (at === "start") return { at: 0, say: tr("最前面") };
   if (at === "end") return { at: trackEnd(tl.tracks[0]), say: tr("最後面") };
-  if (!at) throw new ToolError('要講放到哪裡：at 給 "start"、"end" 或 "m:ss"，或給 before_sentence。');
+  if (!at) throw new ToolError('要講放到哪裡：at 給 "start"、"end" 或 "m:ss"，或給 before_sentence、after_chapter、before_chapter。');
   const ms = Math.min(timeOf(at, "at"), trackEnd(tl.tracks[0]));
   return { at: ms, say: formatDuration(ms) };
 }
 
+/** 一整章在成品的哪裡。 */
+function wholeChapter(mediaId: string, v: unknown): Pick<Place, "runs" | "say"> {
+  const { part, rows, n } = chapterAt(mediaId, v, "chapter");
+  const title = part.title || tr("第 {n} 章", { n });
+  if (!rows.length) throw new ToolError(`第 ${n} 章整段剪掉了，先放回來。`);
+  if (rows.length > 1) throw new ToolError(`「${title}」現在散在 ${rows.length} 處（${rows.map((r) => `${clock(r.own!.startMs)}–${clock(r.own!.endMs)}`).join("、")}），改用時間 start、end 講是哪一處。`);
+  return { runs: [rows[0].own!], say: tr("「{title}」", { title }) };
+}
+
 /** 複製（或搬）主軌的一段，插進主軌的另一個地方，後面往後推。 */
 function copyPart(mediaId: string, args: Args): ToolOut {
-  const { tl } = open(mediaId);
+  const { tl, d } = open(mediaId);
   needMain(tl);
   const move = bool(args.move) ?? false;
   const name = text(args.name, 60) || (!move && args.at === "start" ? tr("開頭精華") : "");
   if (move && name) throw new ToolError("搬移不能順便取名字，搬完再用 name_part。");
-  const p = where(mediaId, args);
+  const p = given(args.chapter) ? wholeChapter(mediaId, args.chapter) : where(mediaId, args);
   const to = spotOf(mediaId, args);
+  const was = listedChapters(mediaId, d);
   // 用句子講、又已經有好幾份：拿最完整的那一份；一樣完整就拿後面的（前面的多半是複製出來的精華）
   const run = p.runs.reduce((a, r) => (r.endMs - r.startMs >= a.endMs - a.startMs ? r : a));
   if (move && to.at > run.startMs && to.at < run.endMs) throw new ToolError("不能搬到它自己中間。");
@@ -182,9 +200,11 @@ function copyPart(mediaId: string, args: Args): ToolOut {
     false,
   );
   const len = formatDuration(copied);
+  const split = splitLine(splitChapters(mediaId, now, was));
+  const care = split ? `${split}他要的如果是放在那一章的前面或後面，就復原再用 before_chapter 或 after_chapter 放一次；他本來就要放中間的話，跟他說一聲。` : "";
   return move
-    ? { edit: true, label: tr("把{part}搬到{to}", { part: p.say, to: to.say }), text: `把${p.say}（${len}）搬到${to.say}了，${tl.autoJoin ? "原本的地方接起來了" : "原本的地方留著空白（主軌自動接合關著）"}。${lengthLine(now)}` }
-    : { edit: true, label: tr("把{part}複製到{to}（多了 {len}）", { part: p.say, to: to.say, len }), text: `把${p.say}（${len}）複製到${to.say}了${name ? `（取名「${name}」）` : ""}，後面的往後推，原本那一段還在原位。${lengthLine(now)}注意：這幾句現在有兩份，用句子編號剪掉的話兩份會一起剪；只要動其中一份就用成品時間。` };
+    ? { edit: true, label: tr("把{part}搬到{to}", { part: p.say, to: to.say }), text: `把${p.say}（${len}）搬到${to.say}了，${tl.autoJoin ? "原本的地方接起來了" : "原本的地方留著空白（主軌自動接合關著）"}。${lengthLine(now)}${care}` }
+    : { edit: true, label: tr("把{part}複製到{to}（多了 {len}）", { part: p.say, to: to.say, len }), text: `把${p.say}（${len}）複製到${to.say}了${name ? `（取名「${name}」）` : ""}，後面的往後推，原本那一段還在原位。${lengthLine(now)}${care}注意：這幾句現在有兩份，用句子編號剪掉的話兩份會一起剪；只要動其中一份就用成品時間。` };
 }
 
 function cutTime(mediaId: string, args: Args): ToolOut {
@@ -393,24 +413,50 @@ function endOfSentence(mediaId: string, v: unknown): number {
   return runs[runs.length - 1].endMs;
 }
 
+/** 對話那邊等工具最多等一分鐘；他慢慢找的話先回，選好照樣放。 */
+const PICK_WAIT_MS = 50_000;
+/** 一次只開一個選檔視窗：AI 一口氣要好幾個檔的時候一個接一個。 */
+let picking: Promise<unknown> = Promise.resolve();
+
 /** 專案裡沒有的音檔：打開選檔視窗，使用者選好就放到講好的位置。選檔是他自己選，取消就什麼都不做。 */
-function pickThenAdd(mediaId: string, args: Args): ToolOut {
+async function pickThenAdd(mediaId: string, args: Args, wait: Pick<Wait, "busy" | "onStop">): Promise<ToolOut> {
   open(mediaId);
   // 位置有問題現在就講，不要等他選完檔才說放不了
   if (given(args.after_sentence)) endOfSentence(mediaId, args.after_sentence);
   else if (given(args.at) && !["start", "end"].includes(text(args.at, 20))) timeOf(args.at, "at");
-  void (async () => {
+  const what = text(args.what, 30) || tr("音檔");
+  let [stopped, late] = [false, false];
+  wait.onStop(() => (stopped = true));
+  const task = picking.then(async (): Promise<ToolOut | null> => {
+    if (stopped) return null;
+    wait.busy(tr("等你選檔：{what}", { what }));
     const [path] = await pickOpenFiles([{ name: tr("音訊 / 影片"), extensions: MEDIA_EXTENSIONS }]);
-    if (!path) return;
+    if (!path || stopped) return null;
     const id = await useProject.getState().openMedia(path, { activate: false });
-    toast.success(withOrigin("ai", () => addAudio(mediaId, { ...args, pick: false, audio: id })).label);
-  })().catch((e) => toast.error(errMessage(e)));
-  return { label: tr("打開選檔視窗"), text: "選檔視窗打開了。使用者選好音檔就會自動放到你講的位置；他按取消就不會放。你不會知道他選了什麼，請他選就好，不要說已經放好了。" };
+    if (stopped) return null;
+    const before = pastNow();
+    const out = withOrigin("ai", () => addAudio(mediaId, { ...args, audio: id }));
+    const made = editsSince(before);
+    own(made);
+    if (late) toast.success(out.label);
+    return { ...out, made };
+  });
+  picking = task.catch(() => {});
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const slow = new Promise<"slow">((r) => (timer = setTimeout(() => r("slow"), PICK_WAIT_MS)));
+  const done = await Promise.race([task, slow]);
+  clearTimeout(timer);
+  if (done === "slow") {
+    late = true;
+    void task.catch((e) => toast.error(errMessage(e)));
+    return { label: tr("等你選檔：{what}", { what }), text: `選檔視窗還開著，他還在找「${what}」。選好會自動放到你講的位置，不用再叫一次，也不要說已經放好了；其他的事先接著做。` };
+  }
+  if (!done) return { label: tr("沒有選檔：{what}", { what }), text: `他沒有選檔（按了取消），「${what}」沒有放。其他他要的事照樣接著做，最後跟他說這個沒放。` };
+  return { ...done, text: `他選好了。${done.text}他還有要別的音檔的話，接著叫下一個。` };
 }
 
 /** 起點音量跟使用者自己放的時候一樣：錄音原音量，配樂、音效小聲。 */
 function addAudio(mediaId: string, args: Args): ToolOut {
-  if (bool(args.pick)) return pickThenAdd(mediaId, args);
   const { tl } = open(mediaId);
   const { media } = useProject.getState();
   const q = text(args.audio, 200);
@@ -515,8 +561,8 @@ export const EDIT_TOOLS: ToolSpec[] = [
   },
   {
     name: "copy_part",
-    description: `把主軌的一段複製一份插到別的地方，後面往後推，原本的留著；move: true 就是搬過去。用句子編號把幾段放到最前面當精華，用 copy_to_front（會接在現有的精華後面）；這個用在別的位置，或用時間、選取來講的時候。${WHERE_HELP}放到哪裡：at 給 "start"（最前面）、"end" 或 "m:ss"，或給 before_sentence。`,
-    inputSchema: S({ ...WHERE, at: { type: "string" }, before_sentence: LINE, move: FLAG, name: { type: "string", description: "複製出來的那一份叫什麼" } }),
+    description: `把主軌的一段複製一份插到別的地方，後面往後推，原本的留著；move: true 就是搬過去。用句子編號把幾段放到最前面當精華，用 copy_to_front（會接在現有的精華後面）；這個用在別的位置，或用時間、選取來講的時候。${WHERE_HELP}要搬（或複製）整章就給 chapter（第幾章，照 get_state 列的），不要自己換成句子。放到哪裡：使用者講「放在某章後面／前面」就給 after_chapter 或 before_chapter（第幾章，會落在整章的尾巴或開頭，不會插進中間）；其他用 at："start"（最前面）、"end" 或 "m:ss"，或 before_sentence。`,
+    inputSchema: S({ ...WHERE, chapter: LINE, at: { type: "string" }, before_sentence: LINE, after_chapter: LINE, before_chapter: LINE, move: FLAG, name: { type: "string", description: "複製出來的那一份叫什麼" } }),
     run: copyPart,
   },
   {
@@ -553,9 +599,15 @@ export const EDIT_TOOLS: ToolSpec[] = [
   },
   {
     name: "add_audio",
-    description: '把專案裡已經有的音檔放進時間軸：預設當配樂、片頭片尾、音效；是另外錄的人聲就給 zone: voice，放進錄音區、原音量（沒有逐字稿，不會跟著主錄音一起剪）。audio 是 get_timeline 列的 id 或檔名；at 給 "start"（片頭）、"end"（片尾，結束在節目最後）或 m:ss。可以不給：gain_db、fade_ms、duck（講話時變小聲）、from_time（從音檔的哪裡開始）、length（用多長，m:ss）。要放在某一句講完的地方就給 after_sentence（句子編號），不用給 at。使用者講了放哪裡就照他的，沒講音效要放哪裡就先問。專案裡沒有他要的檔：給 pick: true（不用給 audio），會打開選檔視窗，他選好就直接放到那個位置。',
-    inputSchema: S({ audio: { type: "string" }, at: { type: "string" }, gain_db: DB, fade_ms: DB, duck: FLAG, from_time: AT, length: AT, zone: ZONE, after_sentence: LINE, pick: FLAG }),
+    description: '把專案裡已經有的音檔放進時間軸：預設當配樂、片頭片尾、音效；是另外錄的人聲就給 zone: voice，放進錄音區、原音量（沒有逐字稿，不會跟著主錄音一起剪）。audio 是 get_timeline 列的 id 或檔名；at 給 "start"（片頭）、"end"（片尾，結束在節目最後）或 m:ss。可以不給：gain_db、fade_ms、duck（講話時變小聲）、from_time（從音檔的哪裡開始）、length（用多長，m:ss）。要放在某一句講完的地方就給 after_sentence（句子編號），不用給 at。使用者講了放哪裡就照他的，沒講音效要放哪裡就先問。專案裡沒有他要的檔：給 pick: true（不用給 audio）和 what（要他選的是什麼，例如「片頭音樂」），會打開選檔視窗、等他選好、直接放到那個位置，再把結果告訴你。他一句話要好幾個檔，就一個一個叫，每個都要叫到，不用停下來等他說「選好了」。',
+    inputSchema: S({ audio: { type: "string" }, at: { type: "string" }, gain_db: DB, fade_ms: DB, duck: FLAG, from_time: AT, length: AT, zone: ZONE, after_sentence: LINE, pick: FLAG, what: { type: "string" } }),
     run: addAudio,
+    later: async (mediaId, args, wait) => {
+      if (bool(args.pick)) return pickThenAdd(mediaId, args, wait);
+      const before = pastNow();
+      const out = addAudio(mediaId, args);
+      return { ...out, made: editsSince(before) };
+    },
   },
   { name: "edit_marker", description: "改標記的名字、顏色、位置（at 或 before_sentence），或拿掉（marker 是第幾個，照 get_state 列的順序，從 1 算）。", inputSchema: S({ marker: NUM, title: { type: "string" }, color: { type: "string" }, at: AT, before_sentence: LINE, delete: FLAG }, ["marker"]), run: editMarker },
   { name: "show_part", description: `在時間軸上幫使用者選起一段；play: true 就直接播給他聽，stop: true 停止播放。你自己聽不到這個。${WHERE_HELP}`, inputSchema: S({ ...WHERE, play: FLAG, stop: FLAG }), run: showPart },

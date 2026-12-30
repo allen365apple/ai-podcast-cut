@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:11（台北時間）
+// 最後更新：2026-12-31 04:32（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：檢查聲音講清楚停多久才算太長，跟縮短停頓的工具用同一把尺
+// 修改摘要：破音照修過之後會輸出的聲音說；效果的名字跟面板一致
 // 聲音做得到的事，做成 AI 能用的工具。數字的範圍跟面板上的拉桿同一張表，超過就夾住並照實講。
 import { EFFECT_LABEL } from "../analysis/effects";
 import { spotMs } from "../analysis/preflight";
@@ -9,7 +9,8 @@ import { resolveValues, type EffectSpec, type ParamSpec } from "../effects/spec"
 import { t as tr } from "../i18n";
 import { PAUSE_OVER_MS } from "../analysis/pauses";
 import { qcFor } from "../pipeline/audioQc";
-import { aimFor, restSpread, spreadOf, targetOf } from "../sound/live";
+import { readClips, type ClipState } from "../pipeline/clips";
+import { aimFor, evened, restSpread, spreadOf, targetOf, type Evened } from "../sound/live";
 import { EQ_PRESETS, eqPresetOf, liftMax, liftOf, LIMITS, outlook, ownComp, rangeOfLift, readSound, START, withAim, withRange, type SoundSpec } from "../sound/spec";
 import { autoSound, clearSound, regrab, stopAuto, tune } from "../sound/tune";
 import { dropEmptyLanes, listening, removeLanes } from "../stems/actions";
@@ -25,7 +26,7 @@ import { findClip, lenOf, type Clip, type Timeline } from "../tracks/model";
 import * as ops from "../tracks/ops";
 import { change, signed } from "./editTools";
 import { pausesOf } from "./pauseTool";
-import { bool, carveOut, clock, given, mergeSince, num, obj, open, pastNow, editsSince, swap, text, ToolError, where, WHERE, WHERE_HELP, type Args, type ToolOut, type ToolSpec } from "./kit";
+import { bool, carveOut, clock, given, mergeSince, num, obj, open, pastNow, editsSince, swap, swapKind, text, ToolError, where, WHERE, WHERE_HELP, type Args, type ToolOut, type ToolSpec } from "./kit";
 
 const TARGETS = [-14, -16, -19, -23];
 const clampTo = (v: number, [lo, hi]: readonly [number, number, number]) => Math.max(lo, Math.min(hi, v));
@@ -78,7 +79,9 @@ function setVolume(mediaId: string, args: Args): ToolOut {
 const fxSpecs = (): EffectSpec[] => allEffectSpecs().filter((s) => s.id !== "effect.gain");
 const fxId = (s: EffectSpec) => s.id.replace(/^.*\./, "");
 const paramLine = (p: ParamSpec) => `${p.id}（${p.label}${p.kind === "slider" ? ` ${p.min}–${p.max}${p.unit ? ` ${p.unit}` : ""}，預設 ${p.default}` : p.kind === "select" ? `：${p.options?.map((o) => o.value).join("／")}` : ""}）`;
-const specLine = (s: EffectSpec) => `${fxId(s)}：${s.title}。${s.when ?? s.blurb}${s.exportOnly ? "（播放聽不到，輸出才有）" : ""}${s.params.length ? `。values：${s.params.map(paramLine).join("、")}` : ""}`;
+/** 跟效果面板上寫的一樣。 */
+const nameOf = (s: EffectSpec): string => s.simpleLabel ?? s.title;
+const specLine = (s: EffectSpec) => `${fxId(s)}：${nameOf(s)}。${s.when ?? s.blurb}${s.exportOnly ? "（播放聽不到，輸出才有）" : ""}${s.params.length ? `。values：${s.params.map(paramLine).join("、")}` : ""}`;
 
 function applyEffect(mediaId: string, args: Args): ToolOut {
   const { tl, d } = open(mediaId);
@@ -107,7 +110,7 @@ function applyEffect(mediaId: string, args: Args): ToolOut {
     if (!app.effects.length) throw new ToolError("量起來不需要處理。");
     useEdits.getState().addEffects(mediaId, app.effects, app.label);
   }
-  return { edit: true, label: tr("{part}：{what}", { part: p.say, what: tr(spec.title) }), text: `${p.say}加上了「${spec.title}」${say ? `（${say}）` : ""}${app.kind === "gain" ? `，音量 ${signed(app.db)}` : ""}。${spec.exportOnly ? "播放時聽不到，輸出才會有。" : ""}` };
+  return { edit: true, label: tr("{part}：{what}", { part: p.say, what: tr(nameOf(spec)) }), text: `${p.say}加上了「${nameOf(spec)}」${say ? `（${say}）` : ""}${app.kind === "gain" ? `，音量 ${signed(app.db)}` : ""}。${spec.exportOnly ? "播放時聽不到，輸出才會有。" : ""}` };
 }
 
 function removeEffect(mediaId: string, args: Args): ToolOut {
@@ -127,13 +130,27 @@ function removeEffect(mediaId: string, args: Args): ToolOut {
 
 const specNow = (mediaId: string): SoundSpec => useEdits.getState().sounds[mediaId] ?? START;
 
+const EVENED: Record<Evened, string> = { even: "已經很平均了", better: "有變平均", same: "差不多沒變", worse: "反而差更多" };
+
+/** 大小聲調得怎樣：先說有沒有變好，還不夠的話下一步能怎麼做。 */
+function spreadText(mediaId: string): string {
+  const spread = spreadOf(mediaId);
+  if (!spread) return "";
+  const { leveling } = useProject.getState();
+  const s = specNow(mediaId);
+  const state = evened(spread);
+  const rest = restSpread(mediaId) ?? 0;
+  const [lift, most] = [liftOf(s.rangeDb, rest), liftMax(rest)];
+  const next = state === "even" ? "" : !leveling ? "還沒開逐段平衡（leveling），先開它。" : lift < most ? `還想更平，用 lift_quiet_db 拉大（現在 ${lift}，最多 ${most}）。` : "能拉的都拉了；剩下的差距多半是同一段話裡忽大忽小，要一段一段調音量。";
+  return `說話大小聲：${EVENED[state]}。最小聲和最大聲原本差 ${spread.before.toFixed(1)} dB，照現在的設定約 ${spread.after.toFixed(1)} dB（越小越平均）。${next}跟使用者先說有沒有變好，再說數字。`;
+}
+
 function soundText(mediaId: string): string {
   const s = specNow(mediaId);
   const { leveling } = useProject.getState();
   const { denoise: d, comp: c, eq } = s;
   const on = (v: boolean) => (v ? "開" : "關");
   const rest = restSpread(mediaId);
-  const spread = spreadOf(mediaId);
   const fit = useSound.getState().fits[mediaId];
   const now = outlook(s.gainDb, fit, targetOf());
   const preset = eqPresetOf(eq.bands);
@@ -143,11 +160,19 @@ function soundText(mediaId: string): string {
     `EQ ${on(eq.on)}：${eq.bands.map((b) => `${b.hz} Hz ${signed(b.db)}（q ${b.q}）`).join("、")}${preset ? `（現成設定 ${preset}）` : ""}`,
     `總音量：${s.gainDb === null ? "自動對齊目標" : signed(s.gainDb)}${fit ? `，現在推 ${signed(now.gain)}，整集約 ${now.lufs.toFixed(1)} LUFS` : ""}；上限 ${s.ceilingDb} dBTP；目標響度 ${targetOf()} LUFS`,
     `逐段平衡 ${on(leveling)}；小聲拉大 ${rest === null ? "（還沒分析完）" : `${liftOf(s.rangeDb, rest)} dB（最多 ${liftMax(rest)}）`}`,
-    spread ? `說話最小聲和最大聲：原本差 ${spread.before.toFixed(1)} dB，調完約 ${spread.after.toFixed(1)} dB` : "",
+    spreadText(mediaId),
   ]
     .filter(Boolean)
     .join("\n");
 }
+
+/** 目標響度和逐段平衡：是整個專案的，不在剪輯內容裡。 */
+const goalNow = () => ({ target: useProject.getState().targetLufs, level: useProject.getState().leveling });
+const setGoal = (v: ReturnType<typeof goalNow>) => {
+  useProject.getState().setTargetLufs(v.target);
+  useProject.getState().setLeveling(v.level);
+};
+swapKind("goal", goalNow, setGoal);
 
 const BAND = ["low", "low_mid", "high_mid", "high"] as const;
 
@@ -176,20 +201,21 @@ function setSound(mediaId: string, args: Args): ToolOut {
     next = { ...next, denoise: { ...next.denoise, ...dn } };
     what.push("降噪");
   }
-  // 先算「小聲拉大」（它會動壓縮器），使用者另外指定壓縮器的話以指定的為準
+  // 壓縮器先放：小聲拉大是從「壓縮器這樣壓完差多少」起算的，順序反了，說的跟滑桿會不一樣
+  const cp = pick(c, { on: "on", threshold: "threshold", ratio: "ratio", attack_ms: "attackMs", release_ms: "releaseMs" });
+  const own = Object.keys(cp).length > 0;
+  if (own) {
+    next = ownComp(next, cp);
+    what.push("壓縮器");
+  }
   const lift = num(args.lift_quiet_db, "lift_quiet_db");
   if (lift !== undefined) {
-    const rest = restSpread(mediaId);
+    const rest = restSpread(mediaId, next);
     if (rest === null) throw new ToolError("這個錄音還沒分析完，現在不能設小聲拉大。");
     if (lift > 0 && !(bool(args.leveling) ?? useProject.getState().leveling)) throw new ToolError("小聲拉大要先打開逐段平衡（leveling: true）。");
     next = withRange(next, rangeOfLift(clampTo(lift, [0, liftMax(rest), 1]), rest));
-    next = withAim(next, aimFor(mediaId, next));
-    what.push("小聲拉大");
-  }
-  const cp = pick(c, { on: "on", threshold: "threshold", ratio: "ratio", attack_ms: "attackMs", release_ms: "releaseMs" });
-  if (Object.keys(cp).length) {
-    next = ownComp(next, cp);
-    what.push("壓縮器");
+    // 他自己指定了壓縮器就不要再替他改
+    next = own ? { ...next, compWas: null } : withAim(next, aimFor(mediaId, next));
   }
   if (Object.keys(e).length) {
     const preset = given(e.preset) ? EQ_PRESETS.find((p) => p.id === e.preset) : undefined;
@@ -229,12 +255,20 @@ function setSound(mediaId: string, args: Args): ToolOut {
     tune("調整聲音", () => next);
   }
   if (side.length) {
-    const now = () => ({ target: useProject.getState().targetLufs, level: useProject.getState().leveling });
-    swap(mediaId, "調整聲音", now, (v) => (proj.setTargetLufs(v.target), proj.setLeveling(v.level)), { target: target ?? now().target, level: level ?? now().level });
+    const now = goalNow();
+    swap(mediaId, "調整聲音", goalNow, setGoal, { target: target ?? now.target, level: level ?? now.level }, "goal");
   }
   mergeSince(before, "調整聲音");
-  const names = [...(changed ? what : []), ...side].join("、");
-  return { edit: true, label: tr("整集的聲音：{what}", { what: names }), text: `改好了：${names}。現在是：\n${soundText(mediaId)}` };
+  // 小聲拉大說的是滑桿現在的數字，不是要求的數字
+  let short = "";
+  if (lift !== undefined) {
+    const rest = restSpread(mediaId) ?? 0;
+    const now = liftOf(specNow(mediaId).rangeDb, rest);
+    if (specNow(mediaId).rangeDb !== was.rangeDb) what.push(`小聲拉大 ${now} dB`);
+    if (now < Math.round(lift)) short = `小聲拉大要了 ${lift} dB，最多只能到 ${liftMax(rest)} dB，現在是 ${now} dB。`;
+  }
+  const names = [...(changed ? what : []), ...side].join("、") || "聲音";
+  return { edit: true, label: tr("整集的聲音：{what}", { what: names }), text: `改好了：${names}。${short}現在是：\n${soundText(mediaId)}` };
 }
 
 /** 對話那邊等工具最多等一分鐘；整集很長時先回，讓它在背景做完。 */
@@ -334,10 +368,20 @@ function setMic(mediaId: string, args: Args): ToolOut {
 // ---- 體檢 ----
 
 const QC: Record<string, (v: number) => string> = {
-  clipping: (v) => `破音（連續 ${Math.round(v)} 毫秒頂到最大）`,
+  clipping: (v) => `破音（${Math.round(v)} 個波峰被切平），還沒修，可以用 apply_effect 的 declip 修`,
+  clip_left: (v) => `破音，已經修過，還有 ${Math.round(v)} 個波峰是平的：錄音時就破了，只能減輕`,
   level_jump: (v) => `調過之後音量還是突然${v > 0 ? "變大" : "變小"} ${Math.abs(v).toFixed(1)} dB`,
   dc_offset: (v) => `直流偏移 ${v.toFixed(1)}%`,
 };
+
+const CLIPS: Record<ClipState, string> = {
+  ok: "",
+  busy: "破音還沒查完，等一下再查一次。不要說沒有破音。",
+  fail: "破音這次沒有查成。不要說沒有破音。",
+  unsure: "這份錄音是壓縮過的檔（mp3、m4a），破音查不準：列出來的是真的，沒列到的不代表沒有。",
+};
+/** 對話那邊等工具最多等一分鐘。 */
+const CLIPS_WAIT_MS = 45_000;
 
 function checkAudio(mediaId: string): ToolOut {
   const { d } = open(mediaId);
@@ -348,8 +392,10 @@ function checkAudio(mediaId: string): ToolOut {
   const longest5 = [...pauses].sort((a, b) => b.endMs - b.startMs - (a.endMs - a.startMs)).slice(0, 5);
   const rows = [...r.findings.filter((f) => f.kind !== "dead_air").map((f) => ({ at: spotMs(d, f), say: QC[f.kind]?.(f.value) ?? f.kind, whole: f.kind === "dc_offset" })), ...longest5.map((p) => ({ at: p.startMs, say: `停了 ${((p.endMs - p.startMs) / 1000).toFixed(1)} 秒`, whole: false }))].sort((a, b) => a.at - b.at);
   const rule = `停頓是 ${PAUSE_OVER_MS / 1000} 秒以上才列${pauses.length > longest5.length ? `，共 ${pauses.length} 處，列最長的 5 個` : ""}；要縮短用 shorten_pauses，使用者可以自己講幾秒。`;
-  const skipped = r.levels ? "" : "\n忽大忽小還沒查：有別的錄音的波形還沒分析完，等一下再查一次。";
-  return { label: tr("檢查聲音：{n} 個地方要注意", { n: rows.length }), text: rows.length ? `程式量到的（每一種最多列 5 個）：\n${rows.map((x) => (x.whole ? `整集 ${x.say}` : `${clock(x.at)} ${x.say}`)).join("\n")}\n${rule}${skipped}` : r.levels ? `沒有破音、忽大忽小或太長的停頓。忽大忽小是照輸出的樣子算的（逐段平衡、壓縮器都算進去了）。${rule}` : `沒有破音或太長的停頓。${rule}${skipped}` };
+  const clips = CLIPS[r.clips];
+  const skipped = `${clips && `\n${clips}`}${r.levels ? "" : "\n忽大忽小還沒查：有別的錄音的波形還沒分析完，等一下再查一次。"}`;
+  const clean = [r.clips === "ok" ? "破音" : "", r.levels ? "忽大忽小" : "", "太長的停頓"].filter(Boolean).join("、");
+  return { label: tr("檢查聲音：{n} 個地方要注意", { n: rows.length }), text: rows.length ? `程式量到的（每一種最多列 5 個）：\n${rows.map((x) => (x.whole ? `整集 ${x.say}` : `${clock(x.at)} ${x.say}`)).join("\n")}\n${rule}${skipped}` : `沒有${clean}。${r.levels ? "忽大忽小是照輸出的樣子算的（逐段平衡、壓縮器都算進去了）。" : ""}${rule}${skipped}` };
 }
 
 const S = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, ...(required.length ? { required } : {}), additionalProperties: false });
@@ -393,7 +439,7 @@ export const SOUND_TOOLS: ToolSpec[] = [
       leveling: FLAG,
       master_gain_db: { type: ["number", "string"] },
       ceiling_db: lim(LIMITS.ceiling),
-      target_lufs: { type: "number", enum: TARGETS },
+      target_lufs: { type: "number", enum: TARGETS, description: "−16 是 Apple Podcasts 官方建議（±1）。Spotify 官方沒有給 Podcast 數字；它的 −14 是播音樂用的，不要說成 Spotify 對 Podcast 的建議。YouTube 沒公布，−14 是外界實測。−19 是單聲道 Podcast，−23 是廣播" },
       reset: FLAG,
     }),
     run: setSound,
@@ -406,6 +452,14 @@ export const SOUND_TOOLS: ToolSpec[] = [
     run: setMic,
     when: (id) => !!useEdits.getState().stems[id]?.list.length,
   },
-  { name: "check_audio", description: "程式掃過整集，列出破音、忽大忽小、太長的停頓在哪裡。忽大忽小看的是調整過後、輸出會有的聲音。這是量的，不是聽的。", inputSchema: S({}), run: checkAudio },
+  { name: "check_audio", description: "程式掃過整集，列出破音、忽大忽小、太長的停頓在哪裡。破音和忽大忽小看的都是調整、修復過後，輸出會有的聲音。這是量的，不是聽的。", inputSchema: S({}),
+    run: checkAudio,
+    later: async (id, _args, wait) => {
+      open(id);
+      wait.busy(tr("在查有沒有破音…"));
+      await Promise.race([readClips(id), new Promise((r) => setTimeout(r, CLIPS_WAIT_MS))]);
+      return checkAudio(id);
+    },
+  },
 ];
 

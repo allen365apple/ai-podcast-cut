@@ -1,12 +1,12 @@
-// 最後更新：2026-12-31 03:31（台北時間）
+// 最後更新：2026-12-31 04:10（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：停止之後不接著做；每一句都附最新的剪輯狀態；一句話做的事一次復原
+// 修改摘要：改一樣不在剪輯內容裡的東西，重新整理之後也退得回去
 // 給 AI 用的工具共用的零件。工具本身在 tools.ts（逐字稿）、editTools.ts（時間軸）、soundTools.ts（聲音）、hear.ts（聽）。
 import { cutRangeOf } from "../analysis/outline";
 import type { CutRange } from "../analysis/cuts";
 import type { Transcript } from "../analysis/types";
 import { t as tr } from "../i18n";
-import { useEdits } from "../store/edits";
+import { joinSides, keepable, useEdits, type Side } from "../store/edits";
 import { useProject } from "../store/project";
 import { activeRange } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
@@ -28,8 +28,8 @@ export interface ToolOut {
   report?: Extract<Part, { kind: "report" }>;
   /** 這一步是聽聲音（對話裡畫耳朵）。 */
   ear?: boolean;
-  /** 復原之後，前面還有這段對話做的修改：給一顆按鈕，按了一路退到 first（含）。 */
-  more?: { first: object; top: object };
+  /** 要退就會連使用者自己改的一起退：列成清單讓他自己按。由舊到新。 */
+  more?: readonly object[];
   /** 等了一陣子才做完的工具自己講做了哪幾筆：等的時候使用者也可能在改，不能用「前後差」算。 */
   made?: object[];
 }
@@ -244,11 +244,11 @@ export function mergeSince(before: Past, label: string): void {
   if (made.length < 2) return;
   // 剪輯內容以外的東西（目標響度這些）每一筆各自記著怎麼換回去：全部照順序做
   const sides = made.flatMap((p) => p.side ?? []);
-  const side = sides.length ? { undo: () => [...sides].reverse().forEach((x) => x.undo()), redo: () => sides.forEach((x) => x.redo()) } : undefined;
+  const side = sides.length ? joinSides(sides) : undefined;
   useEdits.setState({ past: [...past.filter((p) => had.has(p)), { ...made[made.length - 1], label, before: made[0].before, side }] });
 }
 
-/** AI 在這段對話裡做的修改（復原紀錄裡的那幾筆）。只在記憶體裡：重新整理之後就認不出來了。 */
+/** AI 在這段對話裡做的修改（復原紀錄裡的那幾筆）。 */
 let mine = new WeakSet<object>();
 /** 記下這幾筆是 AI 做的。 */
 export const own = (edits: readonly object[]) => edits.forEach((p) => mine.add(p));
@@ -262,15 +262,20 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
  * 改一樣不在剪輯內容裡的東西（專案名稱、上架資料、詞表、目標響度），記成一筆復原。
  * 復原的時候那樣東西已經被使用者改成別的了，就不去蓋掉它。沒有變化回 false。
  */
-export function swap<T>(mediaId: string, label: string, get: () => T, set: (v: T) => void, next: T): boolean {
+export function swap<T>(mediaId: string, label: string, get: () => T, set: (v: T) => void, next: T, kind?: string): boolean {
   const was = get();
   set(next);
   const now = get();
   if (same(was, now)) return false;
-  const put = (from: T, to: T) => () => void (same(get(), from) && set(to));
-  useEdits.getState().note(mediaId, label, { undo: put(now, was), redo: put(was, now) });
+  useEdits.getState().note(mediaId, label, swapSide(get, set, was, now, kind));
   return true;
 }
+const swapSide = <T>(get: () => T, set: (v: T) => void, was: T, now: T, kind?: string): Side => {
+  const put = (from: T, to: T) => () => void (same(get(), from) && set(to));
+  return { undo: put(now, was), redo: put(was, now), ...(kind ? { keep: () => ({ kind, data: { was, now } }) } : {}) };
+};
+/** 登記一種 `swap`：重新整理之後照名字找回怎麼讀、怎麼寫。 */
+export const swapKind = <T>(kind: string, get: () => T, set: (v: T) => void): void => keepable<{ was: T; now: T }>(kind, (_id, x) => swapSide(get, set, x.was, x.now, kind));
 
 /** 顏色用名字講（章節、標記）。 */
 export function colorIn(v: unknown): number | undefined {

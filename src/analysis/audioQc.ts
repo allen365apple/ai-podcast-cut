@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 02:01（台北時間）
+// 最後更新：2026-12-31 04:19（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：忽大忽小改成看成品（處理過的聲音），不再看原始錄音
+// 修改摘要：破音改在 pipeline/clips.ts 看真的聲音，不再拿分析檔猜
 // 聲音體檢：逐字稿看不出來的毛病（Audition 的 Diagnostics / Auphonic 的分析那一層）。
 //
 // 這個 App 的判斷幾乎都建立在**文字**上：哪句是贅字、哪裡重講、章節該切在哪。
@@ -11,14 +11,14 @@
 // 資料來源是本機分析（peaks.ts 的 LocalAnalysis）：每 5 ms 一個 min/max/RMS 桶、
 // 每 100 ms 一個響度視窗。**不需要重新解碼音檔**，開檔時就算好了。
 //
-// 誠實的界線：mins/maxs 是量化成 i8 的（−127..127），所以只能說「波形打到滿刻度」，
-// 不能說「確定削波」—— 真正的削波偵測要看連續同值的取樣點，那個資訊在這裡已經被桶化掉了。
-// 所以文案講的是事實（打到頂、連續多久），判斷留給人。
+// 破音不在這裡看：分析檔把左右合成一軌，兩邊一樣的錄音會大 3 dB，乾淨的也會「頂到最大」。
+// 那要一個樣本一個樣本看，見 pipeline/clips.ts。
 import type { Heard } from "./loudness/heard";
 import type { LocalAnalysis } from "./peaks";
 import { rmsU8ToDb } from "./peaks";
 
-export type QcKind = "clipping" | "level_jump" | "dc_offset" | "dead_air";
+/** clip_left：加了修復、修過之後還是破的。 */
+export type QcKind = "clipping" | "clip_left" | "level_jump" | "dc_offset" | "dead_air";
 
 export interface QcFinding {
   kind: QcKind;
@@ -27,17 +27,13 @@ export interface QcFinding {
   endMs: number;
   /**
    * 給人看的量值，各自不同單位：
-   * clipping = 連續打頂的毫秒數；level_jump = 前後差幾 LU（正負有意義）；
+   * clipping、clip_left = 幾個波峰被切平；level_jump = 前後差幾 LU（正負有意義）；
    * dc_offset = 偏移佔滿刻度的百分比；dead_air = 空白的毫秒數。
    */
   value: number;
 }
 
 export interface QcOptions {
-  /** 打頂判定：|峰值| ≥ 這個值（i8 滿刻度是 127）。 */
-  clipLevel: number;
-  /** 連續打頂至少這麼久才回報（單一個桶打到頂太常見，回報只會變成雜訊）。 */
-  minClipMs: number;
   /** 成品裡，前後各一秒的短期響度差超過這麼多 LU 就算突變。 */
   jumpLu: number;
   /** 比較兩側時，錄音原本低於這個 LUFS 的一側不算（從靜音進到說話當然會跳）。 */
@@ -53,8 +49,6 @@ export interface QcOptions {
 }
 
 export const DEFAULT_QC: QcOptions = {
-  clipLevel: 127,
-  minClipMs: 20,
   jumpLu: 8,
   jumpFloorLufs: -45,
   silenceDb: -50,
@@ -97,22 +91,6 @@ function runsOf(n: number, at: (i: number) => boolean): { from: number; to: numb
 
 function topBy(list: QcFinding[], n: number): QcFinding[] {
   return [...list].sort((a, b) => Math.abs(b.value) - Math.abs(a.value)).slice(0, Math.max(0, n)).sort((a, b) => a.startMs - b.startMs);
-}
-
-/** 波形打到滿刻度，而且連續一段時間。 */
-export function findClipping(a: LocalAnalysis, keeps: readonly KeepRange[] | null, opts: QcOptions = DEFAULT_QC): QcFinding[] {
-  const bm = bucketMs(a);
-  const lvl = Math.max(1, opts.clipLevel);
-  const hot = (i: number) => a.maxs[i] >= lvl || a.mins[i] <= -lvl;
-  const out: QcFinding[] = [];
-  for (const r of runsOf(a.nBuckets, hot)) {
-    const startMs = Math.round(r.from * bm);
-    const endMs = Math.round(r.to * bm);
-    if (endMs - startMs < opts.minClipMs) continue;
-    if (!inKeeps(keeps, startMs)) continue;
-    out.push({ kind: "clipping", startMs, endMs, value: endMs - startMs });
-  }
-  return topBy(out, opts.maxPerKind);
 }
 
 /**
@@ -219,7 +197,6 @@ export function findDeadAir(a: LocalAnalysis, keeps: readonly KeepRange[] | null
 /** 錄音本身的毛病全部跑一遍（忽大忽小要看成品，另外跑 findLevelJumps）。 */
 export function scanAudio(a: LocalAnalysis, keeps: readonly KeepRange[] | null = null, opts: QcOptions = DEFAULT_QC): QcFinding[] {
   return [
-    ...findClipping(a, keeps, opts),
     ...findDcOffset(a, opts),
     ...findDeadAir(a, keeps, opts),
   ].sort((x, y) => x.startMs - y.startMs);

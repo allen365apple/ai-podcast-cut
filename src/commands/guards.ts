@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:50（台北時間）
+// 最後更新：2026-12-31 04:15（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：標入點、出點之後，清除的指令跟著更新
+// 修改摘要：「先選一段」說清楚怎麼選
 import { useDock } from "../store/dock";
 import { useEdits } from "../store/edits";
 import { useJobs } from "../store/jobs";
@@ -42,10 +42,12 @@ export function needsNotAnalyzing(): Enabled {
   return media?.analysis === "analyzing" ? { ok: false, why: "正在辨識" } : OK;
 }
 
+/** 只點一下是移播放線，不是選取。 */
+export const PICK_FIRST = "先選一段：逐字稿按住拖過要的字（點兩下選整句），或播到開頭按 I、播到結尾按 O";
 export function needsSelection(): Enabled {
   const m = needsMedia();
   if (!m.ok) return m;
-  return activeRange() ? OK : { ok: false, why: "先選一段" };
+  return activeRange() ? OK : { ok: false, why: PICK_FIRST };
 }
 
 /** 選到的地方要有主要錄音的聲音（降噪這類效果是做在錄音上的）。 */

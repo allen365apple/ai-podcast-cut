@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:02（台北時間）
+// 最後更新：2026-12-31 04:13（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：釋放的說明改成說話適用的範圍
+// 修改摘要：窄的時候拉桿排到曲線下面，不再把名稱切掉
 import { useRef } from "react";
 import { heardLevels } from "../../engine/player";
 import { useT } from "../../i18n";
@@ -39,9 +39,9 @@ export default function Dynamics({ mediaId, spec }: { mediaId: string; spec: Sou
 
   return (
     <div className="space-y-1">
-      <div className="flex gap-3">
+      <div className="flex flex-wrap gap-x-3 gap-y-1.5">
         <CompGraph comp={comp} gainDb={gain} ceilingDb={spec.ceilingDb} />
-        <div className={`min-w-0 flex-1 transition-opacity ${comp.on ? "" : "opacity-45"}`}>
+        <div className={`min-w-[7.25rem] flex-1 transition-opacity ${comp.on ? "" : "opacity-45"}`}>
           <Row tight label={t("臨界值")} tip={t("超過這個音量才開始壓\n抓比平穩的段落低 2 dB")} value={comp.threshold} range={LIMITS.threshold} digits={1} unit="dB" home={START.comp.threshold} onChange={(threshold) => tuneComp("臨界值", { threshold })} />
           <Row tight label={t("比率")} tip={t("忽大忽小用 4，平穩用 2")} value={comp.ratio} range={LIMITS.ratio} digits={1} unit=": 1" home={START.comp.ratio} onChange={(ratio) => tuneComp("比率", { ratio })} />
           <Row tight label={t("啟動")} tip={t("變大聲之後多久壓下來\n8 到 20 毫秒")} value={comp.attackMs} range={LIMITS.attack} unit="ms" home={START.comp.attackMs} onChange={(attackMs) => tuneComp("啟動", { attackMs })} />

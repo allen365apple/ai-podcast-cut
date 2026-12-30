@@ -1,9 +1,10 @@
-// 最後更新：2026-12-31 03:15（台北時間）
+// 最後更新：2026-12-31 04:16（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：剪掉一整句的記號寫出開頭幾個字，不用點開也知道剪了什麼
+// 修改摘要：加了效果的那幾個字底下有虛線，前面寫出是什麼效果
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LocateFixed, Play } from "lucide-react";
 import { coverage, type Cut } from "../analysis/cuts";
+import { effectLabel, type AudioEffect } from "../analysis/effects";
 import type { Sentence, Transcript } from "../analysis/types";
 import { isPlaying, pause, playRange, seek, seekSrc, togglePlayback } from "../engine/player";
 import { t, useLang } from "../i18n";
@@ -16,7 +17,7 @@ import type { Derived } from "../tracks/derive";
 import CutBar, { type CutBarInfo, type NudgeCut } from "./CutBar";
 import { COPY_AT, nowInShown, outOfShown, withCopies, type Shown } from "./copies";
 import { around, caretAt, cutRuns, idsOf, keepOpen, lineHeight, lines, paragraphs, peek, picked, spaced, stillOpen, type CutRun, type Marked, type Para } from "./paragraphs";
-import { sameRow, type RowProps } from "./rowEquals";
+import { sameRow, type FxMark, type RowProps } from "./rowEquals";
 import { hearRange, seamOf } from "./seam";
 import PickBar from "./PickBar";
 import { useFollow } from "./useFollow";
@@ -36,6 +37,25 @@ function spotIn(box: HTMLElement | null, now: string | null): { sid: string; y: 
   return null;
 }
 
+/** 蓋到全部的這麼多就算整集的效果。 */
+const WHOLE = 0.9;
+/** 每個字加了什麼效果。同一個字有好幾個就都寫。 */
+function fxOf(transcript: Transcript, effects: readonly AudioEffect[]): ReadonlyMap<number, FxMark> {
+  const out = new Map<number, FxMark>();
+  const { words } = transcript;
+  if (!effects.length || !words.length) return out;
+  const all = words[words.length - 1].endMs - words[0].startMs;
+  const some = effects.filter((e) => e.endMs - e.startMs < all * WHOLE);
+  let was = "";
+  for (const w of some.length ? words : []) {
+    const mid = (w.startMs + w.endMs) / 2;
+    const name = [...new Set(some.filter((e) => e.startMs <= mid && mid < e.endMs).map((e) => t(effectLabel(e))))].join("、");
+    if (name) out.set(w.id, { name, head: name !== was });
+    was = name;
+  }
+  return out;
+}
+
 /** 拉桿停手多久之後，畫面就不用再固定在那一句。 */
 const HOLD_MS = 300;
 
@@ -44,6 +64,8 @@ export interface TranscriptEditorProps {
   /** 正片的字，加上複製出來的那幾份。下面的字縫、字的編號都是照這裡的。 */
   shown: Shown;
   d: Derived;
+  /** 加過的效果；整集都蓋到的不標。 */
+  effects: readonly AudioEffect[];
   /** 從第 from 個字縫拖到第 to 個字縫（往左拖 to 比較小）；第 n 個字縫＝第 n 個字的前面。 */
   onSelect: (from: number, to: number) => void;
   /** 拖完放開。 */
@@ -72,6 +94,7 @@ export default function TranscriptEditor({
   transcript,
   shown,
   d,
+  effects,
   selection,
   onSelect,
   onSelectEnd,
@@ -116,6 +139,8 @@ export default function TranscriptEditor({
     return out;
   }, [runs, opened, activeHitWordIds]);
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- 換語言名字要跟著換
+  const fx = useMemo(() => fxOf(transcript, effects), [transcript, effects, lang]);
   const bars = useMemo(() => new Map(runs.filter((r) => !hidden.has(r.from)).map((r): [number, CutBarInfo] => [r.from, { run: r, ...around(transcript.words, cutWordIds, r), nudge: !!seamOf(d, r) }])), [runs, hidden, transcript.words, cutWordIds, d]);
 
   // 復原、換檔之後那一段已經不在了：忘掉它，下次剪同一段才不會一剪就是打開的
@@ -330,6 +355,7 @@ export default function TranscriptEditor({
         bars={bars}
         hearingId={hearingId}
         selection={selection}
+        fx={fx}
         onParaClick={onParaClick}
         onPlayAt={onPlayAt}
         onCutToggle={onCutToggle}
@@ -427,6 +453,7 @@ const ParaRow = memo(function ParaRow({
   bars,
   hearingId,
   selection,
+  fx,
   onParaClick,
   onPlayAt,
   onCutToggle,
@@ -488,6 +515,7 @@ const ParaRow = memo(function ParaRow({
                 id === activeWordId ? "word-chip--active" : "",
                 id === caretWordId ? "word-chip--caret" : "",
                 cutWordIds.has(id) ? "word-chip--cut" : "",
+                fx.has(id) ? "word-chip--fx" : "",
                 picked(w, selection) ? "word-chip--sel" : "",
                 activeHitWordIds?.has(id) ? "word-chip--hit word-chip--hit-active" : hitWordIds?.has(id) ? "word-chip--hit" : "",
               ]
@@ -507,6 +535,11 @@ const ParaRow = memo(function ParaRow({
                     >
                       {off && peek(words, s, run) ? <s className="decoration-fg/40">{peek(words, s, run)}</s> : "⋯"}
                     </button>
+                  )}
+                  {!off && fx.get(id)?.head && (
+                    <span className="mr-1 rounded-xs bg-info/20 px-1 py-0.5 align-middle text-[10px] text-fg/80" data-testid="fx-mark">
+                      {fx.get(id)!.name}
+                    </span>
                   )}
                   {!off && (
                     <span data-wid={id} className={cls}>

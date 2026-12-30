@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:42（台北時間）
+// 最後更新：2026-12-31 04:23（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：主要錄音取消靜音的提示
+// 修改摘要：補破音檢查的新文字
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -1707,8 +1707,7 @@ const en: Catalog = {
   "已加修復：{label}（輸出時套用）": "Repair added: {label} (applied on export)",
   "已加修復": "Repair added",
   "一鍵修": "Fix it",
-  "修：去削波 {n} 處": "Fix: declip {n} spot(s)",
-  "修：DC 偏移": "Fix: DC offset",
+  "修破音 {n} 處": "Fix clipping ×{n}",
   // R9 選取區間單獨匯入 / 選單列
   "把音檔放進選取區間…": "Place an audio file into the selection…",
   "放一段音檔進來": "Drop in an audio file",
@@ -1934,7 +1933,6 @@ const en: Catalog = {
   "先選一段剪掉的": "Select a cut first",
   "在逐字稿裡找字": "Find in transcript",
   "正在辨識": "Transcribing",
-  "先選一段": "Select something first",
   "用逐字稿剪 Podcast：刪掉文字就剪掉聲音，AI 幫你分好章節與重點。": "Edit your podcast by its transcript: delete the words and the audio goes too. AI splits it into chapters and points.",
   "人名、產品名、術語：讓辨識器聽得對": "Names, products and terms, so speech recognition gets them right",
   "有逐字稿": "Has a transcript",
@@ -3015,7 +3013,6 @@ const en: Catalog = {
   "改詞表": "Edit word list",
   "改上架資料": "Edit publishing details",
   "找太長的停頓：{n} 處": "Long pauses found: {n}",
-  "縮短 {n} 處停頓（少了 {len}）": "Shortened {n} pauses ({len} saved)",
   "縮短停頓": "Shorten pauses",
   "按「送出」後，下面這段話會放到公開的網頁（GitHub），誰都看得到。會附上剪輯台版本和電腦系統，沒有你的名字。": "When you press Send, the text below goes on a public web page (GitHub) that anyone can read. It includes the app version and your system, but not your name.",
   "按「送出」後，下面這段話會放到公開的網頁（GitHub），誰都看得到。會附上剪輯台版本、電腦系統和最近的錯誤訊息，沒有你的名字。": "When you press Send, the text below goes on a public web page (GitHub) that anyone can read. It includes the app version, your system and recent error messages, but not your name.",
@@ -3023,7 +3020,6 @@ const en: Catalog = {
   "打開逐段平衡了，還剩 {n} 處": "Section leveling is on; {n} left",
   "打開逐段平衡了，忽大忽小都不見了": "Section leveling is on; no more jumps in volume",
   "去聲音面板調": "Adjust in Sound panel",
-  "打開選檔視窗": "Opened the file picker",
   "放在播放線 {at}": "Placed at the playhead, {at}",
   "移到開頭": "Move to start",
   "上架規則包（JSON）": "Publishing rules (JSON)",
@@ -3046,14 +3042,38 @@ const en: Catalog = {
   "換上架規則包": "Change publishing rules",
   "看復原紀錄": "Checked undo history",
   "復原這次對話做的 {n} 步": "Undid {n} steps from this chat",
-  "AI 改的 {n} 處": "{n} AI edits",
-  "裡面有 {n} 步是你自己改的": "{n} of these are your own edits",
-  "連我改的一起復原（{n} 步）": "Undo mine too ({n} steps)",
-  "前面的也復原（{n} 步）": "Undo earlier ones too ({n} steps)",
   "主要錄音現在是靜音的": "The main recording is muted",
   "輸出的聲音不會有人聲。不是故意的話，先按時間軸左邊的喇叭打開。": "The export won't have any voice. If that's not intended, turn it back on with the speaker icon on the left of the timeline.",
   "存到「{name}」": "Save to “{name}”",
   "主要錄音有聲音了": "The main recording is unmuted",
+  "這一章被隔成 {n} 段，這是第 {i} 段": "This chapter is split into {n} parts. This is part {i}",
+  "「{title}」後面": "after “{title}”",
+  "「{title}」前面": "before “{title}”",
+  "「{title}」": "“{title}”",
+  "{what}…等 {n} 處": "{what}… {n} in all",
+  "要一起退的 {n} 步": "{n} steps to undo together",
+  "已復原 {n} 步": "{n} steps undone",
+  "拿回來": "Bring back",
+  "你改的": "Yours",
+  "還有 {n} 步": "{n} more",
+  "縮短 {n} 處停頓（少了 {len}）：{at}": "Shorten {n} pauses ({len} less): {at}",
+  "等你選檔：{what}": "Waiting for you to pick: {what}",
+  "沒有選檔：{what}": "No file picked: {what}",
+  "先選一段：逐字稿按住拖過要的字（點兩下選整句），或播到開頭按 I、播到結尾按 O": "Select something first: drag across words in the transcript (double-click for a sentence), or press I at the start and O at the end",
+  "已經很平均": "Even",
+  "有變平均": "More even",
+  "差不多沒變": "Barely changed",
+  "差距變大了": "Less even",
+  "−16：Apple Podcasts 官方建議（±1）\n−14：YouTube 沒公布，外界實測的播放音量\nSpotify 沒規定 Podcast 要多大聲": "−16: Apple Podcasts' own recommendation (±1)\n−14: YouTube publishes nothing; this is what others measured\nSpotify sets no loudness for podcasts",
+  "{n} 個波峰被切平": "{n} flattened peaks",
+  "修過還有 {n} 個波峰是平的": "Still {n} flattened peaks after the repair",
+  "錄音當下開太大聲，波形的頂端被切平了。聽得出來再修就好。": "Recorded too loud: the tops of the waveform are cut flat. Repair it only if you can hear it.",
+  "修過還是有點破": "Still a bit distorted after repair",
+  "錄音時就破了，只能減輕。聽起來很刺耳的話，剪掉那一句或重錄。": "It was distorted when recorded, so it can only be softened. If it sounds harsh, cut that line or record it again.",
+  "正在查有沒有破音…": "Checking for clipping…",
+  "破音這次沒有查成，自己聽一下": "Couldn't check for clipping this time; have a listen yourself",
+  "MP3、M4A 這類檔案的破音查不準，自己聽一下": "Clipping can't be checked reliably in files like MP3 or M4A; have a listen yourself",
+  "在查有沒有破音…": "Checking for clipping…",
 };
 
 

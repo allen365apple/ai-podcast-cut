@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:25（台北時間）
+// 最後更新：2026-12-31 04:10（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：量到的大小放進版面的 store，AI 調面板大小時要看
+// 修改摘要：重新整理之後，上次看的是哪個分頁就還是哪個
 // 版面：媒體、逐字稿、章節、聲音、效果、時間軸、AI 對話都可以拖著換位置。
 // 抓著每一塊最上面那一列拖：靠到視窗左右邊、或拖到別塊的左右邊，出現框框時放開就停進去；其他地方放開就浮著。
 // 章節、聲音、效果、AI 對話拖到彼此的中間放開，就疊在同一欄、用分頁切換；抓著分頁拖出去就拆開。
@@ -9,6 +9,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type HTMLAttribu
 import { GripVertical, X, type LucideIcon } from "lucide-react";
 import { useT } from "../i18n";
 import { arrange, docked, floated, PANELS, TABBED, targetAt, TIMELINE_MIN, useDock, widened, type Arranged, type Bar, type PanelId } from "../store/dock";
+import { useProject } from "../store/project";
 import { Icon, IconButton } from "../ui/index";
 import Splitter from "./Splitter";
 
@@ -235,11 +236,15 @@ export function DockLayout({ shown, panels }: { shown: ReadonlySet<PanelId>; pan
   }, [stacked]); // eslint-disable-line react-hooks/exhaustive-deps
   // 剛打開的那一塊翻到最前面，不然開了卻被同一欄別的分頁蓋住
   const was = useRef(shown);
+  const opened = useRef(!!useProject.getState().activeMediaId);
   useEffect(() => {
     const before = was.current;
     was.current = shown;
     // 剛開好音檔、面板一起回來的那一次不算：上次看的是哪一頁就還是哪一頁
-    if (!before.has("timeline") && shown.has("timeline")) return;
+    const open = !!useProject.getState().activeMediaId;
+    const fresh = open && !opened.current;
+    opened.current = open;
+    if (fresh) return;
     for (const id of shown) if (!before.has(id) && TABBED.has(id)) useDock.getState().raise(id);
   }, [shown]);
   // 右下角的提示訊息要讓開最右邊那一區

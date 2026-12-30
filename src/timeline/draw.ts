@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:32（台北時間）
+// 最後更新：2026-12-31 04:16（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：靜音只影響聲音；搬動之後章節、效果、配樂的位置都對
+// 修改摘要：很短的一段效果也看得到：底下一條實線加名字
 // 時間軸的畫面：時間尺、字幕、每條軌的片段與波形、接點、選取。只負責畫，不碰 store。
 import type { CutRange } from "../analysis/cuts";
 import { effectLabel, type AudioEffect } from "../analysis/effects";
@@ -248,8 +248,12 @@ function drawRow(g: CanvasRenderingContext2D, s: Scene, t: Track, row: Row, top:
   const first = Math.max(0, lastStartingBy(clips, fromMs) - 1);
   let last = first;
   while (last < clips.length && clips[last].startMs < toMs) last++;
-  for (let i = first; i < last; i++) drawClip(g, s, t, clips[i], top, row.h, x);
+  const tags: Tag[] = [];
+  for (let i = first; i < last; i++) tags.push(...drawClip(g, s, t, clips[i], top, row.h, x));
   for (let i = Math.max(1, first); i < Math.min(clips.length, last + 1); i++) seam(g, s, clips[i - 1], clips[i], top, row.h, x);
+  // 太窄的效果：名字寫在旁邊，疊到前一個的就不寫（那條實線還在）
+  let free = -Infinity;
+  for (const k of tags.sort((a, b) => a.x - b.x)) if (k.x >= free) free = bubble(g, k.text, Math.max(k.x, 0) + 2, k.y, w) + 2;
 
   // 空白：主軌的一律畫出來（那裡會沒有聲音），其他軌只畫選到的
   for (let i = first; i < Math.min(clips.length, last + 1); i++) {
@@ -290,11 +294,11 @@ function waveIn(g: CanvasRenderingContext2D, s: Scene, wave: Wave, c: Clip, x0: 
   }
 }
 
-function drawClip(g: CanvasRenderingContext2D, s: Scene, t: Track, c: Clip, top: number, rowH: number, x: (ms: number) => number) {
+function drawClip(g: CanvasRenderingContext2D, s: Scene, t: Track, c: Clip, top: number, rowH: number, x: (ms: number) => number): Tag[] {
   const { pxPerMs, w } = s;
   const x0 = x(c.startMs);
   const x1 = x(endOf(c));
-  if (x1 < -2 || x0 > w + 2) return;
+  if (x1 < -2 || x0 > w + 2) return [];
   const wide = x1 - x0 > 4;
   // 片段之間留一條縫，一眼看得出是兩塊
   const l = x0 + (wide ? 1 : 0);
@@ -411,7 +415,7 @@ function drawClip(g: CanvasRenderingContext2D, s: Scene, t: Track, c: Clip, top:
     g.lineTo(b, y);
     g.stroke();
   }
-  if (!bed) fx(g, s, c, x0, y, h);
+  const tags = bed ? [] : fx(g, s, c, x0, y, h);
 
   if (named) {
     g.fillStyle = "rgb(0 0 0 / 0.28)";
@@ -454,6 +458,7 @@ function drawClip(g: CanvasRenderingContext2D, s: Scene, t: Track, c: Clip, top:
     }
   }
   g.restore();
+  return tags;
 }
 
 /** 選起來的外框多粗。片段、空白、接點、範圍都用這個，看起來才是同一種「選著」。 */
@@ -560,8 +565,17 @@ function plainJoin(g: CanvasRenderingContext2D, at: number, top: number, rowH: n
   g.stroke();
 }
 
-/** 降噪這類修復蓋在哪一段。 */
-function fx(g: CanvasRenderingContext2D, s: Scene, c: Clip, x0: number, y: number, h: number) {
+/** 寬到名字放得進去。 */
+const FX_ROOMY = 34;
+interface Tag {
+  text: string;
+  x: number;
+  y: number;
+}
+
+/** 降噪、回音這類效果蓋在哪一段。太窄放不下名字的，回傳名字和位置，等整排畫完再寫在上面。 */
+function fx(g: CanvasRenderingContext2D, s: Scene, c: Clip, x0: number, y: number, h: number): Tag[] {
+  const small: Tag[] = [];
   for (const e of s.effects) {
     const a = Math.max(e.startMs, c.inMs);
     const b = Math.min(e.endMs, c.outMs);
@@ -571,8 +585,13 @@ function fx(g: CanvasRenderingContext2D, s: Scene, c: Clip, x0: number, y: numbe
     if (r <= l) continue;
     g.fillStyle = ink("--c-info", 0.2);
     g.fillRect(l, y, r - l, h);
-    if (r - l > 34) bubble(g, effectLabel(e), Math.max(l, 0) + 4, y + h - 22, s.w, r - Math.max(l, 0) - 8);
+    // 底色在有顏色的章節上很難看出來，再加一條實線
+    g.fillStyle = ink("--c-info");
+    g.fillRect(l, y + h - 3, Math.max(2, r - l), 3);
+    if (r - l > FX_ROOMY) bubble(g, effectLabel(e), Math.max(l, 0) + 4, y + h - 24, s.w, r - Math.max(l, 0) - 8);
+    else small.push({ text: effectLabel(e), x: l, y: y + h - 24 });
   }
+  return small;
 }
 
 function ruler(g: CanvasRenderingContext2D, { pxPerMs, scroll }: Scene, fromMs: number, toMs: number) {
@@ -664,7 +683,7 @@ function flag(g: CanvasRenderingContext2D, at: number, dir: 1 | -1, h: number) {
   g.fill();
 }
 
-function bubble(g: CanvasRenderingContext2D, text: string, x: number, y: number, w: number, maxW = Infinity) {
+function bubble(g: CanvasRenderingContext2D, text: string, x: number, y: number, w: number, maxW = Infinity): number {
   g.save();
   g.font = SANS;
   g.textAlign = "left";
@@ -679,6 +698,7 @@ function bubble(g: CanvasRenderingContext2D, text: string, x: number, y: number,
   g.fillStyle = ink("--c-fg", 0.95);
   g.fillText(text, l + 6, y + 9.5);
   g.restore();
+  return l + tw;
 }
 
 /** 片段被裁成多長之類的字：1:02.35。 */

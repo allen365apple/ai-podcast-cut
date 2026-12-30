@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:33（台北時間）
+// 最後更新：2026-12-31 04:12（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補上第一輪測試修正的測試
+// 修改摘要：復原最近一步之後不再給「連我改的一起復原」
 import { beforeEach, describe, expect, it } from "vitest";
 import { normalizeOutline } from "../analysis/outline";
 import type { Transcript } from "../analysis/types";
@@ -39,6 +39,25 @@ describe("AI 的剪輯工具", () => {
     useEdits.getState().clear(M);
     useTranscript.setState({ byMedia: { [M]: tr() } });
     useProject.setState({ activeMediaId: M, media: [{ id: M, path: "/x/a.wav", name: "a.wav", fingerprint: "", probe: null, analysis: "idle" }] } as never);
+  });
+
+  it("放在某一章後面：落在整章的尾巴；編號照成品的先後，搬完再講第幾章也對", () => {
+    chapters([0, 3, 6, 8]);
+    const out = run("copy_part", { chapter: 4, after_chapter: 1, move: true });
+    expect(out.text).not.toContain("被隔成");
+    expect(names().map((x) => x.replace(/^.*：/, ""))).toEqual(["「第1段」", "「第4段」", "「第2段」", "「第3段」"]);
+    // 現在的第 2 章是搬過來的那一章
+    expect(run("edit_chapter", { chapter: 2, title: "收尾" }).edit).toBe(true);
+    expect(useEdits.getState().sections[M].map((s) => s.title)).toEqual(["", "", "", "收尾"]);
+    fails("copy_part", { chapter: 9, after_chapter: 1, move: true }, /1 到 4/);
+  });
+
+  it("插進一章的中間：照做，但講清楚哪一章被切開、各在哪裡", () => {
+    chapters([0, 3, 6, 8]);
+    const out = run("copy_part", { from: 9, to: 10, before_sentence: 2, move: true });
+    expect(out.text).toMatch(/「第1段」現在被隔成 2 處/);
+    expect(out.text).toContain("after_chapter");
+    expect(names().find((x) => x.includes("第1段"))).toContain("隔成 2 處");
   });
 
   it("每個工具的名字、說明、參數格式都有", () => {
@@ -337,8 +356,8 @@ describe("AI 的剪輯工具", () => {
     fails("undo_last", { scope: "own" }, /不是你做的/);
     const out = run("undo_last");
     expect(out.text).toContain("復原了使用者自己做的");
-    // 前面還有它做的：給一顆按鈕
-    expect(out.more).toBeDefined();
+    // 只退一步就只退一步，不順便遞一顆「全部復原」
+    expect(out.more).toBeUndefined();
     expect(run("undo_last").more).toBeUndefined();
     expect(derivedOf(M).outMs).toBe(10_000);
   });
