@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 01:44（台北時間）
+// 最後更新：2026-12-31 03:03（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：句數從 1 數；補上這次修正的測試
+// 修改摘要：目標響度、逐段平衡也能復原；「上架」AI 按不到
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const played = vi.fn();
@@ -333,13 +333,21 @@ describe("AI 用整個剪輯台", () => {
     expect(useEdits.getState().sounds[M]).toBeUndefined();
   });
 
-  it("目標響度、逐段平衡：改得到，但講明不在復原裡", () => {
-    const n = past();
-    const out = run("set_sound", { target_lufs: -14, leveling: true });
+  it("目標響度、逐段平衡：跟降噪那些一起改也是一筆，復原全部回去", () => {
+    once("set_sound", { target_lufs: -14 });
+    undo();
+    expect(useProject.getState()).toMatchObject({ targetLufs: -16, leveling: false });
+    once("set_sound", { target_lufs: -14, leveling: true, denoise: { db: 12 } });
     expect(useProject.getState()).toMatchObject({ targetLufs: -14, leveling: true });
-    expect(out.edit).toBeUndefined();
-    expect(out.text).toContain("不在復原裡");
-    expect(past()).toBe(n);
+    run("undo_last");
+    expect(useProject.getState()).toMatchObject({ targetLufs: -16, leveling: false });
+    expect(useEdits.getState().sounds[M]).toBeUndefined();
+    run("redo_last");
+    expect(useProject.getState()).toMatchObject({ targetLufs: -14, leveling: true });
+    // 之後使用者自己改過的，復原時不蓋掉
+    useProject.getState().setTargetLufs(-19);
+    undo();
+    expect(useProject.getState().targetLufs).toBe(-19);
   });
 
   it("分軌麥克風：沒有分軌就不列；調整條、只靜音某一段", () => {
@@ -497,11 +505,15 @@ describe("AI 用整個剪輯台", () => {
 
   it("選單上的指令：列得出來、按得動，改到剪輯才算；不該按的按不到", () => {
     const list = run("menu_command", { command: "list" }).text;
-    for (const x of ["view.snap", "select.markIn", "file.publish", "tool.settings", "view.lang.en"]) expect(list).toContain(`${x}：`);
+    for (const x of ["view.snap", "select.markIn", "file.export", "tool.settings", "view.lang.en"]) expect(list).toContain(`${x}：`);
     for (const x of ["edit.undo", "edit.redo", "file.new", "file.open", "file.save", "file.saveAs", "file.recent", "view.webWindow", "view.ai"]) {
       expect(list).not.toContain(`${x}：`);
       fails("menu_command", { command: x }, /使用者自己按|沒有「view.webWindow」/);
     }
+    // 連著工作台時，按「上架」就送出去了
+    expect(list).not.toContain("file.publish：");
+    fails("menu_command", { command: "file.publish" }, /上架.*使用者自己按/);
+    fails("menu_command", { command: "export.leveling" }, /set_sound/);
     fails("menu_command", { command: "沒有" }, /沒有「沒有」/);
     const snap = useTimeline.getState().snap;
     expect(run("menu_command", { command: "view.snap" }).edit).toBeUndefined();
@@ -517,7 +529,7 @@ describe("AI 用整個剪輯台", () => {
   it("換到別的錄音：每個會動手的工具都不動", () => {
     useProject.setState({ activeMediaId: "song" } as never);
     // 回報問題跟哪個錄音無關
-    for (const x of TOOLS.filter((x) => !x.later && x.name !== "report_bug")) expect(() => run(x.name, { from: 2, to: 3, at: "start", track: 1, action: "delete", clip: "c0", mic: "s1", wrong: "a", right: "b", window: "export", effect: "echo", change_db: 1, items: [{ from: 2, to: 3, title: "a" }], ranges: [{ from: 2, to: 3 }], chapters: [{ from: 1, title: "a" }], sentence: 2, text: "a", title: "a", query: "a", marker: 1, effect_id: "all", name: "a", command: "list" })).toThrow(/換到別的錄音/);
+    for (const x of TOOLS.filter((x) => !x.later && x.name !== "report_bug")) expect(() => run(x.name, { from: 2, to: 3, at: "start", track: 1, action: "delete", clip: "c0", mic: "s1", wrong: "a", right: "b", window: "export", effect: "echo", change_db: 1, items: [{ from: 2, to: 3, title: "a" }], ranges: [{ from: 2, to: 3 }], chapters: [{ from: 1, title: "a" }], sentence: 2, text: "a", title: "a", query: "a", marker: 1, effect_id: "all", name: "a", command: "list", speed: 2 })).toThrow(/換到別的錄音/);
   });
 
   it("回報問題：只放一張卡片，不會自己送出；想法不附錯誤訊息", () => {

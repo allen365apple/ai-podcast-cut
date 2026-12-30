@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 02:01（台北時間）
+// 最後更新：2026-12-31 03:00（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：忽大忽小照這次輸出的設定算，試聽也照輸出的樣子播
+// 修改摘要：可以帶著先設好的選項打開
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Folder, FolderOpen, TriangleAlert, Volume1, Volume2 } from "lucide-react";
 import { api, errMessage, type RenderProgress } from "../api";
@@ -14,6 +14,7 @@ import {
   parseUserPresets,
   removeUserPreset,
   saveUserPreset,
+  type ExportDraft,
   type ExportPreset,
 } from "../analysis/exportPresets";
 import { effectiveBitDepth } from "../analysis/convertPlan";
@@ -73,17 +74,20 @@ export default function RenderDialog({
   mediaId,
   onClose,
   range: marks = null,
+  draft,
 }: {
   mediaId: string;
   onClose: () => void;
   /** 入點、出點標出來的那一段（剪完之後的時間）。預設就輸出它，可以改回整集。短的（不算這一集）檔名多加 _clip。 */
   range?: CutRange | null;
+  /** 先設好的選項（AI 助手幫忙設的）。每一樣都還可以改，輸出還是人按。 */
+  draft?: ExportDraft;
 }) {
   const t = useT();
   const d = useDerived(mediaId);
   // 標到的剛好是全部，就是整集
   const marked = marks && (marks.startMs > 0 || marks.endMs < d.outMs) ? marks : null;
-  const [part, setPart] = useState(!!marked);
+  const [part, setPart] = useState(!!marked && !draft?.whole);
   const range = part ? marked : null;
   /** 輸出的是這一集：整集，或用入出點框住正片。只剪一小段出去用的不算。 */
   const episode = !range || isEpisode(range, d.outMs);
@@ -95,17 +99,17 @@ export default function RenderDialog({
 
   // 一打開的樣子：MP3，響度和逐段平衡照這個專案的。進階裡跟它不一樣的，收起來也要看得到
   const [base] = useState(() => ({ target: useProject.getState().targetLufs || settings.target_lufs || -16, leveling: useProject.getState().leveling }));
-  const [format, setFormat] = useState<RenderFormat>(QUALITIES[0].format);
-  const [rate, setRate] = useState<Rate>("standard");
-  const [bits, setBits] = useState<BitDepth>(16);
+  const [format, setFormat] = useState<RenderFormat>(draft?.format ?? QUALITIES[0].format);
+  const [rate, setRate] = useState<Rate>(draft?.rate ?? "standard");
+  const [bits, setBits] = useState<BitDepth>(draft?.bitDepth ?? 16);
   /** 這個格式實際會用的位元深度；有損的是 null。 */
   const depth = effectiveBitDepth(format, bits);
-  const [target, setTarget] = useState<number>(base.target);
-  const [leveling, setLeveling] = useState(base.leveling);
+  const [target, setTarget] = useState<number>(draft?.targetLufs ?? base.target);
+  const [leveling, setLeveling] = useState(draft?.leveling ?? base.leveling);
   // 預設關：多數 podcast 要的是「打到目標」，被壓一點無所謂。
   // 訪談 / 有音樂的節目才會寧可小聲也要保住動態。
-  const [preserveDynamics, setPreserveDynamics] = useState(false);
-  const [stems, setStems] = useState(false);
+  const [preserveDynamics, setPreserveDynamics] = useState(draft?.preserveDynamics ?? false);
+  const [stems, setStems] = useState(draft?.stems ?? false);
   const [more, setMore] = useState(false);
   // 只有一條軌有聲音的話沒有東西可以分
   const stemNames = useMemo(() => stemsOf(d.tl).slice(1).map((x) => x.label), [d.tl]);
@@ -117,7 +121,7 @@ export default function RenderDialog({
   const shape = { format, targetLufs: target, leveling, stems, rate, bitDepth: depth ?? 16 };
   const active = matchPreset(shape, userPresets);
   /** 自己選了哪個預設：這時檔名才加平台的名字，同一集輸出兩個版本不會互相蓋掉。 */
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(draft?.preset ?? null);
   const suffix = active && active.id === picked ? (active.suffix ?? "") : "";
   const applyPreset = (id: string) => {
     const p = presets.find((x) => x.id === id);
@@ -132,14 +136,14 @@ export default function RenderDialog({
   };
 
   // 檔名和位置：沒動過就用算好的
-  const [typed, setTyped] = useState<string | null>(null);
+  const [typed, setTyped] = useState<string | null>(draft?.name ?? null);
   const [folder, setFolder] = useState<string | null>(null);
   const auto = splitPath(media ? withSuffix(defaultOutPath(media, format, settings.output_dir, projectName), `${suffix}${episode ? "" : "_clip"}`) : "");
   const dir = folder ?? auto.dir;
   const stem = fileSafe(typed ?? auto.stem);
   // 輸出什麼。沒有逐字稿就只有聲音
   const hasWords = useTranscript((s) => (s.byMedia[mediaId]?.sentences.length ?? 0) > 0);
-  const [want, setWant] = useState<Want>(() => (readSrt() ? "both" : "audio"));
+  const [want, setWant] = useState<Want>(() => draft?.what ?? (readSrt() ? "both" : "audio"));
   const what: Want = hasWords ? want : "audio";
   const onlySrt = what === "srt";
   const ext = onlySrt ? "srt" : format;
@@ -361,7 +365,7 @@ export default function RenderDialog({
           value={part ? "marks" : "all"}
           onChange={(v) => setPart(v === "marks")}
           options={[
-            { value: "marks", label: `${t("入點到出點")}　${clock(marked.startMs)}–${clock(marked.endMs)}` },
+            { value: "marks", label: `${draft?.span ? t("指定的這一段") : t("入點到出點")}　${clock(marked.startMs)}–${clock(marked.endMs)}` },
             { value: "all", label: `${t("整集")}　${clock(d.outMs)}` },
           ]}
         />

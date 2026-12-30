@@ -1,12 +1,13 @@
-// 最後更新：2026-12-31 01:44（台北時間）
+// 最後更新：2026-12-31 03:06（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：第幾句改成從 1 數
+// 修改摘要：輸出視窗跟使用者按的同一個入口；說明提到先設好選項的工具
 // 時間軸上做得到的事，做成 AI 能用的工具。都走使用者自己按的時候同一批函式，每個工具一筆復原。
 // 不動使用者的選取：他可能正在選別的東西。
 import { placeBed } from "../analysis/bedPlacement";
 import type { CutRange } from "../analysis/cuts";
 import { EFFECT_LABEL } from "../analysis/effects";
 import { cutRangeOf } from "../analysis/outline";
+import { openRender } from "../commands/openRender";
 import { findFixes } from "../analysis/glossary";
 import { ownXfade, xfadeFit } from "../engine/mix";
 import { pause, playRange, seek } from "../engine/player";
@@ -446,7 +447,7 @@ function showPart(mediaId: string, args: Args): ToolOut {
 }
 
 const WINDOWS = {
-  export: () => openDialog("render"),
+  export: () => openRender(),
   captions: () => openDialog("captions"),
   intro_outro: () => openDialog("introOutro"),
   glossary: () => openDialog("glossary"),
@@ -531,7 +532,7 @@ export const EDIT_TOOLS: ToolSpec[] = [
   { name: "show_part", description: `在時間軸上幫使用者選起一段；play: true 就直接播給他聽，stop: true 停止播放。你自己聽不到這個。${WHERE_HELP}`, inputSchema: S({ ...WHERE, play: FLAG, stop: FLAG }), run: showPart },
   {
     name: "open_window",
-    description: "打開視窗讓使用者自己按：export 輸出成品、captions 字幕、intro_outro 片頭片尾音樂、glossary 詞表、shortcuts 快捷鍵、sound 聲音面板、effects 效果面板。輸出一定由他按，你不能替他輸出。",
+    description: "打開視窗讓使用者自己按：export 輸出成品（要先設好格式、範圍、檔名就用 prepare_export）、captions 字幕、intro_outro 片頭片尾音樂、glossary 詞表、shortcuts 快捷鍵、sound 聲音面板、effects 效果面板。輸出一定由他按，你不能替他輸出。",
     inputSchema: S({ window: { type: "string", enum: Object.keys(WINDOWS) } }, ["window"]),
     run: (id, args) => {
       open(id);

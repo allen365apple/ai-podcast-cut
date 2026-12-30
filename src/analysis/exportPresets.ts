@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 14:16（台北時間）
+// 最後更新：2026-12-31 03:00（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：預設集也記得音質
+// 修改摘要：輸出視窗打開時可以先設好的選項
 // 輸出預設集（Premiere / Audition 的 Export Presets）。
 //
 // 每一集輸出前都要重複做同樣四個決定：格式、目標響度、要不要逐段平衡、要不要分軌。
@@ -98,6 +98,20 @@ export const BUILTIN_PRESETS: ExportPreset[] = [
     note: "人聲一軌、每個角色各一軌，讓影片端自己決定音樂多大聲。",
   },
 ];
+
+/** 打開輸出視窗時先設好的選項；沒給的照視窗自己的預設。 */
+export interface ExportDraft extends Partial<Pick<ExportPreset, "format" | "targetLufs" | "leveling" | "stems" | "rate" | "bitDepth">> {
+  /** 照哪一個輸出預設（檔名會加上平台的名字）。 */
+  preset?: string;
+  what?: "both" | "audio" | "srt";
+  preserveDynamics?: boolean;
+  /** 檔名，不含副檔名。 */
+  name?: string;
+  /** 有標入出點，但要出整集。 */
+  whole?: boolean;
+  /** range 是另外指定的一段，不是入點到出點。 */
+  span?: boolean;
+}
 
 /** 目標響度的選項（輸出與設定共用）。 */
 export const LOUDNESS_TARGETS: { value: number; label: string }[] = [

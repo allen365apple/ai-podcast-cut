@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 02:01（台北時間）
+// 最後更新：2026-12-31 03:00（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：檢查聲音：忽大忽小跟輸出視窗同一份結果（照處理後的算）
+// 修改摘要：目標響度、逐段平衡也能復原
 // 聲音做得到的事，做成 AI 能用的工具。數字的範圍跟面板上的拉桿同一張表，超過就夾住並照實講。
 import { EFFECT_LABEL } from "../analysis/effects";
 import { spotMs } from "../analysis/preflight";
@@ -23,7 +23,7 @@ import { formatDuration } from "../time";
 import { findClip, lenOf, type Clip, type Timeline } from "../tracks/model";
 import * as ops from "../tracks/ops";
 import { change, signed } from "./editTools";
-import { bool, carveOut, clock, given, num, obj, open, pastNow, editsSince, text, ToolError, where, WHERE, WHERE_HELP, type Args, type ToolOut, type ToolSpec } from "./kit";
+import { bool, carveOut, clock, given, mergeSince, num, obj, open, pastNow, editsSince, swap, text, ToolError, where, WHERE, WHERE_HELP, type Args, type ToolOut, type ToolSpec } from "./kit";
 
 const TARGETS = [-14, -16, -19, -23];
 const clampTo = (v: number, [lo, hi]: readonly [number, number, number]) => Math.max(lo, Math.min(hi, v));
@@ -221,16 +221,18 @@ function setSound(mediaId: string, args: Args): ToolOut {
   if (target !== undefined && target !== targetOf()) side.push(`目標響度 ${target} LUFS`);
   if (level !== undefined && level !== proj.leveling) side.push(`逐段平衡${level ? "打開" : "關掉"}`);
   if (!changed && !side.length) throw new ToolError(what.length || target !== undefined || level !== undefined ? "沒有變化：本來就是這樣。" : "要給一樣要改的設定。");
-  if (side.length) {
-    if (target !== undefined) proj.setTargetLufs(target);
-    if (level !== undefined) proj.setLeveling(level);
-  }
+  const before = pastNow();
   if (changed) {
     regrab();
     tune("調整聲音", () => next);
   }
+  if (side.length) {
+    const now = () => ({ target: useProject.getState().targetLufs, level: useProject.getState().leveling });
+    swap(mediaId, "調整聲音", now, (v) => (proj.setTargetLufs(v.target), proj.setLeveling(v.level)), { target: target ?? now().target, level: level ?? now().level });
+  }
+  mergeSince(before, "調整聲音");
   const names = [...(changed ? what : []), ...side].join("、");
-  return { ...(changed ? { edit: true } : {}), label: tr("整集的聲音：{what}", { what: names }), text: `改好了：${names}。${side.length ? "（目標響度和逐段平衡不在復原裡，要改回去就再設一次。）" : ""}現在是：\n${soundText(mediaId)}` };
+  return { edit: true, label: tr("整集的聲音：{what}", { what: names }), text: `改好了：${names}。現在是：\n${soundText(mediaId)}` };
 }
 
 /** 對話那邊等工具最多等一分鐘；整集很長時先回，讓它在背景做完。 */

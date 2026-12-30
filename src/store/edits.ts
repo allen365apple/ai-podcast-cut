@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 00:04（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：一筆修改可以帶著「順手換掉的東西」，復原、重做時跟著換回去（章節大綱用）
+// 最後更新：2026-12-31 03:00（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：可以只記一筆復原：改的是專案名稱、詞表這類不在剪輯內容裡的東西
 // 每個錄音的剪輯：軌道與片段、範圍效果（降噪…）、標記。每次修改是一筆可復原的動作。
 import { create } from "zustand";
 import type { AudioEffect } from "../analysis/effects";
@@ -61,6 +61,8 @@ interface EditsStore {
   follow: boolean;
   /** 換掉其中幾份（一筆復原）。內容都沒變就不記，回 false。 */
   commit: (mediaId: string, label: string, next: Partial<Snapshot>, follow?: boolean, merge?: string, side?: Side) => boolean;
+  /** 剪輯內容沒動，只記一筆復原：改的是專案名稱、上架資料、詞表這些不在 Snapshot 裡的東西。 */
+  note: (mediaId: string, label: string, side: Side) => void;
   addMarker: (mediaId: string, ms: number, title?: string) => string;
   updateMarker: (mediaId: string, id: string, patch: Partial<Omit<Marker, "id">>) => void;
   removeMarker: (mediaId: string, id: string) => void;
@@ -135,6 +137,11 @@ export const useEdits = create<EditsStore>((set, get) => {
     future: [],
     follow: true,
     commit,
+    note: (mediaId, label, side) => {
+      const same = snapshot(mediaId);
+      set((s) => ({ follow: false, past: [...s.past.slice(-(MAX_HISTORY - 1)), { label, mediaId, before: same, after: same, follow: false, side }], future: [] }));
+      useProject.getState().markDirty();
+    },
 
     addMarker: (id, ms, title = "") => {
       const m: Marker = { id: markerId(ms), ms: Math.max(0, Math.round(ms)), title };

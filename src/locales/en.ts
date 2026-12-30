@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 02:31（台北時間）
+// 最後更新：2026-12-31 03:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：AI 還沒登入、還沒安裝時輸入框裡的字
+// 修改摘要：補上 AI 新工具的文字
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -3005,6 +3005,18 @@ const en: Catalog = {
   "正在檢查封面": "Checking the cover",
   "正在找連結": "Finding links",
   "正在切標題": "Splitting the title",
+  "指定的這一段": "Chosen part",
+  "專案名稱改成「{name}」": "Project renamed to “{name}”",
+  "打開輸出視窗，先設好選項": "Opened the export window with options set",
+  "畫面：{what}": "View: {what}",
+  "看詞表": "Checked the word list",
+  "詞表加上「{word}」": "Added “{word}” to the word list",
+  "詞表拿掉「{word}」": "Removed “{word}” from the word list",
+  "看上架資料": "Checked the publishing details",
+  "上架資料：{what}": "Publishing details: {what}",
+  "改專案名稱": "Rename project",
+  "改詞表": "Edit word list",
+  "改上架資料": "Edit publishing details",
 };
 
 

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 01:44（台北時間）
+// 最後更新：2026-12-31 03:00（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：句數跟 AI 都從 1 數；沒做成的那一步給人看白話
+// 修改摘要：改專案名稱、詞表這類不在剪輯內容裡的東西也是一筆復原；併成一筆時每一筆的都留著
 // 給 AI 用的工具共用的零件。工具本身在 tools.ts（逐字稿）、editTools.ts（時間軸）、soundTools.ts（聲音）、hear.ts（聽）。
 import { cutRangeOf } from "../analysis/outline";
 import type { CutRange } from "../analysis/cuts";
@@ -226,7 +226,26 @@ export function mergeSince(before: Past, label: string): void {
   const { past } = useEdits.getState();
   const made = past.filter((p) => !had.has(p));
   if (made.length < 2) return;
-  useEdits.setState({ past: [...past.filter((p) => had.has(p)), { ...made[made.length - 1], label, before: made[0].before }] });
+  // 剪輯內容以外的東西（目標響度這些）每一筆各自記著怎麼換回去：全部照順序做
+  const sides = made.flatMap((p) => p.side ?? []);
+  const side = sides.length ? { undo: () => [...sides].reverse().forEach((x) => x.undo()), redo: () => sides.forEach((x) => x.redo()) } : undefined;
+  useEdits.setState({ past: [...past.filter((p) => had.has(p)), { ...made[made.length - 1], label, before: made[0].before, side }] });
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * 改一樣不在剪輯內容裡的東西（專案名稱、上架資料、詞表、目標響度），記成一筆復原。
+ * 復原的時候那樣東西已經被使用者改成別的了，就不去蓋掉它。沒有變化回 false。
+ */
+export function swap<T>(mediaId: string, label: string, get: () => T, set: (v: T) => void, next: T): boolean {
+  const was = get();
+  set(next);
+  const now = get();
+  if (same(was, now)) return false;
+  const put = (from: T, to: T) => () => void (same(get(), from) && set(to));
+  useEdits.getState().note(mediaId, label, { undo: put(now, was), redo: put(was, now) });
+  return true;
 }
 
 /** 顏色用名字講（章節、標記）。 */

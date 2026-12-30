@@ -1,8 +1,9 @@
-// 最後更新：2026-12-29 20:26（台北時間）
+// 最後更新：2026-12-31 03:00（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新對話框：回報問題
+// 修改摘要：輸出視窗可以帶著先設好的選項打開（AI 幫忙設，最後一下還是人按）
 import { create } from "zustand";
 import type { CutRange } from "../analysis/cuts";
+import type { ExportDraft } from "../analysis/exportPresets";
 
 /**
  * 對話框開合狀態。不持久化、不進 undo、不進專案檔 —— 關掉 App 就沒了。
@@ -37,8 +38,8 @@ export type DialogId =
 export interface DialogPropMap {
   settings: { focus?: SettingsFocus };
   convert: { paths?: string[] };
-  /** 只輸出剪完之後的這一段。 */
-  render: { range?: CutRange | null };
+  /** range：只輸出剪完之後的這一段。draft：打開時先設好的選項。 */
+  render: { range?: CutRange | null; draft?: ExportDraft };
   /** ranges：做在主要錄音的哪幾段。 */
   effect: { specId: string; initial?: Record<string, number | string | boolean>; ranges?: CutRange[] };
   palette: { query?: string };

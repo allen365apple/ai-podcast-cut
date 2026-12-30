@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 14:10（台北時間）
+// 最後更新：2026-12-31 03:03（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：兩區的名字移到左邊直欄，不佔高度；拖素材時每一區下面多一格，放進去就是新的一軌
+// 修改摘要：軌道最高多少給 AI 的工具用同一個數字
 // 時間軸的版面：每條軌在哪裡、滑鼠指著什麼、磁吸貼到哪。純函式。
 import type { CutRange } from "../analysis/cuts";
 import { seamOf } from "../engine/mix";
@@ -15,7 +15,7 @@ export const CAPTION_H = 26;
 export const STRIP_H = 19;
 const AUDIO_H = 58;
 export const MIN_ROW_H = 34;
-const MAX_ROW_H = 260;
+export const MAX_ROW_H = 260;
 const MAIN_MIN_H = 72;
 /** 主錄音有分軌時，每一條至少這麼高（放得下名字、S、M 和音量）。 */
 export const LANE_MIN_H = 26;

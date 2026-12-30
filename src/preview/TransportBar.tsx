@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 08:03（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：播放列固定排成一行：這裡只留播放、監聽兩組；快轉倍數跟速率共用一格、時間留固定寬度，按鈕不會被推走
+// 最後更新：2026-12-31 03:00（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：播放速率的清單搬到 shuttle.ts
 import { useState } from "react";
 import { Crosshair, FastForward, Pause, Play, Rewind, Target, Unlink } from "lucide-react";
 import { useFxBusy } from "../engine/fx";
@@ -13,9 +13,7 @@ import { useProject } from "../store/project";
 import { formatMs } from "../time";
 import { useDerived } from "../tracks/current";
 import LoudnessMeter from "./LoudnessMeter";
-import { nextShuttle, shuttleLabel, SHUTTLE_STOPPED } from "./shuttle";
-
-const RATES = [1, 1.25, 1.5, 2];
+import { nextShuttle, RATES, shuttleLabel, SHUTTLE_STOPPED } from "./shuttle";
 
 /** 播放那一組：倒退、播放、快轉、速率、現在位置。`total`：要不要顯示剪完的總長（窄的時候收掉）。 */
 export function PlayControls({ total = true }: { total?: boolean }) {

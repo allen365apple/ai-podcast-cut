@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 16:55（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
-// 修改摘要：連接了網頁版工作台時，按「上架」把這一集帶過去；沒連接照舊
+// 最後更新：2026-12-31 03:07（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：打開輸出視窗搬到 openRender.ts
 import { api, errMessage } from "../api";
 import { MEDIA_EXTENSIONS } from "../brand";
 import { t } from "../i18n";
@@ -14,11 +14,9 @@ import { openDialog, type SettingsFocus } from "../store/dialogs";
 import { usePlayback } from "../store/playback";
 import { selectActiveMedia, useProject } from "../store/project";
 import { useSettings } from "../store/settings";
-import { useSolo } from "../store/solo";
 import { outlineOf } from "../store/outline";
 import { activeModel, useSpeech } from "../store/speech";
-import { derivedOf } from "../tracks/current";
-import { activeRange, markedRange, useTimeline } from "../store/timeline";
+import { activeRange, useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { commitMedia, onSeam, restoreSelected, splitAtPlayhead, trimToPlayhead } from "../timeline/actions";
 import { NEW_VOICE, planMedia } from "../timeline/mediaPlan";
@@ -392,13 +390,7 @@ export async function importTranscript(): Promise<void> {
   analyzeWithPreflight(media.id, { subtitlePath: p });
 }
 
-/** 標了入點、出點就只輸出那一段（視窗裡可以改回整集），沒標就是整集。 */
-export function openRender(): void {
-  // 獨聽只是用來聽的；輸出看的是靜音。開著獨聽按輸出的人多半以為會照現在聽到的出
-  const id = useProject.getState().activeMediaId;
-  if (id && useSolo.getState().ids[id]?.length) toast.info(t("獨聽（S）不影響輸出：輸出照的是靜音（M）的設定"));
-  openDialog("render", { range: id ? markedRange(derivedOf(id).outMs) : null });
-}
+export { openRender } from "./openRender";
 
 export function restoreWithToast(): void {
   const lane = !!useTimeline.getState().lane;

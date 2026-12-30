@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 04:19（台北時間）
+// 最後更新：2026-12-31 03:02（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：AI 可以換一段的顏色，也看得到精華是從哪裡複製來的
+// 修改摘要：上架會把這一集送出去，不能從選單指令按；逐段平衡改走能復原的 set_sound
 // 補齊「人做得到、AI 做不到」的事：一段的名字、單一章節的名字顏色範圍，以及選單上其他的指令。
 import type { CutRange } from "../analysis/cuts";
 import { command, allCommands } from "../commands/registry";
@@ -122,9 +122,15 @@ function editChapter(mediaId: string, args: Args): ToolOut {
 
 /**
  * 不給 AI 按的：復原、重做有自己的工具（只動它自己做的）；換掉整個專案、重開頁面會讓這段對話斷掉；
- * 獨立視窗和 AI 窗格開關也是。輸出、存檔這些只會打開視窗，最後那一下還是使用者按。
+ * 獨立視窗和 AI 窗格開關也是。輸出這些只會打開視窗，最後那一下還是使用者按。
+ * 「上架」不一樣：連著網頁版工作台時，按下去就把這一集的字幕和資料送出去了，所以一定要人按。
+ * 有寫原因的，AI 按了會看到，才知道改用什麼。
  */
-const NOT_FOR_AI = new Set(["edit.undo", "edit.redo", "file.new", "file.open", "file.recent", "view.webWindow", "view.ai", "help.palette", "playback.shuttle", "file.save", "file.saveAs"]);
+const NOT_FOR_AI = new Map<string, string>([
+  ...["edit.undo", "edit.redo", "file.new", "file.open", "file.recent", "view.webWindow", "view.ai", "help.palette", "playback.shuttle", "file.save", "file.saveAs"].map((id): [string, string] => [id, "這個指令要使用者自己按。"]),
+  ["file.publish", "「上架」要使用者自己按（畫面右上角）：按下去可能會把這一集送到網頁版的工作台。你可以先用 publish_info 把資料填好。"],
+  ["export.leveling", "這個用 set_sound 的 leveling 改，才能復原。"],
+]);
 
 /** 有子選單的（語言、主題）攤平成一個一個。 */
 const usable = (): Command[] => allCommands().flatMap((c) => (NOT_FOR_AI.has(c.id) ? [] : c.children ? c.children() : [c]));
@@ -141,7 +147,7 @@ function menuCommand(mediaId: string, args: Args): ToolOut {
   const id = text(args.command, 80);
   if (!id || id === "list") return { label: tr("看有哪些指令"), text: usable().map(commandLine).join("\n") };
   const c = usable().find((x) => x.id === id);
-  if (!c) throw new ToolError(command(id) ? "這個指令要使用者自己按。" : `沒有「${id}」。給 command: "list" 看全部。`);
+  if (!c) throw new ToolError(command(id) ? (NOT_FOR_AI.get(id) ?? "這個指令要使用者自己按。") : `沒有「${id}」。給 command: "list" 看全部。`);
   const can = c.enabled();
   if (!can.ok) throw new ToolError(`現在不能用：${can.why}。`);
   const before = pastNow();
@@ -170,7 +176,7 @@ export const MORE_TOOLS: ToolSpec[] = [
   },
   {
     name: "menu_command",
-    description: '按軟體選單上的指令：縮放、吸附、入點出點、跳到上一刀、主題、語言、上架台、轉檔、合併檔案、匯入逐字稿、設定……其他工具沒有的事，先用 command: "list" 看這裡有沒有，再說做不到。作用在「選取」上的指令，先用 show_part 選起來。',
+    description: '按軟體選單上的指令：縮放、吸附、入點出點、跳到上一刀、主題、語言、轉檔、合併檔案、舊版本、匯入逐字稿、設定……其他工具沒有的事，先用 command: "list" 看這裡有沒有，再說做不到。作用在「選取」上的指令，先用 show_part 選起來。',
     inputSchema: S({ command: { type: "string" } }),
     run: menuCommand,
   },

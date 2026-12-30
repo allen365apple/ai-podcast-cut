@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 01:44（台北時間）
+// 最後更新：2026-12-31 03:02（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：第幾句改成從 1 數
+// 修改摘要：多了專案名稱、輸出選項、畫面、詞表、上架資料五個工具；看狀態時也講專案名稱
 // AI 對話窗格裡，AI 能用的剪輯工具：看現在的狀態、讀逐字稿、找字、剪掉／放回幾句、改章節、下標記、跳過去聽。
 // 句子一律用編號，從 1 開始（跟人講的「第幾句」同一種數法；「分析章節」另外問 AI，那邊的編號不給人看）；時間一律是成品時間（時間軸上看到的）。
 // 每個會改東西的工具都是一筆復原。兩條路共用：Claude 走內建的工具橋接，ChatGPT／Gemini 由對話那邊直接呼叫。
@@ -23,6 +23,7 @@ import { withOrigin } from "../journal/store";
 import { derivedOf } from "../tracks/current";
 import { toOut, toSrc, type Derived } from "../tracks/derive";
 import { clipRangeOf, GONE, outAfter, pickRows } from "./pick";
+import { DESK_TOOLS } from "./deskTools";
 import { EDIT_TOOLS } from "./editTools";
 import { HEAR_TOOL } from "./hear";
 import { clock, editsSince, given, LINE, lengthLine, locked, mergeSince, need, nth, obj, open, pastNow, sentence, sentenceAt, spanText, text, timeOf, ToolError, type ToolOut, type ToolSpec, type Wait } from "./kit";
@@ -127,12 +128,13 @@ const TEXT_TOOLS: ToolSpec[] = [
     run: (mediaId) => {
       const { t, d } = need(mediaId);
       const name = useProject.getState().media.find((m) => m.id === mediaId)?.name ?? "";
+      const titled = useProject.getState().name;
       const markers = (useEdits.getState().markers[mediaId] ?? []).map((m, i) => `${i + 1}. 第 ${nth(sentenceAt(t, m.ms))} 句（${at(d, m.ms)}）「${m.title}」`);
       const cutMs = d.cuts.reduce((s, c) => s + c.endMs - c.startMs, 0);
       return {
         label: tr("看現在的狀態"),
         text: [
-          `錄音：${name}。原始長度 ${formatDuration(d.srcMs)}，${lengthLine(d)}${d.cuts.length ? `已剪掉 ${d.cuts.length} 處，共 ${formatDuration(cutMs)}。` : "還沒剪過。"}`,
+          `${titled ? `專案名稱：${titled}。` : ""}錄音：${name}。原始長度 ${formatDuration(d.srcMs)}，${lengthLine(d)}${d.cuts.length ? `已剪掉 ${d.cuts.length} 處，共 ${formatDuration(cutMs)}。` : "還沒剪過。"}`,
           `逐字稿 ${t.sentences.length} 句（編號 1–${t.sentences.length}）。`,
           screenLine(mediaId),
           chapterLines(mediaId, t, d),
@@ -473,7 +475,7 @@ function setChapters(mediaId: string, args: Record<string, unknown>): ToolOut {
 }
 
 /** AI 能用的每一個工具。 */
-export const TOOLS: ToolSpec[] = [...TEXT_TOOLS.slice(0, -1), ...EDIT_TOOLS, ...SOUND_TOOLS, ...MORE_TOOLS, REPORT_TOOL, HEAR_TOOL, ...TEXT_TOOLS.slice(-1), REDO];
+export const TOOLS: ToolSpec[] = [...TEXT_TOOLS.slice(0, -1), ...EDIT_TOOLS, ...SOUND_TOOLS, ...DESK_TOOLS, ...MORE_TOOLS, REPORT_TOOL, HEAR_TOOL, ...TEXT_TOOLS.slice(-1), REDO];
 /** Claude 那條路一開始就登記好、之後不換；它收不了聲音，所以不放「聽」。 */
 export const BRIDGE_TOOLS = TOOLS.filter((x) => x !== HEAR_TOOL);
 /** 這個錄音、這一家 AI 現在用得到的。 */
