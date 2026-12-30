@@ -1,8 +1,8 @@
-// 最後更新：2026-12-30 14:23（台北時間）
+// 最後更新：2026-12-30 14:44（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：音質多「檔案小」，進階可以選位元率、位元深度，預設集一起記
+// 修改摘要：總音量是手動、會偏離目標時，外面寫出來，可以按一下改回自動
 import { useMemo, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, Folder, FolderOpen, TriangleAlert } from "lucide-react";
+import { ChevronDown, ChevronRight, Folder, FolderOpen, TriangleAlert, Volume1, Volume2 } from "lucide-react";
 import { api, errMessage, type RenderProgress } from "../api";
 import type { CutRange } from "../analysis/cuts";
 import type { AudioEffect } from "../analysis/effects";
@@ -19,7 +19,7 @@ import {
 import { effectiveBitDepth } from "../analysis/convertPlan";
 import { FORMATS, hasRates, rateKbps, RATES, RENDER_FORMATS, type BitDepth, type Rate } from "../analysis/formats";
 import { alreadyRepaired, repairsForQc, type RepairPlan } from "../analysis/fx/repairs";
-import { loudnessNote, TRUE_PEAK_DBTP, type LoudnessNote } from "../analysis/loudness/compliance";
+import { loudnessNote, lufsText, TRUE_PEAK_DBTP, type LoudnessNote } from "../analysis/loudness/compliance";
 import { hasBlocker, preflight, type PreflightFinding } from "../analysis/preflight";
 import { openPublish } from "../commands/appActions";
 import { withUndoToast } from "../commands/undoToast";
@@ -33,7 +33,7 @@ import { buildRenderPlan, defaultOutPath, runRender, withSuffix, type RenderForm
 import { readSrt, rememberSrt, saveSrt, srtOf } from "../pipeline/subtitles";
 import { renderStems, stemsOf, type StemProgress } from "../pipeline/stems";
 import { fileSafe } from "../project/format";
-import { outlook } from "../sound/spec";
+import { missesTarget, outlook, START } from "../sound/spec";
 import { useEdits } from "../store/edits";
 import { useJobs } from "../store/jobs";
 import { useProject } from "../store/project";
@@ -179,7 +179,15 @@ export default function RenderDialog({
   };
   const gainDb = useEdits((s) => s.sounds[mediaId]?.gainDb ?? null);
   const manual = gainDb !== null;
-  const { lufs } = outlook(gainDb, useSound((s) => s.fits[mediaId]), target);
+  const fit = useSound((s) => s.fits[mediaId]);
+  const { lufs } = outlook(gainDb, fit, target);
+  const miss = missesTarget(gainDb, fit, target);
+  /** 總音量改回自動。按了才改，⌘Z 或提示上的「復原」都退得回來。 */
+  const aim = () =>
+    void withUndoToast(t("總音量改成自動，對準 {target}", { target: lufsText(target) }), () => {
+      const edits = useEdits.getState();
+      edits.commit(mediaId, "補償", { sound: { ...(edits.sounds[mediaId] ?? START), gainDb: null } }, false);
+    });
 
   const gainRange = useMemo(() => {
     if (!built?.levels.length) return null;
@@ -346,6 +354,20 @@ export default function RenderDialog({
       />
       {summary}
       {!onlySrt && <RenderChecks findings={findings} outMs={d.outMs} fix={fixOf} onClose={onClose} />}
+      {/* 目標響度收在「進階」，總音量是手動的時候它不管用：會差多少要在外面看得到 */}
+      {!onlySrt && miss && (
+        <div className="flex items-center gap-2 rounded-md border border-warning/40 py-1.5 pl-3 pr-1.5" data-testid="render-off-target">
+          <Icon icon={miss.lufs !== null && miss.lufs > target ? Volume2 : Volume1} size={14} className="shrink-0 text-warning" />
+          <span className="min-w-0 flex-1 text-fg/85">
+            {miss.lufs === null || range
+              ? t("總音量是手動的，不會自動調到 {target}", { target: lufsText(target) })
+              : t(miss.lufs > target ? "這一集會是 {lufs}，比 {target} 大聲（總音量是手動的）" : "這一集會是 {lufs}，比 {target} 小聲（總音量是手動的）", { lufs: lufsText(miss.lufs), target: lufsText(target) })}
+          </span>
+          <Button variant="accent" className="shrink-0" onClick={aim} data-testid="render-aim">
+            {t("改成 {target}", { target: lufsText(target) })}
+          </Button>
+        </div>
+      )}
       {!onlySrt && (
         <Field label={t("音質")}>
           <Select value={quality?.id ?? ""} onChange={(e) => pickQuality(e.target.value)} aria-label={t("音質")} data-testid="render-quality">

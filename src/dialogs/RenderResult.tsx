@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 14:22（台北時間）
+// 最後更新：2026-12-30 14:44（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：只輸出字幕時也用這個畫面
+// 修改摘要：總音量是手動、沒到目標時直接寫出來
 import { useEffect, useState } from "react";
 import { Captions, ChevronDown, ChevronRight, CircleCheck, Folder } from "lucide-react";
 import { api } from "../api";
@@ -17,7 +17,8 @@ export default function RenderResult({ path, outMs, stems, srt, loud, notes }: {
   const t = useT();
   const { dir } = splitPath(path);
   const [bytes, setBytes] = useState<number | null>(null);
-  const [why, setWhy] = useState(false);
+  // 照手動音量輸出、沒有到目標的，直接攤開：不然以為已經是目標響度了
+  const [why, setWhy] = useState(loud?.cause === "manual");
   useEffect(() => {
     let on = true;
     if (!loud) return;
@@ -50,7 +51,7 @@ export default function RenderResult({ path, outMs, stems, srt, loud, notes }: {
         <div className="text-xs">
           {loud.detail ? (
             <>
-              <button type="button" aria-expanded={why} onClick={() => setWhy(!why)} className="flex h-6 items-center gap-1 text-fg/65 hover:text-fg" data-testid="render-loud">
+              <button type="button" aria-expanded={why} onClick={() => setWhy(!why)} className={`flex min-h-6 items-center gap-1 text-left ${loud.cause === "manual" ? "text-warning" : "text-fg/65 hover:text-fg"}`} data-testid="render-loud">
                 <Icon icon={why ? ChevronDown : ChevronRight} size={12} />
                 {t(loud.title, loud.vars)}
               </button>

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 13:58（台北時間）
+// 最後更新：2026-12-30 14:44（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：改成一句白話加一段說明，輸出成功的畫面直接用
+// 修改摘要：總音量是手動的：直接寫成品多大聲、比目標大聲還是小聲
 // 輸出完的音量說明：有沒有對準預定的響度；沒有的話為什麼、可以怎麼辦。
 // 沒對準最常見的原因不是壞掉，是錄音很小聲、又有幾個特別大聲的地方，再拉就破音。不講的話，人會去改一個改不動的設定。
 import type { Params } from "../../i18n";
@@ -44,13 +44,15 @@ const AT_CEILING_DB = 0.3;
 const DETAIL: Record<Exclude<LoudnessCause, "ok">, string> = {
   unknown: "檔案已經存好了，只是不知道多大聲。可以點開聽一下。",
   peak: "最大聲的地方超過上限，有些平台轉檔後會聽到破音。把「聲音」面板的總音量調小一點再輸出。",
-  manual: "總音量是自己調的，所以照著調好的輸出。想自動對準，就按「聲音」面板的「自動」。",
+  manual: "想對準就按「再輸出一次」，視窗裡可以改成自動。",
   headroom: "有幾個地方特別大聲，整集再拉大就會破音，所以停在這裡。想更大聲：「進階」的「不壓縮」不要勾，或打開「聲音」面板的壓縮器。",
   loud: "平台播放時會自動調小，不會壞掉。可以看看配樂是不是太大聲。",
   quiet: "安靜的地方比較多。勾「進階」的「逐段音量平衡」再輸出一次，通常會好一些。",
 };
 
 const num = (v: number) => v.toFixed(1).replace("-", "−");
+/** 說給人聽的響度：整數就不寫小數。 */
+export const lufsText = (v: number) => num(v).replace(/\.0$/, "");
 
 export function loudnessNote(i: LoudnessInput): LoudnessNote {
   if (i.outputLufs == null) return { cause: "unknown", title: "沒有量到音量", detail: DETAIL.unknown };
@@ -58,9 +60,13 @@ export function loudnessNote(i: LoudnessInput): LoudnessNote {
   const delta = i.outputLufs - i.targetLufs;
   const vars = { lufs: num(i.outputLufs), target: num(i.targetLufs) };
   if (Math.abs(delta) <= LUFS_OK) return { cause: "ok", title: "音量對準了（{lufs} LUFS）", vars };
+  if (i.manual) {
+    const said = { lufs: lufsText(i.outputLufs), target: lufsText(i.targetLufs) };
+    return { cause: "manual", title: delta > 0 ? "成品是 {lufs}，比 {target} 大聲（總音量是手動的）" : "成品是 {lufs}，比 {target} 小聲（總音量是手動的）", vars: said, detail: DETAIL.manual };
+  }
   const far = Math.abs(delta) > LUFS_FAR;
   const title = delta > 0 ? (far ? "比預定大聲不少（{lufs}，預定 {target}）" : "比預定大聲一點（{lufs}，預定 {target}）") : far ? "比預定小聲不少（{lufs}，預定 {target}）" : "比預定小聲一點（{lufs}，預定 {target}）";
   const ceiling = i.truePeakDbtp ?? TRUE_PEAK_DBTP;
-  const cause: Exclude<LoudnessCause, "ok"> = i.manual ? "manual" : delta > 0 ? "loud" : i.outputTp != null && i.outputTp >= ceiling - AT_CEILING_DB ? "headroom" : "quiet";
+  const cause: Exclude<LoudnessCause, "ok"> = delta > 0 ? "loud" : i.outputTp != null && i.outputTp >= ceiling - AT_CEILING_DB ? "headroom" : "quiet";
   return { cause, title, vars, detail: DETAIL[cause] };
 }

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 14:28（台北時間）
+// 最後更新：2026-12-30 14:44（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：時間軸兩區和輸出視窗的字串
+// 修改摘要：補手動總音量提醒的字串
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2904,7 +2904,6 @@ const en: Catalog = {
   "原本 {len}": "Was {len}",
   "檔案已經存好了，只是不知道多大聲。可以點開聽一下。": "The file is saved; its loudness just couldn't be measured. Open it and have a listen.",
   "最大聲的地方超過上限，有些平台轉檔後會聽到破音。把「聲音」面板的總音量調小一點再輸出。": "The loudest parts go over the limit and may distort on some platforms. Lower the master volume in the Sound panel and export again.",
-  "總音量是自己調的，所以照著調好的輸出。想自動對準，就按「聲音」面板的「自動」。": "You set the master volume yourself, so the export keeps it. To match the target, press Auto in the Sound panel.",
   "有幾個地方特別大聲，整集再拉大就會破音，所以停在這裡。想更大聲：「進階」的「不壓縮」不要勾，或打開「聲音」面板的壓縮器。": "A few parts are very loud, so raising the whole episode further would distort. To go louder, untick “No compression” under Advanced or turn on the compressor in the Sound panel.",
   "平台播放時會自動調小，不會壞掉。可以看看配樂是不是太大聲。": "Platforms turn it down on playback, so nothing breaks. Check whether the music is too loud.",
   "安靜的地方比較多。勾「進階」的「逐段音量平衡」再輸出一次，通常會好一些。": "There are a lot of quiet parts. Tick “Per-segment leveling” under Advanced and export again; it usually helps.",
@@ -2951,6 +2950,14 @@ const en: Catalog = {
   "位元率": "Bitrate",
   "這個格式不用選": "Not needed for this format",
   "把目前的格式、音質、響度、逐段平衡、分軌存成一個預設": "Save the current format, quality, loudness, leveling and stems as a preset",
+  "這一集會是 {lufs}，比 {target} 小聲（總音量是手動的）": "This episode will be {lufs}, quieter than {target} (master volume is manual)",
+  "這一集會是 {lufs}，比 {target} 大聲（總音量是手動的）": "This episode will be {lufs}, louder than {target} (master volume is manual)",
+  "總音量是手動的，不會自動調到 {target}": "Master volume is manual, so it won't be matched to {target}",
+  "改成 {target}": "Set to {target}",
+  "總音量改成自動，對準 {target}": "Master volume is now automatic, matched to {target}",
+  "成品是 {lufs}，比 {target} 小聲（總音量是手動的）": "The export is {lufs}, quieter than {target} (master volume is manual)",
+  "成品是 {lufs}，比 {target} 大聲（總音量是手動的）": "The export is {lufs}, louder than {target} (master volume is manual)",
+  "想對準就按「再輸出一次」，視窗裡可以改成自動。": "To match the target, press Export again and switch the volume to automatic there.",
 };
 
 
