@@ -1,15 +1,13 @@
-// 最後更新：2026-12-29 17:15（台北時間）
+// 最後更新：2026-12-30 13:37（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：時間軸右鍵：可以清除入點和出點；只是切開的接點，右鍵也能加交叉淡化
+// 修改摘要：時間軸右鍵拿掉「放進音檔」（從媒體清單拖進來就好）
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArchiveRestore, AudioLines, Eraser, Flag, FoldHorizontal, ListPlus, Palette, Play, Slice, SquareDashed, Trash, Undo2, VolumeX, WandSparkles, ZoomIn } from "lucide-react";
+import { ArchiveRestore, Eraser, Flag, FoldHorizontal, ListPlus, Palette, Play, Slice, SquareDashed, Trash, Undo2, VolumeX, WandSparkles, ZoomIn } from "lucide-react";
 import { clearSelectedLane, dropEmptyLanes, laneState, patchSelectedLane } from "../stems/actions";
 import { emptyStems } from "../stems/model";
-import { errMessage } from "../api";
 import { effectLabel, type AudioEffect } from "../analysis/effects";
 import { joinSpot } from "../analysis/join";
 import type { Marker } from "../analysis/types";
-import { MEDIA_EXTENSIONS } from "../brand";
 import { openSettings } from "../commands/appActions";
 import { menuOf, selectionMenuItems } from "../commands/menuModel";
 import { formatShortcut } from "../commands/shortcut";
@@ -34,7 +32,6 @@ import { sourceMs, useDerived } from "../tracks/current";
 import { toSrc } from "../tracks/derive";
 import { continuous, endOf, findClip, type Clip } from "../tracks/model";
 import { XfadeIcon } from "../ui/icons";
-import { pickOpenFile, toast } from "../ui";
 
 const EMPTY_E: AudioEffect[] = [];
 const EMPTY_MK: Marker[] = [];
@@ -113,30 +110,6 @@ export default function Workspace() {
     ];
   };
 
-  /** 放別的音檔：清單裡有的直接選，沒有的現在挑。 */
-  const addItems = (ms: number, track: string | null): MenuItem[] => {
-    const pickFile = async () => {
-      const path = await pickOpenFile([{ name: t("音訊 / 影片"), extensions: MEDIA_EXTENSIONS }]);
-      if (!path) return;
-      try {
-        T.placeMedia(await useProject.getState().openMedia(path, { activate: false }), ms, track);
-      } catch (e) {
-        toast.error(errMessage(e));
-      }
-    };
-    return [
-      {
-        label: t("放進音檔"),
-        icon: AudioLines,
-        children: [
-          ...media.filter((m) => m.id !== mediaId).slice(0, 12).map<MenuItem>((m) => ({ label: m.name, onClick: () => T.placeMedia(m.id, ms, track) })),
-          { separator: true },
-          { label: t("選擇檔案…"), onClick: () => void pickFile() },
-        ],
-      },
-    ];
-  };
-
   /** 每一種右鍵選單最後都有：有分軌的「拆開來修」、標著入點出點時的「清除」。 */
   const menuItems = (info: WaveMenuInfo): MenuItem[] => {
     const items = baseItems(info);
@@ -161,16 +134,14 @@ export default function Workspace() {
         // 切一刀、下標記是整個片段的事，拆開的時候一樣要找得到
         ...(info.clip ? [{ label: t("在這裡切一刀"), icon: Slice, onClick: () => void T.splitClip(info.clip!.id, info.ms) } as MenuItem] : []),
         { label: t("在這裡下標記"), icon: Flag, onClick: () => (useTimeline.getState().flashAt(info.ms, true), void useEdits.getState().addMarker(mediaId, toSrc(d, info.ms))) },
-        ...addItems(info.ms, null),
         { separator: true },
         fit,
       ];
     }
-    // 主軌的空白處放音檔會變成插進節目裡，所以一律放到別條軌
     const empties = emptyStems(stems).length;
     // 空的聲道不會每次都有，有的時候才出現
     const tidy = empties ? [{ label: t("拿掉空的聲道（{n}）", { n: empties }), icon: Eraser, onClick: () => dropEmptyLanes(mediaId) } as MenuItem] : [];
-    const extra = [{ label: t("在這裡下標記"), icon: Flag, onClick: () => (useTimeline.getState().flashAt(info.ms, true), void useEdits.getState().addMarker(mediaId, toSrc(d, info.ms))) } as MenuItem, ...addItems(info.ms, null)];
+    const extra = [{ label: t("在這裡下標記"), icon: Flag, onClick: () => (useTimeline.getState().flashAt(info.ms, true), void useEdits.getState().addMarker(mediaId, toSrc(d, info.ms))) } as MenuItem];
     if (!info.clip) {
       return [
         ...(info.gap ? [{ label: t("收掉空白"), icon: FoldHorizontal, shortcut: "Delete", onClick: () => void T.closeGap(info.gap!.track, info.gap!) } as MenuItem, { separator: true } as MenuItem] : []),

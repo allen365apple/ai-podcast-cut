@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 20:42（台北時間）
+// 最後更新：2026-12-30 13:37（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加一條：結尾靜音、分軌輸出的長度都跟時間軸一樣
+// 修改摘要：右鍵「放進音檔」拿掉了，測試改走拖進時間軸的同一條路
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../api", () => ({ api: {}, errMessage: String }));
@@ -13,13 +13,21 @@ import { START } from "../sound/spec";
 import { useEdits } from "../store/edits";
 import { useProject } from "../store/project";
 import { useTranscript } from "../store/transcript";
-import { cutRanges, placeMedia } from "../timeline/actions";
+import { commitMedia, cutRanges } from "../timeline/actions";
+import { planMedia } from "../timeline/mediaPlan";
 import { timelineOf } from "../tracks/current";
 import { durationOf } from "../tracks/model";
 import * as ops from "../tracks/ops";
 import { buildRenderPlan, type RenderOptions } from "./render";
 
 const M = "m1";
+
+/** 把一個檔案放進時間軸並存起來，跟從媒體清單拖進來走同一條路。 */
+function placeMedia(id: string, ms: number, track: string | null): void {
+  const tl = timelineOf(M);
+  const placed = planMedia(tl, { id, ms: 30_000 }, ms, track);
+  if (placed) commitMedia(tl, placed);
+}
 const T = { words: [], sentences: [], vad: [{ startMs: 5000, endMs: 8000 }], durationMs: 60_000 } as unknown as Transcript;
 const OPTS: RenderOptions = { format: "wav", outPath: "/o.wav", leveling: false, targetLufs: -14 };
 const planOf = (over: Partial<RenderOptions> = {}) => buildRenderPlan(M, { ...OPTS, ...over })!;
