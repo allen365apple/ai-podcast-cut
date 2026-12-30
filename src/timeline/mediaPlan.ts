@@ -1,15 +1,15 @@
-// 最後更新：2026-12-30 13:54（台北時間）
+// 最後更新：2026-12-30 14:10（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：放在錄音區是原音量，放在音效配樂區會調小聲；指著標題列是放進那一區
+// 修改摘要：指著那一區空的一格就是多開一軌
 // 純函式：只算出放下去之後的時間軸，不碰 store。拖曳預覽畫的、放開之後存的是同一個結果，才不會看到的跟放的不一樣。
 import { clipId, endOf, findClip, lenOf, trackId, type Clip, type Timeline, type Track } from "../tracks/model";
 import * as ops from "../tracks/ops";
 import { bedLook, welcome, type Zone } from "../tracks/zones";
-import { headAt, rowAt, snapBy, type Heads, type Row } from "./geometry";
+import { rowAt, snapBy, type Layout, type Row } from "./geometry";
 
 /** 指到最下面那條軌的下面：多開一條。 */
 export const NEW_TRACK = "+";
-/** 指到「錄音」的標題列：主要錄音以外的錄音軌有空位就放，沒有就多開一條。 */
+/** 指到錄音區空的那一格：多開一條錄音軌。 */
 export const NEW_VOICE = "+voice";
 /** 比這短的不放（還沒讀出長度的也是）。 */
 const MIN_MEDIA_MS = 20;
@@ -52,7 +52,7 @@ export function planVoice(tl: Timeline, c: Clip, fresh: string = trackId()): Tim
 
 /**
  * 把一個檔案放在 atMs。to 是指到的軌道：主軌就插進去；那裡有空就放那裡，沒空位或鎖住就在同一區另外找一條；
- * NEW_TRACK 多開一條音軌；NEW_VOICE 找一條錄音軌；null 找一條音軌。
+ * NEW_TRACK 多開一條音軌；NEW_VOICE 多開一條錄音軌；null 找一條音軌。
  * 放在哪一區就照那一區的樣子：錄音原音量，音效配樂先調小聲（長的加淡入淡出）。
  * 放不了（主軌鎖住、還不知道多長）回 null。fresh：真的多開一條軌時用的編號，拖的時候一路用同一個。
  */
@@ -67,7 +67,8 @@ export function planMedia(tl: Timeline, item: { id: string; ms: number }, atMs: 
     const r = ops.paste(tl, [{ clip, row }], clip.startMs, x.id);
     return r.ids.length ? { tl: r.tl, clip: r.ids[0] } : null;
   }
-  if (x?.kind === "voice" || to === NEW_VOICE) return { tl: room ? putOn(tl, x, clip) : planVoice(tl, clip, fresh), clip: clip.id };
+  if (to === NEW_VOICE) return { tl: putOnNew(tl, clip, undefined, fresh ?? trackId(), "voice"), clip: clip.id };
+  if (x?.kind === "voice") return { tl: room ? putOn(tl, x, clip) : planVoice(tl, clip, fresh), clip: clip.id };
   const c: Clip = { ...clip, ...bedLook(len) };
   if (room) return { tl: putOn(tl, x, c), clip: c.id };
   // 名字、要不要自動變小聲照長度猜，跟放進空的音軌一樣
@@ -80,7 +81,7 @@ export interface MediaAim {
   tl: Timeline;
   /** 現在的軌道各在哪裡（不含為了預覽多長出來的那一列）。 */
   rows: readonly Row[];
-  heads: Heads;
+  slots?: Layout["slots"];
   item: { id: string; ms: number };
   /** 滑鼠在剪完之後的第幾毫秒；在軌道的哪個高度，還在時間尺、字幕那邊就是 null。 */
   out: number;
@@ -94,7 +95,7 @@ export interface MediaAim {
 export interface MediaAimed {
   /** null = 這裡放不了。 */
   placed: Placed | null;
-  /** 滑鼠指著第幾條軌；軌數 = 最下面的下面；-1 = 沒有指著軌道（時間尺、標題列）。 */
+  /** 滑鼠指著第幾條軌；軌數 = 最下面的下面；-1 = 沒有指著軌道（時間尺、錄音區空的那一格）。 */
   pointed: number;
   /** 最後放在第幾條、哪裡、多長。放不了的時候是滑鼠指的地方。 */
   row: number;
@@ -105,10 +106,11 @@ export interface MediaAimed {
 }
 
 /** 滑鼠在這裡，放開會放到哪。拖著走和放開都問它。 */
-export function aimMedia({ tl, rows, heads, item, out, rowY, snaps, tolMs, fresh }: MediaAim): MediaAimed {
-  const head = rowY === null ? null : headAt(heads, rowY);
-  const pointed = rowY === null || head ? -1 : rowAt(rows, rowY);
-  const to = head === "voice" ? NEW_VOICE : pointed >= tl.tracks.length ? NEW_TRACK : (tl.tracks[pointed]?.id ?? null);
+export function aimMedia({ tl, rows, slots, item, out, rowY, snaps, tolMs, fresh }: MediaAim): MediaAimed {
+  const s = slots?.voice;
+  const voice = !!s && rowY !== null && rowY >= s.top && rowY < s.top + s.h;
+  const pointed = rowY === null || voice ? -1 : rowAt(rows, rowY);
+  const to = voice ? NEW_VOICE : pointed >= tl.tracks.length ? NEW_TRACK : (tl.tracks[pointed]?.id ?? null);
   const len = Math.max(0, Math.round(item.ms));
   // 插進自動接合的主軌，結尾後面的都會讓開，只有開頭對齊才有意義
   const near = snapBy(snaps, pointed === 0 && tl.autoJoin ? [out] : [out, out + len], tolMs);
