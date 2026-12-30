@@ -1,6 +1,6 @@
-/* 最後更新：2026-12-31 01:36（台北時間） */
+/* 最後更新：2026-12-31 02:14（台北時間） */
 /* 誰幫忙的：Claude Code（Claude Opus 5.6） */
-/* 修改摘要：AI 助手的泡泡、正在輸入的三個點 */
+/* 修改摘要：AI 助手自己的顏色；拿掉按鈕變成窗格的動畫 */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -53,6 +53,12 @@
   --c-kind-unclear: 160 146 184;  /* 含糊 / 離題（建議）：灰紫 */
   --c-kind-noise: 196 152 104;    /* 雜音：棕 */
   --c-kind-manual: 237 237 237;   /* 手動：白 */
+
+  /* ---- AI 助手自己的顏色：按鈕、窗格底色、標題列、泡泡都從這一個來；後面三個是各混多少 ---- */
+  --c-ai: 143 166 255;            /* 靛藍 */
+  --ai-pane: 10%;
+  --ai-head: 0.12;
+  --ai-bubble: 0.2;
   color-scheme: dark;
 }
 
@@ -85,6 +91,11 @@
   --c-kind-unclear: 100 74 201;
   --c-kind-noise: 170 110 20;
   --c-kind-manual: 31 31 31;
+
+  --c-ai: 38 92 214;              /* 亮色的強調色是紫，這裡偏藍才分得開 */
+  --ai-pane: 9%;
+  --ai-head: 0.1;
+  --ai-bubble: 0.14;
   color-scheme: light;
 }
 
@@ -227,20 +238,16 @@ input[type="range"]:focus-visible {
   }
 }
 
-/* ---- AI 助手：按鈕變成窗格時的外框，和飛過去的圖示與字（shell/pop.ts）。蓋在工具列和面板上，窗格在它上面淡入 ---- */
-.morph-shell {
-  position: fixed;
-  z-index: 25;
-  contain: strict;
-  pointer-events: none;
-  background: rgb(var(--c-panel));
+/* ---- AI 助手：自己一個淡色調，跟別的窗格分得開。混進面板色裡，每個主題都跟著走 ---- */
+.ai-pane {
+  background: color-mix(in srgb, rgb(var(--c-ai)) var(--ai-pane), rgb(var(--c-panel)));
 }
-.morph-label {
-  position: fixed;
-  left: 0;
-  top: 0;
-  z-index: 25;
-  pointer-events: none;
+.ai-head {
+  background: rgb(var(--c-ai) / var(--ai-head));
+  border-color: rgb(var(--c-ai) / 0.3);
+}
+.ai-bubble {
+  background: rgb(var(--c-ai) / var(--ai-bubble));
 }
 
 /* 圖示線寬全站一致 */

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 01:36（台北時間）
+// 最後更新：2026-12-31 02:14（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：改成像聊天一樣兩邊都是泡泡；常用指令收在輸入框左邊；收起來再打開，打到一半的字還在
+// 修改摘要：輸入框、常用指令跟著窗格的顏色
 // AI 對話窗格：跟自己接的 AI（Claude、ChatGPT、Gemini、API 金鑰）聊這一集，也能請它動手剪。
 // 預設開在最右邊，跟其他面板一樣可以拖走或浮著。右上角的機器人就是它的開關。
 //
@@ -179,7 +179,7 @@ export default function AiPanel() {
       <div className="relative flex min-h-0 flex-1 flex-col">
         <div ref={list} onScroll={onScroll} role="log" aria-label={t("對話")} className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3.5" data-testid="ai-list">
           {!mediaId ? (
-            <p className="px-1 pt-6 text-center text-[13px] leading-relaxed text-fg/55">{t("先開一個錄音，就能跟 AI 聊這一集、請它動手剪。")}</p>
+            <p className="px-1 pt-6 text-center text-[13px] leading-relaxed text-fg/65">{t("先開一個錄音，就能跟 AI 聊這一集、請它動手剪。")}</p>
           ) : !ready ? (
             <div className="px-1 pt-6 text-center">
               <p className="text-[13px] leading-relaxed text-fg/65">{t("還沒接上 AI。接上你自己的 Claude、ChatGPT 或 Gemini 就能開始。")}</p>
@@ -188,7 +188,7 @@ export default function AiPanel() {
               </Button>
             </div>
           ) : !messages.length ? (
-            <p className="mx-auto mt-auto max-w-[19rem] px-1 pb-2 text-center text-[12.5px] leading-relaxed text-fg/55" data-testid="ai-empty">
+            <p className="mx-auto mt-auto max-w-[19rem] px-1 pb-2 text-center text-[12.5px] leading-relaxed text-fg/65" data-testid="ai-empty">
               {hasText ? t("它看得到逐字稿和章節。它做的每個修改都能復原。") : t("這個錄音還沒有逐字稿，AI 看不到內容；先轉出逐字稿。")}
             </p>
           ) : (
@@ -227,13 +227,13 @@ export default function AiPanel() {
           {busy && <HearAsk />}
           <div className="flex items-end gap-2">
             <Commands disabled={!ready} onPick={fill} />
-            <div className="min-w-0 flex-1 rounded-[20px] border border-fg/12 bg-fg/[0.03] px-[13px] py-[7px] focus-within:border-fg/40">
+            <div className="min-w-0 flex-1 rounded-[20px] border border-ai/30 bg-fg/[0.03] px-[13px] py-[7px] focus-within:border-ai/70">
               {quotes.length > 0 && (
                 <ul className="mb-1.5 mt-0.5 space-y-1" data-testid="ai-quotes">
                   {quotes.map((q, i) => (
                     <li key={`${q.from}-${q.to}-${i}`} className="flex items-start gap-1.5 border-l-2 border-fg/40 pl-2 text-xs leading-snug text-fg/65" title={q.text}>
                       <span className="line-clamp-2 min-w-0 flex-1 break-words">
-                        <span className="mr-1.5 tabular-nums text-fg/45">{t(q.at)}</span>
+                        <span className="mr-1.5 tabular-nums text-fg/60">{t(q.at)}</span>
                         {q.text}
                       </span>
                       <IconButton icon={X} label={q.reply ? t("不回覆這一則") : t("不引用這段")} iconSize={13} box="w-5 h-5" onClick={() => useChat.getState().unquote(mediaId, i)} />
@@ -250,7 +250,7 @@ export default function AiPanel() {
                 onKeyDown={onKey}
                 placeholder={ready ? (busy ? t("可以先打下一句，Enter 排著") : t("問這一集，或請它動手剪")) : t("先接上 AI")}
                 aria-label={t("跟 AI 說的話")}
-                className="block max-h-[200px] w-full resize-none bg-transparent text-[14px] leading-[21px] text-fg outline-none placeholder:text-fg/45 disabled:cursor-not-allowed"
+                className="block max-h-[200px] w-full resize-none bg-transparent text-[14px] leading-[21px] text-fg outline-none placeholder:text-fg/60 disabled:cursor-not-allowed"
                 data-testid="ai-input"
               />
             </div>
@@ -321,7 +321,7 @@ function Commands({ disabled, onPick }: { disabled: boolean; onPick: (say: strin
         label={t("常用指令")}
         iconSize={17}
         box="h-[37px] w-[37px]"
-        className={`!rounded-full ${at ? "" : "bg-fg/8"}`}
+        className={`!rounded-full ${at ? "" : "bg-ai/15"}`}
         active={!!at}
         disabled={disabled}
         aria-haspopup="menu"
@@ -355,7 +355,7 @@ function Handoff({ h, pending = false }: { h: Handover; pending?: boolean }) {
   );
   return (
     <li
-      className={`flex items-center gap-2 py-1 text-[11px] ${pending ? "text-fg/55" : "text-fg/40"}`}
+      className={`flex items-center gap-2 py-1 text-[11px] ${pending ? "text-fg/65" : "text-fg/55"}`}
       title={pending ? t("下一句開始換它回答，前面的對話會交給它") : t("從這裡換了 AI，前面的對話已經交給它")}
       data-testid="ai-handoff"
     >

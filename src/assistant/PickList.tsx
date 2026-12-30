@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 01:36（台北時間）
+// 最後更新：2026-12-31 02:14（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：外框跟對話裡的其他小卡一致
+// 修改摘要：小字亮一點，配合 AI 助手的底色
 // AI 列的段落。勾好按下去就直接做（一筆復原），不用再等 AI 回一輪；它下一句會知道勾了哪些。
 // 兩種：可以剪的（剪掉）、精華（複製到最前面，正片不動）。
 import { useMemo } from "react";
@@ -52,7 +52,7 @@ export default function PickList({ part, mediaId, msgId }: { part: Extract<Part,
               )}
               <span className="min-w-0 break-words leading-snug">
                 <span className={r.state === "cut" ? "line-through decoration-fg/40" : "text-fg/90"}>{r.title}</span>
-                {r.why && r.state === "open" && <span className="mt-0.5 block text-xs text-fg/50">{r.why}</span>}
+                {r.why && r.state === "open" && <span className="mt-0.5 block text-xs text-fg/70">{r.why}</span>}
               </span>
             </label>
             {r.state === "open" && (
@@ -60,7 +60,7 @@ export default function PickList({ part, mediaId, msgId }: { part: Extract<Part,
                 <button type="button" title={t("跳到這裡聽")} onClick={() => seekSrc(r.at)} className="rounded font-medium text-fg underline decoration-fg/30 underline-offset-2 hover:decoration-fg/60">
                   {formatDuration(toOut(d, r.at))}
                 </button>
-                <span className="mt-0.5 text-xs text-fg/50" title={t("這一段的長度")}>{front ? "" : "−"}{formatDuration(r.leftMs)}</span>
+                <span className="mt-0.5 text-xs text-fg/70" title={t("這一段的長度")}>{front ? "" : "−"}{formatDuration(r.leftMs)}</span>
               </span>
             )}
           </li>
@@ -84,8 +84,8 @@ export default function PickList({ part, mediaId, msgId }: { part: Extract<Part,
           />
           <span className="min-w-0 flex-1 text-xs leading-snug tabular-nums text-fg/70" data-testid="ai-pick-sum" data-after={Math.round(front ? total : after)}>
             {front ? (picked.length ? t("共 {len}", { len: formatDuration(total) }) : t("還沒勾")) : picked.length ? t("剪完 {len}", { len: formatDuration(after) }) : t("現在 {len}", { len: formatDuration(after) })}
-            {!front && picked.length > 0 && <span className="text-fg/50">{t("（少 {len}）", { len: formatDuration(d.outMs - after) })}</span>}
-            {part.targetMs ? <span className="block text-fg/50">{over > 0 ? t("離目標 {len} 還多 {more}", { len: formatDuration(part.targetMs), more: formatDuration(over) }) : t("到目標 {len} 了", { len: formatDuration(part.targetMs) })}</span> : null}
+            {!front && picked.length > 0 && <span className="text-fg/70">{t("（少 {len}）", { len: formatDuration(d.outMs - after) })}</span>}
+            {part.targetMs ? <span className="block text-fg/70">{over > 0 ? t("離目標 {len} 還多 {more}", { len: formatDuration(part.targetMs), more: formatDuration(over) }) : t("到目標 {len} 了", { len: formatDuration(part.targetMs) })}</span> : null}
           </span>
           <span title={why}>
             <Button icon={front ? ArrowUpToLine : Scissors} disabled={busy || locked || !here || !picked.length} onClick={() => useChat.getState().cutPicked(mediaId, msgId)} data-testid="ai-pick-cut">

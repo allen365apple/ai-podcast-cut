@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 01:36（台北時間）
+// 最後更新：2026-12-31 02:14（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：AI 助手打開時從按鈕變形成窗格、收起時縮回去；收起鈕可以自己寫說明
+// 修改摘要：拿掉 AI 助手的變形動畫；它的窗格、標題列、分頁有自己的顏色
 // 版面：媒體、逐字稿、章節、聲音、效果、時間軸、AI 對話都可以拖著換位置。
 // 抓著每一塊最上面那一列拖：靠到視窗左右邊、或拖到別塊的左右邊，出現框框時放開就停進去；其他地方放開就浮著。
 // 章節、聲音、效果、AI 對話拖到彼此的中間放開，就疊在同一欄、用分頁切換；抓著分頁拖出去就拆開。
@@ -10,7 +10,6 @@ import { GripVertical, X, type LucideIcon } from "lucide-react";
 import { useT } from "../i18n";
 import { arrange, docked, floated, PANELS, TABBED, targetAt, TIMELINE_MIN, useDock, widened, type Arranged, type Bar, type PanelId } from "../store/dock";
 import { Icon, IconButton } from "../ui/index";
-import { popIn, popOut } from "./pop";
 import Splitter from "./Splitter";
 
 /** 現在畫面上的版面，拖曳時拿來算會停到哪。 */
@@ -97,7 +96,7 @@ export function Grip() {
 /** 章節、聲音／效果這種有關閉鈕的面板的外框。 */
 export function DockFrame({ label, testid, children }: { label: string; testid: string; children: ReactNode }) {
   return (
-    <aside data-testid={testid} aria-label={label} className="flex min-h-0 w-full flex-1 flex-col bg-panel">
+    <aside data-testid={testid} aria-label={label} className={`flex min-h-0 w-full flex-1 flex-col ${testid === "ai" ? "ai-pane" : "bg-panel"}`}>
       {children}
     </aside>
   );
@@ -129,9 +128,9 @@ function Tabs({ id, tabs }: { id: PanelId; tabs: readonly PanelId[] }) {
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") useDock.getState().raise(p);
           }}
-          className={`min-w-0 shrink truncate rounded px-2 py-1 text-[13px] font-medium transition-colors duration-150 ${p === id ? "bg-fg/10 text-fg" : "text-fg/55 hover:bg-fg/5 hover:text-fg/85"}`}
+          className={`min-w-0 shrink truncate rounded px-2 py-1 text-[13px] font-medium transition-colors duration-150 ${p === "ai" ? (p === id ? "bg-ai/20 text-ai" : "text-ai hover:bg-ai/10") : p === id ? "bg-fg/10 text-fg" : "text-fg/55 hover:bg-fg/5 hover:text-fg/85"}`}
         >
-          <span data-ai-word={p === "ai" || undefined}>{t(TAB_TITLE[p] ?? "")}</span>
+          {t(TAB_TITLE[p] ?? "")}
         </span>
       ))}
     </div>
@@ -143,14 +142,12 @@ export function DockHeader({ id, title, icon, onClose, closeLabel, children }: {
   const t = useT();
   const tabs = useDock((s) => s.tabs[id]);
   return (
-    <header {...dragHandle(id)} className="flex h-9 shrink-0 cursor-grab select-none items-center gap-1 border-b border-fg/8 pl-1 pr-1.5 active:cursor-grabbing">
+    <header {...dragHandle(id)} className={`flex h-9 shrink-0 cursor-grab select-none items-center gap-1 border-b pl-1 pr-1.5 active:cursor-grabbing ${id === "ai" ? "ai-head" : "border-fg/8"}`}>
       <Grip />
       {tabs && tabs.length > 1 ? <Tabs id={id} tabs={tabs} /> : (
         <span className="flex min-w-0 flex-1 items-center gap-1 text-[13px] font-medium text-fg/80">
-          {icon && <Icon icon={icon} size={17} className="shrink-0" />}
-          <span className="min-w-0 truncate" data-ai-word={id === "ai" || undefined}>
-            {title}
-          </span>
+          {icon && <Icon icon={icon} size={17} className={`shrink-0 ${id === "ai" ? "text-ai" : ""}`} />}
+          <span className="min-w-0 truncate">{title}</span>
         </span>
       )}
       {children}
@@ -230,32 +227,6 @@ export function DockLayout({ shown, panels }: { shown: ReadonlySet<PanelId>; pan
     live = ref.current ? { a, shown, W: size.w, H: size.h, host: ref.current } : null;
     return () => void (live = null);
   }, [a, shown, size]);
-  // AI 助手：打開時按鈕長大變成窗格，收起時縮回按鈕（pop.ts）。收起來的那一下版面先讓開（只重排一次），窗格留在原位播完才拿掉，
-  // 播到一半又打開還是同一個，不用重新載入
-  const on = shown.has("ai");
-  const pops = useDock((s) => s.pops);
-  const [alive, setAlive] = useState(on);
-  if (on && !alive) setAlive(true);
-  const leaving = alive && !on;
-  const [popping, setPopping] = useState(false);
-  // 收起中：它原本在哪；彈出中：它來之前是誰在前面（疊成分頁時，底下那一頁等它蓋滿了才藏）
-  const other = useMemo(() => (leaving || popping ? arrange(layout, size.w, size.h, new Set(leaving ? [...shown, "ai" as const] : [...shown].filter((id) => id !== "ai"))) : null), [leaving, popping, layout, size, shown]);
-  const settled = useRef({ on, pops });
-  useLayoutEffect(() => {
-    // 重新整理時本來就開著的不播
-    if (settled.current.on === on && settled.current.pops === pops) return;
-    settled.current = { on, pops };
-    const el = ref.current?.querySelector<HTMLElement>('[data-panel="ai"]');
-    setPopping(on && !!el);
-    if (!el) return setAlive(on);
-    // 等這一輪畫面都換好（疊成分頁時標題會變成分頁）再量位置；還在同一格裡，不會先閃一下
-    queueMicrotask(() => {
-      if (settled.current.on !== on || settled.current.pops !== pops) return;
-      if (on) popIn(el, () => setPopping(false));
-      else popOut(el, () => setAlive(false));
-    });
-  }, [on, pops]);
-
   // 疊在一起的有哪些、誰被蓋住：標題列的分頁和右上角的開關要看
   const stacked = JSON.stringify([a.tabs, a.back]);
   useLayoutEffect(() => {
@@ -278,28 +249,24 @@ export function DockLayout({ shown, panels }: { shown: ReadonlySet<PanelId>; pan
   }, [a.rightW]);
 
   return (
-    <div ref={ref} data-dock-all className="relative min-h-0 flex-1 overflow-clip">
+    <div ref={ref} data-dock-all className="relative min-h-0 flex-1 overflow-hidden">
       {size.w > 0 &&
         PANELS.map((id) => {
-          const gone = id === "ai" && leaving;
-          const at = gone ? other! : a;
-          const r = at.rects[id];
+          const r = a.rects[id];
           if (!r) return null;
-          const float = at.place[id] === "float";
+          const float = a.place[id] === "float";
           // 被同一欄別的分頁蓋住的：留在原位不拆掉（捲到哪、對話內容都還在），只是看不到、點不到
           const behind = a.back.includes(id);
-          const under = behind && popping && id !== "ai" && !other?.back.includes(id);
           return (
             <section
               key={id}
               data-panel={id}
-              data-place={at.place[id]}
+              data-place={a.place[id]}
               data-behind={behind || undefined}
-              aria-hidden={behind || gone || undefined}
-              {...(gone ? { inert: "" } : {})}
+              aria-hidden={behind || undefined}
               // 浮著的照先後疊：後面碰的在上面
-              className={`${id === "ai" && !a.tabs.ai ? "" : "panel-in"} absolute flex min-h-0 min-w-0 flex-col ${float ? "overflow-hidden rounded-md border border-fg/15 bg-panel shadow-2xl" : id === "timeline" ? "" : "overflow-hidden"}`}
-              style={{ left: r.left, top: r.top, width: r.width, height: r.height, zIndex: float ? 30 + layout.floating.indexOf(id) : id === "ai" && (gone || popping) ? 26 : undefined, visibility: behind && !under ? "hidden" : undefined }}
+              className={`panel-in absolute flex min-h-0 min-w-0 flex-col ${float ? "overflow-hidden rounded-md border border-fg/15 bg-panel shadow-2xl" : id === "timeline" ? "" : "overflow-hidden"}`}
+              style={{ left: r.left, top: r.top, width: r.width, height: r.height, zIndex: float ? 30 + layout.floating.indexOf(id) : undefined, visibility: behind ? "hidden" : undefined }}
               onPointerDownCapture={float && layout.floating[layout.floating.length - 1] !== id ? () => useDock.getState().set((l) => floated(l, id)) : undefined}
             >
               {panels[id]}

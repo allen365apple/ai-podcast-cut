@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 01:44（台北時間）
+// 最後更新：2026-12-31 02:14（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：沒查成但後來補回來的不標紅
+// 修改摘要：AI 的泡泡用自己的顏色
 // 怎麼拆在 bubbles.ts。回到一半時一則一則出現，中間是「正在輸入」；打開舊對話、窗格收起來再打開，直接全部顯示。
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronRight, Copy, Ear, Reply as ReplyIcon, RotateCcw, Terminal, X } from "lucide-react";
@@ -78,7 +78,7 @@ export default function Reply({ m, live, last, startedAt, mediaId, onRetry, onGr
   const part = (x: Item, i: number) => {
     if (x.kind === "say")
       return (
-        <div key={x.key} data-testid="ai-bubble" className={`${BUBBLE} bg-fg/8 text-fg/95 ${x.tokens.some((k) => k.type === "table") ? "!max-w-full" : ""} ${i === tail && !typing ? "rounded-bl-[5px]" : ""} ${i >= old ? "bubble-in" : ""}`}>
+        <div key={x.key} data-testid="ai-bubble" className={`${BUBBLE} ai-bubble text-fg/95 ${x.tokens.some((k) => k.type === "table") ? "!max-w-full" : ""} ${i === tail && !typing ? "rounded-bl-[5px]" : ""} ${i >= old ? "bubble-in" : ""}`}>
           <Rich tokens={x.tokens} />
         </div>
       );
@@ -100,7 +100,7 @@ export default function Reply({ m, live, last, startedAt, mediaId, onRetry, onGr
         </p>
       )}
       {!typing && (
-        <div className="flex min-h-7 items-center pl-1 text-[11.5px] text-fg/50" data-testid="ai-foot">
+        <div className="flex min-h-7 items-center pl-1 text-[11.5px] text-fg/70" data-testid="ai-foot">
           <span className="mr-1 truncate">{[m.stopped ? t("已停止") : null, m.ms ? t("{n} 秒", { n: Math.max(1, Math.round(m.ms / 1000)) }) : null].filter(Boolean).join(" · ")}</span>
           {onRetry && (m.error || m.stopped) && <IconButton icon={RotateCcw} label={t("再問一次")} iconSize={13} onClick={onRetry} data-testid="ai-retry" />}
           {reply && <IconButton icon={ReplyIcon} label={t("回覆這一則")} iconSize={13} onClick={() => useChat.getState().quote(mediaId, reply)} data-testid="ai-reply-to" />}
@@ -131,7 +131,7 @@ function Steps({ steps, parts, live }: { steps: readonly Step[]; parts: readonly
   const bad = (s: Step) => !s.ok && !madeUp(s, parts);
   const rows = steps.filter((s) => !fold || open || s.outside || bad(s));
   return (
-    <div className="max-w-[92%] px-1 pb-1 text-[12.5px] leading-[1.55] text-fg/55">
+    <div className="max-w-[92%] px-1 pb-1 text-[12.5px] leading-[1.55] text-fg/65">
       {fold && (
         <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex min-h-6 items-center gap-1 hover:text-fg" data-testid="ai-looks">
           <Icon icon={ChevronRight} size={13} className={`transition-transform duration-150 motion-reduce:transition-none ${open ? "rotate-90" : ""}`} />
@@ -186,7 +186,7 @@ function Changes({ edits, live, mediaId, msgId, fresh }: { edits: readonly Step[
           )}
         </span>
       </div>
-      <ul className="text-[12.5px] text-fg/65">
+      <ul className="text-[12.5px] text-fg/70">
         {list.map((s, i) => (
           <li key={i} className={`break-words ${s.undone ? "text-fg/45 line-through decoration-fg/40" : ""}`} data-testid="ai-edit">
             {s.label}
@@ -194,7 +194,7 @@ function Changes({ edits, live, mediaId, msgId, fresh }: { edits: readonly Step[
         ))}
       </ul>
       {list.length < n && (
-        <button type="button" className="min-h-6 text-[12.5px] text-fg/55 hover:text-fg" onClick={() => setAll(true)}>
+        <button type="button" className="min-h-6 text-[12.5px] text-fg/70 hover:text-fg" onClick={() => setAll(true)}>
           {t("還有 {n} 處", { n: n - list.length })}
         </button>
       )}
@@ -241,14 +241,14 @@ function Typing({ since, live, quiet }: { since: number; live: boolean; quiet: b
   const slow = live && sec >= SLOW_S;
   return (
     <div className="flex max-w-full flex-col items-start gap-1" data-testid="ai-thinking">
-      {live && doing && <p className="px-1 text-[12.5px] text-fg/55">{doing}</p>}
+      {live && doing && <p className="px-1 text-[12.5px] text-fg/70">{doing}</p>}
       <span className={`flex items-center gap-2 ${quiet ? "" : "bubble-in"}`}>
-        <span role="status" aria-label={t("正在輸入")} className="typing flex gap-1 rounded-[18px] bg-fg/8 px-[14px] py-[13px]">
+        <span role="status" aria-label={t("正在輸入")} className="typing ai-bubble flex gap-1 rounded-[18px] px-[14px] py-[13px]">
           <i />
           <i />
           <i />
         </span>
-        {slow && <span className="text-[11.5px] tabular-nums text-fg/50">{t("{n} 秒", { n: sec })}</span>}
+        {slow && <span className="text-[11.5px] tabular-nums text-fg/60">{t("{n} 秒", { n: sec })}</span>}
       </span>
     </div>
   );

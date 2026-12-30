@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 01:36（台北時間）
+// 最後更新：2026-12-31 02:14（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：外框跟對話裡的其他小卡一致
+// 修改摘要：小字亮一點，配合 AI 助手的底色
 // 卡片上看到的就是會送出去的全部，按送出才會送。
 import { useEffect, useState, type ReactNode } from "react";
 import { Bug, Check, ExternalLink, Lightbulb, MessageSquareText, Minus, type LucideIcon } from "lucide-react";
@@ -31,7 +31,7 @@ export default function ReportCard(p: Props) {
   if (p.part.status === "pending") return <Offer {...p} />;
   if (p.part.status === "sent") return <Sent {...p} />;
   return (
-    <p className="flex items-center gap-1.5 text-xs text-fg/50" data-testid="ai-report-declined">
+    <p className="flex items-center gap-1.5 text-xs text-fg/60" data-testid="ai-report-declined">
       <Icon icon={Minus} size={12} />
       {t("沒有送出回報")}
     </p>
@@ -60,7 +60,7 @@ function Offer({ part, mediaId, msgId }: Props) {
       <blockquote className="max-h-72 space-y-1.5 overflow-y-auto border-l-2 border-fg/20 pl-3 leading-relaxed" data-testid="ai-report-quote">
         <strong className="block break-words font-medium text-fg">{part.title}</strong>
         <p className="whitespace-pre-wrap break-words text-fg/80">{part.text}</p>
-        <p className="whitespace-pre-wrap break-words text-xs text-fg/50" data-testid="ai-report-extra">
+        <p className="whitespace-pre-wrap break-words text-xs text-fg/60" data-testid="ai-report-extra">
           {plain(part.extra)}
         </p>
       </blockquote>
