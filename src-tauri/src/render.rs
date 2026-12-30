@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 20:42（台北時間）
+// 最後更新：2026-12-30 14:16（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：結尾靜音的片段也算進成品長度
+// 修改摘要：mp3、m4a 可以指定位元率
 //! 輸出：混音 → 範圍濾波（有才做）→ 聲音面板 → 對齊目標響度 → 編碼。
 //!
 //! 聲音怎麼處理都在 `sound.rs`，跟播放時聽到的是同一份運算；ffmpeg 只負責編碼。
@@ -43,6 +43,9 @@ pub struct RenderPlan {
     /// 無損格式的位元深度（0 = 16）。
     #[serde(default)]
     pub bit_depth: u32,
+    /// mp3、m4a 的位元率（0 = 原本的音質）。
+    #[serde(default)]
+    pub kbps: u32,
     pub out_path: String,
     pub channels: u32,
     /// 試聽：不對齊目標響度，編碼用小檔。
@@ -136,7 +139,7 @@ async fn encode(app: &AppHandle, bins: &FfmpegBins, plan: &RenderPlan, draft: Dr
     let (fmt, codec): (&str, Vec<String>) = if plan.preview {
         ("mp3", ["-c:a", "libmp3lame", "-q:a", "5"].map(String::from).to_vec())
     } else {
-        crate::formats::codec_args(&plan.format, plan.bit_depth)?
+        crate::formats::codec_args(&plan.format, plan.bit_depth, plan.kbps)?
     };
     let ch = plan.channels.clamp(1, 2);
     let mut c = proc::cmd(&bins.ffmpeg);
@@ -201,7 +204,7 @@ pub async fn run(app: AppHandle, bins: FfmpegBins, plan: RenderPlan, work_dir: P
         }
         // 會失敗的先驗，不要算了一分鐘才發現
         if !plan.preview {
-            crate::formats::codec_args(&plan.format, plan.bit_depth)?;
+            crate::formats::codec_args(&plan.format, plan.bit_depth, plan.kbps)?;
         }
         crate::fx::validate_regions(&plan.fx_regions, total)?;
         if let Some(dir) = out_path.parent() {

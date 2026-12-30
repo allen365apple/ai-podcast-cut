@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 23:11（台北時間）
+// 最後更新：2026-12-30 14:16（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上 YouTube 目標與檔名不相撞的測試
+// 修改摘要：測預設集記得音質
 import { describe, expect, it } from "vitest";
 import {
   allPresets,
@@ -83,6 +83,25 @@ describe("sameShape", () => {
     for (const diff of [{ format: "wav" as const }, { targetLufs: -14 }, { leveling: false }, { stems: true }]) {
       expect(sameShape(shape(), shape(diff))).toBe(false);
     }
+  });
+});
+
+describe("音質", () => {
+  it("mp3 的音質不同就是不同的預設；用不到的位元深度不算", () => {
+    expect(sameShape(shape(), shape({ rate: "standard", bitDepth: 24 }))).toBe(true);
+    expect(sameShape(shape(), shape({ rate: "small" }))).toBe(false);
+    expect(sameShape(shape({ format: "wav" }), shape({ format: "wav", rate: "small" }))).toBe(true);
+    expect(sameShape(shape({ format: "wav" }), shape({ format: "wav", bitDepth: 24 }))).toBe(false);
+  });
+  it("存進設定檔再讀回來還在；以前存的就是標準", () => {
+    const at = { label: "x", target_lufs: -16, leveling: true, stems: false };
+    const [a, b, c] = parseUserPresets([{ id: "a", format: "mp3", ...at, rate: "small", bit_depth: 0 }, { id: "b", format: "wav", ...at, bit_depth: 24 }, { id: "c", format: "mp3", ...at }]);
+    expect([a.rate, b.bitDepth, c.rate, c.bitDepth]).toEqual(["small", 24, undefined, undefined]);
+    expect(matchPreset(shape(), [c])?.id).toBe("podcast");
+  });
+  it("同名的再存一次，換回標準也算數", () => {
+    const small = saveUserPreset([], "我的", shape({ rate: "small" }));
+    expect(sameShape(saveUserPreset(small, "我的", shape({ rate: "standard" }))[0], shape())).toBe(true);
   });
 });
 

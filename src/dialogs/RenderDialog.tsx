@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 14:22（台北時間）
+// 最後更新：2026-12-30 14:23（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：可以選聲音加字幕、只有聲音、只有字幕
+// 修改摘要：音質多「檔案小」，進階可以選位元率、位元深度，預設集一起記
 import { useMemo, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Folder, FolderOpen, TriangleAlert } from "lucide-react";
 import { api, errMessage, type RenderProgress } from "../api";
@@ -16,7 +16,8 @@ import {
   saveUserPreset,
   type ExportPreset,
 } from "../analysis/exportPresets";
-import { FORMATS, RENDER_FORMATS } from "../analysis/formats";
+import { effectiveBitDepth } from "../analysis/convertPlan";
+import { FORMATS, hasRates, rateKbps, RATES, RENDER_FORMATS, type BitDepth, type Rate } from "../analysis/formats";
 import { alreadyRepaired, repairsForQc, type RepairPlan } from "../analysis/fx/repairs";
 import { loudnessNote, TRUE_PEAK_DBTP, type LoudnessNote } from "../analysis/loudness/compliance";
 import { hasBlocker, preflight, type PreflightFinding } from "../analysis/preflight";
@@ -58,10 +59,13 @@ const CANCELED = "已取消";
 
 /** 前端的形狀 → 設定檔的形狀（Rust 端是 snake_case）。 */
 function toStored(p: ExportPreset) {
-  return { id: p.id, label: p.label, format: p.format, target_lufs: p.targetLufs, leveling: p.leveling, stems: p.stems };
+  return { id: p.id, label: p.label, format: p.format, target_lufs: p.targetLufs, leveling: p.leveling, stems: p.stems, rate: p.rate && p.rate !== "standard" ? p.rate : "", bit_depth: p.bitDepth ?? 0 };
 }
 
 const WANTS: [Want, string][] = [["both", "聲音＋字幕"], ["audio", "只有聲音"], ["srt", "只有字幕"]];
+const RATE_LABEL: Record<Rate, string> = { standard: "標準", small: "檔案小", best: "最高" };
+/** 位元深度寫給人看的樣子。 */
+const depthText = (b: BitDepth) => (b === 32 ? "32-bit float" : `${b}-bit`);
 
 const clock = (ms: number) => formatMs(ms, { millis: false });
 
@@ -90,6 +94,10 @@ export default function RenderDialog({
   // 一打開的樣子：MP3，響度和逐段平衡照這個專案的。進階裡跟它不一樣的，收起來也要看得到
   const [base] = useState(() => ({ target: useProject.getState().targetLufs || settings.target_lufs || -16, leveling: useProject.getState().leveling }));
   const [format, setFormat] = useState<RenderFormat>(QUALITIES[0].format);
+  const [rate, setRate] = useState<Rate>("standard");
+  const [bits, setBits] = useState<BitDepth>(16);
+  /** 這個格式實際會用的位元深度；有損的是 null。 */
+  const depth = effectiveBitDepth(format, bits);
   const [target, setTarget] = useState<number>(base.target);
   const [leveling, setLeveling] = useState(base.leveling);
   // 預設關：多數 podcast 要的是「打到目標」，被壓一點無所謂。
@@ -104,7 +112,7 @@ export default function RenderDialog({
   // 輸出預設集：格式、響度、逐段平衡、分軌的固定組合
   const userPresets = useMemo(() => parseUserPresets(settings.export_presets), [settings.export_presets]);
   const presets = useMemo(() => allPresets(userPresets), [userPresets]);
-  const shape = { format, targetLufs: target, leveling, stems };
+  const shape = { format, targetLufs: target, leveling, stems, rate, bitDepth: depth ?? 16 };
   const active = matchPreset(shape, userPresets);
   /** 自己選了哪個預設：這時檔名才加平台的名字，同一集輸出兩個版本不會互相蓋掉。 */
   const [picked, setPicked] = useState<string | null>(null);
@@ -114,6 +122,8 @@ export default function RenderDialog({
     if (!p) return;
     setPicked(id);
     setFormat(p.format);
+    setRate(p.rate ?? "standard");
+    setBits(p.bitDepth ?? 16);
     setTarget(p.targetLufs);
     setLeveling(p.leveling);
     setStems(p.stems && canSplit);
@@ -148,8 +158,8 @@ export default function RenderDialog({
   const next = isWeb() && !!done?.episode && hasWords;
 
   const built = useMemo(
-    () => (media ? buildRenderPlan(mediaId, { format, outPath, leveling, targetLufs: target, rangeMs: range }) : null),
-    [media, mediaId, format, outPath, leveling, target, range, d], // eslint-disable-line react-hooks/exhaustive-deps
+    () => (media ? buildRenderPlan(mediaId, { format, rate, bitDepth: depth ?? 16, outPath, leveling, targetLufs: target, rangeMs: range }) : null),
+    [media, mediaId, format, rate, depth, outPath, leveling, target, range, d], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   // 輸出前可以先聽的地方：忽大忽小、破音、長空白這些，逐字稿看不出來
@@ -202,7 +212,7 @@ export default function RenderDialog({
     useShare.getState().reset();
     pause();
     try {
-      const opts = { format, outPath, leveling, targetLufs: target, rangeMs: range, preserveDynamics };
+      const opts = { format, rate, bitDepth: depth ?? 16, outPath, leveling, targetLufs: target, rangeMs: range, preserveDynamics };
       // 這一刻的內容：輸出要一陣子，字幕要跟按下去的時候一樣
       const captions = what === "both" ? srtOf(mediaId, range) : null;
       const split = stems && canSplit ? await renderStems(mediaId, d.tl, opts, setStemStep) : null;
@@ -278,12 +288,21 @@ export default function RenderDialog({
     </div>
   );
 
-  const quality = QUALITIES.find((q) => q.format === format);
-  const about = (f: RenderFormat) => (built ? `（${t("約 {size}", { size: sizeText(estimateBytes(f, built.outMs, built.plan.channels)) })}）` : "");
+  const quality = QUALITIES.find((q) => q.format === format && (!hasRates(format) || q.rate === rate) && (depth ?? 16) === 16);
+  const about = (f: RenderFormat, r: Rate, b: BitDepth = 16) => (built ? `（${t("約 {size}", { size: sizeText(estimateBytes(f, built.outMs, built.plan.channels, b, r)) })}）` : "");
+  /** 進階裡自己配的格式和音質。 */
+  const custom = [FORMATS[format].label, ...(hasRates(format) ? (rate === "standard" ? [] : [t(RATE_LABEL[rate])]) : depth && depth !== 16 ? [depthText(depth)] : [])].join("　");
+  const pickQuality = (id: string) => {
+    const q = QUALITIES.find((x) => x.id === id);
+    if (!q) return;
+    setFormat(q.format);
+    setRate(q.rate);
+    setBits(16);
+  };
   const targetText = `${String(target).replace("-", "−")} LUFS`;
   /** 進階裡改過的，收起來時列在旁邊。 */
   const changed = [
-    ...(quality ? [] : [FORMATS[format].label]),
+    ...(quality ? [] : [custom]),
     ...(target !== base.target && !manual ? [targetText] : []),
     ...(leveling !== base.leveling ? [leveling ? t("逐段音量平衡") : t("沒有逐段平衡")] : []),
     ...(preserveDynamics ? [t("不壓縮")] : []),
@@ -329,11 +348,11 @@ export default function RenderDialog({
       {!onlySrt && <RenderChecks findings={findings} outMs={d.outMs} fix={fixOf} onClose={onClose} />}
       {!onlySrt && (
         <Field label={t("音質")}>
-          <Select value={quality?.id ?? ""} onChange={(e) => setFormat(QUALITIES.find((q) => q.id === e.target.value)?.format ?? format)} aria-label={t("音質")} data-testid="render-quality">
-            {!quality && <option value="">{`${FORMATS[format].label}${about(format)}`}</option>}
+          <Select value={quality?.id ?? ""} onChange={(e) => pickQuality(e.target.value)} aria-label={t("音質")} data-testid="render-quality">
+            {!quality && <option value="">{`${custom}${about(format, rate, depth ?? 16)}`}</option>}
             {QUALITIES.map((q) => (
               <option key={q.id} value={q.id}>
-                {`${t(q.label)}${about(q.format)}`}
+                {`${t(q.label)}${about(q.format, q.rate)}`}
               </option>
             ))}
           </Select>
@@ -382,7 +401,7 @@ export default function RenderDialog({
                   </div>
                   <Button
                     variant="ghost"
-                    title={t("把目前的格式 / 響度 / 逐段平衡 / 分軌存成一個預設")}
+                    title={t("把目前的格式、音質、響度、逐段平衡、分軌存成一個預設")}
                     onClick={async () => {
                       const name = await uiPrompt(t("預設名稱"), { defaultValue: active ? "" : t("我的預設") });
                       if (name == null) return;
@@ -420,6 +439,28 @@ export default function RenderDialog({
                     ))}
                   </Select>
                 </Field>
+                {hasRates(format) ? (
+                  <Field label={t("位元率")}>
+                    <Select value={rate} onChange={(e) => setRate(e.target.value as Rate)} aria-label={t("位元率")} data-testid="render-rate">
+                      {RATES.map((r) => (
+                        <option key={r} value={r}>
+                          {[t(RATE_LABEL[r]), ...(r === "standard" ? [] : [`${rateKbps(format, r, built?.plan.channels ?? 2)} kbps`])].join("　")}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                ) : (
+                  <Field label={t("位元深度")}>
+                    <Select value={depth ? String(depth) : ""} onChange={(e) => setBits(Number(e.target.value) as BitDepth)} disabled={!depth} aria-label={t("位元深度")} data-testid="render-depth">
+                      {!depth && <option value="">{t("這個格式不用選")}</option>}
+                      {FORMATS[format].bitDepths.map((b) => (
+                        <option key={b} value={b}>
+                          {depthText(b)}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                )}
                 <Field label={t("目標響度")}>
                   {/* 增益是手動的就照它輸出，選目標沒有用 */}
                   <Select value={manual ? "" : String(target)} onChange={(e) => setTarget(Number(e.target.value))} disabled={manual} aria-label={t("目標響度")}>

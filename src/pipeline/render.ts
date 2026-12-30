@@ -1,11 +1,11 @@
-// 最後更新：2026-12-30 14:06（台北時間）
+// 最後更新：2026-12-30 14:16（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：只輸出一段的算法搬去跟字幕、上架台共用
+// 修改摘要：可以選 mp3、m4a 的音質
 // 輸出：時間軸 → 混音清單 → Rust（混音、聲音處理、響度、編碼）；進度與完成由事件回報。
 import { listen } from "@tauri-apps/api/event";
 import type { CutRange } from "../analysis/cuts";
 import type { AudioEffect } from "../analysis/effects";
-import type { BitDepth, RenderFormat } from "../analysis/formats";
+import { rateKbps, type BitDepth, type Rate, type RenderFormat } from "../analysis/formats";
 import { fxRegionsToOut, type FxRegion } from "../analysis/fx/regions";
 import { TRUE_PEAK_DBTP } from "../analysis/loudness/compliance";
 import { levelCurve, planLevels, type UnitGain } from "../analysis/loudness/plan";
@@ -52,6 +52,8 @@ export interface RenderOptions {
   timeline?: Timeline;
   /** 無損格式的位元深度，不給是 16。 */
   bitDepth?: BitDepth;
+  /** mp3、m4a 的音質，不給是標準。 */
+  rate?: Rate;
 }
 
 const sep = (p: string) => (p.includes("\\") ? "\\" : "/");
@@ -112,6 +114,8 @@ export function buildRenderPlan(mediaId: string, opts: RenderOptions): BuiltPlan
   // 手動調過總音量就照他的；試聽要跟現在聽到的一樣大聲
   const gain = opts.gainDb ?? spec?.gainDb ?? (opts.preview ? useSound.getState().fits[mediaId]?.gain_db : null);
 
+  const kbps = rateKbps(opts.format, opts.rate ?? "standard", channelsOf(mediaId));
+
   return {
     plan: {
       clips,
@@ -121,6 +125,7 @@ export function buildRenderPlan(mediaId: string, opts: RenderOptions): BuiltPlan
       true_peak_dbtp: (voice && spec?.ceilingDb) || TRUE_PEAK_DBTP,
       format: opts.format,
       ...(opts.bitDepth && opts.bitDepth !== 16 ? { bit_depth: opts.bitDepth } : {}),
+      ...(kbps ? { kbps } : {}),
       out_path: opts.outPath,
       channels: channelsOf(mediaId),
       sound: { params: voice && spec ? packSound(spec) : [], level: voice && levels.length ? levelCurve(levels, d.keeps).map((p) => ({ ms: p.ms - from, db: p.db })) : [] },

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:54（台北時間）
+// 最後更新：2026-12-30 14:16（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：響度量測的解析搬到這裡
+// 修改摘要：跟著 codec_args 多一個參數
 //! 轉檔（含批次、從影片抽聲軌）：一個檔 → 一個檔，格式 / 取樣率 / 聲道 / 位元深度可選，
 //! 可選「正規化到目標響度」（與 render 同一套 loudnorm 兩趟線性）。
 //!
@@ -84,7 +84,7 @@ pub fn plan(spec: &ConvertSpec, audio: Option<&AudioStream>, has_chapters: bool)
     if spec.src == spec.out_path {
         return Err(AppError::Invalid("輸出路徑不能跟來源一樣（會把原檔蓋掉）".into()));
     }
-    let (muxer, codec) = formats::codec_args(&spec.format, spec.bit_depth)?;
+    let (muxer, codec) = formats::codec_args(&spec.format, spec.bit_depth, 0)?;
     let copy = can_copy(spec, audio);
     let mut resample = Vec::new();
     let mut dropped = Vec::new();

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 14:22（台北時間）
+// 最後更新：2026-12-30 14:16（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：只輸出字幕的字串
+// 修改摘要：音質選項的字串
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2935,6 +2935,11 @@ const en: Catalog = {
   "只有聲音": "Audio only",
   "只有字幕": "Subtitles only",
   "字幕存成 .srt，時間照剪完的算，剪掉的話不會出現\n上架時可以給 AI 看，也能傳到 YouTube": "Subtitles are saved as .srt. Times follow the finished cut, and removed lines are left out.\nHand them to an AI when publishing, or upload them to YouTube.",
+  "檔案小　MP3，傳給人聽": "Small — MP3, for sharing",
+  "檔案小": "Small",
+  "位元率": "Bitrate",
+  "這個格式不用選": "Not needed for this format",
+  "把目前的格式、音質、響度、逐段平衡、分軌存成一個預設": "Save the current format, quality, loudness, leveling and stems as a preset",
 };
 
 

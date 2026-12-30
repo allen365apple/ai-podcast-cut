@@ -1,8 +1,8 @@
-// 最後更新：2026-12-30 13:58（台北時間）
+// 最後更新：2026-12-30 14:16（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新檔：輸出視窗用的小計算（音質選單、大約多大、檔名、失敗怎麼辦）
+// 修改摘要：音質多「檔案小」，大小照音質估
 import type { RenderFormat } from "../pipeline/render";
-import { FORMATS, isRenderFormat, type BitDepth } from "../analysis/formats";
+import { FORMATS, isRenderFormat, rateKbps, type BitDepth, type Rate } from "../analysis/formats";
 
 /** 外面的「音質」選單只放這幾種；其他格式在「進階」。 */
 export interface Quality {
@@ -10,15 +10,19 @@ export interface Quality {
   /** 選單上的字（翻譯用的原文）。 */
   label: string;
   format: RenderFormat;
+  rate: Rate;
 }
 
 export const QUALITIES: readonly Quality[] = [
-  { id: "podcast", label: "標準　MP3，適合 Podcast", format: "mp3" },
-  { id: "lossless", label: "無損　WAV，給後製用", format: "wav" },
+  { id: "podcast", label: "標準　MP3，適合 Podcast", format: "mp3", rate: "standard" },
+  { id: "small", label: "檔案小　MP3，傳給人聽", format: "mp3", rate: "small" },
+  { id: "lossless", label: "無損　WAV，給後製用", format: "wav", rate: "standard" },
 ];
 
 /** 一秒大約幾千位元。mp3 是變動的，用合成的說話聲實際編過；flac 約是 wav 的一半。 */
-function kbps(format: RenderFormat, channels: number, depth: BitDepth): number {
+function kbps(format: RenderFormat, channels: number, depth: BitDepth, rate: Rate): number {
+  const fixed = rateKbps(format, rate, channels);
+  if (fixed) return fixed;
   const pcm = (48_000 * channels * depth) / 1000;
   if (format === "flac") return pcm * 0.55;
   if (FORMATS[format].lossless) return pcm;
@@ -27,7 +31,7 @@ function kbps(format: RenderFormat, channels: number, depth: BitDepth): number {
   return (format === "opus" ? 96 : 192) * (channels > 1 ? 1 : 0.6);
 }
 
-export const estimateBytes = (format: RenderFormat, ms: number, channels: number, depth: BitDepth = 16): number => (kbps(format, channels, depth) * ms) / 8;
+export const estimateBytes = (format: RenderFormat, ms: number, channels: number, depth: BitDepth = 16, rate: Rate = "standard"): number => (kbps(format, channels, depth, rate) * ms) / 8;
 
 /** 檔案大小：跟 Finder 一樣用 1000 進位。 */
 export function sizeText(bytes: number): string {

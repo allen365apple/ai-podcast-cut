@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 20:30（台北時間）
+// 最後更新：2026-12-30 14:16（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：試用版可以把設定和快取放到別的資料夾（AICUT_DATA_DIR）
+// 修改摘要：輸出預設集記得音質
 //! App 設定持久化 + OS keychain。
 //!
 //! - `settings.json` 放 `<app_config_dir>`（原子寫入：tmp + rename）。
@@ -58,6 +58,26 @@ pub struct ExportPreset {
     pub leveling: bool,
     #[serde(default)]
     pub stems: bool,
+    /// mp3、m4a 的音質：small / best；空的 = 標準（以前存的都是空的）。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub rate: String,
+    /// 無損格式的位元深度；0 = 16。
+    #[serde(default)]
+    pub bit_depth: u32,
+}
+
+#[cfg(test)]
+mod export_preset_tests {
+    use super::ExportPreset;
+
+    #[test]
+    fn old_presets_still_load_and_quality_is_kept() {
+        let old: ExportPreset = serde_json::from_str(r#"{"id":"a","label":"a","format":"mp3","target_lufs":-16.0,"leveling":true,"stems":false}"#).unwrap();
+        assert_eq!((old.rate.as_str(), old.bit_depth), ("", 0));
+        let new: ExportPreset = serde_json::from_str(r#"{"id":"a","label":"a","format":"wav","target_lufs":-16.0,"rate":"small","bit_depth":24}"#).unwrap();
+        let back = serde_json::to_value(&new).unwrap();
+        assert_eq!((back["rate"].as_str(), back["bit_depth"].as_u64()), (Some("small"), Some(24)));
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

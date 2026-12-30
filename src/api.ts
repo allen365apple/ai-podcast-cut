@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 20:42（台北時間）
+// 最後更新：2026-12-30 14:16（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：輸出清單帶上成品長度
+// 修改摘要：輸出可以指定位元率
 import { invoke } from "@tauri-apps/api/core";
 import type { Heard as HeardTone } from "./sound/spec";
 import type { RenderFxRegion, RenderRangeFx } from "./analysis/fx/regions";
@@ -85,7 +85,7 @@ export interface AppSettings {
   /** 使用者的贅字裁決（詞 -> "always" | "context" | "never"）；只存被動過的那幾個。 */
   filler_rules: Record<string, string>;
   /** 使用者另存的輸出預設（內建的不存，見 analysis/exportPresets.ts）。 */
-  export_presets: { id: string; label: string; format: string; target_lufs: number; leveling: boolean; stems: boolean }[];
+  export_presets: { id: string; label: string; format: string; target_lufs: number; leveling: boolean; stems: boolean; rate?: string; bit_depth?: number }[];
   /** 專案範本（JSON 字串；形狀由 analysis/template.ts 定義）。 */
   project_templates: string[];
   /** 使用者親手做過的贅字裁決，一集一筆 JSON（形狀由 analysis/fillerLearn.ts 定義）。 */
@@ -253,6 +253,8 @@ export interface RenderPlan {
   format: RenderFormat;
   /** 無損格式的位元深度（0 / 省略 = 16）。 */
   bit_depth?: number;
+  /** mp3、m4a 的位元率（0 / 省略 = 原本的音質）。 */
+  kbps?: number;
   out_path: string;
   channels: number;
   /** 範圍濾波（降噪、去爆音…）：剪完之後的時間，由 analysis/fx/regions.ts 換算。 */
