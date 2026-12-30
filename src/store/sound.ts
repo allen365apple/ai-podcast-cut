@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 02:01（台北時間）
+// 最後更新：2026-12-31 02:38（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：多一個：輸出視窗開著時照輸出的樣子播
+// 修改摘要：多一個：量過左右一不一樣的錄音
 // 聲音面板裡不存檔的部分：量到的響度、現在聽的是處理前還是處理後。
 import { create } from "zustand";
 import type { SoundFit } from "../api";
@@ -24,6 +24,8 @@ interface SoundStore {
   fits: Record<string, Measured>;
   /** 每個錄音最近一次自動調整聽到的音色。EQ 還是那一組的時候，面板才說得出它聽到什麼。 */
   tones: Record<string, HeardTone>;
+  /** 兩聲道的錄音（檔案位置）左右是不是一樣；沒量過的不在裡面。 */
+  twins: Record<string, boolean>;
   measuring: boolean;
   /** 自動調整做到第幾步（從 0 算）；null = 沒在跑。 */
   step: number | null;
@@ -35,4 +37,4 @@ interface SoundStore {
   broken: string | null;
 }
 
-export const useSound = create<SoundStore>(() => ({ fits: {}, tones: {}, measuring: false, step: null, dry: false, asExport: null, broken: null }));
+export const useSound = create<SoundStore>(() => ({ fits: {}, tones: {}, twins: {}, measuring: false, step: null, dry: false, asExport: null, broken: null }));

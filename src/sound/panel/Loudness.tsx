@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:05（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：小聲拉大的提示改成「往右拉越大，實際拉多少看下面那行」
+// 最後更新：2026-12-31 02:38（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：量到左右一不一樣之後，調完約差多少跟著更新
 import { useRef } from "react";
 import { LOUDNESS_TARGETS } from "../../analysis/exportPresets";
 import { SILENCE_LUFS } from "../../analysis/meter";
@@ -142,6 +142,7 @@ function LevelRange({ mediaId }: { mediaId: string }) {
   useEdits((s) => s.timelines[mediaId]);
   useEdits((s) => s.sounds[mediaId]);
   useTranscript((s) => s.local[mediaId]);
+  useSound((s) => s.twins);
   const spread = spreadOf(mediaId);
   const base = restSpread(mediaId) ?? 0;
   const max = liftMax(base);
