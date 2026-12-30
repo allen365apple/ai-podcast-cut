@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 16:04（台北時間）
+// 最後更新：2026-12-31 02:01（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：量響度、量底噪時，降噪取樣固定用主錄音
+// 修改摘要：輸出視窗開著時照輸出的樣子播
 // 聲音設定 → 播放器與後端要的數字。設定變了就重量一次響度，總音量才會一直對著目標。
 import { api, errMessage, type SoundFit, type SoundJob, type SoundPlan } from "../api";
 import { levelCurve, levelPlan, type LevelPlan } from "../analysis/loudness/plan";
@@ -132,8 +132,8 @@ export function rangeFor(mediaId: string, s: SoundSpec): number {
   });
 }
 
-function planOf(mediaId: string): SoundPlan {
-  return { params: packSound(specOf(mediaId)), level: useProject.getState().leveling ? levelOf(mediaId) : [] };
+function planOf(mediaId: string, leveling = useProject.getState().leveling): SoundPlan {
+  return { params: packSound(specOf(mediaId)), level: leveling ? levelOf(mediaId) : [] };
 }
 
 export const jobOf = (mediaId: string, sound: SoundPlan = planOf(mediaId)): SoundJob => ({ clips: sampleMain(mediaId, mixFor(mediaId)), channels: channelsOf(mediaId), sound });
@@ -168,8 +168,9 @@ export function rackFor(mediaId: string): RackSettings | null {
   const spec = specOf(mediaId);
   const channels = channelsOf(mediaId);
   // 處理前：還是走同一條路，切換的時候才接得起來，響度計也看得到
-  if (useSound.getState().dry) return { params: [], noise: [], gainDb: 0, ceilingDb: OPEN, channels, level: [] };
-  const plan = planOf(mediaId);
+  const { dry, asExport } = useSound.getState();
+  if (dry && !asExport) return { params: [], noise: [], gainDb: 0, ceilingDb: OPEN, channels, level: [] };
+  const plan = planOf(mediaId, asExport?.leveling);
   return { ...plan, noise: spec.denoise.on && spec.denoise.db > 0 ? noiseOf(mediaId) : [], gainDb: outlook(spec.gainDb, useSound.getState().fits[mediaId], targetOf()).gain, ceilingDb: spec.ceilingDb, channels };
 }
 
@@ -270,7 +271,7 @@ export function installSound(retune: () => void): () => void {
         measureSoon(300);
       }
     }),
-    useSound.subscribe((s, p) => s.dry !== p.dry && retune()),
+    useSound.subscribe((s, p) => (s.dry !== p.dry || s.asExport?.leveling !== p.asExport?.leveling) && retune()),
   ];
   return () => {
     clearTimeout(timer);

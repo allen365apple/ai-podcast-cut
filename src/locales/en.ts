@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 01:44（台北時間）
+// 最後更新：2026-12-31 02:01（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上沒做成那一步的白話
+// 修改摘要：「忽大忽小」的說明改成現況
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2892,7 +2892,7 @@ const en: Catalog = {
   "整集都剪掉了，沒有東西可以輸出": "Everything has been cut, so there is nothing to export",
   "先把要留的地方放回來。": "Put back the parts you want to keep first.",
   "忽大忽小": "Volume jumps",
-  "麥克風被碰到、有人離遠了，都會這樣。下面的「逐段音量平衡」打勾，輸出時會幫忙拉近；這裡聽到的是還沒拉近的聲音。": "Usually a bumped mic or someone leaning away. Tick “Per-segment leveling” below and the export evens it out; what you hear here is before that.",
+  "調過之後，前後音量還是差很多的地方。點了聽到的就是輸出的聲音。覺得不平：聲音面板把「小聲拉大」往右拉，或切出那一段調音量。": "Spots where the volume still changes a lot after processing. What you hear when you click is what gets exported. If it sounds uneven, move “Lift quiet parts” to the right in the sound panel, or split out that part and adjust its volume.",
   "可能破音": "Possible distortion",
   "錄音當下開太大聲，波形頂到最大了。聽得出來再修就好。": "The recording was too loud and hit the maximum. Only fix it if you can hear it.",
   "很長的空白": "Long silences",

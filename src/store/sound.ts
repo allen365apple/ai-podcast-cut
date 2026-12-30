@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:25（台北時間）
+// 最後更新：2026-12-31 02:01（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：自動調整記的是做到第幾步
+// 修改摘要：多一個：輸出視窗開著時照輸出的樣子播
 // 聲音面板裡不存檔的部分：量到的響度、現在聽的是處理前還是處理後。
 import { create } from "zustand";
 import type { SoundFit } from "../api";
@@ -29,8 +29,10 @@ interface SoundStore {
   step: number | null;
   /** 正在聽處理前的原音。 */
   dry: boolean;
+  /** 輸出視窗開著：試聽照輸出的樣子播（逐段平衡看視窗裡勾的，不管「處理前」和獨聽）。null = 沒開著。 */
+  asExport: { leveling: boolean } | null;
   /** 處理程式載不進來的原因；有值就是照原音播。 */
   broken: string | null;
 }
 
-export const useSound = create<SoundStore>(() => ({ fits: {}, tones: {}, measuring: false, step: null, dry: false, broken: null }));
+export const useSound = create<SoundStore>(() => ({ fits: {}, tones: {}, measuring: false, step: null, dry: false, asExport: null, broken: null }));

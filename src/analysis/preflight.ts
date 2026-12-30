@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 14:25（台北時間）
+// 最後更新：2026-12-31 02:01（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：配樂提醒只看音效配樂的軌，另外加的錄音不算配樂
+// 修改摘要：忽大忽小的位置是成品時間，說明改成現況
 // 輸出前的檢查：按下輸出之前就看得出來的事。只有整集是空的才擋，其他都是「可以先聽一下」，不處理也能輸出。
 import type { CutRange } from "./cuts";
 import type { QcFinding } from "./audioQc";
@@ -57,6 +57,9 @@ const TIP: Partial<Record<QcFinding["kind"], (v: number) => Pick<Spot, "tip" | "
   dead_air: (v) => ({ tip: "空白 {s} 秒", vars: { s: (v / 1000).toFixed(1) } }),
 };
 
+/** 體檢的一筆在成品的哪裡。 */
+export const spotMs = (d: Derived, f: QcFinding): number => (f.kind === "level_jump" ? f.startMs : toOut(d, f.startMs));
+
 /**
  * 跑一遍檢查，回傳的順序就是畫面上的順序。
  * qc 是聲音體檢的全部結果；還沒分析完是 null（「沒檢查」不等於「沒問題」，所以什麼都不說）。
@@ -66,10 +69,10 @@ export function preflight(d: Derived, qc: readonly QcFinding[] | null, range: Cu
   if (d.outMs <= 0) return [{ id: "empty", blocker: true, title: "整集都剪掉了，沒有東西可以輸出", detail: "先把要留的地方放回來。", spots: [] }];
 
   const inside = (list: Spot[]) => list.filter((s) => !range || (s.ms >= range.startMs && s.ms < range.endMs)).sort((a, b) => a.ms - b.ms);
-  const of = (kind: QcFinding["kind"]) => inside((qc ?? []).filter((f) => f.kind === kind).map((f) => ({ ms: toOut(d, f.startMs), size: Math.abs(f.value), ...TIP[kind]?.(f.value) })));
+  const of = (kind: QcFinding["kind"]) => inside((qc ?? []).filter((f) => f.kind === kind).map((f) => ({ ms: spotMs(d, f), size: Math.abs(f.value), ...TIP[kind]?.(f.value) })));
 
   const out: PreflightFinding[] = [
-    { id: "qc-jump", title: "忽大忽小", detail: "麥克風被碰到、有人離遠了，都會這樣。下面的「逐段音量平衡」打勾，輸出時會幫忙拉近；這裡聽到的是還沒拉近的聲音。", spots: of("level_jump") },
+    { id: "qc-jump", title: "忽大忽小", detail: "調過之後，前後音量還是差很多的地方。點了聽到的就是輸出的聲音。覺得不平：聲音面板把「小聲拉大」往右拉，或切出那一段調音量。", spots: of("level_jump") },
     { id: "qc-clipping", title: "可能破音", detail: "錄音當下開太大聲，波形頂到最大了。聽得出來再修就好。", spots: of("clipping") },
     { id: "qc-dead-air", title: "很長的空白", detail: "剪完之後還有 4 秒以上沒有聲音。刻意留的就不用管。", spots: of("dead_air") },
     { id: "duck", title: "說話時配樂沒變小聲", detail: "配樂會一直維持原本的大小。聽起來會蓋過說話的話，打開那一軌左邊的「有人說話時自動變小聲」。", spots: inside(loudMusic(d)) },

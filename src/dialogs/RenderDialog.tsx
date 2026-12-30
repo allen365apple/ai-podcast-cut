@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 16:26（台北時間）
+// 最後更新：2026-12-31 02:01（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：用入出點輸出這一集時跟整集一樣：不加 _clip、會傳剪輯經驗；有同名的檔先講
+// 修改摘要：忽大忽小照這次輸出的設定算，試聽也照輸出的樣子播
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Folder, FolderOpen, TriangleAlert, Volume1, Volume2 } from "lucide-react";
 import { api, errMessage, type RenderProgress } from "../api";
@@ -181,10 +181,14 @@ export default function RenderDialog({
     [media, mediaId, format, rate, depth, outPath, leveling, target, range, d], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
+  const sound = useEdits((s) => s.sounds[mediaId]);
   // 輸出前可以先聽的地方：忽大忽小、破音、長空白這些，逐字稿看不出來
   // 波形可能這時候才算好，算好了就補上
-  const wave = useTranscript((s) => s.local[mediaId]);
-  const qc = useMemo(() => qcFor(mediaId), [mediaId, d, wave]); // eslint-disable-line react-hooks/exhaustive-deps
+  const waves = useTranscript((s) => s.local);
+  const qc = useMemo(() => qcFor(mediaId, { leveling, targetLufs: target, preserveDynamics }), [mediaId, d, waves, sound, leveling, target, preserveDynamics]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 點了聽到的就是輸出的聲音
+  useEffect(() => useSound.setState({ asExport: { leveling } }), [leveling]);
+  useEffect(() => () => useSound.setState({ asExport: null }), []);
   const findings = useMemo(() => preflight(d, qc?.all ?? null, range), [d, qc, range]);
   const blocked = hasBlocker(findings);
   // 聲音體檢的一鍵修：削波 → 去削波效果、DC → 整檔 DC 修正（輸出時才套，可 undo）
@@ -196,7 +200,7 @@ export default function RenderDialog({
     const plan = repairPlans.find((p) => p.kind === (id === "qc-clipping" ? "clipping" : id === "qc-dc" ? "dc_offset" : null));
     return plan ? { done: alreadyRepaired(plan.kind, plan, storedEffects), run: () => applyRepair(plan) } : null;
   };
-  const gainDb = useEdits((s) => s.sounds[mediaId]?.gainDb ?? null);
+  const gainDb = sound?.gainDb ?? null;
   const manual = gainDb !== null;
   const fit = useSound((s) => s.fits[mediaId]);
   const { lufs } = outlook(gainDb, fit, target);

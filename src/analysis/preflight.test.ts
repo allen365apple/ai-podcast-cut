@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 14:25（台北時間）
+// 最後更新：2026-12-31 02:01（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：測另外加的錄音不會被當成配樂
+// 修改摘要：忽大忽小的位置本來就是成品時間
 import { describe, expect, it } from "vitest";
 import { derive } from "../tracks/derive";
 import type { Clip, Timeline, Track } from "../tracks/model";
@@ -44,7 +44,9 @@ describe("只有整集是空的才擋", () => {
 
 describe("每一處都點得到", () => {
   it("位置是剪完之後的時間，說得出變大還是變小", () => {
-    const [f] = preflight(of(), [jump(10_000, -18.2), jump(40_000, 9.6)]);
+    const [f, clip] = preflight(of(), [jump(10_000, -18.2), jump(30_000, 9.6), { kind: "clipping", startMs: 40_000, endMs: 40_100, value: 100 }]);
+    // 破音記的是錄音上的時間，要換算；忽大忽小量的就是成品
+    expect(clip.spots.map((s) => s.ms)).toEqual([30_000]);
     expect(f.spots.map((s) => [s.ms, s.tip, s.vars])).toEqual([
       [10_000, "突然變小 {db} dB", { db: 18 }],
       [30_000, "突然變大 {db} dB", { db: 10 }],
@@ -59,7 +61,7 @@ describe("每一處都點得到", () => {
     expect(first.map((s) => s.ms)).toEqual([...first.map((s) => s.ms)].sort((a, b) => a - b));
   });
   it("只輸出一段：那一段外面的不列", () => {
-    const [f] = preflight(of(), [jump(5000, 9), jump(12_000, 9), jump(40_000, 9)], { startMs: 10_000, endMs: 30_000 });
+    const [f] = preflight(of(), [jump(5000, 9), jump(12_000, 9), jump(30_000, 9)], { startMs: 10_000, endMs: 30_000 });
     expect(f.spots.map((s) => s.ms)).toEqual([12_000]);
   });
 });

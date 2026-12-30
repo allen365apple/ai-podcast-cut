@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 19:09（台北時間）
+// 最後更新：2026-12-31 02:01（台北時間）
 // 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：分軌的靜音、獨聽、音量一改，播放馬上跟著變
+// 修改摘要：輸出視窗開著時不管獨聽，聽到的就是輸出的
 // 播放器：直接播時間軸上的片段，剪完馬上聽得到。畫面、快捷鍵都從這裡控制播放。
 //
 // 主執行緒把接下來半秒混好送給音訊執行緒（worklet.ts），它照順序放、回報放到哪裡。
@@ -26,6 +26,7 @@ import { mixFor } from "./input";
 import { FRAMES_PER_MS, SR, type MixClip } from "./mix";
 import { onFx, preloadFx, readFx } from "./fx";
 import { useSolo } from "../store/solo";
+import { useSound } from "../store/sound";
 import { onPcm, preparePcm, readPcm } from "./pcm";
 import { renderMix } from "./render";
 import workletUrl from "./worklet?worker&url";
@@ -381,7 +382,7 @@ function refresh(): void {
   const next = id ? timelineOf(id) : null;
   const at = heardMs();
   tl = next;
-  clips = id ? mixFor(id, { solo: true }) : [];
+  clips = id ? mixFor(id, { solo: !useSound.getState().asExport }) : [];
   if (!next) return;
   const same = before === next || !before || !useEdits.getState().follow;
   const to = Math.min(durationOf(next), same ? at : remap(before.tracks[0].clips, next.tracks[0].clips, at));
@@ -450,6 +451,11 @@ export function installPlayer(): () => void {
     useSolo.subscribe((s, p) => {
       const id = active();
       if (id && s.ids[id] !== p.ids[id]) refresh();
+    }),
+    // 輸出視窗打開、關掉：有人按著獨聽才需要換
+    useSound.subscribe((s, p) => {
+      const id = active();
+      if (id && !s.asExport !== !p.asExport && useSolo.getState().ids[id]?.length) refresh();
     }),
     // 逐字稿到了才知道哪裡有人說話
     useTranscript.subscribe((s, p) => {
