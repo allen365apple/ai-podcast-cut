@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 02:06（台北時間）
+// 最後更新：2026-12-31 02:33（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
-// 修改摘要：補 Gemini 的測試：鎖法、轉址換真網址、停止時不留程序；另有用真的 Gemini 跑的安全測試（平常不跑）
+// 修改摘要：Gemini 停止測試：有沒有在跑改成停止之前看
 use super::*;
 use axum::extract::State as Ax;
 use axum::http::{HeaderMap, StatusCode};
@@ -861,9 +861,9 @@ async fn real_gemini_stops_with_everything_it_started() {
     let job = async { ask_gemini(&t, &dir.0, "gemini-helium", "low", &tell).await };
     tokio::select! {
         r = job => panic!("太快做完：{r:?}"),
-        _ = async { while heard.borrow_and_update().text.is_empty() { heard.changed().await.unwrap(); } } => {}
+        // 要在還沒停的時候看：離開 select 就停了，常常比 ps 還快
+        _ = async { while heard.borrow_and_update().text.is_empty() { heard.changed().await.unwrap(); } assert!(!ours().is_empty(), "根本沒在跑"); } => {}
     }
-    assert!(!ours().is_empty());
     for _ in 0..50 {
         if ours().is_empty() {
             return;
