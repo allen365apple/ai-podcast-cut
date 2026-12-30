@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 05:21（台北時間）
+// 最後更新：2026-12-31 06:05（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：要人按的指令：列得出在哪裡，按了只帶過去、不會替他按
+// 修改摘要：沒有可以重做的不算失敗，對話裡不列
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const played = vi.fn();
@@ -409,7 +409,9 @@ describe("AI 用整個剪輯台", () => {
     expect(useEdits.getState().markers[M]).toHaveLength(1);
     run("redo_last");
     expect(useEdits.getState().markers[M]).toHaveLength(0);
-    fails("redo_last", {}, /沒有復原過/);
+    // 復原過的都拿回來了又多叫一次：不算失敗，也不寫一行給人看
+    expect(run("redo_last")).toMatchObject({ label: "", text: expect.stringContaining("都已經拿回來") });
+    expect(run("redo_last").edit).toBeUndefined();
     run("show_part", { from: 3, to: 4, play: true });
     expect(played).toHaveBeenCalledWith(1900, 3900);
     expect(useTimeline.getState().range).toEqual({ startMs: 1900, endMs: 3900 });

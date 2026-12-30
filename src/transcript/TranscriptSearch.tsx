@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 05:06（台北時間）
+// 最後更新：2026-12-31 06:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：搬動過的內容：一筆一筆照成品的先後找
+// 修改摘要：很短的長度寫到小數
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Scissors } from "lucide-react";
 import { findText, nearestHit, totalMs, type TextHit } from "../analysis/textSearch";
@@ -11,7 +11,7 @@ import { useTimeline } from "../store/timeline";
 import { cutRanges } from "../timeline/actions";
 import { Button, IconButton } from "../ui/index";
 import type { Transcript } from "../analysis/types";
-import { formatDuration, formatMs } from "../time";
+import { formatLen, formatMs } from "../time";
 import { withOrigin } from "../journal/store";
 import { useDerived } from "../tracks/current";
 import { toOut } from "../tracks/derive";
@@ -115,7 +115,7 @@ export default function TranscriptSearch({
         )}
         <IconButton icon={ChevronUp} label={t("上一個（Shift+Enter）")} disabled={!hits.length} onClick={back} />
         <IconButton icon={ChevronDown} label={t("下一個（Enter）")} disabled={!hits.length} onClick={forward} />
-        <Button size="sm" variant="danger" icon={Scissors} disabled={!hits.length} onClick={cutAll} title={t("找到的 {n} 處全部剪掉，共 {len}", { n: hits.length, len: formatDuration(totalMs(hits)) })}>
+        <Button size="sm" variant="danger" icon={Scissors} disabled={!hits.length} onClick={cutAll} title={t("找到的 {n} 處全部剪掉，共 {len}", { n: hits.length, len: formatLen(totalMs(hits)) })}>
           {hits.length}
         </Button>
       </div>

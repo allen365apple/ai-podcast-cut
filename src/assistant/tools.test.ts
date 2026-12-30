@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 05:21（台北時間）
+// 最後更新：2026-12-31 06:06（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：卡片講那句話的字和時間，不講第幾句
+// 修改摘要：復原清單的名字帶那句話開頭的字；散開的一章整章一起搬
 import { beforeEach, describe, expect, it } from "vitest";
 import { normalizeOutline } from "../analysis/outline";
 import type { Transcript } from "../analysis/types";
@@ -58,6 +58,12 @@ describe("AI 的剪輯工具", () => {
     expect(out.text).toMatch(/「第1段」現在被隔成 2 處/);
     expect(out.text).toContain("after_chapter");
     expect(names().find((x) => x.includes("第1段"))).toContain("隔成 2 處");
+    // 散在兩處的那一章：整章一起搬，搬完又是一段
+    const was = derivedOf(M).outMs;
+    const again = run("copy_part", { chapter: 1, at: "end", move: true });
+    expect(again.text).toContain("原本散在 2 處，現在接在一起");
+    expect(names().map((x) => x.replace(/^.*：/, ""))).toEqual(["「第4段」", "「第2段」", "「第3段」", "「第1段」"]);
+    expect(derivedOf(M).outMs).toBe(was);
   });
 
   it("每個工具的名字、說明、參數格式都有", () => {
@@ -349,7 +355,7 @@ describe("AI 的剪輯工具", () => {
 
   it("復原：最近一步不管誰做的都退，講清楚是誰的；自己反悔只退自己的", () => {
     run("cut_sentences", { ranges: [{ from: 2, to: 3 }] });
-    expect(run("undo_last").text).toContain("復原了你做的「剪掉」");
+    expect(run("undo_last").text).toContain("復原了你做的「剪掉「今天」到「來聊」」");
     expect(derivedOf(M).outMs).toBe(10_000);
     run("cut_sentences", { ranges: [{ from: 2, to: 3 }] });
     useEdits.getState().addMarker(M, 5000);
@@ -387,7 +393,7 @@ describe("AI 的剪輯工具", () => {
     expect(line).toContain("成品長 0:08（錄音原本 0:10）");
     expect(line).toContain("剪掉的：第 2–3 句");
     expect(line).toContain("主軌切點：0:0");
-    expect(line).toMatch(/最近的修改（新的在前）：使用者自己「.*」、你「剪掉」/);
+    expect(line).toMatch(/最近的修改（新的在前）：使用者自己「.*」、你「剪掉「.+」」/);
   });
 
   it("換到別的錄音、沒有逐字稿：不動手", () => {

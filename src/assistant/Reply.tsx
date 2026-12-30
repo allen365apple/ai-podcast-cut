@@ -1,9 +1,9 @@
-// 最後更新：2026-12-31 05:18（台北時間）
+// 最後更新：2026-12-31 06:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：多一種「帶我去」的卡片：按了把那一顆亮給他看
+// 修改摘要：收起來的步驟看得出來可以展開；不能復原的卡片寫出怎麼退
 // 怎麼拆在 bubbles.ts。回到一半時一則一則出現，中間是「正在輸入」；打開舊對話、窗格收起來再打開，直接全部顯示。
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, Check, ChevronRight, Copy, Ear, Reply as ReplyIcon, RotateCcw, Terminal, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ArrowRight, Check, ChevronDown, ChevronRight, Copy, Ear, Reply as ReplyIcon, RotateCcw, Terminal, X } from "lucide-react";
 import type { CutRange } from "../analysis/cuts";
 import { heardMs, pause, playRange, seek } from "../engine/player";
 import { useT } from "../i18n";
@@ -159,6 +159,16 @@ const LINK = "min-h-7 shrink-0 rounded-md px-1.5 font-semibold text-fg hover:bg-
 /** 改了很多處時先列這幾個。 */
 const LINES = 6;
 
+/** 收起來的那幾行：要看得出來可以按。 */
+function More({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+  return (
+    <button type="button" className="-ml-1.5 mt-0.5 flex min-h-7 items-center gap-1 rounded-md px-1.5 text-[12.5px] font-semibold text-fg/85 hover:bg-fg/10 hover:text-fg" onClick={onClick} data-testid="ai-more">
+      <Icon icon={ChevronDown} size={13} />
+      {children}
+    </button>
+  );
+}
+
 /** 這一則改了剪輯：列出每一處。「復原」是整則一起。 */
 function Changes({ edits, live, mediaId, msgId, fresh }: { edits: readonly Step[]; live: boolean; mediaId: string; msgId: string; fresh: boolean }) {
   const t = useT();
@@ -198,9 +208,7 @@ function Changes({ edits, live, mediaId, msgId, fresh }: { edits: readonly Step[
         ))}
       </ul>
       {list.length < n && (
-        <button type="button" className="min-h-6 text-[12.5px] text-fg/70 hover:text-fg" onClick={() => setAll(true)}>
-          {t("還有 {n} 處", { n: n - list.length })}
-        </button>
+        <More onClick={() => setAll(true)}>{t("展開其他 {n} 處", { n: n - list.length })}</More>
       )}
     </section>
   );
@@ -238,7 +246,7 @@ function Stuck({ why }: { why: "later" | "gone" }) {
       title={why === "later" ? t("這之後還改過別的，要先復原後面的，才退得到這裡\n按 ⌘Z 會從最新的一步一步退") : t("太久以前，或換過瀏覽器，復原紀錄裡沒有這幾步了\n要回到更早的樣子，用選單「檔案」的「回到舊版本」")}
       data-testid="ai-stuck"
     >
-      {why === "later" ? t("後面又改過") : t("不能復原了")}
+      {why === "later" ? t("後面又改過，要退回請按左上角的復原") : t("不能復原了")}
     </span>
   );
 }
@@ -274,9 +282,7 @@ function UndoAll({ part, live, mediaId, msgId, fresh }: { part: Extract<Part, { 
         ))}
       </ul>
       {list.length < n && (
-        <button type="button" className="min-h-6 text-[12.5px] text-fg/70 hover:text-fg" onClick={() => setAll(true)}>
-          {t("還有 {n} 步", { n: n - list.length })}
-        </button>
+        <More onClick={() => setAll(true)}>{t("展開其他 {n} 步", { n: n - list.length })}</More>
       )}
     </section>
   );

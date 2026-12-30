@@ -1,13 +1,13 @@
-// 最後更新：2026-12-31 05:08（台北時間）
+// 最後更新：2026-12-31 06:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：停頓的位置跟畫面、卡片上寫的同一個數字
+// 修改摘要：少了多久不到 1 秒的寫到小數
 import { findPauses, PAUSE_LIMITS, PAUSE_OVER_MS, PAUSE_TO_MS, pauseCut, pauseSrc, saidInside, tightenWords, type Pause } from "../analysis/pauses";
 import { t as tr } from "../i18n";
 import type { Transcript } from "../analysis/types";
 import { keepable, useEdits, type Side } from "../store/edits";
 import { useTranscript } from "../store/transcript";
 import { useProject } from "../store/project";
-import { formatDuration } from "../time";
+import { formatDuration, formatLen } from "../time";
 import { derivedOf, timelineOf } from "../tracks/current";
 import { endOf, lenOf, type Timeline } from "../tracks/model";
 import * as ops from "../tracks/ops";
@@ -129,7 +129,7 @@ function shortenPauses(mediaId: string, args: Args): ToolOut {
   const saved = d.outMs - now.outMs;
   return {
     edit: true,
-    label: tr("縮短 {n} 處停頓（少了 {len}）：{at}", { n: cuts.length, len: formatDuration(saved), at: cuts.slice(0, SHOWN).map((x) => formatDuration(x.p.startMs)).join("、") + (cuts.length > SHOWN ? "…" : "") }),
+    label: tr("縮短 {n} 處停頓（少了 {len}）：{at}", { n: cuts.length, len: formatLen(saved), at: cuts.slice(0, SHOWN).map((x) => formatDuration(x.p.startMs)).join("、") + (cuts.length > SHOWN ? "…" : "") }),
     text: `${whereSay}縮短了 ${cuts.length} 處停頓（${rule}），每一處都留 ${sec(to)}，總共少了 ${sec(saved)}。按一次復原就全部回去。剪之前的位置：\n${rows(cuts.map((x) => x.p))}${left}\n${lengthLine(derivedOf(mediaId))}`,
   };
 }

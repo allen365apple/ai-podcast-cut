@@ -1,10 +1,10 @@
-// 最後更新：2026-12-31 05:16（台北時間）
+// 最後更新：2026-12-31 06:06（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：字上的右鍵選單登記起來，AI 助手才講得出裡面有什麼
+// 修改摘要：沒有先框字就按右鍵：以整句為對象；「搬到…」那一條蓋在標題上，不推內容
 import { useCallback, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, Copy, Pencil, Scissors } from "lucide-react";
 import { coverage } from "../analysis/cuts";
-import { COPY_AT, originOf, pickBetween, shownOf } from "../transcript/copies";
+import { blocksOf, COPY_AT, originOf, pickBetween, shownOf } from "../transcript/copies";
 import { correctAll, correctWord, occurrences } from "../analysis/correct";
 import { addHotword, parseHotwords, serializeHotwords } from "../analysis/hotwords";
 import type { TextHit } from "../analysis/textSearch";
@@ -153,8 +153,14 @@ export default function TranscriptArea() {
   const onWordMenu = useCallback(
     (id: number, x: number, y: number) => {
       const w = shownRef.current?.words[id];
-      // 右鍵點在選取外面：先換成選那個字，選單才知道要對誰動手
-      if (w && !picked(w, pickedText())) selectWords(id, id + 0.5);
+      // 右鍵點在選取外面：先選那一整句，看得到剪掉、搬到…會動到哪些字
+      if (w && !picked(w, pickedText())) {
+        const [tr, m] = [transcriptRef.current, mediaIdRef.current];
+        // 照畫面上的句子：一句被搬成兩邊的，只算點到的那一邊
+        const s = tr && m ? blocksOf(tr, shownRef.current!, derivedOf(m)).flatMap((p) => p.sentences).find((x) => x.wordIds.includes(id)) : null;
+        if (s) selectWords(s.wordIds[0], s.wordIds[s.wordIds.length - 1] + 0.5);
+        else selectWords(id, id + 0.5);
+      }
       setWordMenu({ id, x, y });
     },
     [selectWords],
@@ -193,33 +199,38 @@ export default function TranscriptArea() {
     }
   };
 
-  const wordMenuItems = (wordId: number): MenuItem[] => {
+  /** sample：只是要講「選單裡有什麼」，不是真的點了哪個字。 */
+  const wordMenuItems = (wordId: number, sample = false): MenuItem[] => {
     const n = transcript && shown ? occurrences(transcript, originOf(shown, wordId)) : 0;
     const cut = selection ? coverage(d.cuts, selection) : 0;
+    // 選著的是整句，所以寫出要改的是哪個字
+    const w = shown?.words[wordId]?.text.trim() ?? "";
     return [
       { label: t("複製"), icon: Copy, shortcut: formatShortcut("Ctrl+C"), onClick: copyWithText },
       ...(cut < 0.999 ? [{ label: t("剪掉"), icon: Scissors, shortcut: "Delete", onClick: () => void deleteSelected() } as MenuItem] : []),
       ...(cut < 0.999 ? menuOf("edit.moveTo") : []),
       ...(cut > 0 ? [{ label: t("放回來"), icon: ArchiveRestore, shortcut: "R", onClick: () => void restoreSelected() } as MenuItem] : []),
       { separator: true },
-      { label: t("修正這個字…"), icon: Pencil, onClick: () => void applyCorrection(wordId, false) },
+      { label: sample || !w ? t("修正這個字…") : t("修正這個字「{w}」…", { w }), icon: Pencil, onClick: () => void applyCorrection(wordId, false) },
       ...(n > 1 ? [{ label: t("整份都改掉（{n} 處）…", { n }), icon: Pencil, onClick: () => void applyCorrection(wordId, true) } as MenuItem] : []),
     ];
   };
 
   const at = useRef<() => MenuItem[]>(() => []);
-  at.current = () => (transcript && shown ? wordMenuItems(transcript.words[0]?.id ?? 0) : []);
+  at.current = () => (transcript && shown ? wordMenuItems(transcript.words[0]?.id ?? 0, true) : []);
   useRightClick("word", active && transcript ? { where: t("逐字稿的字上"), items: () => at.current(), el: () => document.querySelector('[data-panel="transcript"] [data-testid="transcript"]') } : null);
 
   if (!active) return null;
 
   return (
     <>
-      <TextViewBar bare={!transcript} />
+      <div className="relative shrink-0">
+        <TextViewBar bare={!transcript} />
+        {transcript && moving && <MoveBar />}
+      </div>
       {transcript && searchOpen && mediaId && (
         <TranscriptSearch mediaId={mediaId} transcript={transcript} onHits={onSearchHits} onClose={() => setSearchOpen(false)} />
       )}
-      {transcript && moving && <MoveBar />}
       {transcript && shown ? (
         <TranscriptEditor
           transcript={transcript}

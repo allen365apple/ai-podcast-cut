@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:53（台北時間）
+// 最後更新：2026-12-31 06:10（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：復原和重做可以一次走好幾步，也能把上次的紀錄原樣接回來
+// 修改摘要：整則「拿回來」時，後面還沒重做的那幾步要留著
 // 每個錄音的剪輯：軌道與片段、範圍效果（降噪…）、標記。每次修改是一筆可復原的動作。
 import { create } from "zustand";
 import type { AudioEffect } from "../analysis/effects";
@@ -215,7 +215,9 @@ export const useEdits = create<EditsStore>((set, get) => {
     shift: (off, on) => {
       for (let i = 0; i < off.length; i++) step("past");
       if (!on.length) return;
-      set({ future: [...on].reverse() });
+      // 本來就是接下來要重做的那幾步：後面剩下的還能繼續重做，不要丟掉
+      const { future } = get();
+      if (!on.every((p, i) => future[future.length - 1 - i] === p)) set({ future: [...on].reverse() });
       for (let i = 0; i < on.length; i++) step("future");
     },
     resume: (id, state, past, future) => {

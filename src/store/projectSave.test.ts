@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:12（台北時間）
+// 最後更新：2026-12-31 06:06（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增存檔途中修改與存檔失敗的測試
+// 修改摘要：存檔失敗會記著，下一次存成功就清掉
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.stubGlobal("__APP_VERSION__", "test");
@@ -33,6 +33,9 @@ describe("saveTo", () => {
   it("寫檔失敗：維持未儲存，路徑不變", async () => {
     projectSave.mockRejectedValue(new Error("disk full"));
     await expect(useProject.getState().saveTo("/a.aicut.json")).rejects.toThrow("disk full");
-    expect(useProject.getState()).toMatchObject({ dirty: true, path: null });
+    expect(useProject.getState()).toMatchObject({ dirty: true, path: null, saveFailed: true });
+    projectSave.mockResolvedValue(undefined);
+    await useProject.getState().saveTo("/a.aicut.json");
+    expect(useProject.getState()).toMatchObject({ dirty: false, saveFailed: false });
   });
 });

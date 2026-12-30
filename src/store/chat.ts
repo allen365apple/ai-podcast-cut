@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 05:18（台北時間）
+// 最後更新：2026-12-31 06:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：工具可以在回答下面放一顆「帶我去」
+// 修改摘要：沒有名字的步驟不列出來
 // AI 對話窗格的對話：一個錄音一串，窗格自己記（存在這台電腦的瀏覽器裡），不靠哪一家 AI 記。
 //
 // 兩種送法，畫面看起來一樣：
@@ -269,7 +269,7 @@ export const useChat = create<ChatStore>((set, get) => {
     if (pick) patch(r.mediaId, r.msgId, (m) => ({ ...m, parts: [...m.parts.filter((p) => p.kind !== "pick"), pick] }));
     // 還沒決定的那張換成新的；送過、不送的留著
     else if (report) patch(r.mediaId, r.msgId, (m) => ({ ...m, parts: [...m.parts.filter((p) => p.kind !== "report" || p.status !== "pending"), report] }));
-    else step(r, { kind: "step", label: out.label, ok: true, tool: bare(tool), ...(out.edit ? { edit: true } : {}), ...(out.ear ? { ear: true } : {}) });
+    else if (out.label) step(r, { kind: "step", label: out.label, ok: true, tool: bare(tool), ...(out.edit ? { edit: true } : {}), ...(out.ear ? { ear: true } : {}) });
     // 同一則裡先退掉又做了別的：整則還是有改到東西
     mark(r.msgId, false, stateNow(turn, useEdits.getState().past));
     return { text: out.text, ok: true };

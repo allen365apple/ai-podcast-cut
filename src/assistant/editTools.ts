@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 05:19（台北時間）
+// 最後更新：2026-12-31 06:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：講哪一句改用那句話開頭的字
+// 修改摘要：散在好幾處的一章也能整章搬、整章複製；很短的長度寫到小數
 // 時間軸上做得到的事，做成 AI 能用的工具。都走使用者自己按的時候同一批函式，每個工具一筆復原。
 // 不動使用者的選取：他可能正在選別的東西。
 import { placeBed } from "../analysis/bedPlacement";
@@ -22,7 +22,7 @@ import { useEdits } from "../store/edits";
 import { useProject } from "../store/project";
 import { useSoundPanel } from "../store/soundPanel";
 import { useTimeline } from "../store/timeline";
-import { formatDuration } from "../time";
+import { formatDuration, formatLen } from "../time";
 import { addXfade, nudgeCut, placeAudio, revertJoin, setXfade, whyNoXfade } from "../timeline/actions";
 import { derivedOf, editTimeline, sourceMs, timelineOf } from "../tracks/current";
 import { outRuns, outStart, toOut, toSrc, type Derived } from "../tracks/derive";
@@ -34,7 +34,7 @@ import { partColor } from "../tracks/parts";
 import { pickOpenFiles, toast } from "../ui";
 import { audioFrom, isMusic, zoneOf, type Zone } from "../tracks/zones";
 import { chapterAt, listedChapters, splitChapters, splitLine } from "./chapterList";
-import { carveOut, openAt } from "../tracks/move";
+import { moveRuns, openAt } from "../tracks/move";
 import { bool, clock, colorIn, editsSince, given, int, LINE, lengthLine, mergeSince, need, needMain, nth, num, NUM, open, own, pastNow, runsOf, saidLines, sentence, text, timeOf, ToolError, where, WHERE, WHERE_HELP, type Args, type Place, type ToolOut, type ToolSpec, type Wait } from "./kit";
 
 /** 一次最多列這麼多個片段。 */
@@ -150,13 +150,12 @@ function spotOf(mediaId: string, args: Args): { at: number; say: string } {
   return { at: ms, say: formatDuration(ms) };
 }
 
-/** 一整章在成品的哪裡。 */
+/** 一整章在成品的哪裡。散在好幾處的照先後全部列出來。 */
 function wholeChapter(mediaId: string, v: unknown): Pick<Place, "runs" | "say"> {
   const { part, rows, n } = chapterAt(mediaId, v, "chapter");
   const title = part.title || tr("第 {n} 章", { n });
   if (!rows.length) throw new ToolError(`第 ${n} 章整段剪掉了，先放回來。`);
-  if (rows.length > 1) throw new ToolError(`「${title}」現在散在 ${rows.length} 處（${rows.map((r) => `${clock(r.own!.startMs)}–${clock(r.own!.endMs)}`).join("、")}），改用時間 start、end 講是哪一處。`);
-  return { runs: [rows[0].own!], say: tr("「{title}」", { title }) };
+  return { runs: rows.map((r) => r.own!), say: tr("「{title}」", { title }) };
 }
 
 /** 複製（或搬）主軌的一段，插進主軌的另一個地方，後面往後推。 */
@@ -170,38 +169,37 @@ function copyPart(mediaId: string, args: Args): ToolOut {
   const to = spotOf(mediaId, args);
   const was = listedChapters(mediaId, d);
   // 用句子講、又已經有好幾份：拿最完整的那一份；一樣完整就拿後面的（前面的多半是複製出來的精華）
-  const run = p.runs.reduce((a, r) => (r.endMs - r.startMs >= a.endMs - a.startMs ? r : a));
-  if (move && to.at > run.startMs && to.at < run.endMs) throw new ToolError("不能搬到它自己中間。");
+  const runs = given(args.chapter) ? p.runs : [p.runs.reduce((a, r) => (r.endMs - r.startMs >= a.endMs - a.startMs ? r : a))];
+  if (move && runs.some((r) => to.at > r.startMs && to.at < r.endMs)) throw new ToolError("不能搬到它自己中間。");
   const color = name ? partColor(useEdits.getState().sections[mediaId] ?? []) : undefined;
   let copied = 0;
   const now = change(
     mediaId,
     move ? "搬移一段" : "複製一段",
     (x) => {
-      const cut = move ? carveOut(x, [run]) : { tl: x, ids: [[]] };
-      const { tl: open, at } = openAt(cut.tl, to.at);
       if (move) {
-        copied = open.tracks[0].clips.reduce((s, c) => (cut.ids[0].includes(c.id) ? s + c.outMs - c.inMs : s), 0);
-        return ops.moveOnMain(open, cut.ids[0], at);
+        copied = runs.reduce((s, r) => s + r.endMs - r.startMs, 0);
+        return moveRuns(x, runs, to.at);
       }
-      const items = x.tracks[0].clips.flatMap((c) => {
+      const { tl: open, at } = openAt(x, to.at);
+      const items = runs.flatMap((run) => x.tracks[0].clips.flatMap((c) => {
         const [a, b] = [Math.max(run.startMs, c.startMs), Math.min(run.endMs, endOf(c))];
         if (b - a < 20) return [];
         const { fadeInMs, fadeOutMs, xfade: _x, join: _j, name: _n, color: _c, ...rest } = c;
         return [{ ...rest, ...(name ? { name, color } : {}), inMs: c.inMs + a - c.startMs, outMs: c.inMs + b - c.startMs, ...(fadeInMs && a === c.startMs ? { fadeInMs } : {}), ...(fadeOutMs && b === endOf(c) ? { fadeOutMs } : {}) }];
-      });
+      }));
       copied = items.reduce((s, c) => s + c.outMs - c.inMs, 0);
       // 每一條軌一起往後推，配樂和音效才對得上
       return ops.insertOnMain(open, items, at);
     },
-    "沒有變化：那一段沒有東西可以複製。",
+    move ? "沒有變化：它本來就在那裡。" : "沒有變化：那一段沒有東西可以複製。",
     false,
   );
-  const len = formatDuration(copied);
+  const len = formatLen(copied);
   const split = splitLine(splitChapters(mediaId, now, was));
   const care = split ? `${split}他要的如果是放在那一章的前面或後面，就復原再用 before_chapter 或 after_chapter 放一次；他本來就要放中間的話，跟他說一聲。` : "";
   return move
-    ? { edit: true, label: tr("把{part}搬到{to}", { part: p.say, to: to.say }), text: `把${p.say}（${len}）搬到${to.say}了，${tl.autoJoin ? "原本的地方接起來了" : "原本的地方留著空白（主軌自動接合關著）"}。${lengthLine(now)}${care}` }
+    ? { edit: true, label: tr("把{part}搬到{to}", { part: p.say, to: to.say }), text: `把${p.say}（${len}${runs.length > 1 ? `，原本散在 ${runs.length} 處，現在接在一起` : ""}）搬到${to.say}了，${tl.autoJoin ? "原本的地方接起來了" : "原本的地方留著空白（主軌自動接合關著）"}。${lengthLine(now)}${care}` }
     : { edit: true, label: tr("把{part}複製到{to}（多了 {len}）", { part: p.say, to: to.say, len }), text: `把${p.say}（${len}）複製到${to.say}了${name ? `（取名「${name}」）` : ""}，後面的往後推，原本那一段還在原位。${lengthLine(now)}${care}注意：這幾句現在有兩份，用句子編號剪掉的話兩份會一起剪；只要動其中一份就用成品時間。` };
 }
 
@@ -213,7 +211,7 @@ function cutTime(mediaId: string, args: Args): ToolOut {
   const now = change(mediaId, keep ? "只保留選取" : "剪掉", (x) => (keep ? ops.cutRange(ops.cutRange(x, r.endMs, Math.max(r.endMs, d.outMs)), 0, r.startMs) : ops.cutRange(x, r.startMs, r.endMs)), "沒有變化。");
   const say = `${clock(r.startMs)}–${clock(r.endMs)}`;
   const lock = tl.tracks.some((x) => x.locked) ? "鎖住的軌道沒有跟著剪。" : "";
-  return keep ? { edit: true, label: tr("只留下 {span}", { span: say }), text: `只留下 ${say}。${lengthLine(now)}${lock}` } : { edit: true, label: tr("剪掉 {span}", { span: say }), text: `剪掉了 ${say}，少了 ${formatDuration(d.outMs - now.outMs)}。${lengthLine(now)}${lock}` };
+  return keep ? { edit: true, label: tr("只留下 {span}", { span: say }), text: `只留下 ${say}。${lengthLine(now)}${lock}` } : { edit: true, label: tr("剪掉 {span}", { span: say }), text: `剪掉了 ${say}，少了 ${formatLen(d.outMs - now.outMs)}。${lengthLine(now)}${lock}` };
 }
 
 function split(mediaId: string, args: Args): ToolOut {

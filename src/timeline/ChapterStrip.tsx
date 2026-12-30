@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 05:25（台北時間）
+// 最後更新：2026-12-31 06:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：名條帶上自己的名字，給 AI 助手認得是哪一章
+// 修改摘要：很短的章節長度寫到小數
 // 章節的名條：在字幕下面、片段上面。滑鼠指著看名字與剪完的長度，點一下改名換色，拉兩端改邊界。
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CornerDownRight, SquareDashed } from "lucide-react";
@@ -10,7 +10,7 @@ import { useT } from "../i18n";
 import { usePlayback } from "../store/playback";
 import { pxPerSecOf, useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
-import { formatDuration } from "../time";
+import { formatDuration, formatLen } from "../time";
 import { colorOf } from "../tracks/colors";
 import { toSrc, type Derived } from "../tracks/derive";
 import { namedParts, originsOf, withoutParts } from "../tracks/parts";
@@ -49,7 +49,7 @@ export default function ChapterStrip({ mediaId, d, sections, parts, top }: { med
   const runs = useMemo(() => withoutParts(all, own), [all, own]);
   const [renaming, setRenaming] = useState<string | null>(null);
   const mineOwn = own.find((p) => p.ids[0] === renaming);
-  const info = useMemo(() => new Map(sections.map((s) => [s.id, { s, ai: s.title ? "" : (parts.find((p) => p.section?.id === s.id)?.title ?? ""), len: formatDuration(heardIn(d, s)) }])), [d, sections, parts]);
+  const info = useMemo(() => new Map(sections.map((s) => [s.id, { s, ai: s.title ? "" : (parts.find((p) => p.section?.id === s.id)?.title ?? ""), len: formatLen(heardIn(d, s)) }])), [d, sections, parts]);
 
   const xOf = (ms: number) => ((ms - viewStartMs) / 1000) * px;
   const drag = (e: React.PointerEvent, r: Run, side: "start" | "end") => {
@@ -118,7 +118,7 @@ export default function ChapterStrip({ mediaId, d, sections, parts, top }: { med
         if (x1 < 0 || x0 > width) return null;
         const left = Math.max(-4, x0);
         const w = Math.max(1, Math.min(width + 4, x1) - left - 1);
-        const len = formatDuration(p.endMs - p.startMs);
+        const len = formatLen(p.endMs - p.startMs);
         const color = p.color ?? all.find((r) => r.startMs < p.endMs && r.endMs > p.startMs)?.color;
         const from = p.from.map(fromText).filter(Boolean);
         return (

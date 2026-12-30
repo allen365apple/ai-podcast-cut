@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 05:10（台北時間）
+// 最後更新：2026-12-31 06:03（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加「搬到…」
+// 修改摘要：「搬到…」：一章散在好幾處也能按
 import { ArrowLeftFromLine, ArrowRightFromLine, Unlink2, ArchiveRestore, PanelBottom, ArrowLeftToLine, BookMarked, Bot, Bug, ListChecks, ArrowRightToLine, AppWindow, PanelTop, Captions, ChevronsLeft, ChevronsRight, Cog, Crop, FileInput, FileMusic, FilePlus, FileText, Flag, FolderOpen, History, Info, Keyboard, Languages, Layers, LayoutPanelTop, ListOrdered, MoveHorizontal, MoveVertical, Mic, Music, Palette, Play, Redo2, Save, Scissors, Search, Copy, CopyPlus, ClipboardPaste, ArrowUpToLine, ArrowDownToLine, ListPlus, SkipBack, SkipForward, Slice, SquareDashed, Undo2, Volume2, ScanText, ZoomIn, ZoomOut, AudioLines } from "lucide-react";
 import { ExportIcon, PublishIcon } from "../ui/actionIcons";
 import { LANGUAGES, useLang } from "../i18n";
@@ -18,7 +18,7 @@ import { useUi, type Density } from "../store/ui";
 import { useTheme } from "../theme";
 import { THEMES } from "../themes";
 import * as T from "../timeline/actions";
-import { movingRun } from "../timeline/moveTo";
+import { movingRuns } from "../timeline/moveTo";
 import { toast } from "../ui";
 import { JoinIcon, SnapIcon, XfadeIcon } from "../ui/icons";
 import { isWeb } from "../web/env";
@@ -187,8 +187,8 @@ export const CORE_COMMANDS: Command[] = [
     keywords: ["move"],
     enabled: () => {
       const s = needsClipsOrRange();
-      const run = s.ok ? movingRun() : null;
-      return typeof run === "string" ? { ok: false, why: run } : s;
+      const runs = s.ok ? movingRuns() : null;
+      return typeof runs === "string" ? { ok: false, why: runs } : s;
     },
     run: () => {
       useDock.getState().raise("transcript");

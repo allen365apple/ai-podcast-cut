@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 05:11（台北時間）
+// 最後更新：2026-12-31 06:05（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：選一段字或一個章節，按「搬到…」，再點要放在哪一句前面
+// 修改摘要：散在好幾處的一章可以整章一起搬；搬的那一條寫出是哪一句
 import type { CutRange } from "../analysis/cuts";
 import { cutRangeOf } from "../analysis/outline";
 import type { Sentence, Transcript } from "../analysis/types";
@@ -14,8 +14,9 @@ import { startOf } from "../transcript/order";
 import { derivedOf, editTimeline, timelineOf } from "../tracks/current";
 import { hitOf, outRuns, type Derived } from "../tracks/derive";
 import { endOf, trackEnd } from "../tracks/model";
-import { moveRun } from "../tracks/move";
+import { moveRuns } from "../tracks/move";
 import { toast } from "../ui";
+import { heardAt, stepName } from "./said";
 
 const midOf = (w: { startMs: number; endMs: number }) => (w.startMs + w.endMs) / 2;
 
@@ -32,8 +33,8 @@ function whole(tr: Transcript, r: CutRange): CutRange {
   };
 }
 
-/** 選著的是成品的哪一塊；沒有選、或散在好幾處，回原因。 */
-export function movingRun(): CutRange | string {
+/** 選著的是成品的哪幾塊（一章被隔開的話會有好幾塊，一起搬）；沒有選、不能搬，回原因。 */
+export function movingRuns(): CutRange[] | string {
   const id = useProject.getState().activeMediaId;
   const s = useTimeline.getState();
   const tr = id ? useTranscript.getState().byMedia[id] : null;
@@ -45,15 +46,21 @@ export function movingRun(): CutRange | string {
     const { startMs, endMs } = s.words;
     // 剪掉一句會留一點停頓，所以看字，不看聲音還有沒有
     if (!tr.words.some((w) => midOf(w) >= startMs && midOf(w) < endMs && hitOf(d, midOf(w)))) return "這一段已經剪掉了，先放回來";
-    const runs = outRuns(d, whole(tr, s.words)).filter((r) => r.endMs - r.startMs >= 20);
-    return runs.length > 1 ? "這一段現在散在好幾個地方，一次選一處" : runs[0];
+    return outRuns(d, whole(tr, s.words)).filter((r) => r.endMs - r.startMs >= 20);
   }
-  if (s.range) return { startMs: s.range.startMs, endMs: s.range.endMs };
+  if (s.range) return [{ startMs: s.range.startMs, endMs: s.range.endMs }];
   const row = tl.tracks[0].clips;
   const at = row.flatMap((c, i) => (s.clips.includes(c.id) ? [i] : []));
   if (!at.length || at.length !== s.clips.length) return "先選一段字、一個章節，或主要錄音的一段";
   const [a, b] = [at[0], at[at.length - 1]];
-  return b - a === at.length - 1 ? { startMs: row[a].startMs, endMs: endOf(row[b]) } : "選的幾段沒有連在一起，一次選一處";
+  return b - a === at.length - 1 ? [{ startMs: row[a].startMs, endMs: endOf(row[b]) }] : "選的幾段沒有連在一起，一次選一處";
+}
+
+/** 正在搬的是哪幾句。 */
+export function movingText(): string {
+  const id = useProject.getState().activeMediaId;
+  const runs = movingRuns();
+  return id && typeof runs !== "string" ? heardAt(id, runs, 24) : "";
 }
 
 /** 這一句的前面在成品的哪裡。s 是畫面上的那一塊（可能只有半句，或是複製出來的那一份）。 */
@@ -67,25 +74,40 @@ export function beforeSentence(tr: Transcript, d: Derived, s: Sentence): number 
   return k.outStartMs + Math.max(src, k.srcStartMs) - k.srcStartMs;
 }
 
+/** 這一句是不是就在要搬的那一段裡面。 */
+const own = (tr: Transcript, d: Derived, s: Sentence, r: CutRange): boolean =>
+  s.startMs < COPY_AT &&
+  s.wordIds.some((id) => {
+    const w = tr.words[id];
+    const k = w && hitOf(d, midOf(w));
+    const ms = k ? k.outStartMs + midOf(w) - k.srcStartMs : -1;
+    return ms >= r.startMs && ms < r.endMs;
+  });
+
 /** 把選著的那一段搬過去。to：最前面、最後面，或畫面上的哪一句前面。 */
 export function moveSelected(to: "start" | "end" | Sentence): boolean {
   const id = useProject.getState().activeMediaId;
-  const run = movingRun();
-  if (!id || typeof run === "string") {
-    if (typeof run === "string") toast.info(t(run));
+  const runs = movingRuns();
+  if (!id || typeof runs === "string" || !runs.length) {
+    if (typeof runs === "string") toast.info(t(runs));
     return false;
   }
   const tl = timelineOf(id);
-  const at = to === "start" ? 0 : to === "end" ? trackEnd(tl.tracks[0]) : beforeSentence(useTranscript.getState().byMedia[id]!, derivedOf(id), to);
-  if (at > run.startMs - 1 && at < run.endMs + 1) {
+  const [tr, d] = [useTranscript.getState().byMedia[id]!, derivedOf(id)];
+  let at = to === "start" ? 0 : to === "end" ? trackEnd(tl.tracks[0]) : beforeSentence(tr, d, to);
+  const under = runs.find((r) => at > r.startMs - 1 && at < r.endMs + 1);
+  // 分成好幾段的：點的是緊接在其中一段旁邊的別句，就放在那一段旁邊，別段過來接上
+  const beside = under && runs.length > 1 && (typeof to === "string" || !runs.some((r) => own(tr, d, to, r)));
+  if (beside) at = at - under.startMs < under.endMs - at ? under.startMs : under.endMs;
+  if (under && !beside) {
     toast.info(t("它本來就在那裡，點別的地方"));
     return false;
   }
   const { words, range } = useTimeline.getState();
-  if (!editTimeline(id, "搬移一段", (x) => moveRun(x, run, at), false)) return false;
+  if (!editTimeline(id, stepName("move", heardAt(id, runs)), (x) => moveRuns(x, runs, at), false)) return false;
   // 還是選著它：看得出來搬到哪了，按播放就從它開始聽
-  const len = run.endMs - run.startMs;
-  const now = at > run.startMs && tl.autoJoin ? at - len : at;
+  const len = runs.reduce((n, r) => n + r.endMs - r.startMs, 0);
+  const now = at - (tl.autoJoin ? runs.reduce((n, r) => n + (r.startMs < at ? r.endMs - r.startMs : 0), 0) : 0);
   if (words) useTimeline.getState().setWords(words);
   else useTimeline.getState().setRange({ startMs: now, endMs: now + len }, range?.word);
   seek(now);

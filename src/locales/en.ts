@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 05:20（台北時間）
+// 最後更新：2026-12-31 06:07（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：「帶我去」、媒體右鍵選單、卡片講那句話的字
+// 修改摘要：章節右鍵選單、復原清單帶那句話、暫存中
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -3046,7 +3046,6 @@ const en: Catalog = {
   "已復原 {n} 步": "{n} steps undone",
   "拿回來": "Bring back",
   "你改的": "Yours",
-  "還有 {n} 步": "{n} more",
   "縮短 {n} 處停頓（少了 {len}）：{at}": "Shorten {n} pauses ({len} less): {at}",
   "等你選檔：{what}": "Waiting for you to pick: {what}",
   "沒有選檔：{what}": "No file picked: {what}",
@@ -3066,7 +3065,6 @@ const en: Catalog = {
   "MP3、M4A 這類檔案的破音查不準，自己聽一下": "Clipping can't be checked reliably in files like MP3 or M4A; have a listen yourself",
   "在查有沒有破音…": "Checking for clipping…",
   "復原你自己做的「{what}」": "Undid your own \"{what}\"",
-  "後面又改過": "Changed since",
   "不能復原了": "Can't undo",
   "這之後還改過別的，要先復原後面的，才退得到這裡\n按 ⌘Z 會從最新的一步一步退": "Other changes came after this, so undo those first\n⌘Z steps back from the newest",
   "太久以前，或換過瀏覽器，復原紀錄裡沒有這幾步了\n要回到更早的樣子，用選單「檔案」的「回到舊版本」": "Too long ago, or a different browser: these steps are no longer in the undo history\nTo go further back, use File > Go back to an earlier version",
@@ -3075,7 +3073,6 @@ const en: Catalog = {
   "點一句，放到它前面": "Click a sentence to place it before",
   "它本來就在那裡，點別的地方": "It is already there. Click somewhere else",
   "這一段已經剪掉了，先放回來": "This part is cut. Restore it first",
-  "這一段現在散在好幾個地方，一次選一處": "This part is now in several places. Select one of them",
   "先選一段字、一個章節，或主要錄音的一段": "Select some words, a chapter, or a part of the main recording first",
   "選的幾段沒有連在一起，一次選一處": "The selected parts are not next to each other. Select one place",
   "檢查過，沒有{list}": "Checked: no {list}",
@@ -3124,6 +3121,18 @@ const en: Catalog = {
   "可以先打下一句": "Type your next message",
   "下一句": "Next",
   "時間軸": "Timeline",
+  "暫存中": "Saving",
+  "剪掉這一段": "Cut this part",
+  "整章搬到…": "Move whole chapter to…",
+  "章節清單的一章上": "a chapter in the chapter list",
+  "修正這個字「{w}」…": "Correct “{w}”…",
+  "展開其他 {n} 步": "Show {n} more",
+  "展開其他 {n} 處": "Show {n} more",
+  "後面又改過，要退回請按左上角的復原": "Changed since. Use Undo at the top left",
+  "剪掉{s}": "Cut {s}",
+  "放回{s}": "Put back {s}",
+  "搬{s}": "Move {s}",
+  "移動{s}": "Move {s}",
 };
 
 

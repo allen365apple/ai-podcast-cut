@@ -1,8 +1,8 @@
-// 最後更新：2026-12-31 05:19（台北時間）
+// 最後更新：2026-12-31 06:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：對話裡講哪一句改用那句話開頭的字（畫面上看不到第幾句）；多一種「帶我去」卡片
+// 修改摘要：「哪幾句」開頭的字改用共用的那一份；沒有名字的步驟不列在對話裡
 // 給 AI 用的工具共用的零件。工具本身在 tools.ts（逐字稿）、editTools.ts（時間軸）、soundTools.ts（聲音）、hear.ts（聽）。
-import { cutRangeOf, sentenceText } from "../analysis/outline";
+import { cutRangeOf, headOf, sentenceText } from "../analysis/outline";
 import type { CutRange } from "../analysis/cuts";
 import type { Transcript } from "../analysis/types";
 import { t as tr } from "../i18n";
@@ -20,6 +20,7 @@ import type { Part } from "./record";
 /** 工具跑完：`text` 給 AI 看，`label` 是對話裡那一行給人看的，`edit` = 有改到剪輯（可以復原）。 */
 export interface ToolOut {
   text: string;
+  /** 空的＝對話裡不列這一步（沒有東西要給人看）。 */
   label: string;
   edit?: boolean;
   /** 列一份清單給使用者勾（對話裡畫成勾選框，不是一行字）。 */
@@ -151,10 +152,7 @@ export function sentenceAt(t: Transcript, srcMs: number): number {
 export const spanText = (list: readonly { from: number; to: number }[]) => list.map((r) => (r.from === r.to ? `${nth(r.from)}` : `${nth(r.from)}–${nth(r.to)}`)).join("、");
 /** 給人看的「哪幾句」：畫面上看不到第幾句，所以寫那句話開頭的字。 */
 export function saidLines(t: Transcript, list: readonly { from: number; to: number }[]): string {
-  const head = (i: number) => {
-    const s = [...sentenceText(t, i).replace(/[，。、！？…\s]+$/, "")];
-    return s.length > 9 ? `${s.slice(0, 8).join("")}…` : s.join("");
-  };
+  const head = (i: number) => headOf(sentenceText(t, i));
   const says = list.map((r) => (r.from === r.to ? `「${head(r.from)}」` : tr("「{a}」到「{b}」", { a: head(r.from), b: head(r.to) })));
   return says.length > 3 ? tr("{list} 等 {n} 段", { list: says.slice(0, 2).join("、"), n: says.length }) : says.join("、");
 }

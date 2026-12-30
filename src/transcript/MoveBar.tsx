@@ -1,17 +1,26 @@
-// 最後更新：2026-12-31 05:10（台北時間）
+// 最後更新：2026-12-31 06:07（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：按了「搬到…」之後，逐字稿上面那一條「點一句，放到它前面」
+// 修改摘要：寫出正在搬哪一句；蓋在標題那一列上面，下面的字不會往下跑
 import { useT } from "../i18n";
 import { useTimeline } from "../store/timeline";
-import { moveSelected } from "../timeline/moveTo";
+import { moveSelected, movingText } from "../timeline/moveTo";
 import { Button } from "../ui/index";
 
-/** 正在挑要搬到哪裡。點逐字稿的一句就放到它前面；Esc 或取消就不搬。 */
+/** 正在挑要搬到哪裡。點逐字稿的一句就放到它前面；Esc 或取消就不搬。蓋住標題那一列，逐字稿不動，才不會點錯句。 */
 export default function MoveBar() {
   const t = useT();
+  const text = movingText();
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-x-1 gap-y-1 border-b border-accent/40 bg-accent/10 px-3 py-1.5" data-testid="move-bar">
-      <span className="mr-auto text-[13px] text-fg">{t("點一句，放到它前面")}</span>
+    <div className="absolute inset-0 z-20 bg-panel" data-testid="move-bar">
+    <div className="flex h-full items-center gap-x-1 border-b border-accent/40 bg-accent/10 px-3">
+      <span className="mr-auto flex min-w-0 flex-col text-[12px] leading-[15px]">
+        {text && (
+          <span className="truncate text-fg/70" title={text}>
+            {t("搬{s}", { s: text })}
+          </span>
+        )}
+        <span className="truncate font-medium text-fg">{t("點一句，放到它前面")}</span>
+      </span>
       <Button variant="ghost" onClick={() => void moveSelected("start")}>
         {t("最前面")}
       </Button>
@@ -21,6 +30,7 @@ export default function MoveBar() {
       <Button variant="ghost" title="Esc" onClick={() => useTimeline.getState().setMoving(false)}>
         {t("取消")}
       </Button>
+    </div>
     </div>
   );
 }

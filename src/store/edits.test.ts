@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 00:05（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：測試：一筆修改帶著的東西，復原、重做時跟著換
+// 最後更新：2026-12-31 06:11（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：整則拿回來時，後面還沒重做的不會不見
 import { beforeEach, describe, expect, it } from "vitest";
 import { newTimeline } from "../tracks/model";
 import { addTrack } from "../tracks/ops";
@@ -117,6 +117,21 @@ describe("標記與效果", () => {
     s().undo();
     expect(s().effects[M].map((e) => e.id).sort()).toEqual(["a", "c", "d"]);
   });
+});
+
+it("一次拿回幾步：後面還沒重做的留著；不是接下來那幾步的照舊換掉", () => {
+  for (const [l, tl] of [["a", A], ["b", B], ["c", C]] as const) s().commit(M, l, { timeline: tl });
+  const [a, b, c] = s().past;
+  for (let i = 0; i < 3; i++) s().undo();
+  s().shift([], [a, b]);
+  expect(s().past).toEqual([a, b]);
+  expect(s().future).toEqual([c]);
+  s().redo();
+  expect(s().timelines[M]).toBe(C);
+  s().undo();
+  s().shift([b], [c]);
+  expect(s().past).toEqual([a, c]);
+  expect(s().future).toEqual([]);
 });
 
 it("清掉一個檔案：它的復原紀錄一起不見，別的不受影響", () => {

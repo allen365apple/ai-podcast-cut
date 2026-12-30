@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 05:19（台北時間）
+// 最後更新：2026-12-31 06:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：對話卡片講哪一句改用那句話開頭的字；多一個 find_on_screen
+// 修改摘要：沒有可以重做的不算失敗；跟他講話用「你」；很短的長度寫到小數
 // AI 對話窗格裡，AI 能用的剪輯工具：看現在的狀態、讀逐字稿、找字、剪掉／放回幾句、改章節、下標記、跳過去聽。
 // 句子一律用編號，從 1 開始（跟人講的「第幾句」同一種數法；「分析章節」另外問 AI，那邊的編號不給人看）；時間一律是成品時間（時間軸上看到的）。
 // 每個會改東西的工具都是一筆復原。兩條路共用：Claude 走內建的工具橋接，ChatGPT／Gemini 由對話那邊直接呼叫。
@@ -16,7 +16,7 @@ import { outlineOf, outlineSide, useOutline } from "../store/outline";
 import { useProject } from "../store/project";
 import { activeRange } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
-import { formatDuration } from "../time";
+import { formatDuration, formatLen } from "../time";
 import { copyToFront, cutRanges, restoreRange, selectedSource } from "../timeline/actions";
 import { orderOf, sentenceOrder, startOf } from "../transcript/order";
 import { withOrigin } from "../journal/store";
@@ -107,7 +107,7 @@ export function nowLine(mediaId: string): string {
   const cuts = d.cuts.filter((c) => c.endMs - c.startMs >= 100);
   const gone = cuts.map((c) => {
     const ids = t && sentencesIn(t, c);
-    const len = formatDuration(c.endMs - c.startMs);
+    const len = formatLen(c.endMs - c.startMs);
     return ids ? `第 ${spanText([{ from: ids[0], to: ids[1] }])} 句（${len}）` : `${at(d, c.endMs)} 那裡 ${len}`;
   });
   const mutes = d.tl.tracks.filter((x) => x.muted).map((x) => `「${trackName(d.tl, x.id)}」`);
@@ -265,7 +265,7 @@ const TEXT_TOOLS: ToolSpec[] = [
       const before = d.outMs;
       if (!cutRanges(mediaId, list.map((r) => cutRangeOf(t, r.from, r.to)))) throw new ToolError(locked(mediaId) ?? "沒有變化：這幾句本來就已經剪掉了。");
       const now = derivedOf(mediaId);
-      const saved = formatDuration(before - now.outMs);
+      const saved = formatLen(before - now.outMs);
       return { edit: true, label: tr("剪掉{s}（少了 {len}）", { s: saidLines(t, list), len: saved }), text: `剪掉了第 ${spanText(list)} 句，少了 ${saved}。${lengthLine(now)}` };
     },
   },
@@ -288,7 +288,7 @@ const TEXT_TOOLS: ToolSpec[] = [
       if (!done.length) throw new ToolError(locked(mediaId) ?? "沒有變化：這幾句本來就沒有被剪掉。");
       mergeSince(before, "放回來");
       const now = derivedOf(mediaId);
-      const back = formatDuration(now.outMs - start);
+      const back = formatLen(now.outMs - start);
       return { edit: true, label: tr("放回{s}（多了 {len}）", { s: saidLines(t, done), len: back }), text: `放回了第 ${spanText(done)} 句，多了 ${back}。${lengthLine(now)}` };
     },
   },
@@ -323,7 +323,7 @@ const TEXT_TOOLS: ToolSpec[] = [
       const list = ranges(t, args);
       if (!copyToFront(mediaId, list.map((r) => clipRangeOf(t, r.from, r.to)), text(args.name, 60))) throw new ToolError(locked(mediaId) ?? "沒有變化：這幾句已經不在成品裡，要先放回來。");
       const now = derivedOf(mediaId);
-      const len = formatDuration(now.outMs - d.outMs);
+      const len = formatLen(now.outMs - d.outMs);
       return { edit: true, label: tr("把{s}複製到最前面（{len}）", { s: saidLines(t, list), len }), text: `把第 ${spanText(list)} 句複製到最前面了，共 ${len}，正片裡的原位沒動。${lengthLine(now)}` };
     },
   },
@@ -420,7 +420,7 @@ function undoMine(mediaId: string): ToolOut {
   if (yours)
     return {
       label: tr("看復原紀錄"),
-      text: `還沒有復原：你做的那幾步中間，夾著使用者自己改的 ${yours} 步（${list.filter((p) => !isMine(p)).map((p) => `「${p.label}」`).join("、")}），要退就會連他的一起退。畫面上列了這 ${list.length} 步和一顆「全部復原」，讓他看過自己決定；你一句話講夾著什麼就好，不要再列一次。`,
+      text: `還沒有復原：你做的那幾步中間，夾著使用者自己改的 ${yours} 步（${list.filter((p) => !isMine(p)).map((p) => `「${p.label}」`).join("、")}），要退就會一起退。畫面上列了這 ${list.length} 步和一顆「全部復原」，讓他看過自己決定；你一句話講夾著什麼就好，不要再列一次。跟他說的時候用「你」，例如「裡面有 ${yours} 步是你自己改的，會一起退掉」。`,
       more: list,
     };
   for (let i = 0; i < list.length; i++) useEdits.getState().undo();
@@ -435,7 +435,8 @@ const REDO: ToolSpec = {
     open(mediaId);
     const { future, redo } = useEdits.getState();
     const next = future[future.length - 1];
-    if (!next) throw new ToolError("沒有復原過、可以重做的步驟。");
+    // 復原過的都拿回來了又多叫一次：不是失敗，對話裡不要多一行紅叉
+    if (!next) return { label: "", text: "沒有可以重做的了：復原過的都已經拿回來，或是根本沒有復原過。不要再試，也不用跟他說這一次沒做成；照現在的樣子回答他。" };
     redo();
     return { edit: true, label: tr("重做「{what}」", { what: next.label }), text: `重做了${whose(next)}做的「${next.label}」。${lengthLine(derivedOf(mediaId))}` };
   },

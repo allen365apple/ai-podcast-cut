@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 04:20（台北時間）
+// 最後更新：2026-12-31 06:03（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：每一章在錄音的哪裡、叫什麼
+// 修改摘要：多一個「這句話開頭的幾個字」，復原清單和對話共用
 // 章節大綱：把一集分成幾個大段，每段再分成幾個小重點，剪輯的人可以整塊刪掉。
 //
 // 全部用**句子的索引**定位，不用時間：AI 回時間戳會差個幾秒，切下去就在一句話中間；
@@ -89,6 +89,12 @@ export const sentenceText = (t: Transcript, i: number): string =>
     .map((id) => t.words[id]?.text ?? "")
     .join("")
     .trim();
+
+/** 一句話開頭的幾個字：畫面上看不到第幾句，靠這個認得出是哪一句。 */
+export function headOf(text: string, max = 9): string {
+  const s = [...text.trim().replace(/[，。、！？…,.!?\s]+$/, "")];
+  return s.length > max ? `${s.slice(0, max - 1).join("").trimEnd()}…` : s.join("");
+}
 
 /** 給 AI 看的逐字稿：一行一句，開頭是句子編號；每半分鐘標一次時間。 */
 export function numberedLines(t: Transcript, from = 0, to = t.sentences.length - 1): string {
