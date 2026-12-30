@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 19:31（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
-// 修改摘要：上架工作台連線：多一種「正在回覆網頁上的對話」
+// 最後更新：2026-12-31 01:36（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：AI 助手改成聊天泡泡的新字串
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2390,7 +2390,6 @@ const en: Catalog = {
   "它看得到逐字稿和章節。它做的每個修改都能復原。": "It can see the transcript and chapters. Every change it makes can be undone.",
   "這個錄音還沒有逐字稿，AI 看不到內容；先轉出逐字稿。": "This recording has no transcript yet, so the AI can't see what was said. Transcribe it first.",
   "回到最新的": "Jump to latest",
-  "排著": "Queued",
   "不送這一句": "Don't send this one",
   "可以先打下一句，Enter 排著": "Type your next message; Enter queues it",
   "先接上 AI": "Connect an AI first",
@@ -2442,8 +2441,6 @@ const en: Catalog = {
   "在 GitHub 打開": "Open on GitHub",
   "會公開在 GitHub，誰都看得到。不要寫還沒上架的內容。": "This will be public on GitHub. Leave out anything not yet released.",
   "先勾要剪掉的段落": "Tick the parts to cut first",
-  "看如何縮減": "Ways to trim",
-  "找開頭精華": "Find an opening highlight",
   "回報 Bug": "Report a bug",
   "這一集有哪裡可以更精簡？列勾選項目給我。\n\n先把整集逐字稿讀完再挑，符合其中一項就可以：\n・重複：同一件事講了不只一次，留講得最好的那一次\n・離題：跟這一集的主題無關，拿掉也不影響後面\n・太拖：鋪陳太長、一直繞，重點很晚才出來\n・錄音狀況：試錄、找東西、講錯重來、被打斷\n\n笑點、有來有往的反應、後面會再提到的事先留著。每一段從完整的句子開始和結束，剪掉之後前後要接得起來。理由寫它符合哪一項；最建議剪的那一段，理由最前面寫「首選」。": "Where could this episode be tighter? Give me a checklist.\n\nRead the whole transcript first, then pick anything that fits one of these:\n・Repeated: the same thing said more than once; keep the best telling\n・Off topic: unrelated to this episode, and nothing later depends on it\n・Slow: a long build-up or going in circles before the point\n・Recording trouble: test takes, looking for things, retakes, interruptions\n\nKeep jokes, lively back-and-forth and anything mentioned again later. Start and end each part on a full sentence, so what is left still flows. In the reason, say which one it fits; start the reason of your strongest suggestion with “Top pick”.",
   "我要回報剪輯台的 Bug。請幫我整理成回報卡片，我看過再送出；缺了重要的就先問我。\n\n發生什麼事：": "I want to report a bug in the editor. Please turn it into a report card for me to check before sending; ask me first if something important is missing.\n\nWhat happened: ",
@@ -2468,6 +2465,18 @@ const en: Catalog = {
   "回覆這一則": "Reply to this answer",
   "不回覆這一則": "Don't reply to this one",
   "常用指令": "Common commands",
+  "思考如何精簡節目長度": "Think about how to tighten the episode",
+  "找哪段適合當開頭精華": "Find a part that works as the opening highlight",
+  "正在輸入": "Typing",
+  "已復原 {n} 處": "{n} change(s) undone",
+  "全部復原": "Undo all",
+  "再套用": "Reapply",
+  "把這一則做的修改全部套回去": "Reapply every change made in this reply",
+  "聽改過的地方": "Listen to the changed part",
+  "聽改過的 {n} 個地方": "Listen to the {n} changed parts",
+  "收起\n對話和打到一半的字都會留著": "Collapse\nThe chat and your unfinished text are kept",
+  "排著，等它說完就送出": "Queued; sends when the AI finishes",
+  "對話": "Chat",
   "回覆 AI": "Replying to AI",
   "現在 {len}": "{len} now",
   "（少 {len}）": " ({len} shorter)",
@@ -2478,7 +2487,6 @@ const en: Catalog = {
   "{n} 秒": "{n}s",
   "把這一則做的修改全部復原": "Undo every change made in this reply",
   "再問一次": "Ask again",
-  "想一下… {n} 秒": "Thinking… {n}s",
   "換了之後下一句就是跟新的那一個講，前面聊的會交給它": "After switching, your next message goes to the new one; the conversation so far is handed over to it",
   "ChatGPT、Gemini 的回答是整段出現，不會一個字一個字跑": "ChatGPT and Gemini replies appear all at once, not word by word",
   "跳到這裡聽": "Jump here",

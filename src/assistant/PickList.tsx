@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:21（台北時間）
+// 最後更新：2026-12-31 01:36（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：對話裡的勾選清單多一種：精華，勾好複製到最前面
+// 修改摘要：外框跟對話裡的其他小卡一致
 // AI 列的段落。勾好按下去就直接做（一筆復原），不用再等 AI 回一輪；它下一句會知道勾了哪些。
 // 兩種：可以剪的（剪掉）、精華（複製到最前面，正片不動）。
 import { useMemo } from "react";
@@ -35,10 +35,10 @@ export default function PickList({ part, mediaId, msgId }: { part: Extract<Part,
   const over = part.targetMs ? after - part.targetMs : 0;
 
   return (
-    <div className="overflow-hidden rounded-md border border-fg/10 text-[13px]" data-testid="ai-pick" data-use={part.use ?? "cut"}>
+    <div className="overflow-hidden rounded-2xl border border-fg/12 bg-fg/[0.03] text-[13px]" data-testid="ai-pick" data-use={part.use ?? "cut"}>
       <ul className="divide-y divide-fg/8">
         {rows.map((r, i) => (
-          <li key={i} className={`flex items-start gap-2 px-2.5 py-2 ${r.state === "open" ? "" : "text-fg/40"}`} data-state={r.state}>
+          <li key={i} className={`flex items-start gap-2 px-[13px] py-2 ${r.state === "open" ? "" : "text-fg/40"}`} data-state={r.state}>
             <label className={`flex min-w-0 flex-1 items-start gap-2 ${r.state === "open" ? "cursor-pointer" : ""}`} title={r.state === "stale" ? t("逐字稿換過，這一段對不上了") : r.state === "front" ? t("已經放到最前面了") : undefined}>
               {r.state === "cut" ? (
                 <Icon icon={Scissors} size={13} className="mt-[3px] shrink-0" />
@@ -67,7 +67,7 @@ export default function PickList({ part, mediaId, msgId }: { part: Extract<Part,
         ))}
       </ul>
       {open.length > 0 && (
-        <div className="flex items-center gap-2 border-t border-fg/10 bg-fg/[0.03] px-2.5 py-2">
+        <div className="flex items-center gap-2 border-t border-fg/10 bg-fg/[0.03] px-[13px] py-2">
           <input
             type="checkbox"
             aria-label={t("全選")}

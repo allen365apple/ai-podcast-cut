@@ -1,12 +1,13 @@
-// 最後更新：2026-12-29 17:50（台北時間）
+// 最後更新：2026-12-31 01:36（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：AI 回覆的 Markdown 畫得對不對
+// 修改摘要：改成先切好再畫
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { markdown } from "./markdown";
 import Rich from "./Rich";
 
 /** 只留標籤和文字，樣式不看。 */
-const html = (text: string) => renderToStaticMarkup(<Rich text={text} />).replace(/ (?:class|title|type|scope|aria-hidden|target|rel)="[^"]*"/g, "").replace(/^<div>|<\/div>$/g, "");
+const html = (text: string) => renderToStaticMarkup(<Rich tokens={markdown(text)} />).replace(/ (?:class|title|type|scope|aria-hidden|target|rel)="[^"]*"/g, "").replace(/^<div>|<\/div>$/g, "");
 
 describe("AI 回覆的排版", () => {
   it("表格：每一格都在，格子裡的時間、句子、粗體照樣有用", () => {

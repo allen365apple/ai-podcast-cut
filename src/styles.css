@@ -1,6 +1,6 @@
-/* 最後更新：2026-12-29 07:52（台北時間） */
-/* 誰幫忙的：Claude Code（Claude Fable 5.2） */
-/* 修改摘要：圓角放大一級、字體算法跟 macOS 一致、選單和提示框半透明、面板淡入 */
+/* 最後更新：2026-12-31 01:36（台北時間） */
+/* 誰幫忙的：Claude Code（Claude Opus 5.6） */
+/* 修改摘要：AI 助手的泡泡、正在輸入的三個點 */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -198,6 +198,49 @@ input[type="range"]:focus-visible {
   .panel-in {
     animation: none;
   }
+}
+
+/* ---- AI 助手：新的一則往上浮出來；正在輸入的三個點 ---- */
+.bubble-in {
+  animation: bubble-in 0.18s ease-out;
+}
+@keyframes bubble-in {
+  from { opacity: 0; transform: translateY(6px); }
+}
+.typing i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgb(var(--c-fg) / 0.6);
+  animation: typing 1.2s infinite;
+}
+.typing i:nth-child(2) { animation-delay: 0.15s; }
+.typing i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes typing {
+  0%, 60%, 100% { opacity: 0.3; }
+  30% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bubble-in,
+  .typing i {
+    animation: none;
+  }
+}
+
+/* ---- AI 助手：按鈕變成窗格時的外框，和飛過去的圖示與字（shell/pop.ts）。蓋在工具列和面板上，窗格在它上面淡入 ---- */
+.morph-shell {
+  position: fixed;
+  z-index: 25;
+  contain: strict;
+  pointer-events: none;
+  background: rgb(var(--c-panel));
+}
+.morph-label {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 25;
+  pointer-events: none;
 }
 
 /* 圖示線寬全站一致 */

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 20:27（台北時間）
+// 最後更新：2026-12-31 01:36（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補：回報卡片
+// 修改摘要：補：復原之後再套用、打到一半的字
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const claudeSend = vi.fn(async (..._a: unknown[]) => {});
@@ -36,7 +36,7 @@ import type { Transcript } from "../analysis/types";
 import { textOf } from "../assistant/record";
 import { derivedOf } from "../tracks/current";
 import { useWebLink } from "../web/env";
-import { canUndo, installChat, useChat } from "./chat";
+import { canRedo, canUndo, installChat, spotsOf, useChat } from "./chat";
 import { useEdits } from "./edits";
 import { useOutline } from "./outline";
 import { useProject } from "./project";
@@ -160,6 +160,36 @@ describe("AI 對話", () => {
     expect(canUndo(id, useEdits.getState().past)).toBe(false);
     chat().send(M, "嗯");
     expect(sent()[1]).toContain("使用者把你上一次做的修改復原了");
+  });
+
+  it("復原了又反悔：再套用回去，跟 AI 說的那句復原就不講了；之後又改過就不能再套用", () => {
+    chat().send(M, "剪掉第 1 句和第 5 句");
+    tool("cut_sentences", { ranges: [{ from: 1, to: 1 }] });
+    tool("cut_sentences", { ranges: [{ from: 5, to: 5 }] }, "call2");
+    answer("剪好了");
+    const id = msgs()[1].id;
+    const len = derivedOf(M).outMs;
+    expect(spotsOf(M, id).length).toBeGreaterThan(0);
+    chat().undo(M, id);
+    expect(spotsOf(M, id)).toEqual([]);
+    expect(canRedo(id, useEdits.getState().future)).toBe(true);
+    chat().redo(M, id);
+    expect(derivedOf(M).outMs).toBe(len);
+    expect(canRedo(id, useEdits.getState().future)).toBe(false);
+    expect(canUndo(id, useEdits.getState().past)).toBe(true);
+    expect(msgs()[1].parts.some((p) => p.kind === "step" && p.undone)).toBe(false);
+    chat().undo(M, id);
+    useEdits.getState().addMarker(M, 100, "x");
+    expect(canRedo(id, useEdits.getState().future)).toBe(false);
+    chat().redo(M, id);
+    expect(derivedOf(M).outMs).toBe(10_000);
+    chat().send(M, "嗯");
+    expect(sent()[1].match(/復原了/g)).toHaveLength(1);
+  });
+
+  it("打到一半的字記在對話裡：窗格收起來也不會不見", () => {
+    chat().setDraft(M, "打到一半");
+    expect(chat().drafts[M]).toBe("打到一半");
   });
 
   it("精華清單：勾好按下去是複製到最前面，不是剪掉；下一句告訴它", () => {

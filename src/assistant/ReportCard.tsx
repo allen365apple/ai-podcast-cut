@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 20:38（台北時間）
+// 最後更新：2026-12-31 01:36（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：回報卡片照 OpenBot 的樣子：看完按送出或先不要；送出後留一張，跟著 GitHub 的狀態變
+// 修改摘要：外框跟對話裡的其他小卡一致
 // 卡片上看到的就是會送出去的全部，按送出才會送。
 import { useEffect, useState, type ReactNode } from "react";
 import { Bug, Check, ExternalLink, Lightbulb, MessageSquareText, Minus, type LucideIcon } from "lucide-react";
@@ -120,7 +120,7 @@ function Sent({ part, mediaId, msgId }: Props) {
 
 function Card({ icon, title, testid, state, children }: { icon: LucideIcon; title: string; testid: string; state?: string; children: ReactNode }) {
   return (
-    <section aria-label={title} className="space-y-2.5 rounded-lg border border-fg/10 bg-fg/[0.03] p-3 text-[13px]" data-testid={testid} data-state={state}>
+    <section aria-label={title} className="space-y-2.5 rounded-2xl border border-fg/12 bg-fg/[0.03] px-[13px] py-3 text-[13px]" data-testid={testid} data-state={state}>
       <h3 className="flex items-center gap-1.5 font-medium text-fg">
         <Icon icon={icon} size={14} className="shrink-0 text-fg/60" />
         {title}

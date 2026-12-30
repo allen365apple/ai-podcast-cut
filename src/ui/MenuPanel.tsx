@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 21:49（台北時間）
+// 最後更新：2026-12-31 01:36（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：下面放不下就翻到鈕的上面
+// 修改摘要：可以指定往上展開
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { Check, ChevronRight } from "lucide-react";
@@ -34,7 +34,7 @@ export interface MenuItem {
   onClick?: () => void;
 }
 
-export type MenuAnchor = { x: number; y: number } | { rect: DOMRect; side: "bottom" | "right" };
+export type MenuAnchor = { x: number; y: number } | { rect: DOMRect; side: "bottom" | "right" | "top" };
 
 export interface MenuPanelProps {
   items: MenuItem[];
@@ -171,6 +171,9 @@ function Panel({ items, onClose, anchor, level = 0, onCloseSub, autoFocus = fals
       left = anchor.rect.right - 2;
       top = anchor.rect.top - 4;
       if (left + r.width > W - 4) left = anchor.rect.left - r.width + 2;
+    } else if (anchor.side === "top" && anchor.rect.top - r.height - 6 >= 4) {
+      left = anchor.rect.left;
+      top = anchor.rect.top - r.height - 6;
     } else {
       left = anchor.rect.left;
       top = anchor.rect.bottom + 2;

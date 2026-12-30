@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 13:47（台北時間）
+// 最後更新：2026-12-31 01:36（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：引用時間軸的片段：同一個音效放在不同地方算兩段
+// 修改摘要：整則復原之後可以再套用；打到一半的字收起窗格也留著；算出改過的地方給「試聽」用
 // AI 對話窗格的對話：一個錄音一串，窗格自己記（存在這台電腦的瀏覽器裡），不靠哪一家 AI 記。
 //
 // 兩種送法，畫面看起來一樣：
@@ -12,16 +12,19 @@
 import { habits } from "../journal/guide";
 import { listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
+import type { CutRange } from "../analysis/cuts";
 import { api, errMessage, type ClaudeStreamEvent, type McpToolCall } from "../api";
 import { pickRows } from "../assistant/pick";
 import type { Quote } from "../assistant/quote";
 import { fitNotes, parseRound, pickLine, recordOf, roundPrompt, ROUND_SCHEMA, systemPrompt, textOf, turnPrompt, type Done, type Msg, type Part } from "../assistant/record";
 import { hearerOf } from "../assistant/hear";
+import { changedSpots } from "../assistant/preview";
 import type { ToolOut, Wait } from "../assistant/kit";
 import { BRIDGE_TOOLS, editsSince, pastNow, runLater, runTool, screenLine, ToolError, toolOf, toolsFor } from "../assistant/tools";
 import { t, uiLanguageLine } from "../i18n";
 import { aiLabel, choiceOf } from "../llm/models";
-import { derivedOf } from "../tracks/current";
+import { derivedOf, sourceMs } from "../tracks/current";
+import { newTimeline, type Timeline } from "../tracks/model";
 import { useWebLink } from "../web/env";
 import { useEdits } from "./edits";
 import { useHear } from "./hear";
@@ -117,6 +120,9 @@ interface ChatStore {
   queue: Record<string, string[]>;
   /** 從逐字稿引用、或要回覆的那一則，還沒送出。 */
   quotes: Record<string, Quote[]>;
+  /** 打到一半的字：窗格收起來再打開還在。 */
+  drafts: Record<string, string>;
+  setDraft: (mediaId: string, text: string) => void;
   quote: (mediaId: string, q: Quote) => void;
   unquote: (mediaId: string, index: number) => void;
   send: (mediaId: string, text: string) => void;
@@ -125,6 +131,8 @@ interface ChatStore {
   unqueue: (mediaId: string, index: number) => void;
   /** 把這一則 AI 做的修改全部復原。 */
   undo: (mediaId: string, msgId: string) => void;
+  /** 復原了又反悔：整則再套用回去。 */
+  redo: (mediaId: string, msgId: string) => void;
   /** 勾選清單：現在勾了哪幾項。 */
   pick: (mediaId: string, msgId: string, picked: number[]) => void;
   /** 回報卡片：送出了，或選了不送。 */
@@ -135,6 +143,8 @@ interface ChatStore {
 
 /** 每一則 AI 的回覆在復原紀錄裡留下的那幾筆（只在記憶體裡）。 */
 const made = new Map<string, object[]>();
+/** 按了「復原」的那幾則：還能不能再套用回去。 */
+const undid = new Map<string, object[]>();
 /** 下一次送出時順便告訴 AI 的事（例如使用者把它的修改復原了）。 */
 const tell = new Map<string, string[]>();
 /** 使用者剛從哪幾則的清單剪了東西，下一次送出時告訴 AI。 */
@@ -147,6 +157,22 @@ export function canUndo(msgId: string, past: readonly object[]): boolean {
   const list = made.get(msgId);
   return !!list?.length && list.length <= past.length && list.every((p, i) => past[past.length - list.length + i] === p);
 }
+
+/** 復原之後還能不能再套用：它們要還在重做紀錄的最上面。 */
+export function canRedo(msgId: string, future: readonly object[]): boolean {
+  const list = undid.get(msgId);
+  return !!list?.length && list.length <= future.length && list.every((p, i) => future[future.length - 1 - i] === p);
+}
+
+/** 這一則改過的地方，「試聽」要播哪幾段。只在還能整則復原時算：之後又改過，位置就對不上了。 */
+export function spotsOf(mediaId: string, msgId: string): CutRange[] {
+  const list = (made.get(msgId) ?? []) as { before?: { timeline: Timeline | null }; after?: { timeline: Timeline | null } }[];
+  if (!canUndo(msgId, pastNow())) return [];
+  const tl = (x: Timeline | null | undefined) => x ?? newTimeline(mediaId, sourceMs(mediaId));
+  return changedSpots(tl(list[0].before?.timeline), tl(list[list.length - 1].after?.timeline), derivedOf(mediaId).outMs);
+}
+
+const UNDONE = "〔使用者把你上一次做的修改復原了，剪輯回到你動手之前的樣子〕";
 
 /** 現在選的這一個叫什麼（哪一家・模型）。 */
 export const who = (backend: string): string => {
@@ -286,7 +312,7 @@ export const useChat = create<ChatStore>((set, get) => {
         if (round.reply) say(r, round.reply);
         if (!round.calls.length) break;
         if (i === MAX_ROUNDS) {
-          say(r, t("（這一次用的工具太多，先停在這裡。要它繼續就再說一聲。）"));
+          say(r, "\n\n" + t("（這一次用的工具太多，先停在這裡。要它繼續就再說一聲。）"));
           break;
         }
         for (const c of round.calls) {
@@ -424,6 +450,8 @@ export const useChat = create<ChatStore>((set, get) => {
     doing: null,
     queue: {},
     quotes: {},
+    drafts: {},
+    setDraft: (mediaId, text) => set((s) => ({ drafts: { ...s.drafts, [mediaId]: text } })),
     quote: (mediaId, q) =>
       set((s) => {
         const had = s.quotes[mediaId] ?? [];
@@ -450,7 +478,10 @@ export const useChat = create<ChatStore>((set, get) => {
     },
     clear: (mediaId) => {
       if (get().running?.mediaId === mediaId) get().stop();
-      for (const m of thread(mediaId).messages) made.delete(m.id);
+      for (const m of thread(mediaId).messages) {
+        made.delete(m.id);
+        undid.delete(m.id);
+      }
       tell.delete(mediaId);
       cutFrom.delete(mediaId);
       notes.delete(mediaId);
@@ -485,8 +516,22 @@ export const useChat = create<ChatStore>((set, get) => {
       if (!list || !canUndo(msgId, useEdits.getState().past)) return;
       for (let i = 0; i < list.length; i++) useEdits.getState().undo();
       made.delete(msgId);
+      undid.set(msgId, list);
       patch(mediaId, msgId, (m) => ({ ...m, parts: m.parts.map((p) => (p.kind === "step" && p.edit ? { ...p, undone: true } : p)) }));
-      tell.set(mediaId, [...(tell.get(mediaId) ?? []), "〔使用者把你上一次做的修改復原了，剪輯回到你動手之前的樣子〕"]);
+      tell.set(mediaId, [...(tell.get(mediaId) ?? []), UNDONE]);
+      save(get().threads);
+    },
+    redo: (mediaId, msgId) => {
+      const list = undid.get(msgId);
+      if (!list || !canRedo(msgId, useEdits.getState().future)) return;
+      for (let i = 0; i < list.length; i++) useEdits.getState().redo();
+      undid.delete(msgId);
+      made.set(msgId, list);
+      patch(mediaId, msgId, (m) => ({ ...m, parts: m.parts.map((p) => (p.kind === "step" && p.edit ? { ...p, undone: false } : p)) }));
+      // 還沒告訴 AI 復原過：就當沒發生
+      const told = tell.get(mediaId) ?? [];
+      const at = told.lastIndexOf(UNDONE);
+      tell.set(mediaId, at >= 0 ? told.filter((_, i) => i !== at) : [...told, "〔使用者把剛剛復原的修改又套用回去了〕"]);
       save(get().threads);
     },
   };

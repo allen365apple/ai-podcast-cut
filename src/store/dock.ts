@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 08:04（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：聲音和效果分成兩塊；章節、聲音、效果、AI 對話可以疊在同一欄用分頁切換（浮起來再停回去還是分頁、疊在一起共用寬度）
+// 最後更新：2026-12-31 01:36（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：AI 助手從別的分頁後面被叫出來時也有打開的動畫
 // 版面：媒體、逐字稿、章節、聲音、效果、時間軸、AI 對話七塊各放在哪裡、多寬。個人習慣，存在 localStorage，不進專案檔。
 //
 // 畫面分成四區加上浮動：最左、最右兩區從上到下佔滿；中間分上排、下排。每一區裡的面板由左到右排。
@@ -516,6 +516,8 @@ interface DockStore {
   back: PanelId[];
   /** 把這一塊的分頁翻到最前面。 */
   raise: (id: PanelId) => void;
+  /** AI 助手開著、從別的分頁後面被叫出來幾次：每次都要從按鈕變出來（自己點分頁不算）。 */
+  pops: number;
 }
 
 const KEY = "aicut:layout";
@@ -532,6 +534,7 @@ export const useDock = create<DockStore>((set, get) => ({
   drag: null,
   tabs: {},
   back: [],
+  pops: 0,
   raise: (id) => {
     const was = get().layout;
     const layout = raised(was, id);
@@ -564,8 +567,10 @@ export const inFront = (id: PanelId, open: boolean): boolean => open && !useDock
 /** 右上角的開關按下去：關著就打開；開著但被別的分頁蓋住就翻到前面；已經在前面才關掉。 */
 export function flipPanel(id: PanelId, open: boolean, setOpen: (v: boolean) => void): void {
   const { back, raise } = useDock.getState();
-  if (open && back.includes(id)) raise(id);
-  else setOpen(!open);
+  if (open && back.includes(id)) {
+    raise(id);
+    if (id === "ai") useDock.setState((s) => ({ pops: s.pops + 1 }));
+  } else setOpen(!open);
 }
 
 // 「叫聲音／效果出來」（自動調整、套效果的時候）：已經開著、被別的分頁蓋住的也要翻到前面
