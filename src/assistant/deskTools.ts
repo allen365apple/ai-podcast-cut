@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:10（台北時間）
+// 最後更新：2026-12-31 05:18（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：改專案名稱重新整理之後也退得回去
+// 修改摘要：每一塊面板的名字、開關搬到 panels.ts，跟「在哪裡」共用
 // 時間軸和聲音以外的事，做成 AI 能用的工具。改到內容的（名稱、詞表、上架資料）各是一筆復原；
 // 只改看法的（速率、縮放、面板）不算剪輯，回答裡講原本是什麼，要改回去再設一次。
 // 輸出、上架、刪檔、付費、改允許權限都不在這裡：只幫忙設好或打開，最後一下是人按。
@@ -20,7 +20,7 @@ import { cleanName, fileSafe } from "../project/format";
 import { useChapterFold } from "../store/chapterFold";
 import { shownChapters } from "../store/chapters";
 import { openDialog, useDialogs, type DialogPropMap } from "../store/dialogs";
-import { ALLOWED, docked, floated, homed, resized, SIZES, useDock, type Area, type PanelId } from "../store/dock";
+import { ALLOWED, docked, floated, homed, resized, SIZES, useDock, type Area } from "../store/dock";
 import { useEdits } from "../store/edits";
 import { useJobs } from "../store/jobs";
 import { freeOutlineOf, outlineOf, useOutline } from "../store/outline";
@@ -29,7 +29,6 @@ import { useProject } from "../store/project";
 import { useSettings } from "../store/settings";
 import { packNow, putPack, usePublish, type PublishState } from "../store/shownotes";
 import { useSound } from "../store/sound";
-import { useSoundPanel } from "../store/soundPanel";
 import { clampZoom, markedRange, useTimeline, ZOOM_STEP } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { TEXT_GAP, TEXT_SIZE, useUi, type TextView } from "../store/ui";
@@ -38,6 +37,7 @@ import { pickOpenFile, toast } from "../ui";
 import { MAX_ROW_H, MIN_ROW_H } from "../timeline/geometry";
 import { trackName } from "../tracks/names";
 import { among, bool, given, int, need, num, NUM, obj, open, step, swap, swapKind, text, timeOf, ToolError, type Args, type ToolOut, type ToolSpec } from "./kit";
+import { PANEL, showPanel, shown } from "./panels";
 
 const S = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, ...(required.length ? { required } : {}), additionalProperties: false });
 const FLAG = { type: "boolean" } as const;
@@ -155,31 +155,9 @@ function prepareExport(mediaId: string, args: Args): ToolOut {
 // ---- 畫面怎麼看 ----
 
 const VIEWS: Record<TextView, string> = { focus: "只亮現在這句", line: "一句一行", para: "一段一段" };
-const PANEL: Record<string, { id: PanelId; name: string }> = {
-  media: { id: "media", name: "媒體" },
-  transcript: { id: "transcript", name: "逐字稿" },
-  chapters: { id: "chapters", name: "章節" },
-  sound: { id: "tools", name: "聲音" },
-  effects: { id: "effects", name: "效果" },
-  timeline: { id: "timeline", name: "時間軸" },
-  ai: { id: "ai", name: "AI 助手" },
-};
 const PLACE = { left: "左邊", right: "右邊", top: "上排", bottom: "下排", float: "浮著", home: "原位" } as const;
 const SIZE = { wider: "寬一點", narrower: "窄一點", taller: "高一點", shorter: "矮一點", reset: "恢復原本的大小" } as const;
 const ZOOM = { fit: "符合畫面", in: "放大", out: "縮小" } as const;
-
-/** 現在看得到哪幾塊（跟 ProShell 同一個算法）。 */
-function shown(): Set<PanelId> {
-  const { railOpen, aiOpen } = useUi.getState();
-  const { sound, effect } = useSoundPanel.getState();
-  return new Set<PanelId>(["media", "transcript", "timeline", ...(railOpen ? (["chapters"] as const) : []), ...(sound ? (["tools"] as const) : []), ...(effect ? (["effects"] as const) : []), ...(aiOpen ? (["ai"] as const) : [])]);
-}
-
-function showPanel(id: PanelId, on: boolean): void {
-  if (id === "chapters") useUi.getState().setRailOpen(on);
-  else if (id === "tools" || id === "effects") useSoundPanel.getState()[on ? "show" : "hide"](id === "tools" ? "sound" : "effect");
-  if (on) useDock.getState().raise(id);
-}
 
 const nudge = (v: unknown, name: string, now: number, by: number): number | undefined => (v === "bigger" ? now + by : v === "smaller" ? now - by : num(v, name));
 

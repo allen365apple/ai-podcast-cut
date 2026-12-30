@@ -1,8 +1,8 @@
-// 最後更新：2026-12-31 05:10（台北時間）
+// 最後更新：2026-12-31 05:19（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：切出一段的做法搬到 tracks/move.ts，手動搬移共用
+// 修改摘要：對話裡講哪一句改用那句話開頭的字（畫面上看不到第幾句）；多一種「帶我去」卡片
 // 給 AI 用的工具共用的零件。工具本身在 tools.ts（逐字稿）、editTools.ts（時間軸）、soundTools.ts（聲音）、hear.ts（聽）。
-import { cutRangeOf } from "../analysis/outline";
+import { cutRangeOf, sentenceText } from "../analysis/outline";
 import type { CutRange } from "../analysis/cuts";
 import type { Transcript } from "../analysis/types";
 import { t as tr } from "../i18n";
@@ -26,6 +26,8 @@ export interface ToolOut {
   pick?: Extract<Part, { kind: "pick" }>;
   /** 放一張回報卡片。 */
   report?: Extract<Part, { kind: "report" }>;
+  /** 帶使用者去某一顆按鈕：回答下面多一顆「帶我去」。 */
+  spot?: Extract<Part, { kind: "spot" }>;
   /** 這一步是聽聲音（對話裡畫耳朵）。 */
   ear?: boolean;
   /** 要退就會連使用者自己改的一起退：列成清單讓他自己按。由舊到新。 */
@@ -147,6 +149,15 @@ export function sentenceAt(t: Transcript, srcMs: number): number {
 }
 
 export const spanText = (list: readonly { from: number; to: number }[]) => list.map((r) => (r.from === r.to ? `${nth(r.from)}` : `${nth(r.from)}–${nth(r.to)}`)).join("、");
+/** 給人看的「哪幾句」：畫面上看不到第幾句，所以寫那句話開頭的字。 */
+export function saidLines(t: Transcript, list: readonly { from: number; to: number }[]): string {
+  const head = (i: number) => {
+    const s = [...sentenceText(t, i).replace(/[，。、！？…\s]+$/, "")];
+    return s.length > 9 ? `${s.slice(0, 8).join("")}…` : s.join("");
+  };
+  const says = list.map((r) => (r.from === r.to ? `「${head(r.from)}」` : tr("「{a}」到「{b}」", { a: head(r.from), b: head(r.to) })));
+  return says.length > 3 ? tr("{list} 等 {n} 段", { list: says.slice(0, 2).join("、"), n: says.length }) : says.join("、");
+}
 export const lengthLine = (d: Derived) => `成品現在長 ${formatDuration(d.outMs)}。`;
 export const locked = (mediaId: string) => (timelineOf(mediaId).tracks[0].locked ? LOCKED : null);
 /** 主軌鎖著就不要開始。 */
@@ -205,7 +216,7 @@ export function where(mediaId: string, args: Args): Place {
     const r = cutRangeOf(t, from, to);
     const runs = runsOf(tl, mediaId, r);
     if (!runs.length) throw new ToolError(`第 ${spanText([{ from, to }])} 句在成品裡聽不到（已經剪掉了）。`);
-    return { runs, src: [r], say: tr("第 {s} 句", { s: spanText([{ from, to }]) }) };
+    return { runs, src: [r], say: saidLines(t, [{ from, to }]) };
   }
   let r: CutRange | null;
   if (given(args.start) || given(args.end)) {

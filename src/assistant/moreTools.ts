@@ -1,8 +1,9 @@
-// 最後更新：2026-12-31 05:10（台北時間）
+// 最後更新：2026-12-31 05:18（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：「搬到…」是給人點位置用的，AI 用 copy_part
+// 修改摘要：要人按的指令也列得出來，按了講在哪裡、帶過去，不再只有紅叉
 // 補齊「人做得到、AI 做不到」的事：一段的名字、單一章節的名字顏色範圍，以及選單上其他的指令。
 import type { CutRange } from "../analysis/cuts";
+import { menuPaths } from "../commands/menuModel";
 import { command, allCommands } from "../commands/registry";
 import type { Command } from "../commands/types";
 import { t as tr } from "../i18n";
@@ -19,6 +20,8 @@ import { toast } from "../ui";
 import { change } from "./editTools";
 import { chapterAt } from "./chapterList";
 import { claim, STARTS } from "./ownJobs";
+import { everything, goTo, howTo, match } from "./screen";
+import { spotOf } from "./screenTool";
 import { carveOut } from "../tracks/move";
 import { bool, clock, colorIn, given, needMain, NUM, open, pastNow, text, ToolError, where, WHERE, WHERE_HELP, type Args, type ToolOut, type ToolSpec } from "./kit";
 
@@ -138,6 +141,9 @@ export const NOT_FOR_AI = new Map<string, string>([
   ["export.leveling", "這個用 set_sound 的 leveling 改，才能復原。"],
 ]);
 
+/** 要人按的裡面，AI 有別的工具可以做的：不用帶他去找按鈕。 */
+const OWN_TOOL = new Set(["edit.undo", "edit.redo", "edit.moveTo", "export.leveling"]);
+
 /** 有子選單的（語言、主題）攤平成一個一個。 */
 const usable = (): Command[] => allCommands().flatMap((c) => (NOT_FOR_AI.has(c.id) ? [] : c.children ? c.children() : [c]));
 
@@ -151,8 +157,18 @@ function commandLine(c: Command): string {
 function menuCommand(mediaId: string, args: Args): ToolOut {
   open(mediaId);
   const id = text(args.command, 80);
-  if (!id || id === "list") return { label: tr("看有哪些指令"), text: usable().map(commandLine).join("\n") };
+  if (!id || id === "list") return { label: tr("看有哪些指令"), text: `${usable().map(commandLine).join("\n")}\n\n要使用者自己按的（你按不了；他要的話用 find_on_screen 帶他去，或講這裡寫的位置）：\n${menuPaths()
+      .filter((p) => NOT_FOR_AI.has(p.id) && !OWN_TOOL.has(p.id))
+      .map((p) => `${p.id}：${["☰", ...p.labels].join(" → ")}${p.shortcut ? `（${p.shortcut}）` : ""}`)
+      .join("\n")}` };
   const c = usable().find((x) => x.id === id);
+  if (!c && NOT_FOR_AI.has(id) && !OWN_TOOL.has(id)) {
+    const s = match(everything(), id)[0];
+    if (s) {
+      void goTo(s.key);
+      return { label: "", spot: spotOf(s), text: `沒有替他按：${NOT_FOR_AI.get(id)}已經把那裡亮給他看了，對話裡也多了一顆「帶我去：${s.name}」。照這個講：${howTo(s)}` };
+    }
+  }
   if (!c) throw new ToolError(command(id) ? (NOT_FOR_AI.get(id) ?? "這個指令要使用者自己按。") : `沒有「${id}」。給 command: "list" 看全部。`);
   const can = c.enabled();
   if (!can.ok) throw new ToolError(`現在不能用：${can.why}。`);

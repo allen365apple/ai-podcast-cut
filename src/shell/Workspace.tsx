@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 13:56（台北時間）
+// 最後更新：2026-12-31 05:16（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：還沒有錄音時是「加入錄音」「加入音效配樂」兩個框
+// 修改摘要：右鍵選單登記起來，AI 助手才講得出裡面有什麼
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, Bot, Eraser, Flag, FoldHorizontal, ListPlus, Palette, Play, Slice, SquareDashed, Trash, Undo2, VolumeX, WandSparkles, ZoomIn } from "lucide-react";
 import { clearSelectedLane, dropEmptyLanes, laneState, patchSelectedLane } from "../stems/actions";
@@ -35,6 +35,7 @@ import { sourceMs, useDerived } from "../tracks/current";
 import { toSrc } from "../tracks/derive";
 import { continuous, endOf, findClip, type Clip } from "../tracks/model";
 import { XfadeIcon } from "../ui/icons";
+import { useRightClick } from "../ui/rightClick";
 
 const EMPTY_E: AudioEffect[] = [];
 const EMPTY_MK: Marker[] = [];
@@ -78,6 +79,10 @@ export default function Workspace() {
   useEffect(() => {
     if (active?.analysis === "ready") void restoreAnalysis(active.id);
   }, [active?.id, active?.analysis]);
+
+  // 講「按右鍵有什麼」的時候，用播放線附近那一段當例子
+  const likely = useRef<() => MenuItem[]>(() => []);
+  useRightClick("clip", mediaId ? { where: t("時間軸的片段上"), items: () => likely.current(), el: () => boxRef.current } : null);
 
   if (!active || !mediaId) return <EmptyTimeline />;
 
@@ -179,6 +184,8 @@ export default function Workspace() {
       fit,
     ];
   };
+
+  likely.current = () => baseItems({ x: 0, y: 0, ms: 0, clip: d.tl.tracks[0].clips[0] ?? null, seam: null, gap: null, lane: false, effectId: null });
 
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col bg-panel" data-testid="timeline-panel">

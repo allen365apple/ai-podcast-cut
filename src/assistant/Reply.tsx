@@ -1,9 +1,9 @@
-// 最後更新：2026-12-31 04:57（台北時間）
+// 最後更新：2026-12-31 05:18（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：不能復原的舊卡片講為什麼；復原照新的規則算
+// 修改摘要：多一種「帶我去」的卡片：按了把那一顆亮給他看
 // 怎麼拆在 bubbles.ts。回到一半時一則一則出現，中間是「正在輸入」；打開舊對話、窗格收起來再打開，直接全部顯示。
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronRight, Copy, Ear, Reply as ReplyIcon, RotateCcw, Terminal, X } from "lucide-react";
+import { ArrowRight, Check, ChevronRight, Copy, Ear, Reply as ReplyIcon, RotateCcw, Terminal, X } from "lucide-react";
 import type { CutRange } from "../analysis/cuts";
 import { heardMs, pause, playRange, seek } from "../engine/player";
 import { useT } from "../i18n";
@@ -11,7 +11,7 @@ import { canRedo, canUndo, offerOf, spotsOf, useChat, whyStuck } from "../store/
 import { useEdits } from "../store/edits";
 import { useHear } from "../store/hear";
 import { usePlayback } from "../store/playback";
-import { copyToClipboard } from "../ui";
+import { copyToClipboard, toast } from "../ui";
 import { Icon, IconButton } from "../ui/index";
 import { itemsOf, madeUp, typingMs, type Item, type Step } from "./bubbles";
 import PickList from "./PickList";
@@ -19,6 +19,7 @@ import { replyTo } from "./quote";
 import { textOf, type Msg, type Part } from "./record";
 import ReportCard from "./ReportCard";
 import Rich from "./Rich";
+import { goTo } from "./screen";
 
 export const BUBBLE = "w-fit max-w-[86%] break-words rounded-[18px] px-[13px] py-2 text-[14px] leading-[1.55]";
 /** 對話裡的小卡：改了剪輯、勾選清單、回報、要不要傳聲音。 */
@@ -85,6 +86,7 @@ export default function Reply({ m, live, last, startedAt, mediaId, onRetry, onGr
     if (x.kind === "steps") return <Steps key={x.key} steps={x.steps} parts={m.parts} live={x.live} />;
     if (x.kind === "changes") return <Changes key={x.key} edits={x.edits} live={live} mediaId={mediaId} msgId={m.id} fresh={i >= old} />;
     if (x.kind === "undo") return <UndoAll key={x.key} part={x} live={live} mediaId={mediaId} msgId={m.id} fresh={i >= old} />;
+    if (x.kind === "spots") return <Spots key={x.key} spots={x.spots} fresh={i >= old} />;
     return (
       <div key={x.key} className={`w-full max-w-[26rem] py-0.5 ${i >= old ? "bubble-in" : ""}`}>
         {x.kind === "pick" ? <PickList part={x} mediaId={mediaId} msgId={m.id} /> : <ReportCard part={x} mediaId={mediaId} msgId={m.id} />}
@@ -201,6 +203,29 @@ function Changes({ edits, live, mediaId, msgId, fresh }: { edits: readonly Step[
         </button>
       )}
     </section>
+  );
+}
+
+/** 「帶我去」：把那一顆亮給他看，不替他按。 */
+function Spots({ spots, fresh }: { spots: readonly Extract<Part, { kind: "spot" }>[]; fresh: boolean }) {
+  const t = useT();
+  const go = async (s: (typeof spots)[number]) => {
+    if (!(await goTo(s.key))) toast.info(t("「{name}」現在不在畫面上：{where}", { name: s.name, where: s.where }));
+  };
+  return (
+    <ul className={`my-0.5 flex w-[86%] flex-col gap-1 ${fresh ? "bubble-in" : ""}`} data-testid="ai-spots">
+      {spots.map((s) => (
+        <li key={s.key}>
+          <button type="button" className={`${CARD} flex w-full items-start gap-2 px-[13px] py-[9px] text-left text-[13px] leading-[1.5] transition-colors hover:bg-fg/[0.07]`} onClick={() => void go(s)} data-testid="ai-spot">
+            <Icon icon={ArrowRight} size={14} className="mt-[3px] shrink-0 text-ai" />
+            <span className="min-w-0 break-words">
+              <b className="font-semibold text-fg">{t("帶我去：{name}", { name: s.name })}</b>
+              <span className="block text-[12px] text-fg/60">{s.where}</span>
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 

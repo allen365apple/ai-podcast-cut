@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 05:06（台北時間）
+// 最後更新：2026-12-31 05:19（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：搬動過的內容：給 AI 看的逐字稿照成品的順序
+// 修改摘要：對話卡片講哪一句改用那句話開頭的字；多一個 find_on_screen
 // AI 對話窗格裡，AI 能用的剪輯工具：看現在的狀態、讀逐字稿、找字、剪掉／放回幾句、改章節、下標記、跳過去聽。
 // 句子一律用編號，從 1 開始（跟人講的「第幾句」同一種數法；「分析章節」另外問 AI，那邊的編號不給人看）；時間一律是成品時間（時間軸上看到的）。
 // 每個會改東西的工具都是一筆復原。兩條路共用：Claude 走內建的工具橋接，ChatGPT／Gemini 由對話那邊直接呼叫。
@@ -28,11 +28,12 @@ import { chapterLines, chaptersOf } from "./chapterList";
 import { DESK_TOOLS } from "./deskTools";
 import { EDIT_TOOLS } from "./editTools";
 import { HEAR_TOOL } from "./hear";
-import { among, clock, disown, editsSince, given, isMine, LINE, lengthLine, locked, mergeSince, need, nth, obj, open, own, pastNow, sentence, sentenceAt, spanText, text, timeOf, ToolError, type ToolOut, type ToolSpec, type Wait } from "./kit";
+import { among, clock, disown, editsSince, given, isMine, LINE, lengthLine, locked, mergeSince, need, nth, obj, open, own, pastNow, saidLines, sentence, sentenceAt, spanText, text, timeOf, ToolError, type ToolOut, type ToolSpec, type Wait } from "./kit";
 import type { CutItem } from "./record";
 import { MORE_TOOLS, partLines } from "./moreTools";
 import { PAUSE_TOOL } from "./pauseTool";
 import { REPORT_TOOL } from "./reportTool";
+import { SCREEN_TOOL } from "./screenTool";
 import { SOUND_TOOLS } from "./soundTools";
 import { WINDOW_TOOLS } from "./windowTools";
 
@@ -180,7 +181,7 @@ const TEXT_TOOLS: ToolSpec[] = [
       if (to < from) throw new ToolError(`to（${nth(to)}）不能比 from（${nth(from)}）小。`);
       const r = linesOf(t, d, from, to);
       const last = r.next === null ? to : r.next - 1;
-      return { label: tr("讀逐字稿第 {a}–{b} 句", { a: nth(from), b: nth(last) }), text: r.next === null ? r.text : `${r.text}\n（還沒讀完：接著用 read_transcript 從第 ${nth(r.next)} 句讀到第 ${nth(to)} 句）` };
+      return { label: tr("讀逐字稿 {a}–{b}", { a: at(d, t.sentences[from].startMs), b: at(d, t.sentences[last].endMs) }), text: r.next === null ? r.text : `${r.text}\n（還沒讀完：接著用 read_transcript 從第 ${nth(r.next)} 句讀到第 ${nth(to)} 句）` };
     },
   },
   {
@@ -209,7 +210,7 @@ const TEXT_TOOLS: ToolSpec[] = [
       const i = sentence(t, args.sentence, "sentence");
       if (gone(t, d, i)) throw new ToolError(`第 ${nth(i)} 句已經剪掉了，成品裡聽不到。`);
       seekSrc(t.sentences[i].startMs);
-      return { label: tr("播放頭移到第 {a} 句（{at}）", { a: nth(i), at: at(d, t.sentences[i].startMs) }), text: `播放頭現在在第 ${nth(i)} 句（成品 ${at(d, t.sentences[i].startMs)}）。` };
+      return { label: tr("播放頭移到{s}（{at}）", { s: saidLines(t, [{ from: i, to: i }]), at: at(d, t.sentences[i].startMs) }), text: `播放頭現在在第 ${nth(i)} 句（成品 ${at(d, t.sentences[i].startMs)}）。` };
     },
   },
   {
@@ -265,7 +266,7 @@ const TEXT_TOOLS: ToolSpec[] = [
       if (!cutRanges(mediaId, list.map((r) => cutRangeOf(t, r.from, r.to)))) throw new ToolError(locked(mediaId) ?? "沒有變化：這幾句本來就已經剪掉了。");
       const now = derivedOf(mediaId);
       const saved = formatDuration(before - now.outMs);
-      return { edit: true, label: tr("剪掉第 {s} 句（少了 {len}）", { s: spanText(list), len: saved }), text: `剪掉了第 ${spanText(list)} 句，少了 ${saved}。${lengthLine(now)}` };
+      return { edit: true, label: tr("剪掉{s}（少了 {len}）", { s: saidLines(t, list), len: saved }), text: `剪掉了第 ${spanText(list)} 句，少了 ${saved}。${lengthLine(now)}` };
     },
   },
   {
@@ -288,7 +289,7 @@ const TEXT_TOOLS: ToolSpec[] = [
       mergeSince(before, "放回來");
       const now = derivedOf(mediaId);
       const back = formatDuration(now.outMs - start);
-      return { edit: true, label: tr("放回第 {s} 句（多了 {len}）", { s: spanText(done), len: back }), text: `放回了第 ${spanText(done)} 句，多了 ${back}。${lengthLine(now)}` };
+      return { edit: true, label: tr("放回{s}（多了 {len}）", { s: saidLines(t, done), len: back }), text: `放回了第 ${spanText(done)} 句，多了 ${back}。${lengthLine(now)}` };
     },
   },
   {
@@ -305,7 +306,7 @@ const TEXT_TOOLS: ToolSpec[] = [
       const before = d.outMs;
       if (!cutRanges(mediaId, [wordCut(t, d.cuts, { startMs: hit.startMs, endMs: hit.endMs })])) throw new ToolError(locked(mediaId) ?? "沒有變化：這幾個字本來就已經剪掉了。");
       const now = derivedOf(mediaId);
-      return { edit: true, label: tr("剪掉第 {a} 句裡的「{q}」", { a: nth(i), q: hit.text }), text: `剪掉了第 ${nth(i)} 句裡的「${hit.text}」，少了 ${((before - now.outMs) / 1000).toFixed(1)} 秒。${lengthLine(now)}` };
+      return { edit: true, label: tr("剪掉{s}裡的「{q}」", { s: saidLines(t, [{ from: i, to: i }]), q: hit.text }), text: `剪掉了第 ${nth(i)} 句裡的「${hit.text}」，少了 ${((before - now.outMs) / 1000).toFixed(1)} 秒。${lengthLine(now)}` };
     },
   },
   {
@@ -323,7 +324,7 @@ const TEXT_TOOLS: ToolSpec[] = [
       if (!copyToFront(mediaId, list.map((r) => clipRangeOf(t, r.from, r.to)), text(args.name, 60))) throw new ToolError(locked(mediaId) ?? "沒有變化：這幾句已經不在成品裡，要先放回來。");
       const now = derivedOf(mediaId);
       const len = formatDuration(now.outMs - d.outMs);
-      return { edit: true, label: tr("把第 {s} 句複製到最前面（{len}）", { s: spanText(list), len }), text: `把第 ${spanText(list)} 句複製到最前面了，共 ${len}，正片裡的原位沒動。${lengthLine(now)}` };
+      return { edit: true, label: tr("把{s}複製到最前面（{len}）", { s: saidLines(t, list), len }), text: `把第 ${spanText(list)} 句複製到最前面了，共 ${len}，正片裡的原位沒動。${lengthLine(now)}` };
     },
   },
   {
@@ -365,7 +366,7 @@ const TEXT_TOOLS: ToolSpec[] = [
       const { t, d } = need(mediaId);
       const i = sentence(t, args.sentence, "sentence");
       useEdits.getState().addMarker(mediaId, t.sentences[i].startMs, title);
-      return { edit: true, label: tr("在第 {a} 句下標記「{title}」", { a: nth(i), title }), text: `在第 ${nth(i)} 句（成品 ${at(d, t.sentences[i].startMs)}）下了標記「${title}」。` };
+      return { edit: true, label: tr("在{s}下標記「{title}」", { s: saidLines(t, [{ from: i, to: i }]), title }), text: `在第 ${nth(i)} 句（成品 ${at(d, t.sentences[i].startMs)}）下了標記「${title}」。` };
     },
   },
   {
@@ -538,7 +539,7 @@ function setChapters(mediaId: string, args: Record<string, unknown>): ToolOut {
 }
 
 /** AI 能用的每一個工具。 */
-export const TOOLS: ToolSpec[] = [...TEXT_TOOLS.slice(0, -1), PAUSE_TOOL, ...EDIT_TOOLS, ...SOUND_TOOLS, ...DESK_TOOLS, ...WINDOW_TOOLS, ...MORE_TOOLS, REPORT_TOOL, HEAR_TOOL, ...TEXT_TOOLS.slice(-1), REDO];
+export const TOOLS: ToolSpec[] = [...TEXT_TOOLS.slice(0, -1), PAUSE_TOOL, ...EDIT_TOOLS, ...SOUND_TOOLS, ...DESK_TOOLS, ...WINDOW_TOOLS, ...MORE_TOOLS, SCREEN_TOOL, REPORT_TOOL, HEAR_TOOL, ...TEXT_TOOLS.slice(-1), REDO];
 /** Claude 那條路一開始就登記好、之後不換；它收不了聲音，所以不放「聽」。 */
 export const BRIDGE_TOOLS = TOOLS.filter((x) => x !== HEAR_TOOL);
 /** 這個錄音、這一家 AI 現在用得到的。 */

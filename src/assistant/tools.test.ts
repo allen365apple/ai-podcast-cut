@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:12（台北時間）
+// 最後更新：2026-12-31 05:21（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：復原最近一步之後不再給「連我改的一起復原」
+// 修改摘要：卡片講那句話的字和時間，不講第幾句
 import { beforeEach, describe, expect, it } from "vitest";
 import { normalizeOutline } from "../analysis/outline";
 import type { Transcript } from "../analysis/types";
@@ -135,7 +135,7 @@ describe("AI 的剪輯工具", () => {
     const r = run("read_transcript");
     expect(r.text).toContain("10 再見");
     expect(r.text).toContain("1 大家好");
-    expect(r.label).toBe("讀逐字稿第 1–10 句");
+    expect(r.label).toBe("讀逐字稿 0:00–0:09");
   });
 
   it("列清單給人勾：不動時間軸，照順序排，剪掉的不列", () => {

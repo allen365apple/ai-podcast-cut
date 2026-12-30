@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:08（台北時間）
+// 最後更新：2026-12-31 05:21（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：章節清單改列從哪到哪
+// 修改摘要：要人按的指令：列得出在哪裡，按了只帶過去、不會替他按
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const played = vi.fn();
@@ -530,15 +530,25 @@ describe("AI 用整個剪輯台", () => {
   });
 
   it("選單上的指令：列得出來、按得動，改到剪輯才算；不該按的按不到", () => {
-    const list = run("menu_command", { command: "list" }).text;
+    const [list, byHand] = run("menu_command", { command: "list" }).text.split("要使用者自己按的");
     for (const x of ["view.snap", "select.markIn", "file.export", "tool.settings", "view.lang.en"]) expect(list).toContain(`${x}：`);
     for (const x of ["edit.undo", "edit.redo", "file.new", "file.open", "file.save", "file.saveAs", "file.recent", "view.webWindow", "view.ai"]) {
       expect(list).not.toContain(`${x}：`);
-      fails("menu_command", { command: x }, /使用者自己按|沒有「view.webWindow」/);
     }
+    for (const x of ["edit.undo", "edit.redo", "edit.moveTo"]) fails("menu_command", { command: x }, /自己/);
+    // 這幾個不能替他按，但講得出在哪、帶得過去
+    const project = useProject.getState();
+    for (const [x, path] of [["file.save", "☰ → 檔案 → 儲存專案"], ["file.saveAs", "☰ → 檔案 → 另存專案…"], ["file.open", "☰ → 檔案 → 開啟音檔"]]) {
+      expect(byHand).toContain(`${x}：${path}`);
+      const out = run("menu_command", { command: x });
+      expect(out.spot).toMatchObject({ key: `item:${x}`, where: expect.stringContaining(path) });
+      expect(out.text).toContain("沒有替他按");
+      expect(out.edit).toBeUndefined();
+    }
+    expect(useProject.getState()).toBe(project);
     // 連著工作台時，按「上架」就送出去了
     expect(list).not.toContain("file.publish：");
-    fails("menu_command", { command: "file.publish" }, /上架.*使用者自己按/);
+    expect(run("menu_command", { command: "file.publish" })).toMatchObject({ text: expect.stringMatching(/沒有替他按.*上架/), spot: { name: expect.stringContaining("上架") } });
     fails("menu_command", { command: "export.leveling" }, /set_sound/);
     fails("menu_command", { command: "沒有" }, /沒有「沒有」/);
     const snap = useTimeline.getState().snap;

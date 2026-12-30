@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:35（台北時間）
+// 最後更新：2026-12-31 05:16（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：介面放大時左邊這一欄跟著變寬，音量數字不會被切掉
+// 修改摘要：軌道名稱的右鍵選單登記起來，AI 助手才講得出裡面有什麼
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { ArrowDown, ArrowUp, AudioLines, Captions, ChevronDown, ChevronRight, Ellipsis, Eraser, FoldHorizontal, Headphones, Lock, LockOpen, Mic, Music, Palette, Pencil, Plus, Rows3, SquareDashed, Trash2, TrendingDown, TriangleAlert, Volume2, VolumeX, type LucideIcon } from "lucide-react";
 import { addStems } from "../commands/appActions";
@@ -21,6 +21,7 @@ import { Button, Icon, IconButton, Slider } from "../ui/index";
 import * as T from "./actions";
 import { follow } from "./follow";
 import { CAPTION_H, DIVIDER_PX, laneBands, laneSizes, pullLane, rowAt, RULER_H, STRIP_H, type Layout, type Row, type Span } from "./geometry";
+import { useRightClick } from "../ui/rightClick";
 import WaveContextMenu, { type MenuItem } from "./WaveContextMenu";
 
 /** 這麼高才放得下兩行。 */
@@ -170,6 +171,11 @@ export default function TrackHeaders({ mediaId, tl, rows, zones, hot, height, to
       { label: t("加入分軌錄音…"), icon: AudioLines, onClick: () => void addStems() },
     ];
   };
+
+  const second = tl.tracks[1] ?? tl.tracks[0];
+  useRightClick("track", { where: t("時間軸左邊的軌道名稱上"), items: () => items(second.id), el: () => box.current });
+  useRightClick("mainTrack", second === tl.tracks[0] ? null : { where: t("時間軸左邊主軌的名稱上"), items: () => items(tl.tracks[0].id), el: () => box.current });
+  useRightClick("lane", lanes.length ? { where: t("時間軸左邊某支麥克風的名稱上"), items: () => laneItems(lanes[lanes.length - 1].id), el: () => box.current } : null);
 
   // 按鈕和字跟著介面密度變大，這一欄也要，不然音量會被切掉
   const scale = DENSITY_SCALE[useUi((s) => s.density)];
@@ -350,6 +356,7 @@ function Head({
       className={`group/row absolute inset-x-0 flex flex-col justify-center border-b border-fg/10 px-1.5 ${lifted ? "bg-accent/12" : ""} ${x.muted ? "opacity-60" : ""}`}
       style={{ top: row.top, height: row.h }}
       data-track={x.id}
+      data-row-name={name}
       onContextMenu={(e) => {
         e.preventDefault();
         onMenu(e.clientX, e.clientY);
@@ -495,7 +502,7 @@ function LaneHeads({
         };
         if (!(sizes[i] > 0)) return null;
         return (
-          <div key={l.id} data-lane={l.id} className={`group/row absolute inset-x-0 flex items-center gap-0.5 pl-1.5 ${i ? "border-t border-fg/[0.07]" : ""}`} style={place} onContextMenu={menu}>
+          <div key={l.id} data-lane={l.id} data-row-name={name} className={`group/row absolute inset-x-0 flex items-center gap-0.5 pl-1.5 ${i ? "border-t border-fg/[0.07]" : ""}`} style={place} onContextMenu={menu}>
             {l.id === MIX && lanes.length > 1 && (
               <IconButton
                 icon={folded ? ChevronRight : ChevronDown}

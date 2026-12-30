@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 05:10（台北時間）
+// 最後更新：2026-12-31 05:19（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：切出一段的做法跟手動搬移共用
+// 修改摘要：講哪一句改用那句話開頭的字
 // 時間軸上做得到的事，做成 AI 能用的工具。都走使用者自己按的時候同一批函式，每個工具一筆復原。
 // 不動使用者的選取：他可能正在選別的東西。
 import { placeBed } from "../analysis/bedPlacement";
@@ -35,7 +35,7 @@ import { pickOpenFiles, toast } from "../ui";
 import { audioFrom, isMusic, zoneOf, type Zone } from "../tracks/zones";
 import { chapterAt, listedChapters, splitChapters, splitLine } from "./chapterList";
 import { carveOut, openAt } from "../tracks/move";
-import { bool, clock, colorIn, editsSince, given, int, LINE, lengthLine, mergeSince, need, needMain, nth, num, NUM, open, own, pastNow, runsOf, sentence, text, timeOf, ToolError, where, WHERE, WHERE_HELP, type Args, type Place, type ToolOut, type ToolSpec, type Wait } from "./kit";
+import { bool, clock, colorIn, editsSince, given, int, LINE, lengthLine, mergeSince, need, needMain, nth, num, NUM, open, own, pastNow, runsOf, saidLines, sentence, text, timeOf, ToolError, where, WHERE, WHERE_HELP, type Args, type Place, type ToolOut, type ToolSpec, type Wait } from "./kit";
 
 /** 一次最多列這麼多個片段。 */
 const CLIPS_MAX = 150;
@@ -140,7 +140,7 @@ function spotOf(mediaId: string, args: Args): { at: number; say: string } {
   if (given(args.before_sentence)) {
     const { t } = need(mediaId);
     const i = sentence(t, args.before_sentence, "before_sentence");
-    return { at: outStart(d, cutRangeOf(t, i, i)), say: tr("第 {a} 句前面", { a: nth(i) }) };
+    return { at: outStart(d, cutRangeOf(t, i, i)), say: tr("{s}前面", { s: saidLines(t, [{ from: i, to: i }]) }) };
   }
   const at = text(args.at, 20) || (typeof args.at === "number" ? String(args.at) : "");
   if (at === "start") return { at: 0, say: tr("最前面") };

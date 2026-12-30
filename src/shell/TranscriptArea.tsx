@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 05:10（台北時間）
+// 最後更新：2026-12-31 05:16（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：搬動過的內容：逐字稿照成品順序選、跳；「搬到…」
+// 修改摘要：字上的右鍵選單登記起來，AI 助手才講得出裡面有什麼
 import { useCallback, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, Copy, Pencil, Scissors } from "lucide-react";
 import { coverage } from "../analysis/cuts";
@@ -22,6 +22,7 @@ import type { AudioEffect } from "../analysis/effects";
 import { useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { useUi } from "../store/ui";
+import { useRightClick } from "../ui/rightClick";
 import WaveContextMenu, { type MenuItem } from "../timeline/WaveContextMenu";
 import { copyWithText, deleteSelected, markedInText, nudgeCut, restoreRange, restoreSelected } from "../timeline/actions";
 import { derivedOf, useDerived } from "../tracks/current";
@@ -205,6 +206,10 @@ export default function TranscriptArea() {
       ...(n > 1 ? [{ label: t("整份都改掉（{n} 處）…", { n }), icon: Pencil, onClick: () => void applyCorrection(wordId, true) } as MenuItem] : []),
     ];
   };
+
+  const at = useRef<() => MenuItem[]>(() => []);
+  at.current = () => (transcript && shown ? wordMenuItems(transcript.words[0]?.id ?? 0) : []);
+  useRightClick("word", active && transcript ? { where: t("逐字稿的字上"), items: () => at.current(), el: () => document.querySelector('[data-panel="transcript"] [data-testid="transcript"]') } : null);
 
   if (!active) return null;
 

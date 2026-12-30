@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:55（台北時間）
+// 最後更新：2026-12-31 05:21（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：照新的復原規則測
+// 修改摘要：卡片講那句話的字，不講第幾句
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const claudeSend = vi.fn(async (..._a: unknown[]) => {});
@@ -173,7 +173,7 @@ describe("AI 對話", () => {
     tool("cut_sentences", { ranges: [{ from: 7, to: 8 }] }, "late");
     expect(useEdits.getState().past).toHaveLength(1);
     chat().send(M, "中間那邊怪怪的");
-    expect(sent()[1]).toMatch(/〔上一句「把贅字全部剪掉」做到一半.*不要接著做.*已經做了：.*2–3/);
+    expect(sent()[1]).toMatch(/〔上一句「把贅字全部剪掉」做到一半.*不要接著做.*已經做了：.*「字1」到「字2」/);
     expect(sent()[1]).toContain("〔現在〕成品長 0:08");
     answer("哪裡怪？");
     chat().send(M, "開頭");
@@ -199,7 +199,7 @@ describe("AI 對話", () => {
     chat().send(M, "你做的全部退掉");
     tool("undo_last", { scope: "conversation" }, "d");
     answer("中間有你自己改的");
-    expect(card()).toMatchObject({ steps: [{ label: expect.stringContaining("第 2–3 句") }, { label: "新增標記", yours: true }] });
+    expect(card()).toMatchObject({ steps: [{ label: expect.stringContaining("「字1」到「字2」") }, { label: "新增標記", yours: true }] });
     expect(can()).toBe("undo");
     chat().undoMore(M, id());
     expect([ed().past.length, derivedOf(M).outMs, can(), card()]).toMatchObject([0, 10_000, "redo", { done: true }]);
@@ -221,7 +221,7 @@ describe("AI 對話", () => {
     answer("好了");
     const { past } = useEdits.getState();
     expect(past).toHaveLength(1);
-    expect(past[0].label).toMatch(/第 2–3 句.*、.*第 7–8 句/);
+    expect(past[0].label).toMatch(/「字1」到「字2」.*、.*「字6」到「字7」/);
     expect(joinLabels(["一二三四五六七八九十".repeat(4), "一二三四五六七八九十".repeat(3), "三"])).toMatch(/^一.*…等 3 個?處$/);
   });
 
@@ -385,7 +385,7 @@ describe("AI 對話", () => {
     expect(sent()[3]).toBeNull();
     expect(sent()[1]).toContain("你現在接手");
     expect(sent()[1]).toContain("使用者：來賓叫小安");
-    expect(sent()[1]).toContain("〔已經做了〕剪掉第 2–3 句");
+    expect(sent()[1]).toContain("〔已經做了〕剪掉「字1」到「字2」");
     expect(sent()[1]).toMatch(/來賓叫什麼$/);
     answer("小安", "h1");
     // 換回 Claude：它原本的記憶還在，只補它不在的那一段
@@ -480,7 +480,7 @@ describe("AI 對話", () => {
     claudeStructured.mockResolvedValueOnce({ reply: "對", calls: [] });
     chat().send(M, "剛剛剪了什麼");
     await vi.waitFor(() => expect(chat().running).toBeNull());
-    expect(claudeStructured.mock.calls[2][0]).toContain("〔已經做了〕剪掉第 2–3 句");
+    expect(claudeStructured.mock.calls[2][0]).toContain("〔已經做了〕剪掉「字1」到「字2」");
     expect(claudeStructured.mock.calls[2][0]).toContain("之前幾次對話查到的資料");
   });
 

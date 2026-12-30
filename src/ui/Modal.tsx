@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:59（台北時間）
+// 最後更新：2026-12-31 05:18（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：標題旁可放說明圖示；打開時不會先選到它；拿掉模糊背景
+// 修改摘要：標出標題，AI 助手講位置用
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
@@ -151,7 +151,7 @@ export default function Modal({
             }`}
           >
             {icon && <Icon icon={icon} size={16} className={danger ? "text-danger" : "text-fg/50"} />}
-            <div className="text-sm font-medium truncate">{title}</div>
+            <div data-title className="text-sm font-medium truncate">{title}</div>
             <span ref={setSlot} className="contents" />
             <button
               type="button"

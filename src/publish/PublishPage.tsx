@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 14:13（台北時間）
+// 最後更新：2026-12-31 05:21（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：上架換圖示
+// 修改摘要：欄位補上名字（朗讀和 AI 助手講位置用）
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, BookMarked, Copy, FileAudio, FolderOpen, ListTree, Quote, ScrollText, Sparkles, TriangleAlert, Upload, X } from "lucide-react";
 import { PublishIcon } from "../ui/actionIcons";
@@ -302,11 +302,11 @@ function Desk({ mediaId, name }: { mediaId: string; name: string }) {
             </Block>
 
             <Block title={pack?.descLabel || t("節目描述欄")} onCopy={() => copy(result.description)} testid="publish-desc">
-              <Textarea rows={18} value={result.description} onChange={(e) => edit(mediaId, { description: e.target.value })} className="resize-y text-[13px] leading-relaxed" />
+              <Textarea rows={18} aria-label={pack?.descLabel || t("節目描述欄")} value={result.description} onChange={(e) => edit(mediaId, { description: e.target.value })} className="resize-y text-[13px] leading-relaxed" />
             </Block>
 
             <Block title={pack?.postLabel || t("社群貼文")} onCopy={() => copy(result.post)} testid="publish-post">
-              <Textarea rows={12} value={result.post} onChange={(e) => edit(mediaId, { post: e.target.value })} className="resize-y text-[13px] leading-relaxed" />
+              <Textarea rows={12} aria-label={pack?.postLabel || t("社群貼文")} value={result.post} onChange={(e) => edit(mediaId, { post: e.target.value })} className="resize-y text-[13px] leading-relaxed" />
             </Block>
 
             <Block
@@ -345,6 +345,7 @@ function ChapterRow({ line, onChange }: { line: ChapterLine; onChange: (title: s
     <div className="flex items-center gap-1.5">
       <span className="mono w-[58px] shrink-0 text-right text-[11px] tabular-nums text-fg/45">{line.time}</span>
       <Input
+        aria-label={line.time}
         value={text ?? line.title}
         maxLength={CHAPTER_TITLE_MAX}
         onFocus={() => setText(line.title)}

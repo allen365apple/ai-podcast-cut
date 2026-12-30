@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 14:13（台北時間）
+// 最後更新：2026-12-31 05:18（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：輸出右邊多一顆「上架」，兩顆都是粉紅實心
+// 修改摘要：標出這是最上面那一列，AI 助手講位置用
 import { commandLabel } from "../commands/menuModel";
 import { command, runCommand, useCommandTick } from "../commands/registry";
 import { formatShortcut } from "../commands/shortcut";
@@ -123,7 +123,7 @@ export default function Toolbar() {
   const state = dirty ? t("未儲存") : isDraftPath(path) ? t("已自動暫存") : "";
 
   return (
-    <div className="flex h-11 shrink-0 items-center gap-1 border-b border-fg/10 bg-bar px-1.5">
+    <div data-area="top" className="flex h-11 shrink-0 items-center gap-1 border-b border-fg/10 bg-bar px-1.5">
       {/* 左邊照順序：選單、logo、剪輯台的名字；開了音檔才在後面接專案名稱（點一下改名）、存檔狀態（按它＝存檔）、復原和重做。開檔在媒體那一塊的「＋」和選單裡，這裡不重複 */}
       <MenuBar />
       <span className="flex shrink-0 items-center gap-2 pl-0.5 pr-1" data-testid="brand">

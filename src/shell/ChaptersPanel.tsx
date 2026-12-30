@@ -346,6 +346,7 @@ function Row({
   return (
     <div
       ref={ref}
+      data-row-name={title}
       data-block={`${head ? "part" : "point"}-${block.from}`}
       data-gone={gone || undefined}
       className={`group flex items-start gap-1 pr-1.5 ${head ? "sticky top-0 z-10 mt-1 border-t border-fg/8 bg-panel pl-1 pt-1" : "pl-8"} ${now ? (head ? "before:pointer-events-none before:absolute before:inset-0 before:bg-accent/10" : "bg-accent/10") : "hover:bg-fg/5"}`}

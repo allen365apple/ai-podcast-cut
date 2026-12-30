@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:07（台北時間）
+// 最後更新：2026-12-31 05:18（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：一句話做的寫出內容；連自己改的一起退之前先列清單；用 ⌘Z 退掉的也標出來
+// 修改摘要：「帶我去」的卡片放在回答最下面
 // 只管畫面：對話紀錄裡一則回答還是一則（純函式，測得到）。
 import { markdown, type Token } from "./markdown";
 import type { Part } from "./record";
@@ -12,7 +12,9 @@ export type Item =
   | { kind: "steps"; key: string; steps: Step[]; live: boolean }
   /** 這一則改到剪輯的每一筆，整則只有一張。 */
   | { kind: "changes"; key: string; edits: Step[] }
-  | Extract<Part, { kind: "pick" | "report" | "undo" }> & { key: string };
+  | Extract<Part, { kind: "pick" | "report" | "undo" }> & { key: string }
+  /** 「帶我去」：一則裡的全部排在一起。 */
+  | { kind: "spots"; key: string; spots: Extract<Part, { kind: "spot" }>[] };
 
 const SOLID = new Set(["list", "table", "code", "blockquote", "html"]);
 const LEADS_IN = /[：:]\s*(?:\*\*)?\s*$/;
@@ -92,11 +94,13 @@ function finished(text: string, all: Token[][]): Token[][] {
 export function itemsOf(parts: readonly Part[], live: boolean): Item[] {
   const out: Item[] = [];
   const edits: Step[] = [];
+  const spots: Extract<Part, { kind: "spot" }>[] = [];
   let says = 0;
   let group: Extract<Item, { kind: "steps" }> | null = null;
   /** 改了剪輯的小卡放在最後一次動手的地方。 */
   let cardAt = 0;
   parts.forEach((p, i) => {
+    if (p.kind === "spot") return void (spots.some((x) => x.key === p.key) || spots.push(p));
     if (p.kind === "step") {
       if (p.edit) {
         edits.push(p);
@@ -114,6 +118,8 @@ export function itemsOf(parts: readonly Part[], live: boolean): Item[] {
     for (const tokens of ready.flatMap(shorter)) out.push({ kind: "say", key: `t${says++}`, tokens, size: tokens.reduce((n, x) => n + x.raw.length, 0) });
   });
   if (edits.length) out.splice(cardAt, 0, { kind: "changes", key: "changes", edits });
+  // 講完了才出現在最下面；還在講的時候畫面已經亮過一次了
+  if (spots.length && !live) out.push({ kind: "spots", key: "spots", spots });
   return out;
 }
 

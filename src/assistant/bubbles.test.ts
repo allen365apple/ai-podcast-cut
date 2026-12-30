@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 01:44（台北時間）
+// 最後更新：2026-12-31 05:21（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：句數從 1 數；補上這次修正的測試
+// 修改摘要：「帶我去」排在回答最下面
 import { describe, expect, it } from "vitest";
 import { newTimeline, type Clip, type Timeline } from "../tracks/model";
 import { bubblesOf, itemsOf, madeUp, shorter, type Step } from "./bubbles";
@@ -21,6 +21,13 @@ describe("拆成泡泡", () => {
     expect(said("有這幾個：\n\n- 甲\n- 乙\n\n要剪嗎")).toEqual(["有這幾個：｜- 甲\n- 乙", "要剪嗎"]);
     expect(said("**先看：**\n\n| a | b |\n|---|---|\n| 1 | 2 |")).toHaveLength(1);
     expect(said("## 重點\n\n第一段\n\n---\n\n第二段")).toEqual(["## 重點｜第一段", "第二段"]);
+  });
+  it("「帶我去」講完才出現，排在最下面；同一個地方不列兩次", () => {
+    const spot = (key: string): Part => ({ kind: "spot", key, name: key, where: "" });
+    const parts = [spot("甲"), text("在左上角"), spot("甲"), spot("乙")];
+    expect(kinds(parts)).toEqual(["在左上角", "spots"]);
+    expect(itemsOf(parts, false).slice(-1)[0]).toMatchObject({ spots: [{ key: "甲" }, { key: "乙" }] });
+    expect(kinds([...parts, text("還在講")], true)).not.toContain("spots");
   });
   it("一個字都不漏", () => {
     const full = "開頭\n\n1. 一\n\n2. 二\n\n> 引用\n\n```\na\n\nb\n```\n\n結尾 <b>x</b>";

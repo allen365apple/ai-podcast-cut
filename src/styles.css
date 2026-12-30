@@ -1,6 +1,6 @@
-/* 最後更新：2026-12-31 05:10（台北時間） */
+/* 最後更新：2026-12-31 05:18（台北時間） */
 /* 誰幫忙的：Claude Code（Claude Opus 5.6） */
-/* 修改摘要：逐字稿：正在挑要搬到哪一句前面時，句子前面有一條線 */
+/* 修改摘要：「帶我去」亮的那一圈 */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -258,6 +258,26 @@ input[type="range"]:focus-visible {
 }
 .ai-bubble {
   background: rgb(var(--c-ai) / var(--ai-bubble));
+}
+
+/* 「帶我去」：把那一顆亮給他看。滑鼠移上去才出現的，亮的時候也看得到 */
+.point-ring {
+  position: fixed;
+  z-index: 200;
+  pointer-events: none;
+  border-radius: 10px;
+  box-shadow: 0 0 0 2.5px rgb(var(--c-ai)), 0 0 18px 4px rgb(var(--c-ai) / 0.55);
+  animation: point-ring 0.9s ease-in-out infinite alternate;
+}
+@keyframes point-ring {
+  from { opacity: 1; transform: scale(1); }
+  to { opacity: 0.55; transform: scale(1.03); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .point-ring { animation: none; }
+}
+[data-point] {
+  opacity: 1 !important;
 }
 
 /* 圖示線寬全站一致 */

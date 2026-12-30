@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 02:31（台北時間）
+// 最後更新：2026-12-31 05:19（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：選 AI 和送出放進輸入框裡，常用指令獨立在外面；選的 AI 不能用時輸入框直接說為什麼
+// 修改摘要：再點別的常用指令會換掉前一個，自己打的字留著；提示字窄的時候換短的；精華那一條講短的節目可以少挑
 // AI 對話窗格：跟自己接的 AI（Claude、ChatGPT、Gemini、API 金鑰）聊這一集，也能請它動手剪。
 // 預設開在最右邊，跟其他面板一樣可以拖走或浮著。右上角的機器人就是它的開關。
 //
@@ -39,6 +39,11 @@ const ROUND_SEND = `${ROUND} bg-fg/90 text-app transition-opacity hover:opacity-
 /** 選的 AI 不能用的時候，輸入框直接說為什麼。 */
 const WHY: Partial<Record<AiState, string>> = { login: "{ai} 還沒登入", missing: "{ai} 還沒安裝", unset: "還沒填 API 金鑰" };
 
+/** 輸入框的提示字：放得下哪一句就用哪一句（一行，14px 的字）。 */
+const HINTS = { idle: ["問這一集，或請它動手剪", "問它，或請它剪", "問 AI"], busy: ["可以先打下一句，Enter 排著", "可以先打下一句", "下一句"] };
+const widthOf = (s: string) => [...s].reduce((n, c) => n + (c.charCodeAt(0) > 0x2e80 ? 14 : 7.6), 0);
+const fitting = (list: readonly string[], room: number) => list.find((s) => widthOf(s) <= room) ?? list[list.length - 1];
+
 /** 常用指令：按鈕上只寫短的，按下去放進輸入框的是完整的那一段（可以先改再送）。 */
 const STARTERS: { icon: LucideIcon; label: string; say: string }[] = [
   {
@@ -49,7 +54,7 @@ const STARTERS: { icon: LucideIcon; label: string; say: string }[] = [
   {
     icon: Star,
     label: "找哪段適合當開頭精華",
-    say: "請推薦適合放在節目最開頭的精華，開勾選項目給我。\n\n先把整集逐字稿讀完再挑，符合其中一項就可以：\n・有笑點：有鋪陳、有反應，沒聽過前面也會笑\n・有趣：故事、比喻或反應出乎意料，讓人想聽下去\n・有意義：講出一個觀點或體悟，聽完有收穫\n・金句：最能代表這一集的一兩句話\n\n每一段最好在一分鐘以內，從話題開頭開始，在笑點或重點講完的地方結束，單獨拿出來聽也聽得懂。挑 5 到 8 段，理由寫它符合哪一項、好在哪裡；最推薦的那一段，理由最前面寫「首選」。",
+    say: "請推薦適合放在節目最開頭的精華，開勾選項目給我。\n\n先把整集逐字稿讀完再挑，符合其中一項就可以：\n・有笑點：有鋪陳、有反應，沒聽過前面也會笑\n・有趣：故事、比喻或反應出乎意料，讓人想聽下去\n・有意義：講出一個觀點或體悟，聽完有收穫\n・金句：最能代表這一集的一兩句話\n\n每一段最好在一分鐘以內，從話題開頭開始，在笑點或重點講完的地方結束，單獨拿出來聽也聽得懂。挑 5 到 8 段；節目短、合適的不到 5 段就少挑幾段，並在回答裡講一句為什麼比較少。理由寫它符合哪一項、好在哪裡；最推薦的那一段，理由最前面寫「首選」。",
   },
   // 說到一半的句子放最後：游標會停在那裡，直接接著打
   { icon: Bug, label: "回報 Bug", say: "我要回報剪輯台的 Bug。請幫我整理成回報卡片，我看過再送出；缺了重要的就先問我。\n\n發生什麼事：" },
@@ -161,9 +166,10 @@ export default function AiPanel() {
     setDraft("");
   };
 
-  /** 常用指令放進輸入框，可以先改再送。已經打了字就接在後面，不蓋掉。 */
+  /** 常用指令放進輸入框，可以先改再送。前一個常用指令換掉；自己打的字留著，接在它後面。 */
   const fill = (say: string) => {
-    setDraft(draft.trim() ? `${draft.trimEnd()}\n${say}` : say);
+    const mine = STARTERS.reduce((s, x) => s.replace(t(x.say), "\n"), draft).trim();
+    setDraft(mine ? `${mine}\n${say}` : say);
     // 等文字放進去再把游標移到最後
     requestAnimationFrame(() => {
       const el = box.current;
@@ -263,7 +269,7 @@ export default function AiPanel() {
                     disabled={!ready}
                     onChange={(e) => setDraft(e.target.value)}
                     onKeyDown={onKey}
-                    placeholder={ready ? (busy ? t("可以先打下一句，Enter 排著") : t("問這一集，或請它動手剪")) : t(WHY[ai] ?? "先接上 AI", { ai: t(aiName(backend)) })}
+                    placeholder={ready ? fitting(HINTS[busy ? "busy" : "idle"].map((s) => t(s)), (boxWidth || 999) - 13) : t(WHY[ai] ?? "先接上 AI", { ai: t(aiName(backend)) })}
                     aria-label={t("跟 AI 說的話")}
                     className="block max-h-[200px] min-h-[var(--u)] min-w-0 flex-1 resize-none bg-transparent py-[calc((var(--u)-21px)/2)] pl-2.5 pr-0.5 text-[14px] leading-[21px] text-fg outline-none placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap placeholder:text-fg/70 disabled:cursor-not-allowed"
                     data-testid="ai-input"

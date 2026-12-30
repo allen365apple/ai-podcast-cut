@@ -1,12 +1,13 @@
-// 最後更新：2026-12-31 04:28（台北時間）
+// 最後更新：2026-12-31 05:16（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：很窄的時候倒退、快轉可以收掉
-import { useState } from "react";
+// 修改摘要：速率的右鍵選單登記起來，AI 助手才講得出裡面有什麼
+import { useRef, useState } from "react";
 import { Crosshair, FastForward, Pause, Play, Rewind, Target, Unlink } from "lucide-react";
 import { useFxBusy } from "../engine/fx";
 import { setRate, setShuttle, togglePlayback } from "../engine/player";
 import { IconButton, Spinner } from "../ui/index";
-import MenuPanel from "../ui/MenuPanel";
+import MenuPanel, { type MenuItem } from "../ui/MenuPanel";
+import { useRightClick } from "../ui/rightClick";
 import { useT } from "../i18n";
 import { usePlayback } from "../store/playback";
 import { useProject } from "../store/project";
@@ -26,6 +27,17 @@ export function PlayControls({ total = true, skip = true }: { total?: boolean; s
   // 找要剪的地方用快的，聽準一點用 1×：兩個之間按一下就換
   const [fast, setFast] = useState(rate === 1 ? 2 : rate);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const rateBtn = useRef<HTMLButtonElement>(null);
+  const rates = (): MenuItem[] =>
+    RATES.map((x) => ({
+      label: `${x}×`,
+      checked: x === rate,
+      onClick: () => {
+        if (x > 1) setFast(x);
+        setRate(x);
+      },
+    }));
+  useRightClick("rate", { where: t("播放速率那顆上"), items: rates, el: () => rateBtn.current });
   return (
     <>
       {skip && <IconButton icon={Rewind} label={t("倒退（J）—— 再按加速")} active={shuttle.dir < 0} onClick={() => setShuttle(nextShuttle(shuttle, "J"))} />}
@@ -52,6 +64,7 @@ export function PlayControls({ total = true, skip = true }: { total?: boolean; s
         </span>
       ) : (
       <button
+        ref={rateBtn}
         type="button"
         onClick={() => setRate(rate === 1 ? fast : 1)}
         onContextMenu={(e) => {
@@ -69,14 +82,7 @@ export function PlayControls({ total = true, skip = true }: { total?: boolean; s
         <MenuPanel
           anchor={menu}
           onClose={() => setMenu(null)}
-          items={RATES.map((x) => ({
-            label: `${x}×`,
-            checked: x === rate,
-            onClick: () => {
-              if (x > 1) setFast(x);
-              setRate(x);
-            },
-          }))}
+          items={rates()}
         />
       )}
       <span

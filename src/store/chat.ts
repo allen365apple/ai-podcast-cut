@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:57（台北時間）
+// 最後更新：2026-12-31 05:18（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：復原一則回覆就回到它動手之前的樣子，再套用也一模一樣；它把以前的步驟退掉也算在內
+// 修改摘要：工具可以在回答下面放一顆「帶我去」
 // AI 對話窗格的對話：一個錄音一串，窗格自己記（存在這台電腦的瀏覽器裡），不靠哪一家 AI 記。
 //
 // 兩種送法，畫面看起來一樣：
@@ -255,7 +255,7 @@ export const useChat = create<ChatStore>((set, get) => {
     // 重做回來的步驟名字照舊
     if (out.edit) rename(edits.filter((p) => !wasUndone(p)), out.label);
     if (turn.on.length || turn.off.length || made.has(r.msgId)) made.set(r.msgId, turn);
-    const { pick, report } = out;
+    const { pick, report, spot } = out;
     const more = out.more as Past | undefined;
     if (more) {
       const { past } = useEdits.getState();
@@ -265,6 +265,7 @@ export const useChat = create<ChatStore>((set, get) => {
       patch(r.mediaId, r.msgId, (m) => ({ ...m, parts: [...m.parts.filter((p) => p.kind !== "undo"), { kind: "undo", steps }] }));
     }
     // 同一則裡重列一次：換掉前一份，不要疊兩份清單
+    if (spot) return (step(r, spot), { text: out.text, ok: true });
     if (pick) patch(r.mediaId, r.msgId, (m) => ({ ...m, parts: [...m.parts.filter((p) => p.kind !== "pick"), pick] }));
     // 還沒決定的那張換成新的；送過、不送的留著
     else if (report) patch(r.mediaId, r.msgId, (m) => ({ ...m, parts: [...m.parts.filter((p) => p.kind !== "report" || p.status !== "pending"), report] }));
