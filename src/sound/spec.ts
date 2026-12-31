@@ -1,9 +1,10 @@
-// 最後更新：2026-12-30 14:44（台北時間）
+// 最後更新：2026-12-31 14:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：多一個：手動的總音量會不會偏離目標
+// 修改摘要：小聲拉大最多固定 12，後半段改成一個字一個字往上補
 // 聲音面板的設定：降噪、壓縮器、EQ、總音量。運算在 src-tauri/sound-dsp，這裡只決定數字。
 import { LUFS_OK } from "../analysis/loudness/compliance";
 import { LEVEL_RANGE } from "../analysis/loudness/plan";
+import { RIDE_FROM_DB, RIDE_FULL_DB } from "../analysis/loudness/ride";
 
 export interface Band {
   hz: number;
@@ -39,6 +40,8 @@ export interface SoundSpec {
   ceilingDb: number;
   /** 大小聲差距：想讓說話最小聲和最大聲最多差幾 dB。0 = 不指定。 */
   rangeDb: number;
+  /** 差距收到最平之後，說話小聲的地方再一個字一個字往上補，最多補幾 dB。0 = 不補；rangeDb 是 0 時沒有用。 */
+  rideDb: number;
   /**
    * 大小聲差距接手壓縮器之前，壓縮器原本的樣子：回到不指定、或用不到壓縮器時照這個還原。
    * null = 沒有接手（沒設差距，或接手之後人又自己改了壓縮器）。
@@ -85,6 +88,7 @@ export const START: SoundSpec = {
   gainDb: null,
   ceilingDb: CEILING_DB,
   rangeDb: 0,
+  rideDb: 0,
   compWas: null,
 };
 
@@ -191,20 +195,22 @@ export function suggest(h: Heard): SoundSpec {
     gainDb: null,
     ceilingDb: CEILING_DB,
     rangeDb: 0,
+    rideDb: 0,
     compWas: null,
   };
 }
 
+const RIDE_RANGE = [0, RIDE_FULL_DB, 0.1] as const;
 const compKey = ({ on, threshold, ratio }: CompKey): CompKey => ({ on, threshold, ratio });
 
 /**
  * 設大小聲差距。設了（> 0）就由它管壓縮器，先記下壓縮器原本的樣子；
- * 回到 0（不指定）把壓縮器還原成那個樣子。壓縮器該多用力另外算（withAim）。
+ * 回到 0（不指定）把壓縮器還原成那個樣子。壓縮器該多用力另外算（withAim）。rideDb：小聲的地方再往上補多少。
  */
-export function withRange(s: SoundSpec, db: number): SoundSpec {
+export function withRange(s: SoundSpec, db: number, rideDb = 0): SoundSpec {
   const rangeDb = Math.round(clamp(db, LEVEL_RANGE));
-  if (rangeDb > 0) return { ...s, rangeDb, compWas: s.compWas ?? compKey(s.comp) };
-  return { ...s, rangeDb: 0, comp: s.compWas ? { ...s.comp, ...s.compWas } : s.comp, compWas: null };
+  if (rangeDb > 0) return { ...s, rangeDb, rideDb: clamp(rideDb, RIDE_RANGE), compWas: s.compWas ?? compKey(s.comp) };
+  return { ...s, rangeDb: 0, rideDb: 0, comp: s.compWas ? { ...s.comp, ...s.compWas } : s.comp, compWas: null };
 }
 
 /**
@@ -217,17 +223,46 @@ export function withAim(s: SoundSpec, want: Pick<CompKey, "threshold" | "ratio">
   return comp.on === s.comp.on && comp.threshold === s.comp.threshold && comp.ratio === s.comp.ratio ? s : { ...s, comp };
 }
 
-/** 最平只收到這裡（dB）：再小就死板，換氣聲和底噪也被拉上來。 */
+/** 差距最平只收到這裡（dB）：再小就死板，換氣聲和底噪也被拉上來。還要再拉，換成一個字一個字往上補。 */
 export const FLATTEST_DB = 3;
 
-/** 「小聲拉大」最多能拉幾 dB。restDb：不另外拉（不指定差距）時調完差多少。 */
-export const liftMax = (restDb: number): number => Math.max(0, Math.round(restDb) - FLATTEST_DB);
+/** 「小聲拉大」的範圍，每一集都一樣。拉到 12，說話最小聲的那些句子跟大聲的句子只剩差一兩 dB，再上去量起來沒有差別。 */
+export const LIFT_RANGE = [0, 12, 1] as const;
+/** 收緊差距最多用到這一格，至少留兩格給一個字一個字往上補。 */
+const LAST_SQUEEZE = LIFT_RANGE[1] - 2;
 
-/** 存著的大小聲差距 → 畫面上的「小聲拉大」幾 dB：比不另外拉時再收緊多少。 */
-export const liftOf = (rangeDb: number, restDb: number): number => (rangeDb > 0 ? Math.max(0, Math.min(liftMax(restDb), Math.round(restDb) - rangeDb)) : 0);
+/** 小聲拉大從哪裡起算。 */
+export interface LiftBase {
+  /** 不另外拉（不指定差距）時調完差幾 dB。 */
+  restDb: number;
+  /** 壓縮器轉到底，最平收得到差幾 dB。 */
+  flatDb: number;
+}
 
-/** 反過來：拉大幾 dB → 要存的大小聲差距。0 = 不指定。 */
-export const rangeOfLift = (liftDb: number, restDb: number): number => (liftDb > 0 ? Math.max(FLATTEST_DB, Math.round(restDb) - Math.round(liftDb)) : 0);
+/**
+ * 前幾格是收緊大小聲差距，每一格 1 dB，收到只差 FLATTEST_DB 或壓縮器轉到底為止；再上去是一個字一個字往上補。
+ * 壓縮器收不動之後就換，滑桿才不會有一段拉了沒有變化。
+ */
+const squeezeSteps = ({ restDb, flatDb }: LiftBase): number => Math.max(0, Math.min(LAST_SQUEEZE, Math.round(restDb) - Math.max(FLATTEST_DB, Math.floor(flatDb))));
+
+/** 存著的兩個數字 → 畫面上的「小聲拉大」幾 dB。 */
+export function liftOf({ rangeDb, rideDb }: Pick<SoundSpec, "rangeDb" | "rideDb">, base: LiftBase): number {
+  if (rangeDb <= 0) return 0;
+  const steps = squeezeSteps(base);
+  if (rideDb <= 0) return Math.max(0, Math.min(steps, Math.round(base.restDb) - rangeDb));
+  const part = (rideDb - RIDE_FROM_DB) / (RIDE_FULL_DB - RIDE_FROM_DB);
+  return Math.max(steps + 1, Math.min(LIFT_RANGE[1], steps + Math.round(part * (LIFT_RANGE[1] - steps))));
+}
+
+/** 反過來：拉大幾 dB → 要存的兩個數字。0 = 不指定。 */
+export function levelsOfLift(liftDb: number, base: LiftBase): Pick<SoundSpec, "rangeDb" | "rideDb"> {
+  const lift = Math.round(clamp(liftDb, LIFT_RANGE));
+  const steps = squeezeSteps(base);
+  if (lift <= 0) return { rangeDb: 0, rideDb: 0 };
+  if (lift <= steps) return { rangeDb: Math.round(base.restDb) - lift, rideDb: 0 };
+  const part = (lift - steps) / (LIFT_RANGE[1] - steps);
+  return { rangeDb: FLATTEST_DB, rideDb: Math.round((RIDE_FROM_DB + part * (RIDE_FULL_DB - RIDE_FROM_DB)) * 10) / 10 };
+}
 
 /** 人自己改了壓縮器（開關、臨界值、比率）：大小聲差距不再管它，也沒有東西要還原了。 */
 export const ownComp = (s: SoundSpec, p: Partial<SoundSpec["comp"]>): SoundSpec => ({ ...s, comp: { ...s.comp, ...p }, compWas: "on" in p || "threshold" in p || "ratio" in p ? null : s.compWas });
@@ -301,6 +336,7 @@ export function readSound(v: unknown): SoundSpec | null {
     gainDb: typeof gain === "number" && Number.isFinite(gain) ? clamp(gain, LIMITS.gain) : null,
     ceilingDb: num(obj(v).ceilingDb, CEILING_DB, LIMITS.ceiling),
     rangeDb: Math.round(num(obj(v).rangeDb, 0, LEVEL_RANGE)),
+    rideDb: num(obj(v).rideDb, 0, RIDE_RANGE),
     compWas: was && { on: was.on === true, threshold: num(was.threshold, START.comp.threshold, LIMITS.threshold), ratio: num(was.ratio, START.comp.ratio, LIMITS.ratio) },
   };
 }

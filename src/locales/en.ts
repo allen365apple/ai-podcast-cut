@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 08:04（台北時間）
+// 最後更新：2026-12-31 14:26（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：章節直接拖的字
+// 修改摘要：小聲拉大的說明改成新的拉法
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2710,7 +2710,6 @@ const en: Catalog = {
   "接點旁邊的片段太短，或中間只剪掉一點點，放不下交叉淡化": "The clips here are too short, or too little was removed, to fit a crossfade",
   "先點一下接點再按這顆，或直接把它拖到接點上": "Click an edit point, then press this — or drag it onto an edit point",
   "播放線旁邊沒有剪接點": "No edit point near the playhead",
-  "小聲拉大\n往右：說話小聲的地方拉得越大\n0＝不另外拉，只做逐段平衡\n實際拉了多少看下面那行（原本差多少、調完約差多少）\n先靠逐段平衡，不夠的由壓縮器補上（會改壓縮器的設定）\n拉太多，換氣聲和底噪也會跟著變大": "Lift quiet parts\nFurther right = quiet speech is raised more\n0 = no extra lift, section leveling only\nThe line below shows what it actually did (the gap before, and roughly after)\nSection leveling does what it can; the compressor covers the rest (this changes the compressor settings)\nLift too far and breaths and background noise come up with it",
   "小聲拉大": "Lift quiet parts",
   "原本差 {a} dB，調完約差 {b} dB": "Was {a} dB, now about {b} dB",
   "原本差 {a} dB": "Was {a} dB",
@@ -3135,6 +3134,7 @@ const en: Catalog = {
   "移動{s}": "Move {s}",
   "放到「{title}」前面": "Before “{title}”",
   "按住拖可以搬到別處": "Drag to move it",
+  "小聲拉大\n往右：說話小聲的地方拉得越大\n0＝不另外拉，只做逐段平衡\n前幾格一段一段拉齊，不夠的由壓縮器補上（會改壓縮器的設定）\n再往右，只補說話小聲的那幾個字，換氣聲和底噪不跟著拉\n實際拉了多少看下面那行（原本差多少、調完約差多少）": "Lift quiet parts\nFurther right = quiet speech is raised more\n0 = no extra lift, section leveling only\nThe first steps even out section by section; the compressor covers the rest (its settings change)\nFurther right, only the quiet words are raised; breaths and background noise are not\nThe line below shows what it actually did (the gap before, and roughly after)",
 };
 
 

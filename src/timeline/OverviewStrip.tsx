@@ -1,12 +1,13 @@
-// 最後更新：2026-12-30 04:19（台北時間）
+// 最後更新：2026-12-31 14:22（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：開頭精華在總覽條上用自己的顏色和名字
+// 修改摘要：響度圖也算上小聲拉大後半段補的量
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { editedBars, editedLine, msFromX, scrollTargetMs, viewportOf, xFromMs } from "../analysis/overview";
 import { addLines, gainLine, loudnessFraction, loudnessLine, loudnormOffset, quietShare, shiftLine } from "../analysis/loudnessLine";
 import { integratedFromBlocks } from "../analysis/loudness/gating";
-import { planLevels } from "../analysis/loudness/plan";
+import { levelPlan } from "../analysis/loudness/plan";
+import { rideAt, rideMean } from "../analysis/loudness/ride";
 import { useT } from "../i18n";
 import { useChapters } from "../store/chapters";
 import { useEdits } from "../store/edits";
@@ -63,6 +64,7 @@ export default function OverviewStrip({ mediaId }: { mediaId: string | null }) {
   const targetLufs = useProject((s) => s.targetLufs);
   const leveling = useProject((s) => s.leveling);
   const levelRange = useEdits((s) => (mediaId ? s.sounds[mediaId]?.rangeDb : 0) ?? 0);
+  const rideDb = useEdits((s) => (mediaId ? s.sounds[mediaId]?.rideDb : 0) ?? 0);
   const local = useTranscript((s) => (mediaId ? s.local[mediaId] : undefined));
   const markers = useEdits((s) => (mediaId ? s.markers[mediaId] : undefined));
   const sections = useEdits((s) => (mediaId ? s.sections[mediaId] : undefined));
@@ -98,9 +100,10 @@ export default function OverviewStrip({ mediaId }: { mediaId: string | null }) {
   // 用的是輸出時真的會套的那一組增益，不是另外估一次。
   const after = useMemo(() => {
     if (!srcLoud || !leveling || !local || !mediaId || w <= 0) return null;
-    const levels = planLevels(d.keeps, useTranscript.getState().byMedia[mediaId]?.vad ?? [], local, levelRange);
+    const { gains: levels, ride } = levelPlan(d.keeps, useTranscript.getState().byMedia[mediaId]?.vad ?? [], local, levelRange, levelRange > 0 ? rideDb : 0);
     if (!levels.length) return null;
     const leveled = addLines(srcLoud, gainLine(levels, levels.map((x) => x.gainDb), d.srcMs, w));
+    if (ride) for (let x = 0; x < w; x++) leveled[x] += rideMean(ride, (x / w) * d.srcMs, ((x + 1) / w) * d.srcMs);
 
     // 還沒完：輸出還會經過 loudnorm 兩趟，把**整段**的 integrated 推到目標。
     // 不算進去的話圖只講半個真相 —— 實測平衡後中位 −17.1，成品卻是 −16.0，
@@ -114,11 +117,11 @@ export default function OverviewStrip({ mediaId }: { mediaId: string | null }) {
       const to = Math.min(local.nWin - 1, Math.floor((u.endMs - 1) / local.hopMs));
       for (let i = from; i <= to; i++) {
         const m = local.win[i * 3];
-        if (Number.isFinite(m)) blocks.push(m + u.gainDb);
+        if (Number.isFinite(m)) blocks.push(m + u.gainDb + (ride ? rideAt(ride, i * local.hopMs) : 0));
       }
     }
     return editedLine(shiftLine(leveled, loudnormOffset(integratedFromBlocks(blocks), targetLufs)), d, w);
-  }, [srcLoud, leveling, levelRange, local, mediaId, w, d, targetLufs]);
+  }, [srcLoud, leveling, levelRange, rideDb, local, mediaId, w, d, targetLufs]);
 
   const vp = useMemo(
     () => viewportOf({ viewStartMs, viewWidthPx: viewWidth, pxPerSec, durationMs, stripWidth: w }),

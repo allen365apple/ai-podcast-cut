@@ -1,10 +1,10 @@
-// 最後更新：2026-12-31 08:20（台北時間）
+// 最後更新：2026-12-31 14:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：輸出視窗開著時，總音量照視窗裡勾的逐段平衡重量
+// 修改摘要：小聲拉大的後半段：曲線、估差距、壓縮器都算上往上補的量
 // 聲音設定 → 播放器與後端要的數字。設定變了就重量一次響度，總音量才會一直對著目標。
 import { api, errMessage, type SoundFit, type SoundJob, type SoundPlan } from "../api";
 import { levelCurve, levelPlan, type LevelPlan } from "../analysis/loudness/plan";
-import { aimSqueeze, comfyRange, spreadDb, squeezed, type Squeeze } from "../analysis/loudness/spread";
+import { aimSqueeze, comfyRange, easeOff, flattestDb, spreadDb, squeezed, type Squeeze } from "../analysis/loudness/spread";
 import { mixFor, sampleMain } from "../engine/input";
 import type { LocalAnalysis } from "../analysis/peaks";
 import { readClips } from "../pipeline/clips";
@@ -16,7 +16,7 @@ import { derivedOf } from "../tracks/current";
 import type { Derived } from "../tracks/derive";
 import { coreReady, loadCore, type LevelPoint, type RackSettings } from "./rack";
 import { foldOf, readSides } from "./sides";
-import { LIMITS, outlook, packSound, START, type SoundSpec } from "./spec";
+import { LIMITS, outlook, packSound, START, type LiftBase, type SoundSpec } from "./spec";
 
 const active = () => useProject.getState().activeMediaId;
 /** 沒動過聲音的節目也照輸出的樣子播：逐段平衡、對準目標響度。 */
@@ -37,6 +37,7 @@ interface Leveled {
   local: LocalAnalysis;
   vad: unknown;
   range: number;
+  ride: number;
   curve: LevelPoint[];
   plan: LevelPlan;
   /** 每一小段補的量。 */
@@ -45,15 +46,17 @@ interface Leveled {
 
 let last: Leveled | null = null;
 /** 逐段音量：曲線（成品時間）和前後的大小聲差距。算過的留著，拖滑桿時不用重算。 */
-function leveled(mediaId: string, range = specOf(mediaId).rangeDb): Leveled | null {
+function leveled(mediaId: string, range?: number, ride = 0): Leveled | null {
+  if (range === undefined) ({ rangeDb: range, rideDb: ride } = specOf(mediaId));
+  if (range <= 0) ride = 0;
   const { byMedia, local: all } = useTranscript.getState();
   const local = all[mediaId];
   if (!local) return null;
   const d = derivedOf(mediaId);
   const vad = byMedia[mediaId]?.vad;
-  if (last?.d !== d || last.local !== local || last.vad !== vad || last.range !== range) {
-    const plan = levelPlan(d.keeps, vad ?? [], local, range);
-    last = { d, local, vad, range, curve: levelCurve(plan.gains, d.keeps), plan, db: plan.gains.map((g) => g.gainDb) };
+  if (last?.d !== d || last.local !== local || last.vad !== vad || last.range !== range || last.ride !== ride) {
+    const plan = levelPlan(d.keeps, vad ?? [], local, range, ride);
+    last = { d, local, vad, range, ride, curve: levelCurve(plan, d.keeps), plan, db: plan.gains.map((g) => g.gainDb) };
   }
   return last;
 }
@@ -64,7 +67,7 @@ const seenBy = (mediaId: string, db: readonly number[]): readonly number[] => {
   return fold ? db.map((v) => v - fold) : db;
 };
 
-/** 逐段音量的曲線（成品時間）。range 不給就用存著的大小聲差距。 */
+/** 逐段音量的曲線（成品時間）。range 不給就用存著的設定。 */
 export const levelOf = (mediaId: string, range?: number): LevelPoint[] => leveled(mediaId, range)?.curve ?? [];
 
 export interface Spread {
@@ -85,23 +88,24 @@ let squeeze: { of: Leveled; key: string; after: number } | null = null;
 export function spreadOf(mediaId: string): Spread | null {
   const l = leveled(mediaId);
   if (!l || l.plan.points.length < 2) return null;
-  const { before, after, units, points } = l.plan;
+  const { before, after, units, points, ride } = l.plan;
   const c = specOf(mediaId).comp;
-  if (!c.on || c.ratio <= 1) return { before, after };
-  const key = `${c.threshold}|${c.ratio}|${c.attackMs}|${c.releaseMs}|${foldOf(mediaId)}`;
+  const works = c.on && c.ratio > 1;
+  if (!works && !ride) return { before, after };
+  const key = `${works}|${c.threshold}|${c.ratio}|${c.attackMs}|${c.releaseMs}|${foldOf(mediaId)}`;
   if (squeeze?.of !== l || squeeze.key !== key) {
-    const cut = squeezed(units, seenBy(mediaId, l.db), l.local, c, points);
+    const cut = squeezed(units, seenBy(mediaId, l.db), l.local, works ? c : null, points, ride);
     squeeze = { of: l, key, after: spreadDb(points.map((p, i) => p.lufs + l.db[p.unit] + cut[i])) };
   }
   return { before, after: squeeze.after };
 }
 
-let rest: { d: Derived; local: LocalAnalysis; vad: unknown; key: string; db: number } | null = null;
+let rest: { d: Derived; local: LocalAnalysis; vad: unknown; key: string; base: LiftBase } | null = null;
 /**
- * 不指定差距時（只有逐段平衡，加上壓縮器原本的樣子）調完差多少：「小聲拉大」從這裡起算。還沒分析完、沒人說話回 null。
- * 自己留一份，不跟 leveled 搶位置：拖拉桿時兩邊輪流問，會每一格都重算。
+ * 不指定差距時（只有逐段平衡，加上壓縮器原本的樣子）調完差多少、壓縮器轉到底最平能到多少：「小聲拉大」從這裡起算。
+ * 還沒分析完、沒人說話回 null。自己留一份，不跟 leveled 搶位置：拖拉桿時兩邊輪流問，會每一格都重算。
  */
-export function restSpread(mediaId: string, s: SoundSpec = specOf(mediaId)): number | null {
+export function liftBase(mediaId: string, s: SoundSpec = specOf(mediaId)): LiftBase | null {
   const { byMedia, local: all } = useTranscript.getState();
   const local = all[mediaId];
   if (!local) return null;
@@ -113,10 +117,12 @@ export function restSpread(mediaId: string, s: SoundSpec = specOf(mediaId)): num
     const { units, gains, points, after } = levelPlan(d.keeps, vad ?? [], local, 0);
     if (points.length < 2) return null;
     const db = gains.map((g) => g.gainDb);
-    const cut = c.on && c.ratio > 1 ? squeezed(units, seenBy(mediaId, db), local, c, points) : null;
-    rest = { d, local, vad, key, db: cut ? spreadDb(points.map((p, i) => p.lufs + db[p.unit] + cut[i])) : after };
+    const seen = seenBy(mediaId, db);
+    const cut = c.on && c.ratio > 1 ? squeezed(units, seen, local, c, points) : null;
+    const base = { restDb: cut ? spreadDb(points.map((p, i) => p.lufs + db[p.unit] + cut[i])) : after, flatDb: flattestDb(units, seen, local, points, c, LIMITS) };
+    rest = { d, local, vad, key, base };
   }
-  return rest.db;
+  return rest.base;
 }
 
 /**
@@ -124,8 +130,10 @@ export function restSpread(mediaId: string, s: SoundSpec = specOf(mediaId)): num
  * undefined = 沒有設差距、逐段平衡關著，或還沒分析完，壓縮器不要動。s 可以給還沒存進去的設定。
  */
 export function aimFor(mediaId: string, s: SoundSpec = specOf(mediaId)): Pick<Squeeze, "threshold" | "ratio"> | null | undefined {
-  const l = useProject.getState().leveling && s.rangeDb > 0 ? leveled(mediaId, s.rangeDb) : null;
-  return l ? aimSqueeze(l.plan.units, seenBy(mediaId, l.db), l.local, s.rangeDb, s.comp, LIMITS) : undefined;
+  const l = useProject.getState().leveling && s.rangeDb > 0 ? leveled(mediaId, s.rangeDb, s.rideDb) : null;
+  if (!l) return undefined;
+  const hard = aimSqueeze(l.plan.units, seenBy(mediaId, l.db), l.local, s.rangeDb, s.comp, LIMITS);
+  return hard && s.rideDb > 0 ? easeOff(hard, s.rideDb, LIMITS) : hard;
 }
 
 /**

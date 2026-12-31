@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 16:04（台北時間）
+// 最後更新：2026-12-31 14:21（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：輸出時降噪取樣固定用主錄音
+// 修改摘要：輸出也照小聲拉大後半段的曲線
 // 輸出：時間軸 → 混音清單 → Rust（混音、聲音處理、響度、編碼）；進度與完成由事件回報。
 import { listen } from "@tauri-apps/api/event";
 import type { CutRange } from "../analysis/cuts";
@@ -8,7 +8,7 @@ import type { AudioEffect } from "../analysis/effects";
 import { rateKbps, type BitDepth, type Rate, type RenderFormat } from "../analysis/formats";
 import { fxRegionsToOut, type FxRegion } from "../analysis/fx/regions";
 import { TRUE_PEAK_DBTP } from "../analysis/loudness/compliance";
-import { levelCurve, planLevels, type UnitGain } from "../analysis/loudness/plan";
+import { levelCurve, levelPlan, type UnitGain } from "../analysis/loudness/plan";
 import { api, type RenderDone, type RenderPlan, type RenderProgress } from "../api";
 import { mixInputOf, sampleMain } from "../engine/input";
 import { fileSafe } from "../project/format";
@@ -102,7 +102,9 @@ export function buildRenderPlan(mediaId: string, opts: RenderOptions): BuiltPlan
   if (to <= from) return null;
 
   const local = analyses[mediaId];
-  const levels = opts.leveling && local ? planLevels(d.keeps, byMedia[mediaId]?.vad ?? [], local, useEdits.getState().sounds[mediaId]?.rangeDb ?? 0) : [];
+  const { rangeDb = 0, rideDb = 0 } = useEdits.getState().sounds[mediaId] ?? {};
+  const plan = opts.leveling && local ? levelPlan(d.keeps, byMedia[mediaId]?.vad ?? [], local, rangeDb, rangeDb > 0 ? rideDb : 0) : null;
+  const levels = plan?.gains ?? [];
   const mix = mixOf(tl, mixInputOf(mediaId, d), opts.only);
   const clips = from > 0 || to < d.outMs ? sliceMix(mix, from * FRAMES_PER_MS, to * FRAMES_PER_MS) : mix;
   // 這一趟沒有錄音的聲音（只輸出配樂軌）就不用處理
@@ -128,7 +130,7 @@ export function buildRenderPlan(mediaId: string, opts: RenderOptions): BuiltPlan
       ...(kbps ? { kbps } : {}),
       out_path: opts.outPath,
       channels: channelsOf(mediaId),
-      sound: { params: voice && spec ? packSound(spec) : [], level: voice && levels.length ? levelCurve(levels, d.keeps).map((p) => ({ ms: p.ms - from, db: p.db })) : [] },
+      sound: { params: voice && spec ? packSound(spec) : [], level: voice && plan && levels.length ? levelCurve(plan, d.keeps).map((p) => ({ ms: p.ms - from, db: p.db })) : [] },
       ...(gain != null ? { gain_db: gain } : {}),
       ...(opts.preserveDynamics ? { preserve_dynamics: true } : {}),
       ...(fx.regions.length ? { fx_regions: fx.regions.map(({ out_start_ms, out_end_ms, chain }) => ({ out_start_ms, out_end_ms, chain })) } : {}),

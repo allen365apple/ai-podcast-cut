@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:28（台北時間）
+// 最後更新：2026-12-31 14:31（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：測試：外加的音效不跟著總音量
+// 修改摘要：測試：音量曲線有幾萬個點也放得下
 // 用的是真的 sound.wasm，也順便確認它是從現在的原始碼編的。
 // @ts-expect-error 沒有裝 node 的型別，只有這個測試要讀檔
 import { readFileSync } from "node:fs";
@@ -79,6 +79,14 @@ describe("播放時的聲音處理", () => {
     // 逐段音量、壓縮器真的有作用，峰值也守住
     expect(all.l.reduce((a, v) => Math.max(a, Math.abs(v)), 0)).toBeLessThan(0.8);
     expect(db(SR, (i) => all.l[SR + i] - at("m", SR + i))).toBeGreaterThan(-40);
+  });
+
+  it("音量曲線有五萬個點（長節目把小聲拉到底）：跟同樣形狀的三個點是同一個聲音", () => {
+    const line = full.level;
+    const db0 = (ms: number) => (ms <= 2990 ? 3 : ms >= 3010 ? -3 : 3 - ((ms - 2990) / 20) * 6);
+    const dense = [...Array.from({ length: 50_000 }, (_, i) => i * 0.2), 2990, 3010].sort((x, y) => x - y).map((ms) => ({ ms, db: db0(ms) }));
+    const [few, many] = [play([clip("m")], { ...full, level: line }, 0), play([clip("m")], { ...full, level: dense }, 0)];
+    expect(db(few.l.length, (i) => few.l[i] - many.l[i])).toBeLessThan(-90);
   });
 
   it("讀數跟著播放的位置走，還沒播到的地方沒有", () => {
