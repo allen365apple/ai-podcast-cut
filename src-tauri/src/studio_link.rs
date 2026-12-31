@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 02:05（台北時間）
+// 最後更新：2026-12-31 08:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
-// 修改摘要：對話可以用 Gemini（自己的 Google 帳號或訂閱）：只剩上網搜尋一個工具，搜尋給的轉址換成真的網址
+// 修改摘要：等剪輯台忙完的時候按停止，也馬上放掉
 //! 連接網頁版的上架工作台。
 //!
 //! 工作台自己沒有 AI。使用者在網頁上按了「產文案」，題目由這裡領回來，
@@ -547,17 +547,17 @@ async fn serve<D: Desk>(api: Arc<Api>, desk: Arc<D>, view: Arc<Mutex<View>>, bre
 
 async fn work<D: Desk>(api: Arc<Api>, desk: Arc<D>, view: Arc<Mutex<View>>, running: Hands, freed: Arc<Notify>, task: Task) {
     let (lane, purpose, key) = (task.lane, task.purpose.clone(), task.key.clone());
-    if lane == Lane::Write {
-        let since = Instant::now();
-        while desk.busy() && since.elapsed() < HOLD {
-            tokio::time::sleep(Duration::from_secs(2)).await;
-        }
-    }
     let stop = running.lock().get(&key).map(|h| h.stop.clone()).unwrap_or_default();
     let (tell, heard) = watch::channel(Partial::default());
-    // 按了停止就丟掉那個 future，AI 程式跟著結束；網頁已經不等了，也不用回報
+    // 按了停止就丟掉那個 future（還在等剪輯台忙完的也是），AI 程式跟著結束；網頁已經不等了，也不用回報
     let body = tokio::select! {
         r = async {
+            if lane == Lane::Write {
+                let since = Instant::now();
+                while desk.busy() && since.elapsed() < HOLD {
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                }
+            }
             // 報到要等很久，等的時候可能已經開始輸出了。人在畫面上等的不排隊，直接說在忙
             if lane != Lane::Write && desk.busy() { Err(Fail::busy()) } else { desk.answer(task, tell).await }
         } => Some(match r {

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 02:33（台北時間）
+// 最後更新：2026-12-31 08:19（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
-// 修改摘要：Gemini 停止測試：有沒有在跑改成停止之前看
+// 修改摘要：剪輯台在忙、寫文案的工作還在等的時候按停止：馬上放掉
 use super::*;
 use axum::extract::State as Ax;
 use axum::http::{HeaderMap, StatusCode};
@@ -366,6 +366,7 @@ struct Rig {
     site: Arc<Site>,
     desk: Arc<Fake>,
     view: Arc<Mutex<View>>,
+    base: Url,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -376,9 +377,9 @@ async fn rig(tasks: Vec<Value>, desk: Fake) -> Rig {
     let base = Url::parse(&format!("http://{}/", l.local_addr().unwrap())).unwrap();
     tokio::spawn(async move { axum::serve(l, app).await });
     let (desk, view) = (Arc::new(desk), Arc::new(Mutex::new(View::default())));
-    let api = Arc::new(Api::new(base, "ec_test".into()).unwrap());
+    let api = Arc::new(Api::new(base.clone(), "ec_test".into()).unwrap());
     let task = tokio::spawn(serve(api, desk.clone(), view.clone(), Duration::from_millis(20)));
-    Rig { site, desk, view, task }
+    Rig { site, desk, view, base, task }
 }
 
 async fn until(what: &str, f: impl Fn() -> bool) {
@@ -472,6 +473,29 @@ async fn stop_on_the_page_stops_the_ai() {
         assert!(r.site.results.lock().is_empty());
         r.task.abort();
     }
+}
+
+/// 寫文案的工作領到了，剪輯台剛好開始忙：還在等的時候按停止，要馬上放掉，不能等到忙完。
+#[tokio::test]
+async fn stop_works_while_it_waits_for_the_editor() {
+    let r = rig(vec![], Fake::default()).await;
+    let running: Hands = Arc::default();
+    let stop: Arc<Notify> = Arc::default();
+    running.lock().insert(KEY.into(), Held { lane: Lane::Write, stop: stop.clone() });
+    r.view.lock().working.push("generate".into());
+    r.desk.busy.store(true, SeqCst);
+    let api = Arc::new(Api::new(r.base.clone(), "ec_test".into()).unwrap());
+    let t: Task = serde_json::from_value(task("generate", "write")).unwrap();
+    let job = tokio::spawn(work(api, r.desk.clone(), r.view.clone(), running.clone(), Arc::default(), t));
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(!job.is_finished(), "剪輯台在忙，應該還在等");
+    stop.notify_one();
+    until("放掉了", || running.lock().is_empty() && r.view.lock().working.is_empty()).await;
+    // 之後不忙了也不會再去做、不會送答案
+    r.desk.busy.store(false, SeqCst);
+    until("結束了", || job.is_finished()).await;
+    assert!(r.site.results.lock().is_empty() && !r.desk.dropped.load(SeqCst));
+    r.task.abort();
 }
 
 #[tokio::test]
