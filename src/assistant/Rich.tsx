@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 02:14（台北時間）
+// 最後更新：2026-12-31 12:55（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：表格標題亮一點，配合 AI 助手的底色
+// 修改摘要：引用和刪除線的字調清楚
 // AI 回覆的排版：Markdown，加上可以點的位置（12:34、第 88 句，點了跳過去聽）。
 // AI 的回覆是資料：裡面的 HTML 照原樣顯示成文字，圖片只給連結。
 import { Fragment, type ReactNode } from "react";
@@ -69,7 +69,7 @@ function One({ token, around }: { token: Token; around?: Around }): ReactNode {
     case "em":
       return <em>{all(token.tokens, around)}</em>;
     case "del":
-      return <del className="text-fg/50">{all(token.tokens)}</del>;
+      return <del className="text-fg/85">{all(token.tokens)}</del>;
     case "codespan":
       return <code className="rounded bg-fg/8 px-1 py-px font-mono text-[0.92em]">{token.text}</code>;
     case "code":
@@ -79,7 +79,7 @@ function One({ token, around }: { token: Token; around?: Around }): ReactNode {
     case "hr":
       return <hr className="border-fg/10" />;
     case "blockquote":
-      return <blockquote className="space-y-2 border-l-2 border-fg/20 pl-3 text-fg/65">{blocks(token.tokens)}</blockquote>;
+      return <blockquote className="space-y-2 border-l-2 border-fg/20 pl-3 text-fg/85">{blocks(token.tokens)}</blockquote>;
     case "link":
     case "image":
       return /^(https?:|mailto:)/i.test(token.href) ? (

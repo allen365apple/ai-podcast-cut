@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 11:10（台北時間）
+// 最後更新：2026-12-31 12:55（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：AI 標誌上不再疊鎖頭；選單那一列照舊
+// 修改摘要：輸入框和常用指令改成中性灰，跟其他窗格一致；標誌上不再疊鎖頭
 // AI 對話窗格：跟自己接的 AI（Claude、ChatGPT、Gemini、API 金鑰）聊這一集，也能請它動手剪。
 // 預設開在最右邊，跟其他面板一樣可以拖走或浮著。右上角的機器人就是它的開關。
 //
@@ -247,7 +247,7 @@ export default function AiPanel() {
           <div className="ai-ask">
             <div className="flex items-end gap-1.5">
               <Commands disabled={!ready} onPick={fill} />
-              <div data-ai-box className="min-w-0 flex-1 rounded-[calc((var(--u)+9px)/2)] border border-ai/50 bg-fg/[0.03] p-[3.5px] transition-colors focus-within:border-ai">
+              <div data-ai-box className="min-w-0 flex-1 rounded-[calc((var(--u)+9px)/2)] border border-fg/25 p-[3.5px] transition-colors focus-within:border-fg/50">
                 {quotes.length > 0 && (
                   <ul className="mx-2.5 mb-0.5 mt-1.5 space-y-1" data-testid="ai-quotes">
                     {quotes.map((q, i) => (
@@ -342,7 +342,7 @@ function Commands({ disabled, onPick }: { disabled: boolean; onPick: (say: strin
         label={t("常用指令")}
         iconSize={17}
         box="h-[var(--u)] w-[var(--u)]"
-        className={`mb-[4.5px] !rounded-full ${at ? "ring-[1.5px] ring-ai/70" : "bg-ai/15"}`}
+        className={`mb-[4.5px] !rounded-full ${at ? "ring-[1.5px] ring-fg/60" : "bg-fg/10"}`}
         active={!!at}
         disabled={disabled}
         aria-haspopup="menu"

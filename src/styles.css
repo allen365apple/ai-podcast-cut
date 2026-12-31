@@ -1,6 +1,6 @@
-/* 最後更新：2026-12-31 05:18（台北時間） */
+/* 最後更新：2026-12-31 12:55（台北時間） */
 /* 誰幫忙的：Claude Code（Claude Opus 5.6） */
-/* 修改摘要：「帶我去」亮的那一圈 */
+/* 修改摘要：AI 助手跟其他窗格同一個底色，只有 AI 的訊息是玫瑰紅 */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -54,11 +54,9 @@
   --c-kind-noise: 196 152 104;    /* 雜音：棕 */
   --c-kind-manual: 237 237 237;   /* 手動：白 */
 
-  /* ---- AI 助手自己的顏色：按鈕、窗格底色、標題列、泡泡都從這一個來；後面三個是各混多少 ---- */
-  --c-ai: 143 166 255;            /* 靛藍 */
-  --ai-pane: 10%;
-  --ai-head: 0.12;
-  --ai-bubble: 0.2;
+  /* ---- AI 的訊息：底色和裡面的字。窗格、按鈕都跟別的面板一樣，只有泡泡有顏色 ---- */
+  --c-ai-bubble: 156 44 78;       /* 玫瑰紅 */
+  --c-on-ai: 255 246 248;
   color-scheme: dark;
 }
 
@@ -92,10 +90,8 @@
   --c-kind-noise: 170 110 20;
   --c-kind-manual: 31 31 31;
 
-  --c-ai: 38 92 214;              /* 亮色的強調色是紫，這裡偏藍才分得開 */
-  --ai-pane: 9%;
-  --ai-head: 0.1;
-  --ai-bubble: 0.14;
+  --c-ai-bubble: 229 130 157;     /* 同一個玫瑰紅調亮、配深色字：自己的泡泡是深色，太深會分不開 */
+  --c-on-ai: 43 10 20;
   color-scheme: light;
 }
 
@@ -238,14 +234,6 @@ input[type="range"]:focus-visible {
   }
 }
 
-/* ---- AI 助手：自己一個淡色調，跟別的窗格分得開。混進面板色裡，每個主題都跟著走 ---- */
-.ai-pane {
-  background: color-mix(in srgb, rgb(var(--c-ai)) var(--ai-pane), rgb(var(--c-panel)));
-}
-.ai-head {
-  background: rgb(var(--c-ai) / var(--ai-head));
-  border-color: rgb(var(--c-ai) / 0.3);
-}
 /* 輸入那一列的大小都跟著 --u（按鈕的高）；窗格拉很窄就整列縮小，不折成兩行 */
 .ai-ask {
   --u: 37px;
@@ -256,8 +244,10 @@ input[type="range"]:focus-visible {
     --u: 30px;
   }
 }
+/* 換掉 --c-fg，裡面的字、連結、表格、程式碼、三個點就全部跟著 */
 .ai-bubble {
-  background: rgb(var(--c-ai) / var(--ai-bubble));
+  --c-fg: var(--c-on-ai);
+  background: rgb(var(--c-ai-bubble));
 }
 
 /* 「帶我去」：把那一顆亮給他看。滑鼠移上去才出現的，亮的時候也看得到 */
@@ -266,7 +256,7 @@ input[type="range"]:focus-visible {
   z-index: 200;
   pointer-events: none;
   border-radius: 10px;
-  box-shadow: 0 0 0 2.5px rgb(var(--c-ai)), 0 0 18px 4px rgb(var(--c-ai) / 0.55);
+  box-shadow: 0 0 0 2.5px rgb(var(--c-fg)), 0 0 18px 4px rgb(var(--c-fg) / 0.55);
   animation: point-ring 0.9s ease-in-out infinite alternate;
 }
 @keyframes point-ring {

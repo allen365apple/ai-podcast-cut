@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:10（台北時間）
+// 最後更新：2026-12-31 12:55（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：重新整理之後，上次看的是哪個分頁就還是哪個
+// 修改摘要：AI 助手的窗格、標題列、分頁跟其他面板同一個樣子
 // 版面：媒體、逐字稿、章節、聲音、效果、時間軸、AI 對話都可以拖著換位置。
 // 抓著每一塊最上面那一列拖：靠到視窗左右邊、或拖到別塊的左右邊，出現框框時放開就停進去；其他地方放開就浮著。
 // 章節、聲音、效果、AI 對話拖到彼此的中間放開，就疊在同一欄、用分頁切換；抓著分頁拖出去就拆開。
@@ -97,7 +97,7 @@ export function Grip() {
 /** 章節、聲音／效果這種有關閉鈕的面板的外框。 */
 export function DockFrame({ label, testid, children }: { label: string; testid: string; children: ReactNode }) {
   return (
-    <aside data-testid={testid} aria-label={label} className={`flex min-h-0 w-full flex-1 flex-col ${testid === "ai" ? "ai-pane" : "bg-panel"}`}>
+    <aside data-testid={testid} aria-label={label} className="flex min-h-0 w-full flex-1 flex-col bg-panel">
       {children}
     </aside>
   );
@@ -129,7 +129,7 @@ function Tabs({ id, tabs }: { id: PanelId; tabs: readonly PanelId[] }) {
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") useDock.getState().raise(p);
           }}
-          className={`min-w-0 shrink truncate rounded px-2 py-1 text-[13px] font-medium transition-colors duration-150 ${p === "ai" ? (p === id ? "bg-ai/20 text-ai" : "text-ai hover:bg-ai/10") : p === id ? "bg-fg/10 text-fg" : "text-fg/55 hover:bg-fg/5 hover:text-fg/85"}`}
+          className={`min-w-0 shrink truncate rounded px-2 py-1 text-[13px] font-medium transition-colors duration-150 ${p === id ? "bg-fg/10 text-fg" : "text-fg/55 hover:bg-fg/5 hover:text-fg/85"}`}
         >
           {t(TAB_TITLE[p] ?? "")}
         </span>
@@ -143,11 +143,11 @@ export function DockHeader({ id, title, icon, onClose, closeLabel, children }: {
   const t = useT();
   const tabs = useDock((s) => s.tabs[id]);
   return (
-    <header {...dragHandle(id)} className={`flex h-9 shrink-0 cursor-grab select-none items-center gap-1 border-b pl-1 pr-1.5 active:cursor-grabbing ${id === "ai" ? "ai-head" : "border-fg/8"}`}>
+    <header {...dragHandle(id)} className="flex h-9 shrink-0 cursor-grab select-none items-center gap-1 border-b border-fg/8 pl-1 pr-1.5 active:cursor-grabbing">
       <Grip />
       {tabs && tabs.length > 1 ? <Tabs id={id} tabs={tabs} /> : (
         <span className="flex min-w-0 flex-1 items-center gap-1 text-[13px] font-medium text-fg/80">
-          {icon && <Icon icon={icon} size={17} className={`shrink-0 ${id === "ai" ? "text-ai" : ""}`} />}
+          {icon && <Icon icon={icon} size={17} className="shrink-0" />}
           <span className="min-w-0 truncate">{title}</span>
         </span>
       )}
