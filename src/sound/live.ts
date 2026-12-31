@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:19（台北時間）
+// 最後更新：2026-12-31 08:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：調完有沒有變平均，講得出來；破音在背景先查好
+// 修改摘要：輸出視窗開著時，總音量照視窗裡勾的逐段平衡重量
 // 聲音設定 → 播放器與後端要的數字。設定變了就重量一次響度，總音量才會一直對著目標。
 import { api, errMessage, type SoundFit, type SoundJob, type SoundPlan } from "../api";
 import { levelCurve, levelPlan, type LevelPlan } from "../analysis/loudness/plan";
@@ -218,7 +218,8 @@ export async function readNoise(mediaId: string): Promise<void> {
 async function measureNow(): Promise<void> {
   const id = active();
   if (!id || !useProject.getState().media.find((m) => m.id === id)?.probe) return;
-  const job = jobOf(id);
+  // 輸出視窗開著，聽到的是視窗裡勾的樣子，總音量也要照那個樣子量
+  const job = jobOf(id, planOf(id, useSound.getState().asExport?.leveling));
   const ask = [job, targetOf(), specOf(id).gainDb, specOf(id).ceilingDb] as const;
   const key = `${id}${JSON.stringify(ask)}`;
   if (key === measured) {
@@ -292,7 +293,11 @@ export function installSound(retune: () => void): () => void {
         measureSoon(300);
       }
     }),
-    useSound.subscribe((s, p) => (s.dry !== p.dry || s.asExport?.leveling !== p.asExport?.leveling) && retune()),
+    useSound.subscribe((s, p) => {
+      const other = s.asExport?.leveling !== p.asExport?.leveling;
+      if (s.dry !== p.dry || other) retune();
+      if (other) measureSoon(0);
+    }),
   ];
   return () => {
     clearTimeout(timer);
