@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 08:07（台北時間）
+// 最後更新：2026-12-31 08:15（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：搬到章節的交界時，切在章節分界上，停頓不會切成兩半變成假的「2/2」；可以直接給成品的時間
+// 修改摘要：搬到章節的交界時切在章節分界上：停頓不會切兩半，塗在句子中間的分界也會對齊；可以直接給成品的時間
 import type { CutRange } from "../analysis/cuts";
 import { cutRangeOf } from "../analysis/outline";
 import type { Sentence, Transcript } from "../analysis/types";
@@ -12,27 +12,55 @@ import { useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { COPY_AT, sentenceIn } from "../transcript/copies";
 import { startOf } from "../transcript/order";
-import { derivedOf, editTimeline, timelineOf } from "../tracks/current";
+import { derivedOf, timelineOf } from "../tracks/current";
 import { hitOf, outRuns, type Derived } from "../tracks/derive";
 import { endOf, trackEnd } from "../tracks/model";
 import { moveRuns } from "../tracks/move";
+import type { Section } from "../tracks/sections";
 import { toast } from "../ui";
 import { heardAt, stepName } from "./said";
 
 const midOf = (w: { startMs: number; endMs: number }) => (w.startMs + w.endMs) / 2;
 
-/** 第 i 句前面那個停頓裡有章節的分界就切在那裡：停頓切兩半的話，前一章會多出一小段沒聲音的。 */
+const midOfLine = (tr: Transcript, i: number) => (tr.sentences[i] ? midOf(tr.sentences[i]) : i < 0 ? -Infinity : Infinity);
+/** 這個分界是第 i 句前面的那一個（句子算哪一章看它的中間，跟 sentenceBlocks 一樣）。 */
+const edgeOf = (tr: Transcript, i: number, ms: number) => ms > midOfLine(tr, i - 1) && ms <= midOfLine(tr, i);
+
+/**
+ * 第 i 句是一章的開頭：切在章節的分界上，停頓不會被切兩半、前一章不會多出一小段沒聲音的。
+ * 分界塗在句子中間的，算兩句中間的停頓。不是章節的開頭回 null。
+ */
 function chapterEdge(mediaId: string, tr: Transcript, i: number): number | null {
-  const [a, b] = [tr.sentences[i - 1]?.endMs ?? 0, tr.sentences[i]?.startMs ?? Infinity];
-  return (useEdits.getState().sections[mediaId] ?? []).flatMap((s) => [s.startMs, s.endMs]).find((ms) => ms >= a && ms <= b) ?? null;
+  const [p, s] = [tr.sentences[i - 1], tr.sentences[i]];
+  const list = (useEdits.getState().sections[mediaId] ?? []).flatMap((x) => [x.startMs, x.endMs]).filter((ms) => edgeOf(tr, i, ms));
+  if (!list.length || !p || !s) return null;
+  return list.find((ms) => ms >= p.endMs && ms <= s.startMs) ?? Math.min(Math.floor(midOf(s)), Math.max(Math.floor(midOf(p)) + 1, Math.round((p.endMs + s.startMs) / 2)));
+}
+
+/** 切開的地方剛好是章節分界、但塗在句子中間：分界跟著移到切的地方，不會留下一小截顏色。at：第幾句前面。 */
+function tidySections(mediaId: string, tr: Transcript, at: readonly number[]): Section[] | undefined {
+  const list = useEdits.getState().sections[mediaId];
+  const fix = (ms: number) => {
+    const i = at.find((k) => edgeOf(tr, k, ms));
+    return i === undefined ? ms : (chapterEdge(mediaId, tr, i) ?? ms);
+  };
+  const next = list?.map((s) => ({ ...s, startMs: fix(s.startMs), endMs: fix(s.endMs) }));
+  return next?.some((s, k) => s.startMs !== list![k].startMs || s.endMs !== list![k].endMs) ? next : undefined;
+}
+
+/** 選到的是第幾句到第幾句；頭或尾不是整句的是 -1。 */
+function linesOf(tr: Transcript, r: CutRange): { a: number; b: number; i: number; j: number } | null {
+  const ids = tr.words.filter((w) => midOf(w) >= r.startMs && midOf(w) < r.endMs).map((w) => w.id);
+  if (!ids.length) return null;
+  const [a, b] = [ids[0], ids[ids.length - 1]];
+  return { a, b, i: tr.sentences.findIndex((s) => s.wordIds[0] === a), j: tr.sentences.findIndex((s) => s.wordIds[s.wordIds.length - 1] === b) };
 }
 
 /** 選的字連同自己的停頓：整句的照剪整句的算法，跟 AI 搬的一樣；半句的切在兩個字中間。 */
 function whole(mediaId: string, tr: Transcript, r: CutRange): CutRange {
-  const ids = tr.words.filter((w) => midOf(w) >= r.startMs && midOf(w) < r.endMs).map((w) => w.id);
-  if (!ids.length) return r;
-  const [a, b] = [ids[0], ids[ids.length - 1]];
-  const [i, j] = [tr.sentences.findIndex((s) => s.wordIds[0] === a), tr.sentences.findIndex((s) => s.wordIds[s.wordIds.length - 1] === b)];
+  const at = linesOf(tr, r);
+  if (!at) return r;
+  const { a, b, i, j } = at;
   const between = (x: number) => (tr.words[x - 1] && tr.words[x] ? (Math.min(tr.words[x - 1].endMs, tr.words[x].startMs) + tr.words[x].startMs) / 2 : null);
   return {
     startMs: i >= 0 ? (chapterEdge(mediaId, tr, i) ?? cutRangeOf(tr, i, i).startMs) : (between(a) ?? r.startMs),
@@ -111,7 +139,12 @@ export function moveSelected(to: "start" | "end" | Sentence | number): boolean {
     return false;
   }
   const { words, range } = useTimeline.getState();
-  if (!editTimeline(id, stepName("move", heardAt(id, runs)), (x) => moveRuns(x, runs, at), false)) return false;
+  const next = moveRuns(tl, runs, at);
+  if (next === tl) return false;
+  const mine = words && linesOf(tr, words);
+  const cuts = [...(mine ? [mine.i, mine.j < 0 ? -1 : mine.j + 1] : []), typeof to === "object" && to.startMs < COPY_AT ? tr.sentences.findIndex((x) => x.wordIds[0] === to.wordIds[0]) : -1].filter((i) => i > 0);
+  const sections = tidySections(id, tr, cuts);
+  if (!useEdits.getState().commit(id, stepName("move", heardAt(id, runs)), { timeline: next, ...(sections ? { sections } : {}) }, false)) return false;
   // 還是選著它：看得出來搬到哪了，按播放就從它開始聽
   const len = runs.reduce((n, r) => n + r.endMs - r.startMs, 0);
   const now = at - (tl.autoJoin ? runs.reduce((n, r) => n + (r.startMs < at ? r.endMs - r.startMs : 0), 0) : 0);

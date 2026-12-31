@@ -19,6 +19,7 @@ import { useTranscript } from "../store/transcript";
 import { blocksOf, shownOf } from "../transcript/copies";
 import { sectionsOfParts } from "../tracks/chapterize";
 import { derivedOf, editTimeline } from "../tracks/current";
+import { sectionRuns } from "../tracks/sections";
 import { cutRanges } from "./actions";
 import { canDrop, canLift, dropChapter, slotAt, slotMs, slotName } from "./chapterDrop";
 import { moveSelected } from "./moveTo";
@@ -87,6 +88,26 @@ describe("章節直接拖", () => {
     useEdits.setState({ sections: {} });
     dropChapter(M, chapterRows(free, derivedOf(M), TR), 2, 1);
     expect(chapterRows(free, derivedOf(M), TR).map((r) => [r.part!.from, r.of])).toEqual([[0, 1], [6, 1], [3, 1], [9, 1]]);
+  });
+
+  it("分界塗在句子中間：句子不會切斷，名條也不留一小截；一次復原連分界一起回來", () => {
+    // 乙從第 4 句講到一半才塗、丙從第 6 句快講完就塗
+    const off = SECTIONS.map((x) => ({ ...x }));
+    off[0].endMs = off[1].startMs = sentences[3].startMs + 1500;
+    off[1].endMs = off[2].startMs = sentences[5].endMs - 1200;
+    useEdits.setState({ sections: { [M]: off } });
+    const list = () => chapterRows(applySections(null, useEdits.getState().sections[M], TR), derivedOf(M), TR, useEdits.getState().sections[M]);
+    expect(dropChapter(M, list(), 1, 4)).toBe(true);
+    expect(list().map((r) => r.part!.title).join("")).toBe("甲丙丁乙");
+    expect(sectionRuns(derivedOf(M), useEdits.getState().sections[M]).map((r) => r.id)).toEqual([off[0], off[2], off[3], off[1]].map((x) => x.id));
+    expect(clips()).toHaveLength(3);
+    expect(order()).toEqual([0, 1, 2, 6, 7, 8, 9, 10, 11, 3, 4, 5]);
+    undo();
+    expect(useEdits.getState().sections[M]).toEqual(off);
+    // 放到它前面也一樣：目的地的分界跟著對齊
+    expect(dropChapter(M, list(), 3, 1)).toBe(true);
+    expect(sectionRuns(derivedOf(M), useEdits.getState().sections[M]).map((r) => r.id)).toEqual([off[0], off[3], off[1], off[2]].map((x) => x.id));
+    expect(order()).toEqual([0, 1, 2, 9, 10, 11, 3, 4, 5, 6, 7, 8]);
   });
 
   it("放回自己的前面、後面：沒有差，什麼都不做", () => {
