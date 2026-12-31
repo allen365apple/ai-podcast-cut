@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 07:52（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：提示框半透明、淡入
+// 最後更新：2026-12-31 08:10（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：按住拖東西的時候，滑過別的東西不跳說明
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { splitTip, type Tip } from "./tip";
 
@@ -91,7 +91,8 @@ export default function TooltipHost() {
       const next = e.target.closest("[title]");
       if (el?.contains(e.target) && !(next && el.contains(next))) return;
       if (el) leave();
-      if (next) enter(next);
+      // 按著（正在拖東西）滑過去的不算在看它
+      if (next && !e.buttons) enter(next);
     };
     const onMove = (e: PointerEvent) => {
       x = e.clientX;

@@ -1,12 +1,13 @@
-// 最後更新：2026-12-31 06:04（台北時間）
+// 最後更新：2026-12-31 08:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：很短的章節長度寫到小數
+// 修改摘要：章節名稱可以按住左右拖，放開就搬到那裡，跟章節清單、「搬到…」同一段程式
 // 章節的名條：在字幕下面、片段上面。滑鼠指著看名字與剪完的長度，點一下改名換色，拉兩端改邊界。
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CornerDownRight, SquareDashed } from "lucide-react";
 import { chapterSpans, type ShownPart } from "../analysis/outline";
 import { seek } from "../engine/player";
 import { useT } from "../i18n";
+import { chapterRows } from "../store/chapterRows";
 import { usePlayback } from "../store/playback";
 import { pxPerSecOf, useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
@@ -16,6 +17,10 @@ import { toSrc, type Derived } from "../tracks/derive";
 import { namedParts, originsOf, withoutParts } from "../tracks/parts";
 import { heardIn, sectionRuns, type Run, type Section } from "../tracks/sections";
 import { Icon, IconButton } from "../ui/index";
+import { withOrigin } from "../journal/store";
+import ChapterChip from "./ChapterChip";
+import { canDrop, canLift, dropChapter, slotAt, slotMs, slotName } from "./chapterDrop";
+import { edgePull, hold, type Point } from "./hold";
 import { colorPart, dragSectionEdge, namePart, removeSection, selectSection, setSection } from "./actions";
 import { snapBy, snapPoints, STRIP_H } from "./geometry";
 import TagPanel, { TAG_PANEL_W } from "./TagPanel";
@@ -25,6 +30,8 @@ const SNAP_PX = 7;
 const TEXT_PX = 26;
 const LENGTH_PX = 96;
 const GRIP_PX = 18;
+/** 滑鼠離時間軸上下這麼遠就不算要放在這裡。 */
+const AWAY_PX = 60;
 /** 名條這麼寬才寫是從哪裡複製來的。 */
 const FROM_PX = 130;
 
@@ -78,6 +85,49 @@ export default function ChapterStrip({ mediaId, d, sections, parts, top }: { med
     window.addEventListener("pointercancel", end);
   };
 
+  // 拖：跟章節清單排的是同一份，放在哪一格、搬哪幾段都一樣
+  const root = useRef<HTMLDivElement>(null);
+  const rows = useMemo(() => (transcript ? chapterRows(parts, d, transcript, sections) : []), [parts, d, transcript, sections]);
+  const latest = useRef(rows);
+  latest.current = rows;
+  const [lifted, setLifted] = useState<{ who: number; g: number | null; at: Point } | null>(null);
+  const press = (e: React.PointerEvent, who: number) => {
+    if (who < 0 || e.button !== 0 || e.ctrlKey) return;
+    const stage = () => root.current!.parentElement!.getBoundingClientRect();
+    // 拖到一半清單變了（AI 剛好剪了別的）：第幾列已經不是同一章，這次不搬
+    let base = latest.current;
+    const slot = (p: Point): number | null => {
+      if (latest.current !== base) return null;
+      const [r, s, list] = [stage(), useTimeline.getState(), latest.current];
+      if (p.clientY < r.top - AWAY_PX || p.clientY > r.bottom + AWAY_PX) return null;
+      const out = s.viewStartMs + ((Math.max(r.left, Math.min(r.right, p.clientX)) - r.left) / pxPerSecOf(s)) * 1000;
+      // 剪掉的章節在時間軸上沒有地方，跟著它後面那一章
+      const g = slotAt(list.map((x) => (x.at ? (x.at.startMs + x.at.endMs) / 2 : -Infinity)), out);
+      return canDrop(list, who, g) ? g : null;
+    };
+    stop.current = hold(e, {
+      start: () => {
+        base = latest.current;
+        return canLift(mediaId, base[who]);
+      },
+      move: (at) => {
+        const g = slot(at);
+        setLifted((was) => (was && was.g === g ? was : { who, g, at: was?.at ?? at }));
+      },
+      scroll: (p) => {
+        const [r, s] = [stage(), useTimeline.getState()];
+        s.setViewStart(s.viewStartMs + (edgePull(p.clientX, r.left, r.right) / pxPerSecOf(s)) * 1000);
+        return useTimeline.getState().viewStartMs !== s.viewStartMs;
+      },
+      end: (ok, p) => {
+        const g = ok ? slot(p) : null;
+        setLifted(null);
+        if (g !== null) withOrigin("chapter", () => dropChapter(mediaId, latest.current, who, g));
+      },
+    });
+  };
+  const up = lifted ? rows[lifted.who] : undefined;
+
   const open = naming ? info.get(naming) : undefined;
   const mine = open ? runs.filter((r) => r.id === naming) : [];
   const anchor = mine.find((r) => xOf(r.endMs) > 0 && xOf(r.startMs) < width) ?? mine[0];
@@ -85,7 +135,7 @@ export default function ChapterStrip({ mediaId, d, sections, parts, top }: { med
   const first = new Map(runs.map((r, i) => [r.id, i] as const).reverse());
 
   return (
-    <div data-testid="chapter-strip" className="pointer-events-none absolute inset-x-0 z-[5]" style={{ top, height: STRIP_H }}>
+    <div ref={root} data-testid="chapter-strip" className="pointer-events-none absolute inset-x-0 z-[5]" style={{ top, height: STRIP_H }}>
       {runs.map((r, i) => {
         const [x0, x1] = [xOf(r.startMs), xOf(r.endMs)];
         if (x1 < 0 || x0 > width) return null;
@@ -99,8 +149,10 @@ export default function ChapterStrip({ mediaId, d, sections, parts, top }: { med
               type="button"
               data-section={r.id}
             data-row-name={name}
-              title={`${name}\n${len}`}
+              title={`${name}\n${len}\n${t("按住拖可以搬到別處")}`}
+              onPointerDown={(e) => press(e, rows.findIndex((x) => x.at && x.part?.section?.id === r.id))}
               onClick={() => setNaming(r.id)}
+              style={up?.part?.section?.id === r.id ? { opacity: 0.4 } : undefined}
               className="pointer-events-auto flex h-full w-full cursor-pointer items-center gap-1.5 overflow-hidden rounded-[3px] bg-fg/[0.07] px-1.5 text-left text-[11px] leading-none text-fg/85 hover:bg-fg/[0.13]"
             >
               {/* 名條本身是中性的，顏色只用一個小點；下面的片段已經整塊是那個顏色了 */}
@@ -127,13 +179,14 @@ export default function ChapterStrip({ mediaId, d, sections, parts, top }: { med
             type="button"
             data-part={p.ids[0]}
             data-row-name={p.name}
-            title={[p.name, len, ...(from.length ? [t("複製自 {from}", { from: from.join("、") })] : [])].join("\n")}
+            title={[p.name, len, ...(from.length ? [t("複製自 {from}", { from: from.join("、") })] : []), t("按住拖可以搬到別處")].join("\n")}
+            onPointerDown={(e) => press(e, rows.findIndex((x) => x.named?.ids[0] === p.ids[0]))}
             onClick={() => {
               setNaming(null);
               setRenaming(p.ids[0]);
             }}
             className="pointer-events-auto absolute inset-y-px flex cursor-pointer items-center gap-1.5 overflow-hidden rounded-[3px] bg-fg/[0.07] px-1.5 text-left text-[11px] leading-none text-fg/85 hover:bg-fg/[0.13]"
-            style={{ left, width: w }}
+            style={{ left, width: w, opacity: up?.named?.ids[0] === p.ids[0] ? 0.4 : undefined }}
           >
             {color !== undefined && <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: colorOf(color) }} />}
             {w > TEXT_PX && <span className="min-w-0 truncate">{p.name}</span>}
@@ -142,6 +195,9 @@ export default function ChapterStrip({ mediaId, d, sections, parts, top }: { med
           </button>
         );
       })}
+      {/* 放開會放在這裡：一路畫到時間軸最下面，看得到是哪兩段中間 */}
+      {lifted && lifted.g !== null && <span data-testid="chapter-drop-line" className="absolute top-0 z-10 h-[2000px] w-[3px] -translate-x-1/2 bg-accent" style={{ left: Math.max(2, Math.min(width - 2, xOf(slotMs(rows, lifted.g)))) }} />}
+      {lifted && up && <ChapterChip at={lifted.at} color={up.part?.section?.color ?? up.named?.color} title={(up.named?.name ?? up.part?.title) || t("未命名")} to={lifted.g === null ? "" : slotName(rows, lifted.g)} />}
       {mineOwn && (
         <TagPanel
           key={mineOwn.ids[0]}

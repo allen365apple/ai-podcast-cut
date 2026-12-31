@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 06:07（台北時間）
+// 最後更新：2026-12-31 08:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：章節右鍵選單、復原清單帶那句話、暫存中
+// 修改摘要：章節直接拖的字
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -3133,6 +3133,8 @@ const en: Catalog = {
   "放回{s}": "Put back {s}",
   "搬{s}": "Move {s}",
   "移動{s}": "Move {s}",
+  "放到「{title}」前面": "Before “{title}”",
+  "按住拖可以搬到別處": "Drag to move it",
 };
 
 
