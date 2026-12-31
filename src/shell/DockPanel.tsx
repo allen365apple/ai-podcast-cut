@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 12:55（台北時間）
+// 最後更新：2026-12-31 13:49（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：AI 助手的窗格、標題列、分頁跟其他面板同一個樣子
+// 修改摘要：AI 助手的機器人圖示改成玫瑰粉紅
 // 版面：媒體、逐字稿、章節、聲音、效果、時間軸、AI 對話都可以拖著換位置。
 // 抓著每一塊最上面那一列拖：靠到視窗左右邊、或拖到別塊的左右邊，出現框框時放開就停進去；其他地方放開就浮著。
 // 章節、聲音、效果、AI 對話拖到彼此的中間放開，就疊在同一欄、用分頁切換；抓著分頁拖出去就拆開。
@@ -147,7 +147,7 @@ export function DockHeader({ id, title, icon, onClose, closeLabel, children }: {
       <Grip />
       {tabs && tabs.length > 1 ? <Tabs id={id} tabs={tabs} /> : (
         <span className="flex min-w-0 flex-1 items-center gap-1 text-[13px] font-medium text-fg/80">
-          {icon && <Icon icon={icon} size={17} className="shrink-0" />}
+          {icon && <Icon icon={icon} size={17} className={`shrink-0 ${id === "ai" ? "text-ai" : ""}`} />}
           <span className="min-w-0 truncate">{title}</span>
         </span>
       )}

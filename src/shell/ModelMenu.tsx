@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 12:55（台北時間）
+// 最後更新：2026-12-31 13:49（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：AI 助手的開關跟旁邊幾顆同一個樣子
+// 修改摘要：AI 助手的機器人圖示改成玫瑰粉紅，開著關著都是
 // 工具列右上角的機器人：開關最右邊的 AI 對話窗格。小圓點是現在選的 AI 能不能用。
 // 選哪一家、哪個模型在窗格裡送出旁邊的標誌（assistant/AiPanel.tsx）。
 import { Bot } from "lucide-react";
@@ -38,7 +38,7 @@ export default function ModelMenu() {
       className={`${PANEL_SWITCH} ${open ? PANEL_ON : PANEL_OFF}`}
       data-testid="ai-toggle"
     >
-      <Icon icon={Bot} size={17} />
+      <Icon icon={Bot} size={17} className="text-ai" />
       <span className={`absolute right-1.5 top-1 h-1.5 w-1.5 rounded-full ${DOT[state]} ${busy ? "animate-pulse" : ""}`} aria-hidden />
     </button>
   );
