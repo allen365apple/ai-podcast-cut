@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 05:19（台北時間）
+// 最後更新：2026-12-31 11:10（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：再點別的常用指令會換掉前一個，自己打的字留著；提示字窄的時候換短的；精華那一條講短的節目可以少挑
+// 修改摘要：AI 標誌上不再疊鎖頭；選單那一列照舊
 // AI 對話窗格：跟自己接的 AI（Claude、ChatGPT、Gemini、API 金鑰）聊這一集，也能請它動手剪。
 // 預設開在最右邊，跟其他面板一樣可以拖走或浮著。右上角的機器人就是它的開關。
 //
@@ -485,7 +485,6 @@ function AiPicker() {
         {/* 提醒疊在標誌的角落，不佔寬度 */}
         <span className="relative grid shrink-0 place-items-center">
           <span className={state === "ready" || state === "checking" ? "" : "opacity-40"}>{brandOf(backend) ? <BrandIcon id={brandOf(backend)!} size={18} tint /> : <Icon icon={Bot} size={18} />}</span>
-          {wide && backend === "claude" && <Icon icon={LockOpen} size={11} className="ai-pane absolute -bottom-1 -right-1 rounded-full text-warning" />}
           {state !== "ready" && state !== "checking" && <span className="absolute -right-1 -top-1 h-1.5 w-1.5 rounded-full bg-warning" aria-hidden />}
         </span>
         <Icon icon={ChevronDown} size={11} className="shrink-0 text-fg/70" />
