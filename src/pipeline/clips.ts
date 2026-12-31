@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:19（台北時間）
+// 最後更新：2026-12-31 08:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新檔：破音看真的聲音，加了修復的再查一次修過的樣子
+// 修改摘要：只要還有一部分留在成品裡的破音就列
 // 整份錄音查一次就記著；加了「修破音」的地方，照輸出會套的那一串效果再查一次。
 // 還沒查完、查不成的都要講得出來：「沒查」不等於「沒有破音」。
 import { create } from "zustand";
@@ -40,8 +40,8 @@ function repairOn(s: ClipSpot, effects: readonly AudioEffect[]): RenderRangeFx[]
 }
 const wetKey = (path: string, s: ClipSpot, chain: readonly RenderRangeFx[]) => `${path}|${s.start_ms}|${s.end_ms}|${JSON.stringify(chain)}`;
 
-/** 現在知道的破音，位置是錄音上的時間。修過就沒了的不列；修過還在的是 clip_left。keep：這個時間點留在成品裡嗎。 */
-export function clipsOf(mediaId: string, keep: (ms: number) => boolean): Clips {
+/** 現在知道的破音，位置是錄音上的時間。修過就沒了的不列；修過還在的是 clip_left。keep：這一段還有沒有哪裡留在成品裡。 */
+export function clipsOf(mediaId: string, keep: (startMs: number, endMs: number) => boolean): Clips {
   const m = mediaOf(mediaId);
   const { raw, wet } = useClips.getState();
   const got = m && raw[m.path];
@@ -51,7 +51,7 @@ export function clipsOf(mediaId: string, keep: (ms: number) => boolean): Clips {
   let state: ClipState = lossless(m.probe?.audio?.codec) ? "ok" : "unsure";
   const findings: QcFinding[] = [];
   for (const s of got) {
-    if (!keep(s.start_ms)) continue;
+    if (!keep(s.start_ms, s.end_ms)) continue;
     const at = { startMs: Math.round(s.start_ms), endMs: Math.round(s.end_ms) };
     const chain = repairOn(s, effects);
     if (!chain) {
