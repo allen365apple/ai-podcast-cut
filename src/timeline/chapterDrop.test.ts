@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 08:05（台北時間）
+// 最後更新：2026-12-31 08:33（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新檔：章節直接拖，跟按「搬到…」的結果要一模一樣
+// 修改摘要：分界塗在句子的前半、後半，放到那一章前面都不會落在別章的句子前
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const info = vi.fn();
@@ -108,6 +108,22 @@ describe("章節直接拖", () => {
     expect(dropChapter(M, list(), 3, 1)).toBe(true);
     expect(sectionRuns(derivedOf(M), useEdits.getState().sections[M]).map((r) => r.id)).toEqual([off[0], off[3], off[1], off[2]].map((x) => x.id));
     expect(order()).toEqual([0, 1, 2, 9, 10, 11, 3, 4, 5, 6, 7, 8]);
+  });
+
+  it("分界塗在句子的前半或後半：放到那一章前面、後面，都不會把隔壁章的那一句留在另一邊", () => {
+    for (const k of [0.1, 0.3, 0.6, 0.9]) {
+      const off = SECTIONS.map((x) => ({ ...x }));
+      // 乙從第 4 句、丙從第 7 句、丁從第 10 句講到 k 的地方才塗
+      for (const [i, line] of [[1, 3], [2, 6], [3, 9]]) off[i - 1].endMs = off[i].startMs = Math.round(sentences[line].startMs + (sentences[line].endMs - sentences[line].startMs) * k);
+      const list = () => chapterRows(applySections(null, useEdits.getState().sections[M], TR), derivedOf(M), TR, useEdits.getState().sections[M]);
+      for (const [who, g, want] of [[0, 2, "乙甲丙丁"], [0, 3, "乙丙甲丁"], [3, 1, "甲丁乙丙"], [3, 2, "甲乙丁丙"], [2, 1, "甲丙乙丁"]] as const) {
+        useEdits.setState({ timelines: {}, sections: { [M]: off } });
+        expect(dropChapter(M, list(), who, g)).toBe(true);
+        expect(list().map((r) => `${r.part!.title}${r.of > 1 ? r.nth : ""}`).join("")).toBe(want);
+        expect(sectionRuns(derivedOf(M), useEdits.getState().sections[M])).toHaveLength(4);
+        for (const [, a, b] of clips()) for (const ms of [a, b]) expect(sentences.some((s) => ms > s.startMs && ms < s.endMs)).toBe(false);
+      }
+    }
   });
 
   it("放回自己的前面、後面：沒有差，什麼都不做", () => {

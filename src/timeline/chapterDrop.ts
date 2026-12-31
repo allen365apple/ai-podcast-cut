@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 08:28（台北時間）
+// 最後更新：2026-12-31 08:33（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：放開的地方換成哪一句，AI 搬章節也用同一份
+// 修改摘要：分界塗在句子中間時，「那一章的第一句」照句子算哪一章，不照塗到哪裡
 // 章節清單、時間軸的章節名條共用。只管「拖到第幾格」，真正搬動一律交給 moveTo.ts。
 import type { CutRange } from "../analysis/cuts";
 import { cutRangeOf } from "../analysis/outline";
@@ -50,12 +50,13 @@ export function slotMs(rows: readonly ChapterRow[], g: number): number {
   return rows[to]?.at?.startMs ?? Math.max(0, ...rows.map((r) => r.at?.endMs ?? 0));
 }
 
-/** 按「搬到…」的話，要點的是哪一句：那一列在畫面上的第一句。 */
+/** 按「搬到…」的話，要點的是哪一句：那一列在畫面上的第一句。分界塗在句子中間的，那一句算哪一章照清單的。 */
 function firstLine(mediaId: string, r: ChapterRow): Sentence | number {
   const own = r.own as CutRange;
   const tr = useTranscript.getState().byMedia[mediaId]!;
   if (r.named) return own.startMs;
   const d = derivedOf(mediaId);
+  const [a, b] = r.part ? [tr.sentences[r.part.from].wordIds[0], Math.max(...tr.sentences[r.part.to].wordIds)] : [0, Infinity];
   const inside = (id: number) => {
     const w = tr.words[id];
     const mid = (w.startMs + w.endMs) / 2;
@@ -63,7 +64,7 @@ function firstLine(mediaId: string, r: ChapterRow): Sentence | number {
     const ms = k ? k.outStartMs + mid - k.srcStartMs : -1;
     return ms >= own.startMs && ms < own.endMs;
   };
-  for (const p of blocksOf(tr, shownOf(tr, d), d)) for (const s of p.sentences) if (s.startMs < COPY_AT && s.wordIds.some(inside)) return s;
+  for (const p of blocksOf(tr, shownOf(tr, d), d)) for (const s of p.sentences) if (s.startMs < COPY_AT && s.wordIds[0] >= a && s.wordIds[0] <= b && s.wordIds.some(inside)) return s;
   return own.startMs;
 }
 
