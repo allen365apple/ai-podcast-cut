@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:54（台北時間）
+// 最後更新：2026-12-31 03:32（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：舊的修聲收掉，由聲音面板取代
+// 修改摘要：搬動之後章節、選取、效果、配樂的位置都對
 import { api } from "../api";
 import { t } from "../i18n";
 import { runRender } from "../pipeline/render";
@@ -8,7 +8,7 @@ import type { CutRange } from "../analysis/cuts";
 import { activeRange } from "../store/timeline";
 import { previewGain } from "../timeline/actions";
 import { derivedOf } from "../tracks/current";
-import { toOut } from "../tracks/derive";
+import { outSpan } from "../tracks/derive";
 import type { EffectApplication } from "./spec";
 
 /** A/B 試聽的長度：夠聽出差別，又不用等太久。 */
@@ -37,7 +37,7 @@ export async function renderAbPair(mediaId: string, range: CutRange, app: Effect
   const wet = `${dir}${sep}ab-wet.mp3`;
   const d = derivedOf(mediaId);
   // 效果記的是錄音的時間，試聽要的是剪完之後的位置
-  const out = app.kind === "gain" ? activeRange() : { startMs: toOut(d, range.startMs), endMs: toOut(d, range.endMs, "prev") };
+  const out = app.kind === "gain" ? activeRange() : outSpan(d, range);
   if (!out) throw new Error(t("沒有可以試聽的內容"));
   const base = { format: "mp3" as const, leveling: false, targetLufs: -16, preview: true, rangeMs: abWindow(out) };
   const a = await runRender(mediaId, { ...base, outPath: dry });

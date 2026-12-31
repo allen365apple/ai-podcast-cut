@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 15:46（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補自動調整挑大小聲差距的測試
+// 最後更新：2026-12-31 04:23（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：補逐段平衡不會越調越不平均的測試
 import { describe, expect, it } from "vitest";
 import type { Keep } from "../../tracks/derive";
 import type { LocalAnalysis } from "../peaks";
@@ -131,6 +131,25 @@ describe("壓縮器該多用力", () => {
     const most = aimSqueeze(units, [0], a, 0.5, TIMES, LIMITS)!;
     expect(most.ratio).toBe(10);
     expect(after(most)).toBeLessThanOrEqual(after(hard));
+  });
+});
+
+describe("逐段平衡不會越調越不平均", () => {
+  it("一段裡面有大聲也有小聲：整段一起動會更不平均的時候，少補一點", () => {
+    // [多大聲, 幾秒]、在第幾秒切開。照原本的補法，這三種都會越補差越多（20 → 24）
+    const cases: [number[][], number][] = [
+      [[[-32, 6], [-12, 9], [-23, 10]], 10],
+      [[[-27, 13], [-16, 9], [-32, 5], [-20, 12], [-24, 9]], 25],
+      [[[-25, 10], [-30, 7], [-16, 14], [-29, 14], [-14, 13]], 25],
+    ];
+    for (const [parts, cut] of cases) {
+      const secs = parts.flatMap(([v, n]) => blocks([v], n));
+      const keeps: Keep[] = [[0, cut], [cut, secs.length]].map(([from, to], i) => ({ id: i, clipId: `c${i}`, srcStartMs: from * 1000, srcEndMs: to * 1000, outStartMs: from * 1000, outEndMs: to * 1000 }));
+      for (const want of [0, 6, 12]) {
+        const p = levelPlan(keeps, [], fake(secs), want);
+        expect(p.after).toBeLessThanOrEqual(p.before + 0.01);
+      }
+    }
   });
 });
 

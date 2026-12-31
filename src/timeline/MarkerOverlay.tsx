@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 06:24（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：標記維持原本的大小，描一圈亮邊，疊在播放線上分得出來
+// 最後更新：2026-12-31 05:16（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：標記的右鍵登記起來，AI 助手才講得出能做什麼
 // 標記圖釘：釘在時間尺上。點一下打開小視窗（備註、顏色、刪除），拖曳移動。
 //
 // 這一層要吃滑鼠事件，所以用 DOM 而不是 canvas；只畫看得到的。
@@ -15,6 +15,7 @@ import { formatMs } from "../time";
 import { colorOf } from "../tracks/colors";
 import { toOut, toSrc, type Derived } from "../tracks/derive";
 import { RULER_H, snapBy, snapPoints } from "./geometry";
+import { useRightClick } from "../ui/rightClick";
 import TagPanel, { TAG_PANEL_W } from "./TagPanel";
 
 const SNAP_PX = 7;
@@ -61,6 +62,10 @@ export default function MarkerOverlay({ mediaId, markers, d }: { mediaId: string
     window.addEventListener("pointercancel", cancel);
   };
 
+  // 右鍵和點一下都是打開小視窗，不是選單
+  const layer = useRef<HTMLDivElement>(null);
+  useRightClick("marker", markers.length ? { where: t("時間尺的標記上（點一下也行）"), items: () => [{ label: t("備註") }, { label: t("換顏色") }, { label: t("移除標記") }], el: () => layer.current?.querySelector("[data-marker]") ?? null } : null);
+
   if (!markers.length) return null;
   const xOf = (ms: number) => ((toOut(d, ms) - viewStartMs) / 1000) * px;
   // 標在剪掉的地方：跟著那一段一起不見，放回來就又出現
@@ -68,7 +73,7 @@ export default function MarkerOverlay({ mediaId, markers, d }: { mediaId: string
   const editing = markers.find((m) => m.id === open);
 
   return (
-    <div className="pointer-events-none absolute inset-x-0 top-0 z-[7] h-4" data-testid="markers">
+    <div ref={layer} className="pointer-events-none absolute inset-x-0 top-0 z-[7] h-4" data-testid="markers">
       {markers.map((m) => {
         const ms = drag?.id === m.id ? drag.ms : m.ms;
         const x = xOf(ms);

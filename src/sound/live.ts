@@ -1,12 +1,13 @@
-// 最後更新：2026-12-30 16:04（台北時間）
+// 最後更新：2026-12-31 04:19（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：量響度、量底噪時，降噪取樣固定用主錄音
+// 修改摘要：調完有沒有變平均，講得出來；破音在背景先查好
 // 聲音設定 → 播放器與後端要的數字。設定變了就重量一次響度，總音量才會一直對著目標。
 import { api, errMessage, type SoundFit, type SoundJob, type SoundPlan } from "../api";
 import { levelCurve, levelPlan, type LevelPlan } from "../analysis/loudness/plan";
 import { aimSqueeze, comfyRange, spreadDb, squeezed, type Squeeze } from "../analysis/loudness/spread";
 import { mixFor, sampleMain } from "../engine/input";
 import type { LocalAnalysis } from "../analysis/peaks";
+import { readClips } from "../pipeline/clips";
 import { useEdits } from "../store/edits";
 import { useProject } from "../store/project";
 import { useSound } from "../store/sound";
@@ -14,6 +15,7 @@ import { useTranscript } from "../store/transcript";
 import { derivedOf } from "../tracks/current";
 import type { Derived } from "../tracks/derive";
 import { coreReady, loadCore, type LevelPoint, type RackSettings } from "./rack";
+import { foldOf, readSides } from "./sides";
 import { LIMITS, outlook, packSound, START, type SoundSpec } from "./spec";
 
 const active = () => useProject.getState().activeMediaId;
@@ -56,6 +58,12 @@ function leveled(mediaId: string, range = specOf(mediaId).rangeDb): Leveled | nu
   return last;
 }
 
+/** 估壓縮器時，每一小段的音量要加多少：補的量，扣掉分析檔合成一軌多出來的。 */
+const seenBy = (mediaId: string, db: readonly number[]): readonly number[] => {
+  const fold = foldOf(mediaId);
+  return fold ? db.map((v) => v - fold) : db;
+};
+
 /** 逐段音量的曲線（成品時間）。range 不給就用存著的大小聲差距。 */
 export const levelOf = (mediaId: string, range?: number): LevelPoint[] => leveled(mediaId, range)?.curve ?? [];
 
@@ -66,6 +74,12 @@ export interface Spread {
   after: number;
 }
 
+/** 差這麼多以內，聽起來就是平穩的。 */
+const EVEN_DB = 7;
+export type Evened = "even" | "better" | "same" | "worse";
+/** 調完有沒有變平均。差不到 1 dB 聽不出來，算沒變。 */
+export const evened = ({ before, after }: Spread): Evened => (after <= EVEN_DB ? "even" : before - after >= 1 ? "better" : after - before >= 1 ? "worse" : "same");
+
 let squeeze: { of: Leveled; key: string; after: number } | null = null;
 /** 說話最小聲和最大聲原本差多少、調完大概差多少。還沒分析完、沒人說話回 null。 */
 export function spreadOf(mediaId: string): Spread | null {
@@ -74,9 +88,9 @@ export function spreadOf(mediaId: string): Spread | null {
   const { before, after, units, points } = l.plan;
   const c = specOf(mediaId).comp;
   if (!c.on || c.ratio <= 1) return { before, after };
-  const key = `${c.threshold}|${c.ratio}|${c.attackMs}|${c.releaseMs}`;
+  const key = `${c.threshold}|${c.ratio}|${c.attackMs}|${c.releaseMs}|${foldOf(mediaId)}`;
   if (squeeze?.of !== l || squeeze.key !== key) {
-    const cut = squeezed(units, l.db, l.local, c, points);
+    const cut = squeezed(units, seenBy(mediaId, l.db), l.local, c, points);
     squeeze = { of: l, key, after: spreadDb(points.map((p, i) => p.lufs + l.db[p.unit] + cut[i])) };
   }
   return { before, after: squeeze.after };
@@ -87,20 +101,19 @@ let rest: { d: Derived; local: LocalAnalysis; vad: unknown; key: string; db: num
  * 不指定差距時（只有逐段平衡，加上壓縮器原本的樣子）調完差多少：「小聲拉大」從這裡起算。還沒分析完、沒人說話回 null。
  * 自己留一份，不跟 leveled 搶位置：拖拉桿時兩邊輪流問，會每一格都重算。
  */
-export function restSpread(mediaId: string): number | null {
+export function restSpread(mediaId: string, s: SoundSpec = specOf(mediaId)): number | null {
   const { byMedia, local: all } = useTranscript.getState();
   const local = all[mediaId];
   if (!local) return null;
   const d = derivedOf(mediaId);
   const vad = byMedia[mediaId]?.vad;
-  const s = specOf(mediaId);
   const c = s.compWas ? { ...s.comp, ...s.compWas } : s.comp;
-  const key = `${c.on}|${c.threshold}|${c.ratio}|${c.attackMs}|${c.releaseMs}`;
+  const key = `${c.on}|${c.threshold}|${c.ratio}|${c.attackMs}|${c.releaseMs}|${foldOf(mediaId)}`;
   if (rest?.d !== d || rest.local !== local || rest.vad !== vad || rest.key !== key) {
     const { units, gains, points, after } = levelPlan(d.keeps, vad ?? [], local, 0);
     if (points.length < 2) return null;
     const db = gains.map((g) => g.gainDb);
-    const cut = c.on && c.ratio > 1 ? squeezed(units, db, local, c, points) : null;
+    const cut = c.on && c.ratio > 1 ? squeezed(units, seenBy(mediaId, db), local, c, points) : null;
     rest = { d, local, vad, key, db: cut ? spreadDb(points.map((p, i) => p.lufs + db[p.unit] + cut[i])) : after };
   }
   return rest.db;
@@ -112,7 +125,7 @@ export function restSpread(mediaId: string): number | null {
  */
 export function aimFor(mediaId: string, s: SoundSpec = specOf(mediaId)): Pick<Squeeze, "threshold" | "ratio"> | null | undefined {
   const l = useProject.getState().leveling && s.rangeDb > 0 ? leveled(mediaId, s.rangeDb) : null;
-  return l ? aimSqueeze(l.plan.units, l.db, l.local, s.rangeDb, s.comp, LIMITS) : undefined;
+  return l ? aimSqueeze(l.plan.units, seenBy(mediaId, l.db), l.local, s.rangeDb, s.comp, LIMITS) : undefined;
 }
 
 /**
@@ -124,16 +137,16 @@ export function rangeFor(mediaId: string, s: SoundSpec): number {
   if (!l || l.plan.points.length < 2) return 0;
   const { units, points, after } = l.plan;
   const c = s.comp;
-  const cut = c.on && c.ratio > 1 ? squeezed(units, l.db, l.local, c, points) : null;
+  const cut = c.on && c.ratio > 1 ? squeezed(units, seenBy(mediaId, l.db), l.local, c, points) : null;
   const now = cut ? spreadDb(points.map((p, i) => p.lufs + l.db[p.unit] + cut[i])) : after;
   return comfyRange(now, (want) => {
     const w = leveled(mediaId, want);
-    return (w && aimSqueeze(w.plan.units, w.db, w.local, want, c, LIMITS)?.ratio) ?? null;
+    return (w && aimSqueeze(w.plan.units, seenBy(mediaId, w.db), w.local, want, c, LIMITS)?.ratio) ?? null;
   });
 }
 
-function planOf(mediaId: string): SoundPlan {
-  return { params: packSound(specOf(mediaId)), level: useProject.getState().leveling ? levelOf(mediaId) : [] };
+function planOf(mediaId: string, leveling = useProject.getState().leveling): SoundPlan {
+  return { params: packSound(specOf(mediaId)), level: leveling ? levelOf(mediaId) : [] };
 }
 
 export const jobOf = (mediaId: string, sound: SoundPlan = planOf(mediaId)): SoundJob => ({ clips: sampleMain(mediaId, mixFor(mediaId)), channels: channelsOf(mediaId), sound });
@@ -168,8 +181,9 @@ export function rackFor(mediaId: string): RackSettings | null {
   const spec = specOf(mediaId);
   const channels = channelsOf(mediaId);
   // 處理前：還是走同一條路，切換的時候才接得起來，響度計也看得到
-  if (useSound.getState().dry) return { params: [], noise: [], gainDb: 0, ceilingDb: OPEN, channels, level: [] };
-  const plan = planOf(mediaId);
+  const { dry, asExport } = useSound.getState();
+  if (dry && !asExport) return { params: [], noise: [], gainDb: 0, ceilingDb: OPEN, channels, level: [] };
+  const plan = planOf(mediaId, asExport?.leveling);
   return { ...plan, noise: spec.denoise.on && spec.denoise.db > 0 ? noiseOf(mediaId) : [], gainDb: outlook(spec.gainDb, useSound.getState().fits[mediaId], targetOf()).gain, ceilingDb: spec.ceilingDb, channels };
 }
 
@@ -195,10 +209,10 @@ export function measureAll(): Promise<void> {
   return measureNow();
 }
 
-/** 先把這個錄音讀好、量好底噪：聽整集之前最花時間的一步。之後同一份就不用再量。 */
+/** 先把這個錄音讀好、量好底噪和左右一不一樣：聽整集之前最花時間的一步。之後同一份就不用再量。 */
 export async function readNoise(mediaId: string): Promise<void> {
   const path = jobOf(mediaId).clips.find((c) => !c.bed)?.path;
-  if (path) await api.soundNoise(path, channelsOf(mediaId));
+  await Promise.all([path && api.soundNoise(path, channelsOf(mediaId)), readSides(mediaId)]);
 }
 
 async function measureNow(): Promise<void> {
@@ -242,6 +256,11 @@ export function installSound(retune: () => void): () => void {
   changed = retune;
   loadCore().then(retune, (e) => useSound.setState({ broken: errMessage(e) }));
   measureSoon(0);
+  const sides = () => {
+    const id = active();
+    if (id) void readSides(id).then(() => readClips(id));
+  };
+  sides();
   const uns = [
     useEdits.subscribe((s, p) => {
       const id = active();
@@ -259,7 +278,10 @@ export function installSound(retune: () => void): () => void {
     }),
     useProject.subscribe((s, p) => {
       if (s.activeMediaId !== p.activeMediaId) useSound.setState({ dry: false });
-      if (s.activeMediaId !== p.activeMediaId || s.media !== p.media) measureSoon(300);
+      if (s.activeMediaId !== p.activeMediaId || s.media !== p.media) {
+        measureSoon(300);
+        sides();
+      }
       if (s.leveling !== p.leveling) retune();
       if (s.leveling !== p.leveling || s.targetLufs !== p.targetLufs) measureSoon(100);
     }),
@@ -270,7 +292,7 @@ export function installSound(retune: () => void): () => void {
         measureSoon(300);
       }
     }),
-    useSound.subscribe((s, p) => s.dry !== p.dry && retune()),
+    useSound.subscribe((s, p) => (s.dry !== p.dry || s.asExport?.leveling !== p.asExport?.leveling) && retune()),
   ];
   return () => {
     clearTimeout(timer);

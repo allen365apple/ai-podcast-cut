@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 18:22（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：L／J 每按一次快 0.5 倍，到 5 倍再按回到 1 倍
+// 最後更新：2026-12-31 03:00（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：播放速率有哪幾種放在這裡，AI 用同一份
 // J / K / L 轉盤（shuttle）的狀態機。
 //
 // L 一直按往前加速、J 一直按往回加速、K 停。每按一次加 0.5 倍：
@@ -27,6 +27,9 @@ const SPEEDS = Array.from({ length: Math.round((SHUTTLE_MAX - 1) / SHUTTLE_STEP)
 export const SHUTTLE_LADDER: readonly number[] = [...SPEEDS.map((x) => -x).reverse(), 0, ...SPEEDS];
 
 export const SLOW_RATE = 0.5;
+
+/** 播放速率選單上有的。 */
+export const RATES: readonly number[] = [1, 1.25, 1.5, 2];
 
 function valueOf(s: ShuttleState): number {
   return s.dir * s.rate;

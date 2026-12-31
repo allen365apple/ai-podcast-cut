@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 16:05（台北時間）
+// 最後更新：2026-12-31 03:16（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：一次開好幾個，讀不了的寫出檔名，其他照樣打開
+// 修改摘要：用按鈕加的音檔：講放在哪，按一下移到開頭
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const LEN: Record<string, number> = { "/talk.wav": 60_000, "/mic.wav": 60_050, "/bgm.mp3": 30_000, "/ding.wav": 2000, "/long.wav": 90_000 };
@@ -114,6 +114,20 @@ it("已經有錄音時按「加入音效配樂」：放在播放線那裡", asyn
   await openMedia("/talk.wav");
   await addTo("audio", ["/bgm.mp3"]);
   expect(rows()).toEqual([["main", "/talk.wav@0"], ["audio", "/bgm.mp3@4000"]]);
+  // 拖進來的自己看得到放在哪，不用講
+  expect(info).not.toHaveBeenCalled();
+});
+
+it("用選檔視窗加的：講放在播放線哪裡，按「移到開頭」就過去", async () => {
+  await openMedia("/talk.wav");
+  picked.list = ["/bgm.mp3"];
+  await addTo("audio");
+  expect(rows()[1]).toEqual(["audio", "/bgm.mp3@4000"]);
+  expect(info).toHaveBeenCalledOnce();
+  const [text, action] = info.mock.calls[0] as [string, { onClick: () => void }];
+  expect(text).toContain("0:04");
+  action.onClick();
+  expect(rows()[1]).toEqual(["audio", "/bgm.mp3@0"]);
 });
 
 it("一樣長的錄音可以一起剪：變成分軌、先靜音，不會再問第二次；不一樣長的不問", async () => {

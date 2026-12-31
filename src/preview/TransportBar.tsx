@@ -1,24 +1,23 @@
-// 最後更新：2026-12-29 08:03（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：播放列固定排成一行：這裡只留播放、監聽兩組；快轉倍數跟速率共用一格、時間留固定寬度，按鈕不會被推走
-import { useState } from "react";
+// 最後更新：2026-12-31 05:16（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：速率的右鍵選單登記起來，AI 助手才講得出裡面有什麼
+import { useRef, useState } from "react";
 import { Crosshair, FastForward, Pause, Play, Rewind, Target, Unlink } from "lucide-react";
 import { useFxBusy } from "../engine/fx";
 import { setRate, setShuttle, togglePlayback } from "../engine/player";
 import { IconButton, Spinner } from "../ui/index";
-import MenuPanel from "../ui/MenuPanel";
+import MenuPanel, { type MenuItem } from "../ui/MenuPanel";
+import { useRightClick } from "../ui/rightClick";
 import { useT } from "../i18n";
 import { usePlayback } from "../store/playback";
 import { useProject } from "../store/project";
 import { formatMs } from "../time";
 import { useDerived } from "../tracks/current";
 import LoudnessMeter from "./LoudnessMeter";
-import { nextShuttle, shuttleLabel, SHUTTLE_STOPPED } from "./shuttle";
+import { nextShuttle, RATES, shuttleLabel, SHUTTLE_STOPPED } from "./shuttle";
 
-const RATES = [1, 1.25, 1.5, 2];
-
-/** 播放那一組：倒退、播放、快轉、速率、現在位置。`total`：要不要顯示剪完的總長（窄的時候收掉）。 */
-export function PlayControls({ total = true }: { total?: boolean }) {
+/** 播放那一組：倒退、播放、快轉、速率、現在位置。`total`：要不要顯示剪完的總長；`skip`：要不要倒退、快轉那兩顆（窄的時候收掉）。 */
+export function PlayControls({ total = true, skip = true }: { total?: boolean; skip?: boolean }) {
   const t = useT();
   const playing = usePlayback((s) => s.playing);
   const outMs = usePlayback((s) => s.outMs);
@@ -28,14 +27,20 @@ export function PlayControls({ total = true }: { total?: boolean }) {
   // 找要剪的地方用快的，聽準一點用 1×：兩個之間按一下就換
   const [fast, setFast] = useState(rate === 1 ? 2 : rate);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const rateBtn = useRef<HTMLButtonElement>(null);
+  const rates = (): MenuItem[] =>
+    RATES.map((x) => ({
+      label: `${x}×`,
+      checked: x === rate,
+      onClick: () => {
+        if (x > 1) setFast(x);
+        setRate(x);
+      },
+    }));
+  useRightClick("rate", { where: t("播放速率那顆上"), items: rates, el: () => rateBtn.current });
   return (
     <>
-      <IconButton
-        icon={Rewind}
-        label={t("倒退（J）—— 再按加速")}
-        active={shuttle.dir < 0}
-        onClick={() => setShuttle(nextShuttle(shuttle, "J"))}
-      />
+      {skip && <IconButton icon={Rewind} label={t("倒退（J）—— 再按加速")} active={shuttle.dir < 0} onClick={() => setShuttle(nextShuttle(shuttle, "J"))} />}
       <IconButton
         icon={playing || shuttle.dir ? Pause : Play}
         label={playing || shuttle.dir ? t("暫停（Space）") : t("播放（Space）")}
@@ -46,7 +51,7 @@ export function PlayControls({ total = true }: { total?: boolean }) {
           else togglePlayback();
         }}
       />
-      <IconButton icon={FastForward} label={t("快轉（L）—— 再按快 0.5 倍，到 5 倍回 1 倍")} active={shuttle.dir > 0} onClick={() => setShuttle(nextShuttle(shuttle, "L"))} />
+      {skip && <IconButton icon={FastForward} label={t("快轉（L）—— 再按快 0.5 倍，到 5 倍回 1 倍")} active={shuttle.dir > 0} onClick={() => setShuttle(nextShuttle(shuttle, "L"))} />}
       {/* 快轉、倒退的倍數跟速率用同一格：出現的時候旁邊的時間不會被推走 */}
       <span className="grid w-[3.75rem] shrink-0 place-items-center">
       {shuttle.dir !== 0 ? (
@@ -59,6 +64,7 @@ export function PlayControls({ total = true }: { total?: boolean }) {
         </span>
       ) : (
       <button
+        ref={rateBtn}
         type="button"
         onClick={() => setRate(rate === 1 ? fast : 1)}
         onContextMenu={(e) => {
@@ -76,14 +82,7 @@ export function PlayControls({ total = true }: { total?: boolean }) {
         <MenuPanel
           anchor={menu}
           onClose={() => setMenu(null)}
-          items={RATES.map((x) => ({
-            label: `${x}×`,
-            checked: x === rate,
-            onClick: () => {
-              if (x > 1) setFast(x);
-              setRate(x);
-            },
-          }))}
+          items={rates()}
         />
       )}
       <span

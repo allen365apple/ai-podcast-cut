@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:11（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：ChatGPT 能聽片段：走 codex app-server 附音檔；模型清單記下哪個會聽
+// 最後更新：2026-12-30 17:01（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
+// 修改摘要：更正鎖法說明：上網搜尋時還留著哪些工具、個人規則檔擋不掉
 //! Codex CLI 後端：結構化產出（判讀 / 審核 / 節目筆記）的第二個選擇。
 //!
 //! 為什麼只做結構化這一段：`codex exec --output-schema` 正好對得上 App 既有的
@@ -72,6 +72,40 @@ pub fn make_cmd(bin: &CodexBin) -> tokio::process::Command {
         c.arg(a);
     }
     c
+}
+
+/// 做別人送來的題目時用的鎖法，等於 claude 的 `CHAT_LOCKDOWN`：不能跑指令、不能碰檔案、不載入使用者的設定與外掛。
+/// 接在 `exec_args` 後面用。光是 `--sandbox read-only` 不夠，那樣還是讀得到整台電腦。
+///
+/// 新的模型把工具都包在 code mode 裡，關掉它就什麼都叫不到；網路搜尋也在裡面，所以要搜尋時得留著。
+/// 那時裡面除了搜尋，還有 apply_patch（唯讀沙箱會擋下寫檔）、goals、read_mcp_resource、看時間這幾個，
+/// 沒有能讀檔或跑指令的（2026-12-30 用 codex 0.180 實際試過）。用了搜尋以外的，答案不收（`studio_link.rs`）。
+/// `$CODEX_HOME/AGENTS.md` 沒有開關能不載入，要用之前先看它有沒有內容。
+/// 不認得的名字 codex 會直接報錯停下來，不會默默沒鎖到。
+pub fn lockdown(web: bool) -> Vec<String> {
+    let mut v: Vec<String> = [
+        "--ephemeral",
+        "--ignore-user-config",
+        "--ignore-rules",
+        "--no-subagents",
+        "-c",
+        "approval_policy=\"never\"",
+        "-c",
+        "forced_login_method=\"chatgpt\"",
+        "-c",
+        "skills.include_instructions=false",
+        "-c",
+        "project_doc_max_bytes=0",
+        "--web-search",
+        if web { "live" } else { "disabled" },
+    ]
+    .map(String::from)
+    .into();
+    let off = ["shell_tool", "unified_exec", "view_image", "apps", "plugins", "hooks", "browser_use", "computer_use", "image_generation"];
+    for f in off.into_iter().chain((!web).then_some("code_mode_host")) {
+        v.extend(["--disable".to_string(), f.to_string()]);
+    }
+    v
 }
 
 /// `codex exec` 的旗標組法。抽出來是為了能在沒有安裝 codex 的機器上測。
@@ -435,6 +469,22 @@ mod tests {
         let a = exec_args(Path::new("s"), Path::new("o"), None, None);
         let i = a.iter().position(|x| x == "--sandbox").expect("--sandbox");
         assert_eq!(a[i + 1], "read-only");
+    }
+
+    #[test]
+    fn lockdown_leaves_nothing_but_search() {
+        let off = |web| {
+            let a = lockdown(web);
+            a.windows(2).filter(|w| w[0] == "--disable").map(|w| w[1].clone()).collect::<Vec<_>>()
+        };
+        for must in ["shell_tool", "unified_exec", "view_image", "apps", "plugins", "hooks"] {
+            assert!(off(false).iter().any(|x| x == must) && off(true).iter().any(|x| x == must), "{must}");
+        }
+        assert!(off(false).contains(&"code_mode_host".to_string()));
+        assert!(!off(true).contains(&"code_mode_host".to_string()));
+        let mode = |web| lockdown(web).windows(2).find(|w| w[0] == "--web-search").map(|w| w[1].clone()).unwrap();
+        assert_eq!((mode(false).as_str(), mode(true).as_str()), ("disabled", "live"));
+        assert!(lockdown(false).contains(&"--ignore-user-config".to_string()));
     }
 
     #[test]

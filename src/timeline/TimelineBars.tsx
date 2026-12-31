@@ -1,13 +1,16 @@
-// 最後更新：2026-12-29 21:38（台北時間）
+// 最後更新：2026-12-31 04:28（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：復原、重做移走，剪刀拿掉
+// 修改摘要：總長度最後才收，窄的時候也看得到剪完多長；更窄先收倒退、快轉
 import { useLayoutEffect, useRef, useState } from "react";
-import { Ellipsis } from "lucide-react";
+import { Ellipsis, FastForward, Rewind } from "lucide-react";
 import { commandToMenuItem } from "../commands/menuModel";
 import { command, useCommandTick } from "../commands/registry";
+import { setShuttle } from "../engine/player";
 import { useT } from "../i18n";
+import { nextShuttle } from "../preview/shuttle";
 import { MonitorControls, PlayControls } from "../preview/TransportBar";
 import { dragHandle, Grip } from "../shell/DockPanel";
+import { usePlayback } from "../store/playback";
 import { IconButton } from "../ui/index";
 import MenuPanel, { type MenuItem } from "../ui/MenuPanel";
 import SelectionBar, { Line } from "./SelectionBar";
@@ -16,10 +19,10 @@ import { EditTools, ViewTools } from "./TimelineToolbar";
 /**
  * 時間軸那一塊多寬，決定哪些按鈕留在列上。只看寬度，不看有沒有選東西、是不是在快轉：
  * 選取、播放的時候版面不會變，按鈕不會跑。越少用的越先收：
- * 縮放拉桿 → 縮小／放大 → 磁吸、自動接合、畫面跟隨 → 響度表和總長。
+ * 縮放拉桿 → 縮小／放大 → 磁吸、自動接合、畫面跟隨 → 響度表 → 倒退、快轉 → 總長。
  * 切、交叉淡化、上色、播放、時間、符合畫面一直都在。
  */
-export const TIERS = { slider: 1400, zoom: 1240, toggles: 1090, meter: 960 } as const;
+export const TIERS = { slider: 1400, zoom: 1240, toggles: 1090, meter: 960, skip: 650, total: 575 } as const;
 
 /** 選取之後接出來的那排：位置比這個窄，就先把字收掉、按鈕留著。 */
 const SELECTION_ROOMY = 360;
@@ -28,12 +31,16 @@ const SELECTION_ROOMY = 360;
 const MORE = { zoom: ["view.zoomOut", "view.zoomIn"], toggles: ["view.snap", "edit.autoJoin", "view.follow"] } as const;
 
 /** 「…」：列上放不下的那幾顆。在列上看得到的不會出現在這裡。 */
-function More({ ids }: { ids: readonly string[] }) {
+function More({ ids, skip }: { ids: readonly string[]; skip: boolean }) {
   const t = useT();
   useCommandTick();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
   const items = ids.map((id) => command(id)).flatMap((c) => (c ? [commandToMenuItem(c)] : [])).filter((x): x is MenuItem => !!x);
+  if (skip) {
+    const go = (key: "J" | "L") => () => setShuttle(nextShuttle(usePlayback.getState().shuttle, key));
+    items.unshift({ label: t("倒退"), icon: Rewind, shortcut: "J", onClick: go("J") }, { label: t("快轉"), icon: FastForward, shortcut: "L", onClick: go("L") });
+  }
   if (!items.length) return null;
   return (
     <span ref={ref} className="flex shrink-0" data-testid="transport-more">
@@ -62,13 +69,13 @@ export default function TimelineBars() {
     ro.observe(s);
     return () => ro.disconnect();
   }, []);
-  const show = { slider: w >= TIERS.slider, zoom: w >= TIERS.zoom, toggles: w >= TIERS.toggles, meter: w >= TIERS.meter };
+  const show = { slider: w >= TIERS.slider, zoom: w >= TIERS.zoom, toggles: w >= TIERS.toggles, meter: w >= TIERS.meter, skip: w >= TIERS.skip, total: w >= TIERS.total };
   const more = [...(show.zoom ? [] : MORE.zoom), ...(show.toggles ? [] : MORE.toggles)];
   return (
     <div ref={ref} {...dragHandle("timeline")} className="flex h-10 shrink-0 items-center gap-0.5 overflow-hidden border-b border-fg/10 bg-panel pl-1 pr-2" data-testid="transport" data-one-row>
       <Grip />
       <div className="flex shrink-0 items-center gap-1" data-testid="transport-play">
-        <PlayControls total={show.meter} />
+        <PlayControls total={show.total} skip={show.skip} />
       </div>
       <Line />
       <EditTools />
@@ -81,7 +88,7 @@ export default function TimelineBars() {
       </span>
       {(show.meter || show.toggles) && <Line />}
       <ViewTools toggles={show.toggles} zoom={show.zoom} slider={show.slider} />
-      <More ids={more} />
+      <More ids={more} skip={!show.skip} />
     </div>
   );
 }

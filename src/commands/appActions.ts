@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 16:04（台北時間）
+// 最後更新：2026-12-31 03:15（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：一次開好幾個檔時，讀不了的那個寫出檔名，其他照樣打開
+// 修改摘要：用按鈕加的音檔放在播放線：講一聲放在哪，按一下就能移到開頭
 import { api, errMessage } from "../api";
 import { MEDIA_EXTENSIONS } from "../brand";
 import { t } from "../i18n";
@@ -14,17 +14,17 @@ import { openDialog, type SettingsFocus } from "../store/dialogs";
 import { usePlayback } from "../store/playback";
 import { selectActiveMedia, useProject } from "../store/project";
 import { useSettings } from "../store/settings";
-import { useSolo } from "../store/solo";
 import { outlineOf } from "../store/outline";
 import { activeModel, useSpeech } from "../store/speech";
-import { derivedOf } from "../tracks/current";
-import { activeRange, markedRange, useTimeline } from "../store/timeline";
+import { activeRange, useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { commitMedia, onSeam, restoreSelected, splitAtPlayhead, trimToPlayhead } from "../timeline/actions";
 import { NEW_VOICE, planMedia } from "../timeline/mediaPlan";
 import { attachStems, byName, MULTI, openMulti, outPaths } from "../stems/import";
 import { useWaiting } from "../store/waiting";
-import { timelineOf } from "../tracks/current";
+import { editTimeline, timelineOf } from "../tracks/current";
+import { moveClips } from "../tracks/ops";
+import { formatMs } from "../time";
 import { endOf, findClip } from "../tracks/model";
 import type { Zone } from "../tracks/zones";
 import { pickOpenFile, pickOpenFiles, pickSaveFile, toast, uiConfirm } from "../ui";
@@ -33,6 +33,7 @@ import { isWeb } from "../web/env";
 import { useJournal } from "../journal/store";
 import { earlierProject, isDraftPath } from "../web/session";
 import { openPublishPage } from "../web/publish";
+import { sendToStudio } from "../web/studioHandoff";
 import { useChat } from "../store/chat";
 import { useNoisePrint } from "../store/noisePrint";
 import { useOutline } from "../store/outline";
@@ -139,14 +140,34 @@ export async function addTo(zone: Zone, paths?: readonly string[]): Promise<void
     return makeMain(inList.id);
   }
   if (!mainId()) return useWaiting.getState().add(list);
-  let at = heardMs();
-  for (const p of list.filter((x) => !isProject(x))) {
+  const from = heardMs();
+  let at = from;
+  const files = list.filter((x) => !isProject(x));
+  for (const p of files) {
     try {
       at = placeAt(await useProject.getState().openMedia(p, { activate: false }), at, zone === "voice" ? NEW_VOICE : null) ?? at;
     } catch (e) {
       notOpened(p, e);
     }
   }
+  // 用選檔視窗加的（拖進來的自己看得到放在哪）：畫面可能正好捲在別的地方，講清楚放在哪
+  if (!paths && files.length === 1 && at > from && from >= 500) sayPlaced(from);
+}
+
+/** 剛放好、還選著的那一段在播放線上；要放開頭的按一下就過去。 */
+function sayPlaced(at: number): void {
+  const main = mainId();
+  const [id] = useTimeline.getState().clips;
+  if (!main || !id) return;
+  const toFront = () => {
+    if (mainId() !== main) return;
+    const f = findClip(timelineOf(main), id);
+    if (f && editTimeline(main, "移動片段", (tl) => moveClips(tl, [id], id, { track: f.track.id, startMs: 0 }).tl, false)) {
+      useTimeline.getState().setClips([id]);
+      seek(0);
+    }
+  };
+  toast.info(t("放在播放線 {at}", { at: formatMs(at, { millis: false }) }), { label: t("移到開頭"), onClick: toFront });
 }
 
 /** 一次進來好幾個檔（拖進來的）：跟在「開啟音檔」裡一次選好幾個一樣。 */
@@ -286,13 +307,18 @@ export async function switchWebWindow(): Promise<void> {
   }
 }
 
-/** 開上架台（另一個分頁）。這一頁會先停住，從上架台按「剪輯台」或在這一頁按「回來剪輯」就接回來。 */
+/** 連接了網頁版的工作台，就把這一集帶過去那邊做（這一頁不用停）。沒連接、連不上就開剪輯台自己的上架台：另一個分頁，這一頁會先停住，從上架台按「剪輯台」或在這一頁按「回來剪輯」就接回來。 */
 export async function openPublish(): Promise<void> {
+  const { done, tab } = await sendToStudio(selectActiveMedia(useProject.getState())?.id ?? null);
+  if (done) return;
   // 這一頁一交棒，跑到一半的工作就沒有地方收結果了
   const idle = needsIdle();
-  if (!idle.ok) return void toast.error(t(idle.why));
+  if (!idle.ok) {
+    tab?.close();
+    return void toast.error(t(idle.why));
+  }
   try {
-    const r = await openPublishPage(flushProject);
+    const r = await openPublishPage(flushProject, tab);
     if (r === "blocked") toast.error(t("瀏覽器擋住了新分頁。請允許這個網站開新分頁，再按一次。"));
     else if (r === "unsaved") toast.error(t("還沒存好，請再按一次"));
   } catch (e) {
@@ -386,13 +412,7 @@ export async function importTranscript(): Promise<void> {
   analyzeWithPreflight(media.id, { subtitlePath: p });
 }
 
-/** 標了入點、出點就只輸出那一段（視窗裡可以改回整集），沒標就是整集。 */
-export function openRender(): void {
-  // 獨聽只是用來聽的；輸出看的是靜音。開著獨聽按輸出的人多半以為會照現在聽到的出
-  const id = useProject.getState().activeMediaId;
-  if (id && useSolo.getState().ids[id]?.length) toast.info(t("獨聽（S）不影響輸出：輸出照的是靜音（M）的設定"));
-  openDialog("render", { range: id ? markedRange(derivedOf(id).outMs) : null });
-}
+export { openRender } from "./openRender";
 
 export function restoreWithToast(): void {
   const lane = !!useTimeline.getState().lane;

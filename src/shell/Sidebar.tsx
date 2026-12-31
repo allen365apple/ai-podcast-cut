@@ -1,11 +1,13 @@
-// 最後更新：2026-12-30 13:56（台北時間）
+// 最後更新：2026-12-31 05:19（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：點一下不會換掉主要錄音，要換按麥克風那顆；每個檔都能拖到時間軸
-import { useMemo, useRef } from "react";
+// 修改摘要：檔案有右鍵選單、圖示說得出做什麼、檔名看得到兩行；做好的工作幾秒後自己收掉，不擠掉媒體清單
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AudioLines, Check, ListX, Mic, Music, Plus, ScanText, Trash, TriangleAlert, X } from "lucide-react";
+import { AudioLines, Check, ListX, Mic, Music, Play, Plus, ScanText, Trash, TriangleAlert, X } from "lucide-react";
 import Icon from "../ui/Icon";
 import { IconButton, Spinner } from "../ui/index";
+import MenuPanel, { type MenuItem } from "../ui/MenuPanel";
+import { useRightClick } from "../ui/rightClick";
 import { useT } from "../i18n";
 import { cancelLocalAnalysis } from "../pipeline/waveform";
 import { pause, seek, togglePlayback } from "../engine/player";
@@ -24,6 +26,9 @@ function playFromStart() {
   seek(0);
   togglePlayback();
 }
+
+/** 做好的工作再留這麼久就收掉：要看的是媒體清單。失敗的留著，讓他自己關。 */
+const DONE_MS = 8000;
 
 const KIND_LABEL: Record<JobKind, string> = {
   prepare: "前處理",
@@ -56,10 +61,53 @@ export default function Sidebar() {
   const activeId = useProject((s) => s.activeMediaId);
   const removeMedia = useProject((s) => s.removeMedia);
   const local = useTranscript((s) => s.local);
-  const jobs = useJobs((s) => s.jobs);
+  const everyJob = useJobs((s) => s.jobs);
+  const [now, setNow] = useState(Date.now());
+  const jobs = everyJob.filter((j) => j.status === "running" || j.status === "queued" || j.status === "error" || now - (j.endedAt ?? j.startedAt) < DONE_MS);
+  const fading = jobs.some((j) => j.status === "done" || j.status === "canceled");
+  useEffect(() => {
+    setNow(Date.now());
+    if (!fading) return;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [everyJob, fading]);
   const cancelJob = useJobs((s) => s.cancel);
   const removeJob = useJobs((s) => s.remove);
   const clearFinished = useJobs((s) => s.clearFinished);
+
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const remove = (id: string) => {
+    cancelLocalAnalysis(id);
+    removeMedia(id);
+  };
+  const itemsOf = (m: MediaItem): MenuItem[] => {
+    const main = m.id === activeId;
+    return [
+      ...(main
+        ? [{ label: t("從頭播放"), icon: Play, onClick: playFromStart }]
+        : [
+            { label: t("當成主要錄音"), icon: Mic, onClick: () => void A.makeMain(m.id) },
+            ...(activeId
+              ? [
+                  { label: t("放到播放線：錄音"), icon: Mic, onClick: () => void A.addTo("voice", [m.path]) },
+                  { label: t("放到播放線：音效配樂"), icon: Music, onClick: () => void A.addTo("audio", [m.path]) },
+                ]
+              : []),
+          ]),
+      ...(main && m.analysis !== "ready" && m.analysis !== "analyzing" ? [{ label: t("語音辨識"), icon: ScanText, onClick: () => onAnalyze(m.id) }] : []),
+      { separator: true },
+      { label: t("從專案移除"), title: t("檔案還在電腦上"), icon: Trash, danger: true, onClick: () => remove(m.id) },
+    ];
+  };
+  const sample = media.find((m) => m.id !== activeId) ?? media[0];
+  useRightClick("media", sample ? { where: t("媒體清單的檔案上"), items: () => itemsOf(sample), el: () => list.current?.querySelector(`[data-media="${sample.id}"]`) ?? null } : null);
+  // 剛加進來的捲到看得到的地方
+  const count = useRef(media.length);
+  useEffect(() => {
+    if (media.length > count.current) list.current?.lastElementChild?.scrollIntoView({ block: "nearest" });
+    count.current = media.length;
+  }, [media.length]);
 
   /** 每列右側一顆圖示：有沒有逐字稿；還沒有就是「語音辨識」按鈕。 */
   const rowStatus = (m: MediaItem, active: boolean) => {
@@ -110,13 +158,19 @@ export default function Sidebar() {
         <span className="min-w-0 flex-1 truncate text-[13px] font-medium leading-normal text-fg/80">{t("媒體")}</span>
         <IconButton icon={Plus} label={t("開啟音檔")} iconSize={15} onClick={onOpen} />
       </div>
-      <div className="flex-1 min-h-0 overflow-auto">
+      <div ref={list} className="min-h-[6.5rem] flex-1 overflow-auto">
         {media.map((m) => {
             const active = m.id === activeId;
             return (
               <div
                 key={m.id}
+                data-media={m.id}
+                data-row-name={m.name}
                 draggable={!active}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setMenu({ id: m.id, x: e.clientX, y: e.clientY });
+                }}
                 onDragStart={(e) => {
                   e.dataTransfer.setData(MEDIA_DRAG, m.id);
                   e.dataTransfer.effectAllowed = "copy";
@@ -128,31 +182,21 @@ export default function Sidebar() {
                 onDragEnd={endMediaDrag}
                 onDoubleClick={active ? playFromStart : undefined}
                 title={[m.name, m.probe?.audio && `${m.probe.audio.codec} · ${Math.round(m.probe.audio.sample_rate / 1000)}k · ${m.probe.audio.channels}ch`, active ? t("主要錄音") : t("拖到時間軸的「錄音」或「音效配樂」"), active && t("雙擊從頭播放")].filter(Boolean).join("\n")}
-                className={`group flex items-center gap-2 px-3 py-2 border-b border-fg/5 ${active ? "bg-fg/8" : "cursor-grab hover:bg-fg/5 active:cursor-grabbing"}`}
+                className={`group relative flex items-center gap-2 px-3 py-2 border-b border-fg/5 ${active ? "bg-fg/8" : "cursor-grab hover:bg-fg/5 active:cursor-grabbing"}`}
               >
                 <span className={`shrink-0 ${active ? "text-fg" : "text-fg/50"}`}>
                   <Icon icon={active ? Mic : Music} size={16} />
                 </span>
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-fg/90">{m.name}</div>
+                  <div className="line-clamp-2 break-all leading-snug text-fg/90">{m.name}</div>
                   <div className="text-[11px] text-fg/55 mono truncate">{m.probe ? formatDuration(m.probe.duration_ms) : "—"}</div>
                 </div>
                 {rowStatus(m, active)}
-                {!active && (
-                  <IconButton icon={Mic} label={t("當成主要錄音")} iconSize={14} box="w-6 h-6" className="opacity-0 focus-visible:opacity-100 group-hover:opacity-100" onClick={() => void A.makeMain(m.id)} />
-                )}
-                <IconButton
-                  icon={Trash}
-                  label={t("移除")}
-                  iconSize={14}
-                  box="w-6 h-6"
-                  className="opacity-0 group-hover:opacity-100"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    cancelLocalAnalysis(m.id);
-                    removeMedia(m.id);
-                  }}
-                />
+                {/* 滑鼠移上去才蓋在右邊：平常把寬度留給檔名 */}
+                <span className="absolute inset-y-px right-1 flex items-center gap-0.5 rounded bg-elevated px-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 has-[[data-point]]:opacity-100" onDoubleClick={(e) => e.stopPropagation()}>
+                  {!active && <IconButton icon={Mic} label={`${t("當成主要錄音")}\n${t("逐字稿和章節跟著它")}`} iconSize={14} box="w-6 h-6" onClick={() => void A.makeMain(m.id)} />}
+                  <IconButton icon={Trash} label={`${t("從專案移除")}\n${t("檔案還在電腦上")}`} iconSize={14} box="w-6 h-6" onClick={() => remove(m.id)} />
+                </span>
               </div>
             );
           })}
@@ -164,7 +208,7 @@ export default function Sidebar() {
         document.body,
       )}
       {jobs.length > 0 && (
-        <div className="max-h-[38%] min-h-0 overflow-auto border-t border-fg/10">
+        <div className="max-h-[38%] min-h-0 shrink overflow-auto border-t border-fg/10" data-testid="jobs">
           {finished && (
             <div className="flex justify-end px-2 pt-1">
               <IconButton icon={ListX} label={t("清除已完成")} box="w-6 h-6" onClick={clearFinished} />
@@ -200,6 +244,7 @@ export default function Sidebar() {
             })}
         </div>
       )}
+      {menu && media.some((m) => m.id === menu.id) && <MenuPanel anchor={menu} items={itemsOf(media.find((m) => m.id === menu.id)!)} onClose={() => setMenu(null)} />}
     </div>
   );
 }

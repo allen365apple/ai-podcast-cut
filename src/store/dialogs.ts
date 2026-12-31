@@ -1,8 +1,12 @@
-// 最後更新：2026-12-29 20:26（台北時間）
+// 最後更新：2026-12-31 03:23（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新對話框：回報問題
+// 修改摘要：轉檔、合併、片頭片尾、字幕視窗也可以帶著先設好的選項打開
 import { create } from "zustand";
 import type { CutRange } from "../analysis/cuts";
+import type { CaptionFormat } from "../analysis/captions";
+import type { ConvertOptions } from "../analysis/convertPlan";
+import type { ExportDraft } from "../analysis/exportPresets";
+import type { MergeChannelChoice, MergeJoin } from "../analysis/mergePlan";
 
 /**
  * 對話框開合狀態。不持久化、不進 undo、不進專案檔 —— 關掉 App 就沒了。
@@ -33,12 +37,33 @@ export type DialogId =
   | "glossary"
   | "glossaryCheck";
 
+// 先設好的選項（AI 助手幫忙設的）：每一樣都還可以改，最後一下還是人按。沒給的照視窗自己的預設。
+export type ConvertDraft = Partial<ConvertOptions>;
+export interface MergeDraft {
+  /** 媒體清單裡的哪幾個，照先後。 */
+  media?: string[];
+  join?: MergeJoin;
+  joinMs?: number;
+  level?: boolean;
+  channels?: MergeChannelChoice;
+}
+export interface MusicDraft {
+  /** 用媒體清單裡的哪一個。 */
+  media?: string;
+  where?: "intro" | "outro";
+  gainDb?: number;
+  duck?: boolean;
+}
+
 /** 有參數的對話框；沒列在這裡的就是沒有參數。 */
 export interface DialogPropMap {
   settings: { focus?: SettingsFocus };
-  convert: { paths?: string[] };
-  /** 只輸出剪完之後的這一段。 */
-  render: { range?: CutRange | null };
+  convert: { paths?: string[]; draft?: ConvertDraft };
+  merge: { draft?: MergeDraft };
+  introOutro: { draft?: MusicDraft };
+  captions: { format?: CaptionFormat };
+  /** range：只輸出剪完之後的這一段。draft：打開時先設好的選項。 */
+  render: { range?: CutRange | null; draft?: ExportDraft };
   /** ranges：做在主要錄音的哪幾段。 */
   effect: { specId: string; initial?: Record<string, number | string | boolean>; ranges?: CutRange[] };
   palette: { query?: string };

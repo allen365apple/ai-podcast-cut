@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 14:17（台北時間）
+// 最後更新：2026-12-31 05:16（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：「錄音」「音效配樂」放在最左邊的直欄；每一軌的按鈕和拉桿平常收著，滑過才出現，開著的狀態一直看得到
+// 修改摘要：軌道名稱的右鍵選單登記起來，AI 助手才講得出裡面有什麼
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { ArrowDown, ArrowUp, AudioLines, Captions, ChevronDown, ChevronRight, Ellipsis, Eraser, FoldHorizontal, Headphones, Lock, LockOpen, Mic, Music, Palette, Pencil, Plus, Rows3, SquareDashed, Trash2, TrendingDown, TriangleAlert, Volume2, VolumeX, type LucideIcon } from "lucide-react";
 import { addStems } from "../commands/appActions";
@@ -9,6 +9,7 @@ import { useT } from "../i18n";
 import { useEdits } from "../store/edits";
 import { useSolo } from "../store/solo";
 import { useTimeline } from "../store/timeline";
+import { DENSITY_SCALE, useUi } from "../store/ui";
 import { dropEmptyLanes, listenTo, removeLanes, setLane } from "../stems/actions";
 import { audible, GAIN as LANE_GAIN, lanesOf, MIX, type Lane } from "../stems/model";
 import type { Timeline, Track } from "../tracks/model";
@@ -20,6 +21,7 @@ import { Button, Icon, IconButton, Slider } from "../ui/index";
 import * as T from "./actions";
 import { follow } from "./follow";
 import { CAPTION_H, DIVIDER_PX, laneBands, laneSizes, pullLane, rowAt, RULER_H, STRIP_H, type Layout, type Row, type Span } from "./geometry";
+import { useRightClick } from "../ui/rightClick";
 import WaveContextMenu, { type MenuItem } from "./WaveContextMenu";
 
 /** 這麼高才放得下兩行。 */
@@ -170,7 +172,14 @@ export default function TrackHeaders({ mediaId, tl, rows, zones, hot, height, to
     ];
   };
 
-  const width = headW ?? (lanes.length ? 176 : 152);
+  const second = tl.tracks[1] ?? tl.tracks[0];
+  useRightClick("track", { where: t("時間軸左邊的軌道名稱上"), items: () => items(second.id), el: () => box.current });
+  useRightClick("mainTrack", second === tl.tracks[0] ? null : { where: t("時間軸左邊主軌的名稱上"), items: () => items(tl.tracks[0].id), el: () => box.current });
+  useRightClick("lane", lanes.length ? { where: t("時間軸左邊某支麥克風的名稱上"), items: () => laneItems(lanes[lanes.length - 1].id), el: () => box.current } : null);
+
+  // 按鈕和字跟著介面密度變大，這一欄也要，不然音量會被切掉
+  const scale = DENSITY_SCALE[useUi((s) => s.density)];
+  const width = headW ?? Math.round((lanes.length ? 176 : 152) * Math.max(1, scale));
   const widen = (e: ReactPointerEvent) => {
     if (e.button !== 0) return;
     // 抓住指標，拖到別的東西上面游標也不會變
@@ -210,7 +219,7 @@ export default function TrackHeaders({ mediaId, tl, rows, zones, hot, height, to
               mediaId={mediaId}
               lanes={lanes}
               sizes={sizes}
-              gain={width >= LANE_GAIN_W}
+              gain={width >= LANE_GAIN_W * scale}
               onFold={() => useTimeline.getState().toggleLaneFold(mediaId)}
               onLaneDivider={laneDivider}
               onLaneReset={() => useTimeline.getState().setLaneH(mediaId, null)}
@@ -230,7 +239,7 @@ export default function TrackHeaders({ mediaId, tl, rows, zones, hot, height, to
             row={rows[i]}
             name={trackName(tl, x.id)}
             main={i === 0}
-            gain={width >= GAIN_W}
+            gain={width >= GAIN_W * scale}
             lifted={move?.id === x.id}
             renaming={renaming === x.id}
             onRename={(name) => {
@@ -347,6 +356,7 @@ function Head({
       className={`group/row absolute inset-x-0 flex flex-col justify-center border-b border-fg/10 px-1.5 ${lifted ? "bg-accent/12" : ""} ${x.muted ? "opacity-60" : ""}`}
       style={{ top: row.top, height: row.h }}
       data-track={x.id}
+      data-row-name={name}
       onContextMenu={(e) => {
         e.preventDefault();
         onMenu(e.clientX, e.clientY);
@@ -492,7 +502,7 @@ function LaneHeads({
         };
         if (!(sizes[i] > 0)) return null;
         return (
-          <div key={l.id} data-lane={l.id} className={`group/row absolute inset-x-0 flex items-center gap-0.5 pl-1.5 ${i ? "border-t border-fg/[0.07]" : ""}`} style={place} onContextMenu={menu}>
+          <div key={l.id} data-lane={l.id} data-row-name={name} className={`group/row absolute inset-x-0 flex items-center gap-0.5 pl-1.5 ${i ? "border-t border-fg/[0.07]" : ""}`} style={place} onContextMenu={menu}>
             {l.id === MIX && lanes.length > 1 && (
               <IconButton
                 icon={folded ? ChevronRight : ChevronDown}

@@ -1,17 +1,19 @@
-// 最後更新：2026-12-30 04:19（台北時間）
+// 最後更新：2026-12-31 06:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：開頭精華那一行多了顏色和「從哪一段複製來的」
-import { Fragment, useEffect, useMemo, useRef } from "react";
-import { ArchiveRestore, Bot, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ListOrdered, MessagesSquare, Paintbrush, Play, RefreshCw, Scissors, WandSparkles } from "lucide-react";
+// 修改摘要：章節按右鍵有選單：從這裡播放、整章搬到…、剪掉、改名字換顏色；很短的章節長度寫到小數
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArchiveRestore, Bot, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ListOrdered, MessagesSquare, Paintbrush, Pencil, Play, RefreshCw, Scissors, WandSparkles } from "lucide-react";
 import { coverage, type Cut, type CutRange } from "../analysis/cuts";
 import { joinedSentences, joinSpot } from "../analysis/join";
 import { basisOf, chapterSpans, cutRangeOf, sentenceText, spanOf, type OutlinePoint, type ShownPart } from "../analysis/outline";
 import type { Transcript } from "../analysis/types";
-import { playRange, seek, seekSrc } from "../engine/player";
-import { useT } from "../i18n";
+import { menuOf } from "../commands/menuModel";
+import { pause, playRange, seek, seekSrc, togglePlayback } from "../engine/player";
+import { t, useT } from "../i18n";
 import { chapterize } from "../pipeline/chapterize";
 import { runJoin } from "../pipeline/join";
 import { openChapters, useChapterFold } from "../store/chapterFold";
+import { chapterRows, GONE, type ChapterRow } from "../store/chapterRows";
 import { useChapters } from "../store/chapters";
 import { useDialogs } from "../store/dialogs";
 import { useJobs } from "../store/jobs";
@@ -21,25 +23,71 @@ import { selectActiveMedia, useProject } from "../store/project";
 import { aiState, agentBackend, useSettings } from "../store/settings";
 import { useTimeline } from "../store/timeline";
 import { useUi } from "../store/ui";
-import { formatDuration } from "../time";
-import { cutRanges, restoreRange, revertJoin } from "../timeline/actions";
+import { formatDuration, formatLen } from "../time";
+import { cutOut, cutRanges, restoreRange, revertJoin } from "../timeline/actions";
+import WaveContextMenu, { type MenuItem } from "../timeline/WaveContextMenu";
 import { colorOf } from "../tracks/colors";
 import { derivedOf, useDerived } from "../tracks/current";
-import { toOut, type Derived } from "../tracks/derive";
-import { namedParts, originsOf } from "../tracks/parts";
+import { outRuns, outStart, toOut, type Derived } from "../tracks/derive";
+import { namedParts, originsOf, type NamedPart } from "../tracks/parts";
 import { heardIn } from "../tracks/sections";
 import { Button, EmptyState, IconButton, Segmented, Spinner } from "../ui/index";
 import Icon from "../ui/Icon";
+import { useRightClick } from "../ui/rightClick";
 import { DockFrame, DockHeader } from "./DockPanel";
 import { toast, uiConfirm } from "../ui";
 import { withOrigin } from "../journal/store";
 
-/** 剪掉九成以上就當作整塊不要了（頭尾可能留了一點呼吸）。 */
-const GONE = 0.9;
-
 const NO_JOINS: ReadonlyMap<string, Cut> = new Map();
 
 type Block = Pick<OutlinePoint, "from" | "to">;
+
+/** 選著的這一段從頭播。 */
+const playFrom = (ms: number) => {
+  pause();
+  seek(ms);
+  togglePlayback();
+};
+
+/** 在哪裡按了右鍵、那一列有什麼。items 是打開的時候才算的。 */
+type OpenMenu = (e: React.MouseEvent, items: () => MenuItem[]) => void;
+
+/** 一列的動作：左鍵、右鍵、旁邊的剪刀共用。 */
+function rowActions({ block, part, at, title, gone, head, mediaId, transcript, section }: { block: Block; part: CutRange | null; at: number; title: string; gone: boolean; head: boolean; mediaId: string; transcript: Transcript; section?: { id: string; startMs: number } }) {
+  const all = cutRangeOf(transcript, block.from, block.to);
+  const pick = () => {
+    seek(at);
+    useTimeline.getState().setWords(all);
+  };
+  const go = () => {
+    // 一起選起來：波形與逐字稿看得到這一塊有多長，也可以直接按 Delete
+    if (!part) return pick();
+    seek(at);
+    useTimeline.getState().setRange(part);
+  };
+  const cut = () => {
+    const label = t("剪掉「{title}」", { title });
+    withOrigin("chapter", () => (part ? cutOut(mediaId, part, label) : cutRanges(mediaId, [all], label)));
+    useTimeline.getState().clearSelection();
+  };
+  const back = () => void withOrigin("chapter", () => restoreRange(mediaId, all, { asBefore: true }));
+  const name = () => {
+    seekSrc(section!.startMs);
+    useTimeline.getState().setNaming(section!.id);
+  };
+  const cutLabel = head && !part ? t("剪掉整段") : t("剪掉");
+  const items = (): MenuItem[] => {
+    if (gone) return [{ label: t("放回來"), icon: ArchiveRestore, onClick: back }];
+    return [
+      { label: t("從這裡播放"), icon: Play, onClick: () => playFrom(at) },
+      // 分成好幾段的一章：搬是整章一起，剪只剪這一段，兩個都寫清楚
+      ...menuOf("edit.moveTo").map((x) => ("label" in x && part ? { ...x, label: t("整章搬到…") } : x)),
+      { label: part ? t("剪掉這一段") : cutLabel, icon: Scissors, onClick: cut },
+      ...(section ? [{ label: t("改名字、換顏色"), icon: Pencil, onClick: name }] : []),
+    ];
+  };
+  return { go, pick, cut, back, name, cutLabel, items };
+}
 
 const close = () => useUi.getState().setRailOpen(false);
 
@@ -57,8 +105,25 @@ export default function ChaptersPanel() {
   const joins = useMemo(() => (transcript ? joinsAfter(parts, transcript, cuts) : NO_JOINS), [parts, transcript, cuts]);
   // 塗的範圍跟上次分析時不一樣了
   const stale = useMemo(() => view === "color" && !!transcript && sections.length > 0 && basisOf(sections, transcript) !== outline?.basis, [view, transcript, sections, outline]);
+  const rows = useMemo(() => (transcript ? chapterRows(parts, d, transcript, view === "color" ? sections : []) : []), [parts, d, transcript, view, sections]);
   // 預設全部收著：一集十幾段全展開太長，先看大段再點開要看的
   const opened = useChapterFold((s) => openChapters(s, mediaId));
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  const openMenu = useCallback<OpenMenu>((e, items) => {
+    e.preventDefault();
+    setMenu({ x: e.clientX, y: e.clientY, items: items() });
+  }, []);
+  const first = rows.find((r) => r.part && r.at)?.part;
+  useRightClick(
+    "chapter",
+    mediaId && transcript && first
+      ? {
+          where: t("章節清單的一章上"),
+          items: () => rowActions({ block: first, part: null, at: 0, title: first.title, gone: false, head: true, mediaId, transcript, section: first.section }).items(),
+          el: () => document.querySelector(`[data-block="part-${first.from}"]`),
+        }
+      : null,
+  );
 
   const frame = { label: t("章節"), testid: "chapters" } as const;
   if (!mediaId || !transcript)
@@ -74,7 +139,11 @@ export default function ChaptersPanel() {
   const anyOpen = foldable.some((id) => opened.has(id));
   // 另外取過名字的段落（例如開頭精華），還沒分章節也列得出來
   const chapters = chapterSpans(byColor, transcript);
-  const named = namedParts(d.tl).map((p) => {
+  const pickNamed = (p: NamedPart) => {
+    seek(p.startMs);
+    useTimeline.getState().setRange({ startMs: p.startMs, endMs: p.endMs });
+  };
+  const named = (p: NamedPart) => {
     const from = originsOf(d, p, chapters).map((o) => [o.atMs === null ? "" : formatDuration(o.atMs), o.title].filter(Boolean).join(" ")).filter(Boolean).join("、");
     return (
     <button
@@ -83,9 +152,10 @@ export default function ChaptersPanel() {
       data-named={p.ids[0]}
       title={from ? t("複製自 {from}", { from }) : undefined}
       className="flex w-full items-baseline gap-2 py-1.5 pl-[29px] pr-[34px] text-left hover:bg-fg/5 focus-visible:outline-2 focus-visible:outline-accent/60"
-      onClick={() => {
-        seek(p.startMs);
-        useTimeline.getState().setRange({ startMs: p.startMs, endMs: p.endMs });
+      onClick={() => pickNamed(p)}
+      onContextMenu={(e) => {
+        pickNamed(p);
+        openMenu(e, () => [{ label: t("從這裡播放"), icon: Play, onClick: () => playFrom(p.startMs) }, ...menuOf("edit.moveTo"), ...menuOf("edit.cut")]);
       }}
     >
       <span className="mono w-[46px] shrink-0 text-right text-[11px] text-fg/40">{formatDuration(p.startMs)}</span>
@@ -96,10 +166,10 @@ export default function ChaptersPanel() {
         </span>
         {from && <span className="block truncate text-[11px] font-normal text-fg/45">{t("複製自 {from}", { from })}</span>}
       </span>
-      <span className="mono shrink-0 text-[11px] text-fg/35">{formatDuration(p.endMs - p.startMs)}</span>
+      <span className="mono shrink-0 text-[11px] text-fg/35">{formatLen(p.endMs - p.startMs)}</span>
     </button>
     );
-  });
+  };
 
   return (
     <DockFrame {...frame}>
@@ -155,14 +225,17 @@ export default function ChaptersPanel() {
             </div>
           )}
           {/* 開頭精華這類另外取過名字的段落，跟正片的章節是同一段錄音，所以自己一行 */}
-          {named}
-          {parts.map((p) => (
-            <Part key={p.id} part={p} mediaId={mediaId} transcript={transcript} d={d} joins={joins} open={opened.has(p.id)} onToggle={() => useChapterFold.getState().toggle(mediaId, p.id)} />
-          ))}
+          {rows.map((r) =>
+            r.part ? (
+              <Part key={`${r.part.id}:${r.nth}`} part={r.part} row={r} mediaId={mediaId} transcript={transcript} d={d} joins={joins} open={opened.has(r.part.id)} onMenu={openMenu} onToggle={() => useChapterFold.getState().toggle(mediaId, r.part!.id)} />
+            ) : (
+              named(r.named!)
+            ),
+          )}
         </div>
       ) : (
         <>
-          {named}
+          {namedParts(d.tl).map(named)}
           <EmptyState
             compact
             className="flex-1"
@@ -187,6 +260,7 @@ export default function ChaptersPanel() {
           />
         </>
       )}
+      {menu && <WaveContextMenu {...menu} onClose={() => setMenu(null)} />}
     </DockFrame>
   );
 }
@@ -207,21 +281,39 @@ function joinsAfter(parts: readonly ShownPart[], t: Transcript, cuts: Cut[]): Re
   return out;
 }
 
+/** 小重點列在它講的那一處底下；剪掉的跟著前一個。 */
+function pointsAt(part: ShownPart, row: ChapterRow, t: Transcript, d: Derived): OutlinePoint[] {
+  if (row.of < 2) return part.points;
+  let here = row.nth === 1;
+  return part.points.filter((x) => {
+    const span = spanOf(t, x.from, x.to);
+    if (outRuns(d, span).length) {
+      const at = outStart(d, span);
+      here = at >= row.at!.startMs && at < row.at!.endMs;
+    }
+    return here;
+  });
+}
+
 function Part({
   part,
+  row,
   mediaId,
   transcript,
   d,
   joins,
   open,
+  onMenu,
   onToggle,
 }: {
   part: ShownPart;
+  row: ChapterRow;
   mediaId: string;
   transcript: Transcript;
   d: Derived;
   joins: ReadonlyMap<string, Cut>;
   open: boolean;
+  onMenu: OpenMenu;
   onToggle: () => void;
 }) {
   const t = useT();
@@ -231,10 +323,11 @@ function Part({
   };
   const gone = isGone(transcript, d.cuts, part);
   const { section } = part;
+  const points = pointsAt(part, row, transcript, d);
   return (
     <section>
-      <Row block={part} range={section} title={part.title || t("未命名")} tip={part.summary} gone={gone} mediaId={mediaId} transcript={transcript} d={d} head folded={!open}>
-        {part.points.length ? <IconButton icon={open ? ChevronDown : ChevronRight} label={open ? t("收合") : t("展開")} iconSize={14} box="h-6 w-6" onClick={onToggle} /> : <span className="w-6 shrink-0" />}
+      <Row block={part} range={section} row={row} title={part.title || t("未命名")} tip={part.summary} gone={gone} mediaId={mediaId} transcript={transcript} d={d} head folded={!open} onMenu={onMenu}>
+        {points.length ? <IconButton icon={open ? ChevronDown : ChevronRight} label={open ? t("收合") : t("展開")} iconSize={14} box="h-6 w-6" onClick={onToggle} /> : <span className="w-6 shrink-0" />}
         {section && (
           <button
             type="button"
@@ -251,13 +344,13 @@ function Part({
         )}
       </Row>
       {open
-        ? part.points.map((x) => (
+        ? points.map((x) => (
             <Fragment key={x.id}>
-              <Row block={x} title={x.title} chat={x.chat} gone={gone || isGone(transcript, d.cuts, x)} mediaId={mediaId} transcript={transcript} d={d} />
+              <Row block={x} title={x.title} chat={x.chat} gone={gone || isGone(transcript, d.cuts, x)} mediaId={mediaId} transcript={transcript} d={d} onMenu={onMenu} />
               {join(x.id)}
             </Fragment>
           ))
-        : part.points.length > 0 && join(part.points[part.points.length - 1].id)}
+        : points.length > 0 && join(points[points.length - 1].id)}
     </section>
   );
 }
@@ -267,6 +360,7 @@ const isGone = (t: Transcript, cuts: Cut[], b: Block) => coverage(cuts, spanOf(t
 function Row({
   block,
   range,
+  row,
   title,
   tip,
   chat = false,
@@ -276,11 +370,14 @@ function Row({
   mediaId,
   transcript,
   d,
+  onMenu,
   children,
 }: {
   block: Block;
   /** 使用者塗的範圍；沒有就照句子算。 */
-  range?: CutRange;
+  range?: CutRange & { id?: string };
+  /** 大段：在成品的哪一處。 */
+  row?: ChapterRow;
   title: string;
   tip?: string;
   chat?: boolean;
@@ -291,6 +388,7 @@ function Row({
   mediaId: string;
   transcript: Transcript;
   d: Derived;
+  onMenu: OpenMenu;
   children?: React.ReactNode;
 }) {
   const t = useT();
@@ -298,39 +396,45 @@ function Row({
   const span = range ?? spanOf(transcript, block.from, block.to);
   // 塗了顏色的照顏色的範圍算，不然播放線停在交界上會前後兩段一起亮
   const until = range ? range.endMs : (transcript.sentences[block.to + 1]?.startMs ?? Infinity);
-  const here = usePlayback((s) => s.currentMs >= span.startMs - 1 && s.currentMs < until);
+  const spot = row?.at;
+  const here = usePlayback((s) => (spot ? s.outMs >= spot.startMs - 1 && s.outMs < spot.endMs : s.currentMs >= span.startMs - 1 && s.currentMs < until));
   const playing = usePlayback((s) => s.playing);
-  const at = toOut(d, span.startMs);
+  const at = spot?.startMs ?? outStart(d, span);
   // 剪掉的顯示原本多長，其他的是剪完之後的長度
-  const len = gone ? span.endMs - span.startMs : heardIn(d, span);
+  const len = spot ? spot.endMs - spot.startMs : gone ? span.endMs - span.startMs : heardIn(d, span);
+  const part = row && row.of > 1 ? row.own : null;
   const now = here && (!head || folded);
   useEffect(() => {
     if (now && playing) ref.current?.scrollIntoView({ block: "nearest" });
   }, [now, playing]);
 
-  const go = () => {
-    seekSrc(span.startMs);
-    // 一起選起來：波形與逐字稿看得到這一塊有多長，也可以直接按 Delete
-    useTimeline.getState().setWords(cutRangeOf(transcript, block.from, block.to));
-  };
-  const cut = () => {
-    withOrigin("chapter", () => cutRanges(mediaId, [cutRangeOf(transcript, block.from, block.to)], t("剪掉「{title}」", { title })));
-    useTimeline.getState().clearSelection();
-  };
+  const act = rowActions({ block, part: part ?? null, at, title, gone, head, mediaId, transcript, section: range?.id ? { id: range.id, startMs: range.startMs } : undefined });
 
   return (
     <div
       ref={ref}
+      data-row-name={title}
       data-block={`${head ? "part" : "point"}-${block.from}`}
       data-gone={gone || undefined}
       className={`group flex items-start gap-1 pr-1.5 ${head ? "sticky top-0 z-10 mt-1 border-t border-fg/8 bg-panel pl-1 pt-1" : "pl-8"} ${now ? (head ? "before:pointer-events-none before:absolute before:inset-0 before:bg-accent/10" : "bg-accent/10") : "hover:bg-fg/5"}`}
       data-now={now || undefined}
+      onContextMenu={(e) => {
+        // 選起整章（分成好幾段的也是全部）：看得到「搬到…」會搬哪些
+        act.pick();
+        onMenu(e, act.items);
+      }}
     >
       {children}
-      <button type="button" onClick={go} title={tip || undefined} className="flex min-w-0 flex-1 items-baseline gap-2 py-1 text-left focus-visible:outline-2 focus-visible:outline-accent/60">
+      <button type="button" onClick={act.go} title={tip || undefined} className="flex min-w-0 flex-1 items-baseline gap-2 py-1 text-left focus-visible:outline-2 focus-visible:outline-accent/60">
         <span className="mono w-[46px] shrink-0 text-right text-[11px] text-fg/40">{formatDuration(at)}</span>
         <span className={`min-w-0 flex-1 text-[13px] leading-snug ${head ? "font-medium" : ""} ${gone ? "text-fg/35 line-through" : head ? "text-fg" : "text-fg/75"}`}>
           {title}
+          {/* 接在字後面，跟著換行：自己佔一欄的話，窄的時候章名會被擠成一字一行 */}
+          {part && (
+            <span title={t("這一章被隔成 {n} 段，這是第 {i} 段", { n: row!.of, i: row!.nth })} className="mono ml-1.5 whitespace-nowrap rounded-xs bg-fg/8 px-1 text-[11px] font-normal text-fg/60" data-testid="chapter-split">
+              {row!.nth}/{row!.of}
+            </span>
+          )}
         </span>
         {chat && (
           <span title={t("閒聊或試音")} className="shrink-0 self-center text-warning">
@@ -338,13 +442,13 @@ function Row({
           </span>
         )}
         <span title={t("長度")} className="mono shrink-0 text-[11px] text-fg/35">
-          {formatDuration(Math.max(0, len))}
+          {formatLen(Math.max(0, len))}
         </span>
       </button>
       {gone ? (
-        <IconButton icon={ArchiveRestore} label={t("放回來")} iconSize={14} box="mt-0.5 h-6 w-6" onClick={() => void withOrigin("chapter", () => restoreRange(mediaId, cutRangeOf(transcript, block.from, block.to), { asBefore: true }))} />
+        <IconButton icon={ArchiveRestore} label={t("放回來")} iconSize={14} box="mt-0.5 h-6 w-6" onClick={act.back} />
       ) : (
-        <IconButton icon={Scissors} label={head ? t("剪掉整段") : t("剪掉")} iconSize={14} box="mt-0.5 h-6 w-6" className="opacity-45 group-hover:opacity-100" onClick={cut} />
+        <IconButton icon={Scissors} label={act.cutLabel} iconSize={14} box="mt-0.5 h-6 w-6" className="opacity-45 group-hover:opacity-100" onClick={act.cut} />
       )}
     </div>
   );

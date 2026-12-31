@@ -1,7 +1,7 @@
-// 最後更新：2026-12-30 14:44（台北時間）
+// 最後更新：2026-12-31 05:08（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：總音量是手動、會偏離目標時，外面寫出來，可以按一下改回自動
-import { useMemo, useState, type ReactNode } from "react";
+// 修改摘要：檢查過沒問題也寫出來
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Folder, FolderOpen, TriangleAlert, Volume1, Volume2 } from "lucide-react";
 import { api, errMessage, type RenderProgress } from "../api";
 import type { CutRange } from "../analysis/cuts";
@@ -14,7 +14,8 @@ import {
   parseUserPresets,
   removeUserPreset,
   saveUserPreset,
-  type ExportPreset,
+  toStored,
+  type ExportDraft,
 } from "../analysis/exportPresets";
 import { effectiveBitDepth } from "../analysis/convertPlan";
 import { FORMATS, hasRates, rateKbps, RATES, RENDER_FORMATS, type BitDepth, type Rate } from "../analysis/formats";
@@ -29,6 +30,7 @@ import { NotesOption } from "../journal/NotesShare";
 import { readKeep, rememberKeep, saveNotes, type SavedNotes } from "../journal/save";
 import { useShare } from "../journal/share";
 import { qcFor } from "../pipeline/audioQc";
+import { readClips, useClips } from "../pipeline/clips";
 import { buildRenderPlan, defaultOutPath, runRender, withSuffix, type RenderFormat } from "../pipeline/render";
 import { readSrt, rememberSrt, saveSrt, srtOf } from "../pipeline/subtitles";
 import { renderStems, stemsOf, type StemProgress } from "../pipeline/stems";
@@ -40,8 +42,10 @@ import { useProject } from "../store/project";
 import { useSettings } from "../store/settings";
 import { usePublish } from "../store/shownotes";
 import { useSound } from "../store/sound";
+import { useSoundPanel } from "../store/soundPanel";
 import { useTranscript } from "../store/transcript";
 import { formatMs } from "../time";
+import { setTrack } from "../timeline/actions";
 import { useDerived } from "../tracks/current";
 import { pickSaveFile, toast, uiPrompt } from "../ui";
 import { ExportIcon, PublishIcon } from "../ui/actionIcons";
@@ -57,11 +61,6 @@ type Want = "both" | "audio" | "srt";
 const NO_EFFECTS: AudioEffect[] = [];
 const CANCELED = "已取消";
 
-/** 前端的形狀 → 設定檔的形狀（Rust 端是 snake_case）。 */
-function toStored(p: ExportPreset) {
-  return { id: p.id, label: p.label, format: p.format, target_lufs: p.targetLufs, leveling: p.leveling, stems: p.stems, rate: p.rate && p.rate !== "standard" ? p.rate : "", bit_depth: p.bitDepth ?? 0 };
-}
-
 const WANTS: [Want, string][] = [["both", "聲音＋字幕"], ["audio", "只有聲音"], ["srt", "只有字幕"]];
 const RATE_LABEL: Record<Rate, string> = { standard: "標準", small: "檔案小", best: "最高" };
 /** 位元深度寫給人看的樣子。 */
@@ -73,18 +72,23 @@ export default function RenderDialog({
   mediaId,
   onClose,
   range: marks = null,
+  draft,
 }: {
   mediaId: string;
   onClose: () => void;
-  /** 入點、出點標出來的那一段（剪完之後的時間）。預設就輸出它，可以改回整集；檔名多加 _clip。 */
+  /** 入點、出點標出來的那一段（剪完之後的時間）。預設就輸出它，可以改回整集。短的（不算這一集）檔名多加 _clip。 */
   range?: CutRange | null;
+  /** 先設好的選項（AI 助手幫忙設的）。每一樣都還可以改，輸出還是人按。 */
+  draft?: ExportDraft;
 }) {
   const t = useT();
   const d = useDerived(mediaId);
   // 標到的剛好是全部，就是整集
   const marked = marks && (marks.startMs > 0 || marks.endMs < d.outMs) ? marks : null;
-  const [part, setPart] = useState(!!marked);
+  const [part, setPart] = useState(!!marked && !draft?.whole);
   const range = part ? marked : null;
+  /** 輸出的是這一集：整集，或用入出點框住正片。只剪一小段出去用的不算。 */
+  const episode = !range || isEpisode(range, d.outMs);
   const medias = useProject((s) => s.media);
   const media = medias.find((m) => m.id === mediaId) ?? null;
   const ceiling = useEdits((s) => s.sounds[mediaId]?.ceilingDb) ?? TRUE_PEAK_DBTP;
@@ -93,17 +97,17 @@ export default function RenderDialog({
 
   // 一打開的樣子：MP3，響度和逐段平衡照這個專案的。進階裡跟它不一樣的，收起來也要看得到
   const [base] = useState(() => ({ target: useProject.getState().targetLufs || settings.target_lufs || -16, leveling: useProject.getState().leveling }));
-  const [format, setFormat] = useState<RenderFormat>(QUALITIES[0].format);
-  const [rate, setRate] = useState<Rate>("standard");
-  const [bits, setBits] = useState<BitDepth>(16);
+  const [format, setFormat] = useState<RenderFormat>(draft?.format ?? QUALITIES[0].format);
+  const [rate, setRate] = useState<Rate>(draft?.rate ?? "standard");
+  const [bits, setBits] = useState<BitDepth>(draft?.bitDepth ?? 16);
   /** 這個格式實際會用的位元深度；有損的是 null。 */
   const depth = effectiveBitDepth(format, bits);
-  const [target, setTarget] = useState<number>(base.target);
-  const [leveling, setLeveling] = useState(base.leveling);
+  const [target, setTarget] = useState<number>(draft?.targetLufs ?? base.target);
+  const [leveling, setLeveling] = useState(draft?.leveling ?? base.leveling);
   // 預設關：多數 podcast 要的是「打到目標」，被壓一點無所謂。
   // 訪談 / 有音樂的節目才會寧可小聲也要保住動態。
-  const [preserveDynamics, setPreserveDynamics] = useState(false);
-  const [stems, setStems] = useState(false);
+  const [preserveDynamics, setPreserveDynamics] = useState(draft?.preserveDynamics ?? false);
+  const [stems, setStems] = useState(draft?.stems ?? false);
   const [more, setMore] = useState(false);
   // 只有一條軌有聲音的話沒有東西可以分
   const stemNames = useMemo(() => stemsOf(d.tl).slice(1).map((x) => x.label), [d.tl]);
@@ -115,7 +119,7 @@ export default function RenderDialog({
   const shape = { format, targetLufs: target, leveling, stems, rate, bitDepth: depth ?? 16 };
   const active = matchPreset(shape, userPresets);
   /** 自己選了哪個預設：這時檔名才加平台的名字，同一集輸出兩個版本不會互相蓋掉。 */
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(draft?.preset ?? null);
   const suffix = active && active.id === picked ? (active.suffix ?? "") : "";
   const applyPreset = (id: string) => {
     const p = presets.find((x) => x.id === id);
@@ -130,14 +134,14 @@ export default function RenderDialog({
   };
 
   // 檔名和位置：沒動過就用算好的
-  const [typed, setTyped] = useState<string | null>(null);
+  const [typed, setTyped] = useState<string | null>(draft?.name ?? null);
   const [folder, setFolder] = useState<string | null>(null);
-  const auto = splitPath(media ? withSuffix(defaultOutPath(media, format, settings.output_dir, projectName), `${suffix}${range ? "_clip" : ""}`) : "");
+  const auto = splitPath(media ? withSuffix(defaultOutPath(media, format, settings.output_dir, projectName), `${suffix}${episode ? "" : "_clip"}`) : "");
   const dir = folder ?? auto.dir;
   const stem = fileSafe(typed ?? auto.stem);
   // 輸出什麼。沒有逐字稿就只有聲音
   const hasWords = useTranscript((s) => (s.byMedia[mediaId]?.sentences.length ?? 0) > 0);
-  const [want, setWant] = useState<Want>(() => (readSrt() ? "both" : "audio"));
+  const [want, setWant] = useState<Want>(() => draft?.what ?? (readSrt() ? "both" : "audio"));
   const what: Want = hasWords ? want : "audio";
   const onlySrt = what === "srt";
   const ext = onlySrt ? "srt" : format;
@@ -145,39 +149,86 @@ export default function RenderDialog({
   // 成品絕對不能蓋掉原始錄音
   const clash = medias.some((m) => m.path.toLowerCase() === outPath.toLowerCase());
 
+  // 那裡已經有同名的檔：會換掉它，先講
+  const [taken, setTaken] = useState("");
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<RenderProgress | null>(null);
   const [stemStep, setStemStep] = useState<StemProgress | null>(null);
   const job = useJobs((s) => (busy ? s.jobs.find((j) => j.kind === "render" && j.mediaId === mediaId && j.status === "running") : undefined));
   const [done, setDone] = useState<{ path: string; outMs: number; stems: string[]; episode: boolean; srt: string | null; loud: LoudnessNote | null } | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
-  // 剪輯經驗：要不要存（每台電腦記得上次的選擇）、這次存出來的那一份
-  const [keepNotes, setKeepNotes] = useState(readKeep);
+  // 剪輯經驗：要不要傳（不能傳的電腦是要不要存；每台電腦記得上次的選擇）、這次存出來的那一份。
+  // 能不能傳要問主程式，晚一點才知道，所以兩種的選擇分開放：等的時候按的不會變成「要傳」
+  const [kept, setKept] = useState({ send: readKeep(true), save: readKeep(false) });
+  const canSend = useShare((s) => s.on);
+  const loadShare = useShare((s) => s.load);
+  useEffect(() => void loadShare(), [loadShare]);
   const [notes, setNotes] = useState<SavedNotes | null>(null);
   // 這一集輸出好了、也有逐字稿：下一步就是上架（只剪一小段出去用的不算）
   const next = isWeb() && !!done?.episode && hasWords;
+
+  useEffect(() => {
+    // 字幕檔自己會避開別人的同名檔
+    if (!outPath || onlySrt || busy) return;
+    let on = true;
+    const wait = setTimeout(() => void api.pathsExist([outPath]).then(([yes]) => on && setTaken(yes ? outPath : ""), () => {}), 150);
+    return () => {
+      on = false;
+      clearTimeout(wait);
+    };
+  }, [outPath, onlySrt, busy, done]);
 
   const built = useMemo(
     () => (media ? buildRenderPlan(mediaId, { format, rate, bitDepth: depth ?? 16, outPath, leveling, targetLufs: target, rangeMs: range }) : null),
     [media, mediaId, format, rate, depth, outPath, leveling, target, range, d], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
+  const sound = useEdits((s) => s.sounds[mediaId]);
   // 輸出前可以先聽的地方：忽大忽小、破音、長空白這些，逐字稿看不出來
   // 波形可能這時候才算好，算好了就補上
-  const wave = useTranscript((s) => s.local[mediaId]);
-  const qc = useMemo(() => qcFor(mediaId), [mediaId, d, wave]); // eslint-disable-line react-hooks/exhaustive-deps
+  const waves = useTranscript((s) => s.local);
+  const clips = useClips();
+  const storedEffects = useEdits((s) => s.effects[mediaId] ?? NO_EFFECTS);
+  // 沒查過的查一次；加了修復，修過的地方再查一次
+  useEffect(() => void readClips(mediaId), [mediaId, storedEffects]);
+  const qc = useMemo(() => qcFor(mediaId, { leveling, targetLufs: target, preserveDynamics }), [mediaId, d, waves, sound, leveling, target, preserveDynamics, clips, storedEffects]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 點了聽到的就是輸出的聲音
+  useEffect(() => useSound.setState({ asExport: { leveling } }), [leveling]);
+  useEffect(() => () => useSound.setState({ asExport: null }), []);
   const findings = useMemo(() => preflight(d, qc?.all ?? null, range), [d, qc, range]);
   const blocked = hasBlocker(findings);
   // 聲音體檢的一鍵修：削波 → 去削波效果、DC → 整檔 DC 修正（輸出時才套，可 undo）
-  const storedEffects = useEdits((s) => s.effects[mediaId] ?? NO_EFFECTS);
   const repairPlans = useMemo(() => (qc ? repairsForQc(qc.all, media?.probe?.duration_ms ?? 0) : []), [qc, media]);
   const applyRepair = (plan: RepairPlan) =>
     void withUndoToast(t("已加修復：{label}（輸出時套用）", { label: plan.label }), () => useEdits.getState().addEffects(mediaId, plan.effects, plan.label));
+  // 忽大忽小：逐段平衡關著、打開真的會變少，才給一鍵修（先算過，不是按了才知道）；其他的要用聽的調，帶去聲音面板
+  const jumps = (o: { leveling: boolean }) => qcFor(mediaId, { ...o, targetLufs: target, preserveDynamics })?.all.filter((f) => f.kind === "level_jump").length ?? 0;
+  const jumpsNow = findings.find((f) => f.id === "qc-jump")?.spots.length ?? 0;
+  const jumpsLeveled = useMemo(() => (jumpsNow && !leveling ? jumps({ leveling: true }) : null), [jumpsNow, leveling, qc]); // eslint-disable-line react-hooks/exhaustive-deps
   const fixOf = (id: PreflightFinding["id"]) => {
+    if (id === "muted") return { done: false, label: t("取消靜音"), run: () => void withUndoToast(t("主要錄音有聲音了"), () => setTrack(d.tl.tracks[0].id, { muted: false }, "靜音音軌")) };
+    if (id === "qc-jump") {
+      if (jumpsLeveled !== null && jumpsLeveled < jumps({ leveling: false }))
+        return {
+          done: false,
+          run: () => {
+            setLeveling(true);
+            toast.undo(jumpsLeveled ? t("打開逐段平衡了，還剩 {n} 處", { n: jumpsLeveled }) : t("打開逐段平衡了，忽大忽小都不見了"), () => setLeveling(false));
+          },
+        };
+      return {
+        done: false,
+        label: t("去聲音面板調"),
+        run: () => {
+          onClose();
+          useSoundPanel.getState().show("sound");
+        },
+      };
+    }
     const plan = repairPlans.find((p) => p.kind === (id === "qc-clipping" ? "clipping" : id === "qc-dc" ? "dc_offset" : null));
     return plan ? { done: alreadyRepaired(plan.kind, plan, storedEffects), run: () => applyRepair(plan) } : null;
   };
-  const gainDb = useEdits((s) => s.sounds[mediaId]?.gainDb ?? null);
+  const gainDb = sound?.gainDb ?? null;
   const manual = gainDb !== null;
   const fit = useSound((s) => s.fits[mediaId]);
   const { lufs } = outlook(gainDb, fit, target);
@@ -220,6 +271,10 @@ export default function RenderDialog({
     useShare.getState().reset();
     pause();
     try {
+      // 還沒問到能不能傳就按了輸出：等一下（問自己電腦上的程式，很快），不然會漏傳
+      if (!useShare.getState().known) await loadShare();
+      const sends = useShare.getState().on;
+      const keep = episode && (sends ? kept.send : kept.save);
       const opts = { format, rate, bitDepth: depth ?? 16, outPath, leveling, targetLufs: target, rangeMs: range, preserveDynamics };
       // 這一刻的內容：輸出要一陣子，字幕要跟按下去的時候一樣
       const captions = what === "both" ? srtOf(mediaId, range) : null;
@@ -234,7 +289,6 @@ export default function RenderDialog({
       // 字幕存不成功不算輸出失敗
       if (r.out_path && captions) srtFile = await saveSrt(r.out_path, captions).catch((e) => (toast.error(t("字幕檔沒有存成功：{why}", { why: errMessage(e) })), null));
       else if (captions === "") toast.info(t("這一段沒有人說話，沒有存字幕檔"));
-      const episode = !range || isEpisode(range, d.outMs);
       setDone({
         path: r.out_path ?? "",
         outMs: built.outMs,
@@ -245,14 +299,13 @@ export default function RenderDialog({
       });
       // 這一集的成品：記下在哪裡、是哪一段。上架台帶人去找檔案，也只讀那一段
       if (r.out_path && episode) usePublish.getState().setOutput(mediaId, { path: r.out_path, at: new Date().toISOString(), outMs: d.outMs, ...(range ? { range } : {}) });
-      // 整集輸出好了才存剪輯經驗；存不成功不算輸出失敗
-      if (r.out_path && !range && keepNotes) {
+      // 這一集輸出好了才存剪輯經驗，只算輸出的那一段；存不成功不算輸出失敗
+      if (r.out_path && keep) {
         try {
-          const saved = await saveNotes(mediaId, r.out_path);
+          const saved = await saveNotes(mediaId, r.out_path, range);
           setNotes(saved);
           // 不等它傳完：成品已經好了，傳得怎麼樣在下面自己顯示
-          const share = useShare.getState();
-          if (share.on) void share.send(saved.text);
+          if (sends) void useShare.getState().send(saved.text);
         } catch (e) {
           toast.error(t("剪輯經驗沒有存成功：{why}", { why: errMessage(e) }));
         }
@@ -336,7 +389,7 @@ export default function RenderDialog({
           value={part ? "marks" : "all"}
           onChange={(v) => setPart(v === "marks")}
           options={[
-            { value: "marks", label: `${t("入點到出點")}　${clock(marked.startMs)}–${clock(marked.endMs)}` },
+            { value: "marks", label: `${draft?.span ? t("指定的這一段") : t("入點到出點")}　${clock(marked.startMs)}–${clock(marked.endMs)}` },
             { value: "all", label: `${t("整集")}　${clock(d.outMs)}` },
           ]}
         />
@@ -353,7 +406,7 @@ export default function RenderDialog({
         options={WANTS.map(([value, label]) => ({ value, label: t(label), disabled: value !== "audio" && !hasWords, title: value === "audio" ? undefined : t(hasWords ? "字幕存成 .srt，時間照剪完的算，剪掉的話不會出現\n上架時可以給 AI 看，也能傳到 YouTube" : "還沒有逐字稿") }))}
       />
       {summary}
-      {!onlySrt && <RenderChecks findings={findings} outMs={d.outMs} fix={fixOf} onClose={onClose} />}
+      {!onlySrt && <RenderChecks findings={findings} checked={!!qc} clips={qc?.clips ?? "ok"} outMs={d.outMs} fix={fixOf} onClose={onClose} />}
       {/* 目標響度收在「進階」，總音量是手動的時候它不管用：會差多少要在外面看得到 */}
       {!onlySrt && miss && (
         <div className="flex items-center gap-2 rounded-md border border-warning/40 py-1.5 pl-3 pr-1.5" data-testid="render-off-target">
@@ -380,24 +433,23 @@ export default function RenderDialog({
           </Select>
         </Field>
       )}
-      <Field label={t("檔名")} error={clash ? t("這是原始錄音的檔名，換一個才不會蓋掉它") : undefined}>
+      <Field label={t("檔名")} error={clash ? t("這是原始錄音的檔名，換一個才不會蓋掉它") : undefined} hint={taken === outPath && !onlySrt ? <span data-testid="render-taken">{t("這裡已經有同名的檔，輸出會換掉它")}</span> : undefined}>
         <div className="flex items-center gap-2">
           <Input value={typed ?? auto.stem} onChange={(e) => setTyped(e.target.value)} invalid={!stem || clash} className="min-w-0 flex-1" spellCheck={false} aria-label={t("檔名")} data-testid="render-name" />
           <span className="mono text-xs text-fg/50">.{ext}</span>
           <Button variant="secondary" icon={Folder} title={`${dir}\n${t("按一下換位置")}`} onClick={() => void pickPlace()} data-testid="render-place">
-            <span className="max-w-36 truncate">{splitPath(dir).stem || dir || t("換位置")}</span>
+            <span className="max-w-40 truncate">{dir ? t("存到「{name}」", { name: splitPath(dir).stem || dir }) : t("換位置")}</span>
           </Button>
         </div>
       </Field>
       {!onlySrt && (
         <NotesOption
-          on={keepNotes}
+          on={canSend ? kept.send : kept.save}
           setOn={(v) => {
-            setKeepNotes(v);
-            rememberKeep(v);
+            setKept({ ...kept, [canSend ? "send" : "save"]: v });
+            rememberKeep(canSend, v);
           }}
-          disabled={!!range}
-          off={range ? t("輸出整集才會存") : undefined}
+          off={episode ? undefined : t(canSend ? "只輸出一小段，不會傳" : "只輸出一小段，不會存")}
         />
       )}
       {!onlySrt && (

@@ -1,8 +1,9 @@
-// 最後更新：2026-12-29 16:50（台北時間）
+// 最後更新：2026-12-31 05:16（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：單一指令也拿得到選單項目，給別的右鍵選單用
+// 修改摘要：選單的順序搬到這裡；多一份「每個指令在選單的哪裡」給 AI 助手講位置
 import { t } from "../i18n";
 import type { MenuItem } from "../ui/MenuPanel";
+import { PICK_FIRST } from "./guards";
 import { command, commandsIn, runCommandObject } from "./registry";
 import { formatShortcut } from "./shortcut";
 import type { Command, CommandGroup, Surface } from "./types";
@@ -25,6 +26,9 @@ export const GROUP_LABEL: Record<CommandGroup, string> = {
   view: "檢視",
   help: "說明",
 };
+
+/** ☰ 選單的順序（一般桌面軟體的慣例）。沒有任何指令的群組不畫。效果與修復搬到右上角的「效果」面板，這裡不重複。 */
+export const MENU_GROUPS: CommandGroup[] = ["file", "edit", "select", "playback", "tool", "ai", "view", "help"];
 
 export interface ToMenuOpts {
   /** 用簡易模式的白話標籤。 */
@@ -98,6 +102,37 @@ export function groupMenu(group: CommandGroup, surface: Surface = "menu", opts: 
   return commandsToMenu(commandsIn(group, surface), opts);
 }
 
+/** 一個指令在 ☰ 選單的哪裡：一層一層的字，跟畫面上寫的一樣。 */
+export interface MenuPath {
+  id: string;
+  /** 每一層的識別（畫面上那一列的 data-cmd），最後一個是它自己。 */
+  steps: string[];
+  labels: string[];
+  shortcut?: string;
+  /** 現在不能用的原因。 */
+  why?: string;
+  /** 勾著沒。 */
+  on?: boolean;
+}
+
+/** ☰ 選單裡的每一項。跟選單同一個來源，不會少也不會過時。 */
+export function menuPaths(): MenuPath[] {
+  return MENU_GROUPS.flatMap((g) =>
+    commandsIn(g, "menu").flatMap((c) => {
+      const at = (x: Command, steps: string[], labels: string[]): MenuPath[] => {
+        const it = commandToMenuItem(x);
+        if (!it) return [];
+        const [s, l] = [[...steps, x.id], [...labels, String(it.label)]];
+        const kids = x.children?.();
+        if (kids) return kids.flatMap((k) => at(k, s, l));
+        const can = x.enabled();
+        return [{ id: x.id, steps: s, labels: l, shortcut: it.shortcut, ...(can.ok ? {} : { why: t(can.why) }), ...(it.checked === undefined ? {} : { on: it.checked }) }];
+      };
+      return at(c, [`menu.${g}`], [t(GROUP_LABEL[g])]);
+    }),
+  );
+}
+
 function byIds(ids: string[], opts: ToMenuOpts = {}): MenuItem[] {
   const out: MenuItem[] = [];
   for (const id of ids) {
@@ -113,7 +148,7 @@ function byIds(ids: string[], opts: ToMenuOpts = {}): MenuItem[] {
 export const menuOf = (id: string): MenuItem[] => byIds([id]);
 
 /** 選取選單裡「先選一段」是廢話 —— 選單本身就隱含有選取，這些原因的項目直接不畫。 */
-const SELECTION_WHY = ["先選一段", "先選一段剪掉的", "只能用在主要的錄音上"] as const;
+const SELECTION_WHY = [PICK_FIRST, "先選一段剪掉的", "只能用在主要的錄音上"] as const;
 
 /** 波形上有選取時的右鍵選單。 */
 export function selectionMenuItems(): MenuItem[] {
@@ -122,7 +157,7 @@ export function selectionMenuItems(): MenuItem[] {
   return collapseSeparators([
     ...byIds(["playback.playSelection"], opts),
     { separator: true },
-    ...byIds(["edit.cut", "edit.copy", "edit.paste", "edit.duplicate"], opts),
+    ...byIds(["edit.cut", "edit.moveTo", "edit.copy", "edit.paste", "edit.duplicate"], opts),
     { separator: true },
     ...byIds(["edit.restore", "edit.keepOnly"], opts),
     { separator: true },

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:48（台北時間）
+// 最後更新：2026-12-31 03:33（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：AI 叫自動調整（一筆復原、按停、太久先回）
+// 修改摘要：補上第一輪測試修正的測試
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api";
 import { useEdits } from "../store/edits";
@@ -67,7 +67,7 @@ describe("AI 叫自動調整", () => {
     end(HEARD);
     await vi.advanceTimersByTimeAsync(2000);
     expect(past()).toBe(1);
-    expect(() => runTool(M, "undo_last", {})).toThrow(/不是你/);
+    expect(() => runTool(M, "undo_last", { scope: "own" })).toThrow(/不是你/);
   });
 
   it("正在調的時候再叫一次：不重複跑", async () => {

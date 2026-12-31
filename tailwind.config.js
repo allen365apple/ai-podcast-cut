@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:48（台北時間）
+// 最後更新：2026-12-31 02:14（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補上 6／8／12 三階透明度，原本寫了沒作用
+// 修改摘要：加上 AI 助手自己的顏色
 /** @type {import('tailwindcss').Config} */
 export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
@@ -25,6 +25,7 @@ export default {
         warning: "rgb(var(--c-warning) / <alpha-value>)",
         danger: "rgb(var(--c-danger) / <alpha-value>)",
         info: "rgb(var(--c-info) / <alpha-value>)",
+        ai: "rgb(var(--c-ai) / <alpha-value>)", // AI 助手自己的顏色
         // ---- 候選類型色（時間軸區域 / 決策列 / 字 chip 共用）----
         "kind-filler": "rgb(var(--c-kind-filler) / <alpha-value>)",
         "kind-stutter": "rgb(var(--c-kind-stutter) / <alpha-value>)",

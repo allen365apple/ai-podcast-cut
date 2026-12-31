@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 04:02（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：規則包分得出是共用帶入的、自己匯入的，還是拿掉了；共用的每次打開都換成最新的
+// 最後更新：2026-12-31 03:23（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：AI 幫忙匯入的規則包可以換回原本那一份
 import { create } from "zustand";
 import { CHAPTER_TITLE_MAX, EMPTY_META, GENERIC_PACK, parsePack, sanitizeChapterTitles, sanitizeMeta, sanitizeOutput, sanitizeShownotes, type Meta, type Output, type Pack, type Shownotes } from "../analysis/shownotes";
 import { useProject } from "./project";
@@ -129,6 +129,19 @@ export const usePublish = create<PublishStore>((set) => {
     },
   };
 });
+
+/** 現在的規則包（原文和來源）；復原時放得回去。 */
+export function packNow(): { text: string | null; src: string } {
+  try {
+    return { text: globalThis.localStorage?.getItem(PACK_KEY) ?? null, src: source() };
+  } catch {
+    return { text: null, src: "" };
+  }
+}
+export function putPack(p: { text: string | null; src: string }): void {
+  keep(p.text, p.src);
+  usePublish.setState({ pack: storedPack() });
+}
 
 export const publishOf = (mediaId: string): PublishState => usePublish.getState().byMedia[mediaId] ?? EMPTY;
 /** 存檔用：什麼都沒填、也沒寫過的不存。 */

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 14:25（台北時間）
+// 最後更新：2026-12-31 05:08（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：配樂提醒只看音效配樂的軌，另外加的錄音不算配樂
+// 修改摘要：說得出哪幾項檢查過沒問題
 // 輸出前的檢查：按下輸出之前就看得出來的事。只有整集是空的才擋，其他都是「可以先聽一下」，不處理也能輸出。
 import type { CutRange } from "./cuts";
 import type { QcFinding } from "./audioQc";
@@ -20,7 +20,7 @@ export interface Spot {
 }
 
 export interface PreflightFinding {
-  id: "empty" | "qc-clipping" | "qc-jump" | "qc-dead-air" | "duck" | "qc-dc";
+  id: "empty" | "muted" | "qc-clipping" | "qc-clip-left" | "qc-jump" | "qc-dead-air" | "duck" | "qc-dc";
   /** true = 不能輸出。 */
   blocker?: boolean;
   title: string;
@@ -52,10 +52,14 @@ function loudMusic(d: Derived): Spot[] {
 }
 
 const TIP: Partial<Record<QcFinding["kind"], (v: number) => Pick<Spot, "tip" | "vars">>> = {
-  clipping: (v) => ({ tip: "連續 {n} 毫秒頂到最大", vars: { n: Math.round(v) } }),
+  clipping: (v) => ({ tip: "{n} 個波峰被切平", vars: { n: Math.round(v) } }),
+  clip_left: (v) => ({ tip: "修過還有 {n} 個波峰是平的", vars: { n: Math.round(v) } }),
   level_jump: (v) => ({ tip: v > 0 ? "突然變大 {db} dB" : "突然變小 {db} dB", vars: { db: Math.round(Math.abs(v)) } }),
   dead_air: (v) => ({ tip: "空白 {s} 秒", vars: { s: (v / 1000).toFixed(1) } }),
 };
+
+/** 體檢的一筆在成品的哪裡。 */
+export const spotMs = (d: Derived, f: QcFinding): number => (f.kind === "level_jump" ? f.startMs : toOut(d, f.startMs));
 
 /**
  * 跑一遍檢查，回傳的順序就是畫面上的順序。
@@ -66,18 +70,30 @@ export function preflight(d: Derived, qc: readonly QcFinding[] | null, range: Cu
   if (d.outMs <= 0) return [{ id: "empty", blocker: true, title: "整集都剪掉了，沒有東西可以輸出", detail: "先把要留的地方放回來。", spots: [] }];
 
   const inside = (list: Spot[]) => list.filter((s) => !range || (s.ms >= range.startMs && s.ms < range.endMs)).sort((a, b) => a.ms - b.ms);
-  const of = (kind: QcFinding["kind"]) => inside((qc ?? []).filter((f) => f.kind === kind).map((f) => ({ ms: toOut(d, f.startMs), size: Math.abs(f.value), ...TIP[kind]?.(f.value) })));
+  const of = (kind: QcFinding["kind"]) => inside((qc ?? []).filter((f) => f.kind === kind).map((f) => ({ ms: spotMs(d, f), size: Math.abs(f.value), ...TIP[kind]?.(f.value) })));
 
   const out: PreflightFinding[] = [
-    { id: "qc-jump", title: "忽大忽小", detail: "麥克風被碰到、有人離遠了，都會這樣。下面的「逐段音量平衡」打勾，輸出時會幫忙拉近；這裡聽到的是還沒拉近的聲音。", spots: of("level_jump") },
-    { id: "qc-clipping", title: "可能破音", detail: "錄音當下開太大聲，波形頂到最大了。聽得出來再修就好。", spots: of("clipping") },
+    { id: "qc-jump", title: "忽大忽小", detail: "調過之後，前後音量還是差很多的地方。點了聽到的就是輸出的聲音。覺得不平：聲音面板把「小聲拉大」往右拉，或切出那一段調音量。", spots: of("level_jump") },
+    { id: "qc-clipping", title: "可能破音", detail: "錄音當下開太大聲，波形的頂端被切平了。聽得出來再修就好。", spots: of("clipping") },
+    { id: "qc-clip-left", title: "修過還是有點破", detail: "錄音時就破了，只能減輕。聽起來很刺耳的話，剪掉那一句或重錄。", spots: of("clip_left") },
     { id: "qc-dead-air", title: "很長的空白", detail: "剪完之後還有 4 秒以上沒有聲音。刻意留的就不用管。", spots: of("dead_air") },
     { id: "duck", title: "說話時配樂沒變小聲", detail: "配樂會一直維持原本的大小。聽起來會蓋過說話的話，打開那一軌左邊的「有人說話時自動變小聲」。", spots: inside(loudMusic(d)) },
   ];
   const found = out.filter((f) => f.spots.length);
+  if (d.tl.tracks[0].muted) found.unshift({ id: "muted", title: "主要錄音現在是靜音的", detail: "輸出的聲音不會有人聲。不是故意的話，先按時間軸左邊的喇叭打開。", spots: [] });
   // 只有這一種聽不出來，所以沒有位置
   if (qc?.some((f) => f.kind === "dc_offset")) found.push({ id: "qc-dc", title: "波形偏一邊", detail: "錄音設備造成的，聽不出來，只是剪接的地方比較容易有「啪」一聲。修了比較保險。", spots: [] });
   return found;
+}
+
+/** 檢查過、沒有問題的那幾項叫什麼。沒查成的不算。clipsOk：破音這一項真的查完了。 */
+export function cleared(findings: readonly PreflightFinding[], clipsOk: boolean): string[] {
+  const has = (id: PreflightFinding["id"]) => findings.some((f) => f.id === id);
+  return [
+    ...(clipsOk && !has("qc-clipping") && !has("qc-clip-left") ? ["破音"] : []),
+    ...(has("qc-jump") ? [] : ["忽大忽小"]),
+    ...(has("qc-dead-air") ? [] : ["很長的空白"]),
+  ];
 }
 
 /** 沒展開時列的那幾處：最明顯的，依時間排。 */

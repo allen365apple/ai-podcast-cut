@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 22:12（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：交代 AI 之後：合併的那一刀接回去、復原後名字跟著回來、沒改分段時只換名字
+// 最後更新：2026-12-31 04:04（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：清單怎麼排搬到 chapterRows.ts
 // 畫面上的章節：使用者塗的顏色加上 AI 分的內容。面板與時間軸看同一份。
 import { useMemo } from "react";
 import { applySections, transcriptKey, type Outline, type ShownPart } from "../analysis/outline";

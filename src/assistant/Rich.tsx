@@ -1,17 +1,17 @@
-// 最後更新：2026-12-29 17:50（台北時間）
+// 最後更新：2026-12-31 02:14（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：看得到表格、一層一層的清單、引用、分隔線、連結、斜體、刪除線、待辦
+// 修改摘要：表格標題亮一點，配合 AI 助手的底色
 // AI 回覆的排版：Markdown，加上可以點的位置（12:34、第 88 句，點了跳過去聽）。
 // AI 的回覆是資料：裡面的 HTML 照原樣顯示成文字，圖片只給連結。
-import { Fragment, useMemo, type ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { Check } from "lucide-react";
 import { seek, seekSrc } from "../engine/player";
 import { useT } from "../i18n";
 import { useProject } from "../store/project";
 import { useTranscript } from "../store/transcript";
 import { Icon } from "../ui/index";
-import { markdown, type Token, type Tokens } from "./markdown";
-import { pieces } from "./record";
+import type { Token, Tokens } from "./markdown";
+import { pieces, type Around } from "./record";
 
 function jumpTo(index: number): void {
   const id = useProject.getState().activeMediaId;
@@ -20,11 +20,11 @@ function jumpTo(index: number): void {
 }
 
 /** 一般文字：裡面的時間、句子點得到。 */
-function Refs({ text }: { text: string }) {
+function Refs({ text, around }: { text: string; around?: Around }) {
   const t = useT();
   return (
     <>
-      {pieces(text).map((p, i) =>
+      {pieces(text, around).map((p, i) =>
         p.kind === "text" ? (
           <Fragment key={i}>{p.text}</Fragment>
         ) : (
@@ -43,12 +43,19 @@ function Refs({ text }: { text: string }) {
   );
 }
 
-const all = (tokens: readonly Token[] | undefined): ReactNode => tokens?.map((x, i) => <One key={i} token={x} />);
+/** 一行裡的字會被粗體切成好幾塊：每一塊都帶著前後的字，才分得出「從 **0:05** 開始」和「少了 **0:05**」。 */
+const all = (tokens: readonly Token[] | undefined, { before = "", after = "", column }: Around = {}): ReactNode =>
+  tokens?.map((x, i) => {
+    const raw = (list: readonly Token[]) => list.map((k) => k.raw).join("");
+    return <One key={i} token={x} around={{ before: before + raw(tokens.slice(0, i)), after: raw(tokens.slice(i + 1)) + after, column }} />;
+  });
+/** 自成一塊的（段落、引用、清單裡的一項）：跟旁邊那一塊不是同一句話。 */
+const blocks = (tokens: readonly Token[] | undefined): ReactNode => tokens?.map((x, i) => <One key={i} token={x} />);
 
 const HEAD = ["text-[15px]", "text-[14px]"];
 
 /** 一塊 Markdown。不認得的照原樣顯示。 */
-function One({ token }: { token: Token }): ReactNode {
+function One({ token, around }: { token: Token; around?: Around }): ReactNode {
   switch (token.type) {
     case "space":
     case "def":
@@ -58,9 +65,9 @@ function One({ token }: { token: Token }): ReactNode {
     case "paragraph":
       return <p>{all(token.tokens)}</p>;
     case "strong":
-      return <strong className="font-semibold text-fg">{all(token.tokens)}</strong>;
+      return <strong className="font-semibold text-fg">{all(token.tokens, around)}</strong>;
     case "em":
-      return <em>{all(token.tokens)}</em>;
+      return <em>{all(token.tokens, around)}</em>;
     case "del":
       return <del className="text-fg/50">{all(token.tokens)}</del>;
     case "codespan":
@@ -72,7 +79,7 @@ function One({ token }: { token: Token }): ReactNode {
     case "hr":
       return <hr className="border-fg/10" />;
     case "blockquote":
-      return <blockquote className="space-y-2 border-l-2 border-fg/20 pl-3 text-fg/65">{all(token.tokens)}</blockquote>;
+      return <blockquote className="space-y-2 border-l-2 border-fg/20 pl-3 text-fg/65">{blocks(token.tokens)}</blockquote>;
     case "link":
     case "image":
       return /^(https?:|mailto:)/i.test(token.href) ? (
@@ -89,7 +96,7 @@ function One({ token }: { token: Token }): ReactNode {
     case "escape":
       return token.text;
     case "text":
-      return "tokens" in token && token.tokens ? all(token.tokens) : <Refs text={token.text} />;
+      return "tokens" in token && token.tokens ? all(token.tokens, around) : <Refs text={token.text} around={around} />;
     default:
       return <span className="whitespace-pre-wrap">{token.raw.trimEnd()}</span>;
   }
@@ -103,10 +110,10 @@ function List({ list }: { list: Tokens.List }) {
           <span aria-hidden className={`-ml-5 mt-[3px] grid h-3.5 w-3.5 shrink-0 place-items-center rounded-[3px] border ${x.checked ? "border-transparent bg-fg/25 text-fg" : "border-fg/30"}`}>
             {x.checked && <Icon icon={Check} size={10} />}
           </span>
-          <div className="min-w-0 space-y-1">{all(x.tokens.filter((k) => k.type !== "checkbox"))}</div>
+          <div className="min-w-0 space-y-1">{blocks(x.tokens.filter((k) => k.type !== "checkbox"))}</div>
         </>
       ) : (
-        all(x.tokens)
+        blocks(x.tokens)
       )}
     </li>
   ));
@@ -123,11 +130,12 @@ const ALIGN = { left: "text-left", center: "text-center", right: "text-right" } 
 
 /** 表格：面板窄的時候字會折行，真的放不下才左右捲。 */
 function Table({ table }: { table: Tokens.Table }) {
+  const place = table.header.map((c) => /位置|時間|哪裡|起點|起訖|開始|結束/.test(c.text) && !/長|多久|省|少|剩/.test(c.text));
   const side = (i: number) => ALIGN[table.align[i] ?? "left"];
   return (
     <div className="overflow-x-auto rounded-md border border-fg/10">
       <table className="w-full border-collapse text-[12px] leading-snug">
-        <thead className="bg-fg/5 text-fg/55">
+        <thead className="bg-fg/5 text-fg/90">
           <tr>
             {table.header.map((c, i) => (
               <th key={i} scope="col" className={`whitespace-nowrap px-2 py-1.5 font-medium ${side(i)}`}>
@@ -141,7 +149,7 @@ function Table({ table }: { table: Tokens.Table }) {
             <tr key={k} className="border-t border-fg/8">
               {r.map((c, i) => (
                 <td key={i} className={`min-w-[3.5em] px-2 py-1.5 align-top ${side(i)}`}>
-                  {all(c.tokens)}
+                  {all(c.tokens, { column: place[i] || undefined })}
                 </td>
               ))}
             </tr>
@@ -152,8 +160,7 @@ function Table({ table }: { table: Tokens.Table }) {
   );
 }
 
-export default function Rich({ text }: { text: string }) {
-  // 打字時整個窗格會一直重畫，沒變的回覆不用重切
-  const tokens = useMemo(() => markdown(text), [text]);
-  return <div className="space-y-2 break-words text-[13px] leading-relaxed text-fg/85">{all(tokens)}</div>;
+/** 一個泡泡裡的內容（怎麼拆成泡泡在 bubbles.ts）。 */
+export default function Rich({ tokens }: { tokens: readonly Token[] }) {
+  return <div className="space-y-2 break-words">{blocks(tokens)}</div>;
 }

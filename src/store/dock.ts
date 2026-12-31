@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 08:04（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：聲音和效果分成兩塊；章節、聲音、效果、AI 對話可以疊在同一欄用分頁切換（浮起來再停回去還是分頁、疊在一起共用寬度）
+// 最後更新：2026-12-31 04:13（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：左右兩區擠的時候先讓到各自的下限，聲音面板不再被壓到看不到字
 // 版面：媒體、逐字稿、章節、聲音、效果、時間軸、AI 對話七塊各放在哪裡、多寬。個人習慣，存在 localStorage，不進專案檔。
 //
 // 畫面分成四區加上浮動：最左、最右兩區從上到下佔滿；中間分上排、下排。每一區裡的面板由左到右排。
@@ -222,6 +222,8 @@ function order(a: Area, id: PanelId): number {
 export const SPLIT = 4;
 /** 自動撐滿的那一塊至少這麼寬。 */
 const MIN_FILL = 200;
+/** 逐字稿撐滿時想留的寬度：扣掉時間和播放鍵，一行還有十幾個字，才讀得下去。 */
+const TEXT_FILL = 370;
 const MIN_TOP = 120;
 /** 浮著的面板最上面那一列的高度。 */
 const FLOAT_HEAD = 44;
@@ -256,6 +258,16 @@ export function fillOf(list: readonly PanelId[]): PanelId | undefined {
   return list.includes("timeline") ? "timeline" : list.includes("transcript") ? "transcript" : list[list.length - 1];
 }
 
+/** 幾塊擠在 `room` 裡各多寬：先只縮下限以上的部分，連下限都放不下才等比縮。 */
+function squeeze(list: readonly PanelId[], w: Layout["w"], room: number): (id: PanelId) => number {
+  const sum = list.reduce((n, id) => n + fitW(id, w[id]), 0);
+  if (sum <= room) return (id) => fitW(id, w[id]);
+  const least = list.reduce((n, id) => n + W_LIMIT[id][0], 0);
+  if (room < least) return (id) => Math.floor((fitW(id, w[id]) * room) / sum);
+  const k = (room - least) / (sum - least);
+  return (id) => Math.floor(W_LIMIT[id][0] + (fitW(id, w[id]) - W_LIMIT[id][0]) * k);
+}
+
 /** 每一塊看得到的面板放在哪、多大；`shown` 是現在開著的。座標相對於工具列下面那一整塊。 */
 export function arrange(l: Layout, W: number, H: number, shown: ReadonlySet<PanelId>): Arranged {
   // 疊在一起的算一格，位置用每格第一塊去算，最後再讓同一格的都拿到同一個位置
@@ -271,11 +283,17 @@ export function arrange(l: Layout, W: number, H: number, shown: ReadonlySet<Pane
   const [L, R] = [vis("left"), vis("right")];
   // 左右兩區：太寬就等比縮，中間至少留一塊能用的
   const sides = [...L, ...R];
-  const want = sides.reduce((n, id) => n + fitW(id, l.w[id]), 0);
   // 左右兩區加起來最多佔六成寬，中間才不會被擠扁
-  const room = Math.max(0, Math.min(W - MIN_FILL - sides.length * SPLIT, Math.round(W * 0.6)));
-  const k = want > room && want > 0 ? room / want : 1;
-  const sw = (id: PanelId) => Math.floor(fitW(id, l.w[id]) * k);
+  // 中間有逐字稿的那一排：先留得下逐字稿和旁邊那幾塊最窄的樣子，左右兩區再拿剩下的；但左右兩區也不會被壓到比自己的下限窄
+  const need = Math.max(0, ...(["top", "bottom"] as const).map((a) => {
+    const list = slotsOf(l, a, shown).map((x) => x[0]);
+    return fillOf(list) === "transcript" ? TEXT_FILL + list.reduce((n, id) => n + (id === "transcript" ? 0 : W_LIMIT[id][0] + SPLIT), 0) : 0;
+  }));
+  const least = sides.reduce((n, id) => n + W_LIMIT[id][0], 0);
+  // 每一塊的下限加起來比六成多一點點也給：再窄字就要被切掉了
+  const cap = Math.max(Math.round(W * 0.6), Math.min(least, Math.round(W * 0.66)));
+  const room = Math.max(0, Math.min(W - MIN_FILL - sides.length * SPLIT, cap, Math.max(least, W - need - sides.length * SPLIT)));
+  const sw = squeeze(sides, l.w, room);
   let x0 = 0;
   for (const id of L) {
     rects[id] = { left: x0, top: 0, width: sw(id), height: H };
@@ -300,10 +318,11 @@ export function arrange(l: Layout, W: number, H: number, shown: ReadonlySet<Pane
     const fi = list.indexOf(fill);
     const fixed = list.filter((id) => id !== fill);
     const gaps = (list.length - 1) * SPLIT;
-    const sum = fixed.reduce((n, id) => n + fitW(id, l.w[id]), 0);
-    const avail = Math.max(0, centre.width - gaps - MIN_FILL);
-    const kk = sum > avail && sum > 0 ? avail / sum : 1;
-    const fw = (id: PanelId) => Math.floor(fitW(id, l.w[id]) * kk);
+    // 逐字稿旁邊的面板先讓到自己的下限，逐字稿還是太窄才一起縮
+    const least = fixed.reduce((n, id) => n + W_LIMIT[id][0], 0);
+    const text = fill === "transcript" ? Math.max(MIN_FILL, Math.min(TEXT_FILL, centre.width - gaps - least)) : MIN_FILL;
+    const avail = Math.max(0, centre.width - gaps - text);
+    const fw = squeeze(fixed, l.w, avail);
     let x = centre.left;
     list.forEach((id, i) => {
       const width = id === fill ? Math.max(0, centre.width - gaps - fixed.reduce((n, f) => n + fw(f), 0)) : fw(id);
@@ -490,6 +509,51 @@ export function homed(l: Layout, id: PanelId): Layout {
   return { ...next, areas: { ...next.areas, [h.area]: [...list.slice(0, at), id, ...list.slice(at)] } };
 }
 
+// ---- 用說的調大小 ----
+
+export const SIZES = ["wider", "narrower", "taller", "shorter", "reset"] as const;
+export type Size = (typeof SIZES)[number];
+/** 一次調多少。 */
+const STEP = 1.2;
+
+/**
+ * 把一塊調大、調小或恢復原本（跟拉把手改的是同樣的值）。自動撐滿的那一塊（逐字稿、時間軸）自己沒有寬度，
+ * 變寬就是旁邊的都讓一點。回字串＝做不到：full 從上到下佔滿、沒有高度可調；limit 已經到底；none 畫面還沒排好。
+ */
+export function resized(l: Layout, id: PanelId, how: Size, W: number, H: number, shown: ReadonlySet<PanelId>): Layout | "full" | "limit" | "none" {
+  const a = arrange(l, W, H, shown);
+  const [r, place] = [a.rects[id], a.place[id]];
+  if (!W || !H || !r || !place) return "none";
+  const tall = how === "taller" || how === "shorter";
+  const k = how === "wider" || how === "taller" ? STEP : 1 / STEP;
+  const row = [...slotsOf(l, place === "bottom" ? "bottom" : "top", shown)].map((s) => s[0]);
+  const lead = a.tabs[id]?.[0] ?? id;
+  const fills = (place === "top" || place === "bottom") && fillOf(row) === lead;
+  /** 撐滿的那一塊旁邊，拉得動的那幾塊。 */
+  const beside = fills ? [...new Set([...row, ...slotsOf(l, "left", shown).map((s) => s[0]), ...slotsOf(l, "right", shown).map((s) => s[0])])].filter((p) => p !== lead) : [];
+  const both = !!a.bars.find((b) => b.key === "bands");
+  let next = l;
+  if (how === "reset") {
+    if (place === "float") next = { ...l, box: { ...l.box, [id]: { ...l.box[id], w: START.box[id].w, h: START.box[id].h } } };
+    else {
+      for (const p of fills ? beside : [id]) next = widened(next, p, START.w[p]);
+      if (both && (place === "top" || place === "bottom")) next = { ...next, bottomH: START.bottomH };
+    }
+  } else if (place === "float") {
+    const min = id === "timeline" ? { w: 420, h: TIMELINE_MIN } : { w: 240, h: 160 };
+    next = { ...l, box: { ...l.box, [id]: { ...l.box[id], ...(tall ? { h: Math.round(fit(r.height * k, min.h, H)) } : { w: Math.round(fit(r.width * k, min.w, W)) }) } } };
+  } else if (tall) {
+    if (!both || place === "left" || place === "right") return "full";
+    const bottom = a.bars.find((b) => b.key === "bands")!.rect.top;
+    const h = place === "bottom" ? r.height * k : H - SPLIT - bottom * k;
+    next = { ...l, bottomH: Math.round(fit(h, 200, H * 0.75 - SPLIT)) };
+  } else if (fills) for (const p of beside) next = widened(next, p, (a.rects[p]?.width ?? l.w[p]) / k);
+  else next = widened(l, id, r.width * k);
+  const now = arrange(next, W, H, shown).rects[id]!;
+  const change = tall ? now.height - r.height : how === "reset" ? Math.abs(now.width - r.width) + Math.abs(now.height - r.height) : now.width - r.width;
+  return (how === "reset" ? change > 0 : k > 1 ? change > 3 : change < -3) ? next : "limit";
+}
+
 // ---- store ----
 
 /** 拖曳中：外框跟著游標走的位置，以及放開會停到哪。 */
@@ -514,6 +578,8 @@ interface DockStore {
   tabs: Arranged["tabs"];
   /** 開著、但被同一欄別的分頁蓋住的。 */
   back: PanelId[];
+  /** 現在整塊有多大（DockLayout 量的）；還沒畫出來是 0。 */
+  view: { w: number; h: number };
   /** 把這一塊的分頁翻到最前面。 */
   raise: (id: PanelId) => void;
 }
@@ -532,6 +598,7 @@ export const useDock = create<DockStore>((set, get) => ({
   drag: null,
   tabs: {},
   back: [],
+  view: { w: 0, h: 0 },
   raise: (id) => {
     const was = get().layout;
     const layout = raised(was, id);

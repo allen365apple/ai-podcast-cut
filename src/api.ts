@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 14:16（台北時間）
+// 最後更新：2026-12-31 04:18（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：輸出可以指定位元率
+// 修改摘要：查破音的指令
 import { invoke } from "@tauri-apps/api/core";
 import type { Heard as HeardTone } from "./sound/spec";
 import type { RenderFxRegion, RenderRangeFx } from "./analysis/fx/regions";
@@ -8,6 +8,13 @@ import type { RenderFormat } from "./analysis/formats";
 import type { MixClip } from "./engine/mix";
 
 /** 專案的一份舊版本。at = 那時候存檔的時間（毫秒）；out_ms = 成品多長，看不出來是 0。 */
+export interface ClipSpot {
+  start_ms: number;
+  end_ms: number;
+  /** 幾個波峰被切平。 */
+  tops: number;
+}
+
 export interface ProjectVersion {
   name: string;
   at: number;
@@ -514,6 +521,24 @@ export interface Reported {
   number: number | null;
 }
 
+/** 連接網頁版上架工作台的狀態（studio_link.rs）。 */
+/** 帶到網頁版工作台的一集（欄位名稱照工作台的）。 */
+export interface StudioEpisode {
+  name: string;
+  srt: string;
+  duration_ms: number;
+  meta: { episode_no: string; guests: string; sponsor: string; links: string; notes: string };
+  chapters: { ms: number; title: string }[];
+}
+
+export interface StudioLink {
+  host: string | null;
+  phase: "off" | "connecting" | "online" | "offline" | "revoked";
+  problem: "login" | "engine" | "busy" | "cap" | "old" | null;
+  /** 正在做的工作種類。 */
+  working: string[];
+}
+
 export const api = {
   showMainWindow: () => invoke<void>("show_main_window"),
   clientLog: (msg: string) => invoke<void>("client_log", { msg }),
@@ -551,6 +576,8 @@ export const api = {
   localSeparateRun: (jobId: string, path: string, stems: string, outDir: string | null) =>
     invoke<SeparateStem[]>("local_separate_run", { jobId, path, stems, outDir }),
   /** 播放前先準備好聲音：48 kHz 的 WAV 不用等，其他格式要先解開一次。 */
+  /** 哪裡破音（錄音上的時間）。parts 有給就只查那幾段修過之後的樣子，一段回一份；沒給是整個檔，回一份。 */
+  clipScan: (path: string, parts?: { start_ms: number; end_ms: number; chain: RenderRangeFx[] }[]) => invoke<ClipSpot[][]>("clip_scan", { path, parts: parts ?? null }),
   pcmPrepare: (path: string) => invoke<void>("pcm_prepare", { path }),
   /** 從第 start 格讀 frames 格：48 kHz、左右交錯的 f32。檔案以外是 0。 */
   pcmRead: (path: string, start: number, frames: number) => invoke<ArrayBuffer>("pcm_read", { path, start, frames }),
@@ -608,6 +635,12 @@ export const api = {
   updateCheck: () => invoke<UpdateStatus>("update_check"),
   /** 換上最新的一版：主程式會關掉再打開。 */
   updateApply: () => invoke<void>("update_apply"),
+  /** 連著哪個上架工作台。舊的主程式沒有這個指令，會丟錯。 */
+  studioLinkStatus: () => invoke<StudioLink>("studio_link_status"),
+  studioLinkConnect: (code: string) => invoke<StudioLink>("studio_link_connect", { code }),
+  /** 按「上架」：把這一集帶過去，回傳要打開的網址。 */
+  studioLinkHandoff: (episode: StudioEpisode) => invoke<string>("studio_link_handoff", { episode }),
+  studioLinkDisconnect: () => invoke<StudioLink>("studio_link_disconnect"),
   openPath: (path: string) => invoke<void>("open_path", { path }),
   openExternal: (url: string) => invoke<void>("open_external", { url }),
   claudeDetect: () => invoke<ClaudeStatus>("claude_detect"),

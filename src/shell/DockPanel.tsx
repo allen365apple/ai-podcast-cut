@@ -1,14 +1,15 @@
-// 最後更新：2026-12-29 18:21（台北時間）
+// 最後更新：2026-12-31 04:10（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：「AI 對話」改叫「AI 助手」
+// 修改摘要：重新整理之後，上次看的是哪個分頁就還是哪個
 // 版面：媒體、逐字稿、章節、聲音、效果、時間軸、AI 對話都可以拖著換位置。
 // 抓著每一塊最上面那一列拖：靠到視窗左右邊、或拖到別塊的左右邊，出現框框時放開就停進去；其他地方放開就浮著。
 // 章節、聲音、效果、AI 對話拖到彼此的中間放開，就疊在同一欄、用分頁切換；抓著分頁拖出去就拆開。
 // 位置都是算出來的（store/dock.ts 的 arrange），每一塊在畫面裡固定是同一個元件，換位置不會重新載入。
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type HTMLAttributes, type PointerEvent, type ReactNode } from "react";
-import { GripVertical, X } from "lucide-react";
+import { GripVertical, X, type LucideIcon } from "lucide-react";
 import { useT } from "../i18n";
 import { arrange, docked, floated, PANELS, TABBED, targetAt, TIMELINE_MIN, useDock, widened, type Arranged, type Bar, type PanelId } from "../store/dock";
+import { useProject } from "../store/project";
 import { Icon, IconButton } from "../ui/index";
 import Splitter from "./Splitter";
 
@@ -96,7 +97,7 @@ export function Grip() {
 /** 章節、聲音／效果這種有關閉鈕的面板的外框。 */
 export function DockFrame({ label, testid, children }: { label: string; testid: string; children: ReactNode }) {
   return (
-    <aside data-testid={testid} aria-label={label} className="flex min-h-0 w-full flex-1 flex-col bg-panel">
+    <aside data-testid={testid} aria-label={label} className={`flex min-h-0 w-full flex-1 flex-col ${testid === "ai" ? "ai-pane" : "bg-panel"}`}>
       {children}
     </aside>
   );
@@ -128,7 +129,7 @@ function Tabs({ id, tabs }: { id: PanelId; tabs: readonly PanelId[] }) {
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") useDock.getState().raise(p);
           }}
-          className={`min-w-0 shrink truncate rounded px-2 py-1 text-[13px] font-medium transition-colors duration-150 ${p === id ? "bg-fg/10 text-fg" : "text-fg/55 hover:bg-fg/5 hover:text-fg/85"}`}
+          className={`min-w-0 shrink truncate rounded px-2 py-1 text-[13px] font-medium transition-colors duration-150 ${p === "ai" ? (p === id ? "bg-ai/20 text-ai" : "text-ai hover:bg-ai/10") : p === id ? "bg-fg/10 text-fg" : "text-fg/55 hover:bg-fg/5 hover:text-fg/85"}`}
         >
           {t(TAB_TITLE[p] ?? "")}
         </span>
@@ -138,15 +139,20 @@ function Tabs({ id, tabs }: { id: PanelId; tabs: readonly PanelId[] }) {
 }
 
 /** 面板最上面那一列：抓著拖；children 是關閉鈕前面的按鈕。跟別塊疊在一起時，名字那裡變成分頁。 */
-export function DockHeader({ id, title, onClose, children }: { id: PanelId; title: string; onClose?: () => void; children?: ReactNode }) {
+export function DockHeader({ id, title, icon, onClose, closeLabel, children }: { id: PanelId; title: string; icon?: LucideIcon; onClose?: () => void; closeLabel?: string; children?: ReactNode }) {
   const t = useT();
   const tabs = useDock((s) => s.tabs[id]);
   return (
-    <header {...dragHandle(id)} className="flex h-9 shrink-0 cursor-grab select-none items-center gap-1 border-b border-fg/8 pl-1 pr-1.5 active:cursor-grabbing">
+    <header {...dragHandle(id)} className={`flex h-9 shrink-0 cursor-grab select-none items-center gap-1 border-b pl-1 pr-1.5 active:cursor-grabbing ${id === "ai" ? "ai-head" : "border-fg/8"}`}>
       <Grip />
-      {tabs && tabs.length > 1 ? <Tabs id={id} tabs={tabs} /> : <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-fg/80">{title}</span>}
+      {tabs && tabs.length > 1 ? <Tabs id={id} tabs={tabs} /> : (
+        <span className="flex min-w-0 flex-1 items-center gap-1 text-[13px] font-medium text-fg/80">
+          {icon && <Icon icon={icon} size={17} className={`shrink-0 ${id === "ai" ? "text-ai" : ""}`} />}
+          <span className="min-w-0 truncate">{title}</span>
+        </span>
+      )}
       {children}
-      {onClose && <IconButton icon={X} label={t("關閉")} iconSize={15} onClick={onClose} />}
+      {onClose && <IconButton icon={X} label={closeLabel ?? t("關閉")} iconSize={15} onClick={onClose} />}
     </header>
   );
 }
@@ -222,6 +228,7 @@ export function DockLayout({ shown, panels }: { shown: ReadonlySet<PanelId>; pan
     live = ref.current ? { a, shown, W: size.w, H: size.h, host: ref.current } : null;
     return () => void (live = null);
   }, [a, shown, size]);
+  useLayoutEffect(() => useDock.setState({ view: size }), [size]);
   // 疊在一起的有哪些、誰被蓋住：標題列的分頁和右上角的開關要看
   const stacked = JSON.stringify([a.tabs, a.back]);
   useLayoutEffect(() => {
@@ -229,11 +236,15 @@ export function DockLayout({ shown, panels }: { shown: ReadonlySet<PanelId>; pan
   }, [stacked]); // eslint-disable-line react-hooks/exhaustive-deps
   // 剛打開的那一塊翻到最前面，不然開了卻被同一欄別的分頁蓋住
   const was = useRef(shown);
+  const opened = useRef(!!useProject.getState().activeMediaId);
   useEffect(() => {
     const before = was.current;
     was.current = shown;
     // 剛開好音檔、面板一起回來的那一次不算：上次看的是哪一頁就還是哪一頁
-    if (!before.has("timeline") && shown.has("timeline")) return;
+    const open = !!useProject.getState().activeMediaId;
+    const fresh = open && !opened.current;
+    opened.current = open;
+    if (fresh) return;
     for (const id of shown) if (!before.has(id) && TABBED.has(id)) useDock.getState().raise(id);
   }, [shown]);
   // 右下角的提示訊息要讓開最右邊那一區

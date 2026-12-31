@@ -1,6 +1,7 @@
-// 最後更新：2026-12-30 13:56（台北時間）
+// 最後更新：2026-12-31 04:10（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拖到空的時間軸，放在哪一格就是什麼
+// 修改摘要：復原紀錄存起來，重新整理之後還退得回去
+import { lookAtLink } from "./web/studioLink";
 import { useEffect } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { errMessage } from "./api";
@@ -14,6 +15,7 @@ import DialogHost from "./shell/DialogHost";
 import ProShell from "./shell/ProShell";
 import { installPlayer } from "./engine/player";
 import { installChat } from "./store/chat";
+import { installHistory } from "./store/history";
 import { useProject } from "./store/project";
 import { useSettings } from "./store/settings";
 import { useUi } from "./store/ui";
@@ -51,6 +53,7 @@ function Editor() {
   useEffect(() => installPlayer(), []);
   // AI 對話：開始聽 AI 的回覆、登記它能用的剪輯工具（整個程式一次）
   useEffect(() => installChat(), []);
+  useEffect(() => installHistory(), []);
 
   // 啟動：套主題、載設定並探測工具狀態。
   useEffect(() => {
@@ -59,6 +62,7 @@ function Editor() {
       void loadTeamDefaults();
       void loadGuide();
       checkForUpdate();
+      void lookAtLink();
       if (!isWeb() || webSessionResumed) return;
       webSessionResumed = true;
       // 分頁重新整理之後回到剛才剪的地方

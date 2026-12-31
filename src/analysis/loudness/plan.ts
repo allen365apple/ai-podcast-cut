@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 05:29（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：大小聲差距改用每 3 秒一點的尺量；想要的比逐段平衡的極限大才放鬆
+// 最後更新：2026-12-31 04:23（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：逐段平衡不會把大小聲差距越調越大：會變大就少補一點
 // 逐段音量平衡：量每一小段多大聲、算該補多少，輸出時整體再由 ffmpeg 調到目標響度。
 import type { GainPoint } from "../../engine/duck";
 import type { Keep } from "../../tracks/derive";
@@ -111,14 +111,25 @@ export function levelPlan(keeps: readonly Keep[], vad: readonly VadRegion[], a: 
   const points = voiced(units, a);
   const spread = (gains: readonly UnitGain[]) => spreadDb(points.map((p) => p.lufs + gains[p.unit].gainDb));
   let gains = planGains(units, levelOptions(0));
+  const before = spreadDb(points.map((p) => p.lufs));
   let after = spread(gains);
+  // 一段裡面有大聲也有小聲的時候，整段一起動，小聲的會被帶得更小：變得比原本差就少補一點，最少只剩整體搬一樣多
+  if (after > before) {
+    const mid = pick(gains.map((g) => g.gainDb).sort((x, y) => x - y), 0.5);
+    for (const k of [0.75, 0.5, 0.25, 0]) {
+      const g = gains.map((x) => ({ ...x, gainDb: Math.round((mid + (x.gainDb - mid) * k) * 100) / 100 }));
+      const s = spread(g);
+      if (s < after) [gains, after] = [g, s];
+      if (after <= before) break;
+    }
+  }
   if (wantDb > 0)
     for (let r = LEVEL_RANGE[0] + LEVEL_RANGE[2]; r <= LEVEL_RANGE[1]; r += LEVEL_RANGE[2]) {
       const g = planGains(units, levelOptions(r));
       const s = spread(g);
-      if (Math.abs(s - wantDb) < Math.abs(after - wantDb)) [gains, after] = [g, s];
+      if (s <= Math.max(before, after) && Math.abs(s - wantDb) < Math.abs(after - wantDb)) [gains, after] = [g, s];
     }
-  return { units, gains, points, before: spreadDb(points.map((p) => p.lufs)), after };
+  return { units, gains, points, before, after };
 }
 
 /** 每一小段該補多少。wantDb 同 levelPlan。 */

@@ -1,3 +1,6 @@
+// 最後更新：2026-12-31 03:49（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：沒選東西時按 Esc 不再跳「先選一段」
 import { useSyncExternalStore } from "react";
 import { create } from "zustand";
 import { t } from "../i18n";
@@ -159,7 +162,8 @@ export async function runCommand(id: string, source: RunSource = "menu"): Promis
 export async function runCommandObject(c: Command, _source: RunSource = "menu"): Promise<RunResult> {
   const en = c.enabled();
   if (!en.ok) {
-    infoDedup(t(en.why));
+    // 取消選取：本來就沒選，等於已經做到了，不用提醒
+    if (c.id !== "select.clear") infoDedup(t(en.why));
     return { ran: false, why: en.why };
   }
   try {

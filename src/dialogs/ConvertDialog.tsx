@@ -1,6 +1,6 @@
-// 最後更新：2026-12-25 22:44（台北時間）
+// 最後更新：2026-12-31 03:23（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：介面精簡：說明收進提示框，顏色與圖示統一
+// 修改摘要：可以帶著先設好的選項打開
 import { useEffect, useMemo, useState } from "react";
 import { FileMusic, FolderOpen, Plus, X } from "lucide-react";
 import { api, type MediaProbe } from "../api";
@@ -9,6 +9,7 @@ import { DEFAULT_CONVERT, describeConvert, willCopy, type ConvertOptions } from 
 import { FORMATS, RENDER_FORMATS, type BitDepth, type RenderFormat } from "../analysis/formats";
 import { useT } from "../i18n";
 import { planOutPaths, runConvertBatch, type ConvertResult } from "../pipeline/convert";
+import type { ConvertDraft } from "../store/dialogs";
 import { useProject } from "../store/project";
 import { useUi } from "../store/ui";
 import { Button, Field, Modal, Select, Spinner, Hint } from "../ui/index";
@@ -19,20 +20,21 @@ import { pickDirectory, pickOpenFiles, toast } from "../ui";
  * 「從影片抽出聲軌」只是把影片檔加進來（每個 ffmpeg 呼叫本來就 -vn）。
  * 簡易模式只露格式與「正規化」；取樣率 / 聲道 / 位元深度收進進階。
  */
-export default function ConvertDialog({ paths: initialPaths, onClose }: { paths?: string[]; onClose: () => void }) {
+export default function ConvertDialog({ paths: initialPaths, draft, onClose }: { paths?: string[]; draft?: ConvertDraft; onClose: () => void }) {
   const t = useT();
   const simple = useUi((s) => s.mode === "simple");
   const media = useProject((s) => s.media);
   const [paths, setPaths] = useState<string[]>(() => initialPaths ?? []);
   const [probes, setProbes] = useState<Record<string, MediaProbe | null>>({});
-  const [opts, setOpts] = useState<ConvertOptions>(DEFAULT_CONVERT);
-  const [normalize, setNormalize] = useState(false);
+  const [opts, setOpts] = useState<ConvertOptions>(() => ({ ...DEFAULT_CONVERT, ...draft }));
+  const [normalize, setNormalize] = useState(draft?.targetLufs != null);
   const [outDir, setOutDir] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<ConvertResult[] | null>(null);
   // 這一批被取消（工作面板的 ✕）：沒跑到的檔在清單上標「未執行」，不當成功
   const [canceled, setCanceled] = useState(false);
-  const [showAdvanced, setShowAdvanced] = useState(false);
+  // 先設好的在「進階」裡就打開，看得到設了什麼
+  const [showAdvanced, setShowAdvanced] = useState(!!(draft?.sampleRate || draft?.channels || (draft?.bitDepth && draft.bitDepth !== 16)));
 
   useEffect(() => {
     for (const p of paths) {

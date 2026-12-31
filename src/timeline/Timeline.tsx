@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 14:10（台北時間）
+// 最後更新：2026-12-31 03:32（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：兩區的名字在左邊直欄；從媒體拖素材時，那一區亮起來、下面空出一格放新的一軌
+// 修改摘要：搬動之後章節、選取、效果、配樂的位置都對
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { Music } from "lucide-react";
 import type { CutRange } from "../analysis/cuts";
@@ -22,7 +22,7 @@ import { useTranscript } from "../store/transcript";
 import { useTheme } from "../theme";
 import { formatMs } from "../time";
 import { sourceMs } from "../tracks/current";
-import { toOut, toSrc, type Derived } from "../tracks/derive";
+import { outSpan, toOut, toSrc, type Derived } from "../tracks/derive";
 import { endOf, findClip, lenOf, trackId, type Clip, type Timeline as Tracks } from "../tracks/model";
 import * as ops from "../tracks/ops";
 import { zoneOf, type Zone } from "../tracks/zones";
@@ -224,7 +224,7 @@ export default function Timeline(props: TimelineProps) {
         seamHot: m.seamDrop ? null : m.seamHot,
         seamDrop: m.seamDrop,
         // 選的字畫在它現在的位置；那幾個字剪掉了就沒有寬度
-        range: s.range ?? (s.words ? { startMs: toOut(p.d, s.words.startMs), endMs: toOut(p.d, s.words.endMs, "prev") } : null),
+        range: s.range ?? (s.words ? outSpan(p.d, s.words) : null),
         inMs: s.markInMs,
         outMs: s.markOutMs,
         preview: usePlayback.getState().preview,

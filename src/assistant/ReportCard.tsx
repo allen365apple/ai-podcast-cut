@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 20:38（台北時間）
+// 最後更新：2026-12-31 03:15（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：回報卡片照 OpenBot 的樣子：看完按送出或先不要；送出後留一張，跟著 GitHub 的狀態變
+// 修改摘要：送出前用白話講清楚：會公開在網路上、附了什麼、沒有名字
 // 卡片上看到的就是會送出去的全部，按送出才會送。
 import { useEffect, useState, type ReactNode } from "react";
 import { Bug, Check, ExternalLink, Lightbulb, MessageSquareText, Minus, type LucideIcon } from "lucide-react";
@@ -31,7 +31,7 @@ export default function ReportCard(p: Props) {
   if (p.part.status === "pending") return <Offer {...p} />;
   if (p.part.status === "sent") return <Sent {...p} />;
   return (
-    <p className="flex items-center gap-1.5 text-xs text-fg/50" data-testid="ai-report-declined">
+    <p className="flex items-center gap-1.5 text-xs text-fg/60" data-testid="ai-report-declined">
       <Icon icon={Minus} size={12} />
       {t("沒有送出回報")}
     </p>
@@ -56,11 +56,11 @@ function Offer({ part, mediaId, msgId }: Props) {
 
   return (
     <Card icon={idea ? Lightbulb : Bug} title={idea ? t("有想法？送給做剪輯台的人") : t("發現問題？送出去讓人修好它")} testid="ai-report">
-      <p className="text-xs leading-relaxed text-fg/60">{idea ? t("會變成公開的 GitHub issue，附上版本和電腦系統。不會顯示你的名字。") : t("會變成公開的 GitHub issue，附上版本、電腦系統和最近的錯誤訊息。不會顯示你的名字。")}</p>
+      <p className="text-xs leading-relaxed text-fg/60">{idea ? t("按「送出」後，下面這段話會放到公開的網頁（GitHub），誰都看得到。會附上剪輯台版本和電腦系統，沒有你的名字。") : t("按「送出」後，下面這段話會放到公開的網頁（GitHub），誰都看得到。會附上剪輯台版本、電腦系統和最近的錯誤訊息，沒有你的名字。")}</p>
       <blockquote className="max-h-72 space-y-1.5 overflow-y-auto border-l-2 border-fg/20 pl-3 leading-relaxed" data-testid="ai-report-quote">
         <strong className="block break-words font-medium text-fg">{part.title}</strong>
         <p className="whitespace-pre-wrap break-words text-fg/80">{part.text}</p>
-        <p className="whitespace-pre-wrap break-words text-xs text-fg/50" data-testid="ai-report-extra">
+        <p className="whitespace-pre-wrap break-words text-xs text-fg/60" data-testid="ai-report-extra">
           {plain(part.extra)}
         </p>
       </blockquote>
@@ -120,7 +120,7 @@ function Sent({ part, mediaId, msgId }: Props) {
 
 function Card({ icon, title, testid, state, children }: { icon: LucideIcon; title: string; testid: string; state?: string; children: ReactNode }) {
   return (
-    <section aria-label={title} className="space-y-2.5 rounded-lg border border-fg/10 bg-fg/[0.03] p-3 text-[13px]" data-testid={testid} data-state={state}>
+    <section aria-label={title} className="space-y-2.5 rounded-2xl border border-fg/12 bg-fg/[0.03] px-[13px] py-3 text-[13px]" data-testid={testid} data-state={state}>
       <h3 className="flex items-center gap-1.5 font-medium text-fg">
         <Icon icon={icon} size={14} className="shrink-0 text-fg/60" />
         {title}

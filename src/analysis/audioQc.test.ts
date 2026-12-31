@@ -1,8 +1,9 @@
-// 最後更新：2026-12-30 13:54（台北時間）
+// 最後更新：2026-12-31 04:23（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：摘要的測試換成「全部列得出來、短清單挑最嚴重的」
+// 修改摘要：破音的測試搬到 clips.test.ts
 import { describe, expect, it } from "vitest";
-import { DEFAULT_QC, findClipping, findDcOffset, findDeadAir, findLevelJumps, scanAudio, worstOf, type QcOptions } from "./audioQc";
+import { DEFAULT_QC, findDcOffset, findDeadAir, findLevelJumps, scanAudio, worstOf, type QcOptions } from "./audioQc";
+import type { Heard } from "./loudness/heard";
 import type { LocalAnalysis } from "./peaks";
 
 const PPS = 200; // 5 ms 一個桶
@@ -48,53 +49,20 @@ function mk(opts: {
   };
 }
 
-describe("findClipping", () => {
-  it("乾淨的錄音沒有東西可報", () => {
-    expect(findClipping(mk({ durationMs: 5000 }), null)).toHaveLength(0);
-  });
-
-  it("連續打到滿刻度會被抓出來，並回報持續多久", () => {
-    const a = mk({ durationMs: 5000, peak: (_i, ms) => (ms >= 1000 && ms < 1100 ? [-127, 127] : [-40, 40]) });
-    const [f] = findClipping(a, null);
-    expect(f.kind).toBe("clipping");
-    expect(f.startMs).toBe(1000);
-    expect(f.value).toBe(100);
-  });
-
-  it("只有一兩個桶打頂不報（那太常見，報了只是雜訊）", () => {
-    const a = mk({ durationMs: 5000, peak: (_i, ms) => (ms === 1000 ? [-127, 127] : [-40, 40]) });
-    expect(findClipping(a, null)).toHaveLength(0);
-  });
-
-  it("負半邊打頂也算", () => {
-    const a = mk({ durationMs: 3000, peak: (_i, ms) => (ms >= 500 && ms < 600 ? [-127, 40] : [-40, 40]) });
-    expect(findClipping(a, null)).toHaveLength(1);
-  });
-
-  it("被剪掉的段落不報（成品裡根本不存在）", () => {
-    const a = mk({ durationMs: 5000, peak: (_i, ms) => (ms >= 1000 && ms < 1200 ? [-127, 127] : [-40, 40]) });
-    expect(findClipping(a, null)).toHaveLength(1);
-    expect(findClipping(a, [{ startMs: 2000, endMs: 5000 }])).toHaveLength(0);
-    expect(findClipping(a, [{ startMs: 0, endMs: 5000 }])).toHaveLength(1);
-  });
-
-  it("只留最嚴重的幾筆", () => {
-    const a = mk({
-      durationMs: 20000,
-      peak: (_i, ms) => (Math.floor(ms / 1000) % 2 === 0 && ms % 1000 < 100 ? [-127, 127] : [-40, 40]),
-    });
-    expect(findClipping(a, null).length).toBeLessThanOrEqual(DEFAULT_QC.maxPerKind);
-  });
-});
+/** 什麼都沒調的成品：前後一樣。 */
+function heard(opts: Parameters<typeof mk>[0]): Heard {
+  const st = mk(opts).win.filter((_, i) => i % 3 === 1);
+  return { hopMs: HOP, before: st, after: st };
+}
 
 describe("findLevelJumps", () => {
   it("音量平穩就沒事", () => {
-    expect(findLevelJumps(mk({ durationMs: 10000 }), null)).toHaveLength(0);
+    expect(findLevelJumps(heard({ durationMs: 10000 }))).toHaveLength(0);
   });
 
   it("音量突然掉下去會被抓到，值是負的", () => {
-    const a = mk({ durationMs: 10000, shortTerm: (_w, ms) => (ms < 5000 ? -18 : -30) });
-    const [f] = findLevelJumps(a, null);
+    const a = heard({ durationMs: 10000, shortTerm: (_w, ms) => (ms < 5000 ? -18 : -30) });
+    const [f] = findLevelJumps(a);
     expect(f.kind).toBe("level_jump");
     expect(f.value).toBeLessThan(-8);
     // 位置要**正好**落在轉折點。一秒中位數在後半段換掉六格時就會翻過去，
@@ -104,51 +72,64 @@ describe("findLevelJumps", () => {
 
   it("跳變位置取相鄰落差最大的那一格，不是第一個超過門檻的視窗", () => {
     // 落差在 3000 ms；若用「第一個超過門檻」會回報 2600
-    const a = mk({ durationMs: 8000, shortTerm: (_w, ms) => (ms < 3000 ? -16 : -28) });
-    expect(findLevelJumps(a, null)[0].startMs).toBe(3000);
+    const a = heard({ durationMs: 8000, shortTerm: (_w, ms) => (ms < 3000 ? -16 : -28) });
+    expect(findLevelJumps(a)[0].startMs).toBe(3000);
   });
 
   it("音量突然變大也算，值是正的", () => {
-    const a = mk({ durationMs: 10000, shortTerm: (_w, ms) => (ms < 5000 ? -32 : -18) });
-    expect(findLevelJumps(a, null)[0].value).toBeGreaterThan(8);
+    const a = heard({ durationMs: 10000, shortTerm: (_w, ms) => (ms < 5000 ? -32 : -18) });
+    expect(findLevelJumps(a)[0].value).toBeGreaterThan(8);
   });
 
   it("從靜音進到說話不算（那是正常的）", () => {
-    const a = mk({ durationMs: 10000, shortTerm: (_w, ms) => (ms < 5000 ? -70 : -18) });
-    expect(findLevelJumps(a, null)).toHaveLength(0);
+    const a = heard({ durationMs: 10000, shortTerm: (_w, ms) => (ms < 5000 ? -70 : -18) });
+    expect(findLevelJumps(a)).toHaveLength(0);
   });
 
   it("一次跳變只回報一筆，不是連續十格都報", () => {
-    const a = mk({ durationMs: 20000, shortTerm: (_w, ms) => (ms < 10000 ? -16 : -30) });
-    expect(findLevelJumps(a, null)).toHaveLength(1);
+    const a = heard({ durationMs: 20000, shortTerm: (_w, ms) => (ms < 10000 ? -16 : -30) });
+    expect(findLevelJumps(a)).toHaveLength(1);
   });
 
   it("小幅度的起伏不算（講話本來就有強弱）", () => {
-    const a = mk({ durationMs: 10000, shortTerm: (_w, ms) => (ms < 5000 ? -20 : -24) });
-    expect(findLevelJumps(a, null)).toHaveLength(0);
+    const a = heard({ durationMs: 10000, shortTerm: (_w, ms) => (ms < 5000 ? -20 : -24) });
+    expect(findLevelJumps(a)).toHaveLength(0);
   });
 
   it("同一個轉折不會回報兩筆（兩段各自修到同一格）", () => {
     // 降 → 短暫回升到門檻以下 → 再降：兩段「超過門檻」的區間，但轉折是同一個
-    const a = mk({
+    const a = heard({
       durationMs: 16000,
       shortTerm: (_w, ms) => (ms < 6000 ? -16 : ms < 6400 ? -26 : ms < 6800 ? -25 : -27),
     });
-    const found = findLevelJumps(a, null);
+    const found = findLevelJumps(a);
     const positions = new Set(found.map((f) => f.startMs));
     expect(positions.size).toBe(found.length);
   });
 
   it("掉進近乎無聲的那一段，要等兩側都有人講話才比得出來", () => {
     // 5000 ms 掉到 −60 LUFS（低於 jumpFloorLufs）→ 那個時間點比不出來，不回報
-    const a = mk({ durationMs: 12000, shortTerm: (_w, ms) => (ms < 5000 ? -18 : -60) });
-    expect(findLevelJumps(a, null)).toHaveLength(0);
+    const a = heard({ durationMs: 12000, shortTerm: (_w, ms) => (ms < 5000 ? -18 : -60) });
+    expect(findLevelJumps(a)).toHaveLength(0);
+  });
+
+  it("調過才平的不算；調過頭自己弄出來的落差看得到", () => {
+    const uneven = heard({ durationMs: 10000, shortTerm: (_w, ms) => (ms < 5000 ? -18 : -30) });
+    const even = heard({ durationMs: 10000, shortTerm: () => -16 });
+    expect(findLevelJumps({ ...uneven, after: even.after })).toHaveLength(0);
+    expect(findLevelJumps({ ...even, after: uneven.after })).toHaveLength(1);
+  });
+
+  it("有沒有人在講話看原本的錄音：安靜的地方被補大聲也不算", () => {
+    const quiet = heard({ durationMs: 10000, shortTerm: (_w, ms) => (ms < 5000 ? -60 : -20) });
+    const lifted = heard({ durationMs: 10000, shortTerm: (_w, ms) => (ms < 5000 ? -40 : -16) });
+    expect(findLevelJumps({ ...quiet, after: lifted.after })).toHaveLength(0);
   });
 
   it("門檻可以調", () => {
-    const a = mk({ durationMs: 10000, shortTerm: (_w, ms) => (ms < 5000 ? -20 : -25) });
+    const a = heard({ durationMs: 10000, shortTerm: (_w, ms) => (ms < 5000 ? -20 : -25) });
     const loose: QcOptions = { ...DEFAULT_QC, jumpLu: 4 };
-    expect(findLevelJumps(a, null, loose)).toHaveLength(1);
+    expect(findLevelJumps(a, loose)).toHaveLength(1);
   });
 });
 
@@ -206,21 +187,21 @@ describe("scanAudio / worstOf", () => {
   it("全部一起跑，依時間排序", () => {
     const a = mk({
       durationMs: 30000,
-      peak: (_i, ms) => (ms >= 20000 && ms < 20100 ? [-127, 127] : [-40, 40]),
+      peak: () => [-20, 60],
       rms: (_i, ms) => (ms >= 2000 && ms < 8000 ? -70 : -20),
-      shortTerm: (_w, ms) => (ms < 15000 ? -18 : -30),
     });
     const list = scanAudio(a, null);
-    expect(list.map((f) => f.kind)).toEqual(["dead_air", "level_jump", "clipping"]);
+    expect(list.map((f) => f.kind)).toEqual(["dc_offset", "dead_air"]);
     for (let i = 1; i < list.length; i++) expect(list[i].startMs).toBeGreaterThanOrEqual(list[i - 1].startMs);
   });
 
   it("全部都列得出來；短清單每一種只留最嚴重的幾筆，照時間排", () => {
-    const a = mk({ durationMs: 20000, peak: (_i, ms) => (ms % 1000 < 30 + Math.floor(ms / 1000) * 10 ? [-127, 127] : [-40, 40]) });
+    // 每 20 秒一段停頓，越後面越長
+    const a = mk({ durationMs: 160_000, rms: (_i, ms) => (ms % 20_000 >= 5000 && ms % 20_000 < 10_000 + Math.floor(ms / 20_000) * 1000 ? -70 : -20) });
     const all = scanAudio(a, null, { ...DEFAULT_QC, maxPerKind: Infinity });
-    expect(all).toHaveLength(20);
+    expect(all).toHaveLength(8);
     const worst = worstOf(all);
-    expect(worst.map((f) => f.startMs)).toEqual([15000, 16000, 17000, 18000, 19000]);
+    expect(worst.map((f) => f.startMs)).toEqual([65_000, 85_000, 105_000, 125_000, 145_000]);
     expect(worst).toEqual(scanAudio(a, null));
   });
 

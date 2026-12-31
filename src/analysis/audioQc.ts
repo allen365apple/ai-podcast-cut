@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 13:54（台北時間）
+// 最後更新：2026-12-31 04:19（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：摘要拿掉，改成全部列出來、要短清單再挑最嚴重的幾筆
+// 修改摘要：破音改在 pipeline/clips.ts 看真的聲音，不再拿分析檔猜
 // 聲音體檢：逐字稿看不出來的毛病（Audition 的 Diagnostics / Auphonic 的分析那一層）。
 //
 // 這個 App 的判斷幾乎都建立在**文字**上：哪句是贅字、哪裡重講、章節該切在哪。
@@ -11,35 +11,32 @@
 // 資料來源是本機分析（peaks.ts 的 LocalAnalysis）：每 5 ms 一個 min/max/RMS 桶、
 // 每 100 ms 一個響度視窗。**不需要重新解碼音檔**，開檔時就算好了。
 //
-// 誠實的界線：mins/maxs 是量化成 i8 的（−127..127），所以只能說「波形打到滿刻度」，
-// 不能說「確定削波」—— 真正的削波偵測要看連續同值的取樣點，那個資訊在這裡已經被桶化掉了。
-// 所以文案講的是事實（打到頂、連續多久），判斷留給人。
+// 破音不在這裡看：分析檔把左右合成一軌，兩邊一樣的錄音會大 3 dB，乾淨的也會「頂到最大」。
+// 那要一個樣本一個樣本看，見 pipeline/clips.ts。
+import type { Heard } from "./loudness/heard";
 import type { LocalAnalysis } from "./peaks";
 import { rmsU8ToDb } from "./peaks";
 
-export type QcKind = "clipping" | "level_jump" | "dc_offset" | "dead_air";
+/** clip_left：加了修復、修過之後還是破的。 */
+export type QcKind = "clipping" | "clip_left" | "level_jump" | "dc_offset" | "dead_air";
 
 export interface QcFinding {
   kind: QcKind;
-  /** 來源時間軸（ms）。 */
+  /** 來源時間軸（ms）。level_jump 量的是成品，所以是剪完之後的時間：要位置一律問 preflight.ts 的 spotMs。 */
   startMs: number;
   endMs: number;
   /**
    * 給人看的量值，各自不同單位：
-   * clipping = 連續打頂的毫秒數；level_jump = 前後差幾 LU（正負有意義）；
+   * clipping、clip_left = 幾個波峰被切平；level_jump = 前後差幾 LU（正負有意義）；
    * dc_offset = 偏移佔滿刻度的百分比；dead_air = 空白的毫秒數。
    */
   value: number;
 }
 
 export interface QcOptions {
-  /** 打頂判定：|峰值| ≥ 這個值（i8 滿刻度是 127）。 */
-  clipLevel: number;
-  /** 連續打頂至少這麼久才回報（單一個桶打到頂太常見，回報只會變成雜訊）。 */
-  minClipMs: number;
-  /** 前後各一秒的短期響度差超過這麼多 LU 就算突變。 */
+  /** 成品裡，前後各一秒的短期響度差超過這麼多 LU 就算突變。 */
   jumpLu: number;
-  /** 比較兩側時，低於這個 LUFS 的一側不算（從靜音進到說話當然會跳）。 */
+  /** 比較兩側時，錄音原本低於這個 LUFS 的一側不算（從靜音進到說話當然會跳）。 */
   jumpFloorLufs: number;
   /** 靜音門檻（dBFS）。 */
   silenceDb: number;
@@ -52,8 +49,6 @@ export interface QcOptions {
 }
 
 export const DEFAULT_QC: QcOptions = {
-  clipLevel: 127,
-  minClipMs: 20,
   jumpLu: 8,
   jumpFloorLufs: -45,
   silenceDb: -50,
@@ -98,60 +93,39 @@ function topBy(list: QcFinding[], n: number): QcFinding[] {
   return [...list].sort((a, b) => Math.abs(b.value) - Math.abs(a.value)).slice(0, Math.max(0, n)).sort((a, b) => a.startMs - b.startMs);
 }
 
-/** 波形打到滿刻度，而且連續一段時間。 */
-export function findClipping(a: LocalAnalysis, keeps: readonly KeepRange[] | null, opts: QcOptions = DEFAULT_QC): QcFinding[] {
-  const bm = bucketMs(a);
-  const lvl = Math.max(1, opts.clipLevel);
-  const hot = (i: number) => a.maxs[i] >= lvl || a.mins[i] <= -lvl;
-  const out: QcFinding[] = [];
-  for (const r of runsOf(a.nBuckets, hot)) {
-    const startMs = Math.round(r.from * bm);
-    const endMs = Math.round(r.to * bm);
-    if (endMs - startMs < opts.minClipMs) continue;
-    if (!inKeeps(keeps, startMs)) continue;
-    out.push({ kind: "clipping", startMs, endMs, value: endMs - startMs });
-  }
-  return topBy(out, opts.maxPerKind);
-}
-
 /**
- * 音量突然變化：麥克風被撞、有人換了位置、後製時某一段被單獨調過。
+ * 音量突然變化：麥克風被撞、有人換了位置、某一段補過頭。看的是成品（見 loudness/heard.ts），
+ * 逐段平衡、壓縮器已經拉平的不算，它們自己弄出來的落差看得到。回的是成品時間。
  *
  * 用短期響度（100 ms 一格）比較前後各一秒的**中位數** —— 用平均的話，
  * 一個爆音就會把整個窗口拉走，變成到處都是假警報。
  */
-export function findLevelJumps(a: LocalAnalysis, keeps: readonly KeepRange[] | null, opts: QcOptions = DEFAULT_QC): QcFinding[] {
-  const hop = a.hopMs > 0 ? a.hopMs : 100;
+export function findLevelJumps(h: Heard, opts: QcOptions = DEFAULT_QC): QcFinding[] {
+  const hop = h.hopMs;
+  const nWin = h.after.length;
   const span = Math.max(1, Math.round(1000 / hop));
-  const shortTerm = (w: number) => a.win[w * 3 + 1];
-  const median = (from: number, to: number): number | null => {
-    const vals: number[] = [];
-    for (let w = from; w < to; w++) {
-      const v = shortTerm(w);
-      if (Number.isFinite(v)) vals.push(v);
-    }
-    if (!vals.length) return null;
-    vals.sort((x, y) => x - y);
+  const shortTerm = (w: number) => h.after[w];
+  const median = (of: Float32Array, from: number, to: number): number => {
+    const vals = of.slice(from, to).sort();
     return vals[Math.floor(vals.length / 2)];
   };
 
   // 1) 哪些視窗的「前後一秒中位數」差超過門檻
-  const diffs = new Float64Array(a.nWin);
-  const flagged = new Uint8Array(a.nWin);
-  for (let w = span; w + span <= a.nWin; w++) {
-    const before = median(w - span, w);
-    const after = median(w, w + span);
-    if (before == null || after == null) continue;
+  const diffs = new Float64Array(nWin);
+  const flagged = new Uint8Array(nWin);
+  for (let w = span; w + span <= nWin; w++) {
+    const d = median(h.after, w, w + span) - median(h.after, w - span, w);
+    // 差不夠多的先跳過，剩下的才去看有沒有人在講話
+    if (Math.abs(d) < opts.jumpLu) continue;
     // 兩側都要有人在講話 —— 從靜音進到說話本來就會跳，那不是毛病
-    if (before < opts.jumpFloorLufs || after < opts.jumpFloorLufs) continue;
-    const d = after - before;
+    if (median(h.before, w - span, w) < opts.jumpFloorLufs || median(h.before, w, w + span) < opts.jumpFloorLufs) continue;
     diffs[w] = d;
-    if (Math.abs(d) >= opts.jumpLu) flagged[w] = 1;
+    flagged[w] = 1;
   }
 
   // 2) 一次跳變會連續好幾格都超過門檻 —— 收成一段，一段只回報一筆
   const out: QcFinding[] = [];
-  for (const run of runsOf(a.nWin, (w) => flagged[w] === 1)) {
+  for (const run of runsOf(nWin, (w) => flagged[w] === 1)) {
     // 量值取這一段裡最劇烈的
     let value = 0;
     for (let w = run.from; w < run.to; w++) if (Math.abs(diffs[w]) > Math.abs(value)) value = diffs[w];
@@ -161,18 +135,17 @@ export function findLevelJumps(a: LocalAnalysis, keeps: readonly KeepRange[] | n
     //    落差點早 0.4 秒 —— 使用者點下去會聽到變化之前的那一段，以為報錯了。
     //    在這一段附近找**相鄰視窗落差最大**的那一格，那才是真正的轉折。
     const lo = Math.max(1, run.from - span);
-    const hi = Math.min(a.nWin, run.to + span);
+    const hi = Math.min(nWin, run.to + span);
     let at = run.from;
     let sharpest = -1;
     for (let w = lo; w < hi; w++) {
       const step = Math.abs(shortTerm(w) - shortTerm(w - 1));
-      if (Number.isFinite(step) && step > sharpest) {
+      if (step > sharpest) {
         sharpest = step;
         at = w;
       }
     }
     const atMs = at * hop;
-    if (!inKeeps(keeps, atMs)) continue;
     // 兩段「超過門檻」的區間可能各自把位置修到同一個轉折上（例如降下去又降一次，
     // 中間短暫回到門檻以下）。同一個時間點只留最劇烈的那一筆，不然報告會出現重複的兩行。
     const same = out.find((f) => f.startMs === atMs);
@@ -221,11 +194,9 @@ export function findDeadAir(a: LocalAnalysis, keeps: readonly KeepRange[] | null
   return topBy(out, opts.maxPerKind);
 }
 
-/** 全部跑一遍。 */
+/** 錄音本身的毛病全部跑一遍（忽大忽小要看成品，另外跑 findLevelJumps）。 */
 export function scanAudio(a: LocalAnalysis, keeps: readonly KeepRange[] | null = null, opts: QcOptions = DEFAULT_QC): QcFinding[] {
   return [
-    ...findClipping(a, keeps, opts),
-    ...findLevelJumps(a, keeps, opts),
     ...findDcOffset(a, opts),
     ...findDeadAir(a, keeps, opts),
   ].sort((x, y) => x.startMs - y.startMs);

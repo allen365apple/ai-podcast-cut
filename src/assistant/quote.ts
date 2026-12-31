@@ -1,8 +1,8 @@
-// 最後更新：2026-12-30 13:51（台北時間）
+// 最後更新：2026-12-31 05:06（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：引用時間軸上的片段；段數太多時寫明還有幾段沒列
+// 修改摘要：引用搬動過的內容：文字照成品順序
 // 引用就寫在那一句話的開頭（Markdown 的 >），所以排隊、再問一次、交接給別的 AI 都不用另外處理。
-import { allText, COPY_AT, sentenceIn, shownOf } from "../transcript/copies";
+import { allText, blocksOf, COPY_AT, sentenceIn, shownOf } from "../transcript/copies";
 import { picked, spaced, textOfSelection, type Marked } from "../transcript/paragraphs";
 import type { Transcript } from "../analysis/types";
 import { formatDuration, formatMs } from "../time";
@@ -13,7 +13,7 @@ import { textOf, type Msg } from "./record";
 export interface Quote {
   /** 給人看的位置，例如「19:19–19:50」。 */
   at: string;
-  /** 第幾句到第幾句。 */
+  /** 哪一句到哪一句（索引，從 0；寫進引用時從 1 數）。 */
   from: number;
   to: number;
   text: string;
@@ -35,10 +35,10 @@ export function quoteOf(t: Transcript, d: Derived, sel: Marked): Quote | null {
   const seen = allText(t, shownOf(t, d));
   const ids = new Set(seen.sentences.flatMap((s) => (s.wordIds.some((id) => seen.words[id] && picked(seen.words[id], sel)) ? [sentenceIn(s.id)] : [])));
   const has = t.sentences.flatMap((s, i) => (ids.has(s.id) ? [i] : []));
-  const all = textOfSelection(seen, sel, new Set(d.cuts.flatMap((c) => c.wordIds)), true);
+  const all = textOfSelection(seen, sel, new Set(d.cuts.flatMap((c) => c.wordIds)), true, blocksOf(t, shownOf(t, d), d));
   if (!has.length || !all) return null;
   const copy = sel.also ?? (sel.startMs >= COPY_AT ? sel : null);
-  const [a, b] = copy ? [copy.startMs - COPY_AT, copy.endMs - COPY_AT] : [toOut(d, sel.startMs), toOut(d, sel.endMs, "prev")];
+  const [a, b] = copy ? [copy.startMs - COPY_AT, copy.endMs - COPY_AT] : [toOut(d, sel.startMs), toOut(d, sel.parts?.[sel.parts.length - 1].endMs ?? sel.endMs, "prev")];
   return {
     at: b > a ? `${formatDuration(a)}–${formatDuration(b)}` : CUT,
     from: has[0],
@@ -93,14 +93,14 @@ export function quoteSeam(t: Transcript | null, d: Derived, left: Clip, right: C
 
 /** 回覆 AI 的這一則。它沒寫字、只列了清單或動了剪輯的，就引用那幾項。 */
 export function replyTo(m: Pick<Msg, "parts">): Quote | null {
-  const did = () => m.parts.flatMap((p) => (p.kind === "pick" ? p.items.map((x) => `第 ${x.from}–${x.to} 句「${x.title}」`) : p.kind === "step" && p.ok ? [p.label] : []));
+  const did = () => m.parts.flatMap((p) => (p.kind === "pick" ? p.items.map((x) => `第 ${x.from + 1}–${x.to + 1} 句「${x.title}」`) : p.kind === "step" && p.ok ? [p.label] : []));
   const said = textOf(m).replace(/\*\*|`/g, "").replace(/^#{1,6}\s+/gm, "");
   const text = said || did().join("\n");
   return text ? { at: REPLY, from: 0, to: 0, text: short(text), reply: true } : null;
 }
 
 const lead = (q: Quote) =>
-  q.reply ? `〔${REPLY}〕` : q.clip ? `〔時間軸 ${q.at}，${q.clip.track.replace(/[〔〕\n]/g, " ")}${q.clip.said ? `，第 ${q.from}–${q.to} 句` : ""}，片段 ${q.clip.ids.join(" ")}${q.clip.more ? `（還有 ${q.clip.more} 段沒列）` : ""}〕` : `〔${q.at}，第 ${q.from}–${q.to} 句〕`;
+  q.reply ? `〔${REPLY}〕` : q.clip ? `〔時間軸 ${q.at}，${q.clip.track.replace(/[〔〕\n]/g, " ")}${q.clip.said ? `，第 ${q.from + 1}–${q.to + 1} 句` : ""}，片段 ${q.clip.ids.join(" ")}${q.clip.more ? `（還有 ${q.clip.more} 段沒列）` : ""}〕` : `〔${q.at}，第 ${q.from + 1}–${q.to + 1} 句〕`;
 const block = (q: Quote) => [lead(q), ...q.text.split("\n")].map((x) => `> ${x}`).join("\n");
 
 /** 引用加上他打的話，變成送出去的那一句。 */
@@ -116,9 +116,9 @@ export function splitQuotes(message: string): { quotes: Quote[]; ask: string } {
     const text = m[10].trimEnd().replace(/^> /gm, "");
     quotes.push(
       m[1]
-        ? { at: m[1], from: Number(m[3] ?? 0), to: Number(m[4] ?? 0), text, clip: { track: m[2], ids: m[5].split(" "), said: m[3] !== undefined, ...(m[6] ? { more: Number(m[6]) } : {}) } }
+        ? { at: m[1], from: Number(m[3] ?? 1) - 1, to: Number(m[4] ?? 1) - 1, text, clip: { track: m[2], ids: m[5].split(" "), said: m[3] !== undefined, ...(m[6] ? { more: Number(m[6]) } : {}) } }
         : m[7]
-          ? { at: m[7], from: Number(m[8]), to: Number(m[9]), text }
+          ? { at: m[7], from: Number(m[8]) - 1, to: Number(m[9]) - 1, text }
           : { at: REPLY, from: 0, to: 0, text, reply: true },
     );
     ask = ask.slice(m[0].length);

@@ -1,10 +1,10 @@
-// 最後更新：2026-12-30 13:47（台北時間）
+// 最後更新：2026-12-31 06:06（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：「問 AI」跟時間軸共用同一個做法
+// 修改摘要：沒有先框字就按右鍵：以整句為對象；「搬到…」那一條蓋在標題上，不推內容
 import { useCallback, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, Copy, Pencil, Scissors } from "lucide-react";
 import { coverage } from "../analysis/cuts";
-import { COPY_AT, originOf, pickBetween, shownOf } from "../transcript/copies";
+import { blocksOf, COPY_AT, originOf, pickBetween, shownOf } from "../transcript/copies";
 import { correctAll, correctWord, occurrences } from "../analysis/correct";
 import { addHotword, parseHotwords, serializeHotwords } from "../analysis/hotwords";
 import type { TextHit } from "../analysis/textSearch";
@@ -17,12 +17,19 @@ import { quoteOf } from "../assistant/quote";
 import { usePlayback } from "../store/playback";
 import { selectActiveMedia, useProject } from "../store/project";
 import { useSettings } from "../store/settings";
+import { useEdits } from "../store/edits";
+import type { AudioEffect } from "../analysis/effects";
 import { useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { useUi } from "../store/ui";
+import { useRightClick } from "../ui/rightClick";
 import WaveContextMenu, { type MenuItem } from "../timeline/WaveContextMenu";
 import { copyWithText, deleteSelected, markedInText, nudgeCut, restoreRange, restoreSelected } from "../timeline/actions";
 import { derivedOf, useDerived } from "../tracks/current";
+import { menuOf } from "../commands/menuModel";
+import { outRuns } from "../tracks/derive";
+import { orderOf, type Order } from "../transcript/order";
+import MoveBar from "../transcript/MoveBar";
 import { picked, type CutRun } from "../transcript/paragraphs";
 import TextViewBar from "../transcript/TextViewBar";
 import TranscriptEditor from "../transcript/TranscriptEditor";
@@ -34,8 +41,17 @@ import { withOrigin } from "../journal/store";
 /** 播放線移到逐字稿的某個時間。 */
 const seekShown = (ms: number) => (ms >= COPY_AT ? seek(ms - COPY_AT) : seekSrc(ms));
 
+/** 正片搬動過：點在第 at 個字縫，播放線要到成品的哪裡。 */
+function movedTo(o: Order, at: number): number {
+  const i = o.pos[Math.min(Math.floor(at), o.ids.length - 1)];
+  // 點在字的右半邊：到下一個字的開頭
+  return at > Math.floor(at) && i + 1 < o.ids.length ? o.from[i + 1] : o.from[i];
+}
+
 /** 選著的字從逐字稿的哪個時間開始；選的不是字回 null。 */
 const pickedText = () => (useTimeline.getState().words || useTimeline.getState().range?.word ? markedInText() : null);
+
+const NO_EFFECTS: AudioEffect[] = [];
 
 /**
  * 逐字稿區：標題與檢視列、搜尋列、逐字稿本體（或還沒有逐字稿時的佔位）、字的右鍵。
@@ -49,6 +65,7 @@ export default function TranscriptArea() {
   const words = useTimeline((s) => s.words);
   const clips = useTimeline((s) => s.clips);
   const range = useTimeline((s) => s.range);
+  const moving = useTimeline((s) => s.moving);
   // 時間軸上選一段，逐字稿也標出來；跳著選好幾段的不標
   const selection = useMemo(markedInText, [words, clips, range, d]);
   const searchOpen = useUi((s) => s.transcriptSearch);
@@ -57,6 +74,7 @@ export default function TranscriptArea() {
   const transcriptRef = useRef(transcript);
   transcriptRef.current = transcript;
   const shown = useMemo(() => (transcript ? shownOf(transcript, d) : null), [transcript, d]);
+  const effects = useEdits((s) => (mediaId ? s.effects[mediaId] : undefined)) ?? NO_EFFECTS;
   const shownRef = useRef(shown);
   shownRef.current = shown;
   const mediaIdRef = useRef(mediaId);
@@ -89,19 +107,31 @@ export default function TranscriptArea() {
   const toStart = useCallback(() => {
     if (usePlayback.getState().playing) return;
     const { words, range } = useTimeline.getState();
-    if (words) seekSrc(words.startMs);
+    const id = mediaIdRef.current;
+    if (words) {
+      const first = id ? outRuns(derivedOf(id), words)[0] : null;
+      if (first) seek(first.startMs);
+      else seekSrc(words.startMs);
+    }
     else if (range?.word) seek(range.startMs);
   }, []);
   const onCaret = useCallback(
-    (at: number, shift: boolean) => {
+    (gap: number, shift: boolean) => {
       const w = shownRef.current?.words;
       if (!w?.length) return;
       if (shift && anchorWord.current != null) {
-        selectWords(anchorWord.current, at);
+        selectWords(anchorWord.current, gap);
         toStart();
         return;
       }
-      anchorWord.current = at;
+      anchorWord.current = gap;
+      const order = mediaIdRef.current ? orderOf(shownRef.current!.body, derivedOf(mediaIdRef.current)) : null;
+      if (order && gap < order.ids.length) {
+        seek(movedTo(order, gap));
+        useTimeline.getState().clearSelection();
+        return;
+      }
+      const at = Math.ceil(gap);
       // 一份的最後面沒有下一個字：停在最後一個字
       seekShown((w[at] && originOf(shownRef.current!, at) >= 0 ? w[at] : w[Math.min(at, w.length) - 1]).startMs);
       useTimeline.getState().clearSelection();
@@ -111,7 +141,7 @@ export default function TranscriptArea() {
   const onPickRange = useCallback(
     (from: number, to: number) => {
       anchorWord.current = from;
-      selectWords(from, to + 1);
+      selectWords(from, to + 0.5);
       toStart();
     },
     [selectWords, toStart],
@@ -123,8 +153,14 @@ export default function TranscriptArea() {
   const onWordMenu = useCallback(
     (id: number, x: number, y: number) => {
       const w = shownRef.current?.words[id];
-      // 右鍵點在選取外面：先換成選那個字，選單才知道要對誰動手
-      if (w && !picked(w, pickedText())) selectWords(id, id + 1);
+      // 右鍵點在選取外面：先選那一整句，看得到剪掉、搬到…會動到哪些字
+      if (w && !picked(w, pickedText())) {
+        const [tr, m] = [transcriptRef.current, mediaIdRef.current];
+        // 照畫面上的句子：一句被搬成兩邊的，只算點到的那一邊
+        const s = tr && m ? blocksOf(tr, shownRef.current!, derivedOf(m)).flatMap((p) => p.sentences).find((x) => x.wordIds.includes(id)) : null;
+        if (s) selectWords(s.wordIds[0], s.wordIds[s.wordIds.length - 1] + 0.5);
+        else selectWords(id, id + 0.5);
+      }
       setWordMenu({ id, x, y });
     },
     [selectWords],
@@ -163,24 +199,35 @@ export default function TranscriptArea() {
     }
   };
 
-  const wordMenuItems = (wordId: number): MenuItem[] => {
+  /** sample：只是要講「選單裡有什麼」，不是真的點了哪個字。 */
+  const wordMenuItems = (wordId: number, sample = false): MenuItem[] => {
     const n = transcript && shown ? occurrences(transcript, originOf(shown, wordId)) : 0;
     const cut = selection ? coverage(d.cuts, selection) : 0;
+    // 選著的是整句，所以寫出要改的是哪個字
+    const w = shown?.words[wordId]?.text.trim() ?? "";
     return [
       { label: t("複製"), icon: Copy, shortcut: formatShortcut("Ctrl+C"), onClick: copyWithText },
       ...(cut < 0.999 ? [{ label: t("剪掉"), icon: Scissors, shortcut: "Delete", onClick: () => void deleteSelected() } as MenuItem] : []),
+      ...(cut < 0.999 ? menuOf("edit.moveTo") : []),
       ...(cut > 0 ? [{ label: t("放回來"), icon: ArchiveRestore, shortcut: "R", onClick: () => void restoreSelected() } as MenuItem] : []),
       { separator: true },
-      { label: t("修正這個字…"), icon: Pencil, onClick: () => void applyCorrection(wordId, false) },
+      { label: sample || !w ? t("修正這個字…") : t("修正這個字「{w}」…", { w }), icon: Pencil, onClick: () => void applyCorrection(wordId, false) },
       ...(n > 1 ? [{ label: t("整份都改掉（{n} 處）…", { n }), icon: Pencil, onClick: () => void applyCorrection(wordId, true) } as MenuItem] : []),
     ];
   };
+
+  const at = useRef<() => MenuItem[]>(() => []);
+  at.current = () => (transcript && shown ? wordMenuItems(transcript.words[0]?.id ?? 0, true) : []);
+  useRightClick("word", active && transcript ? { where: t("逐字稿的字上"), items: () => at.current(), el: () => document.querySelector('[data-panel="transcript"] [data-testid="transcript"]') } : null);
 
   if (!active) return null;
 
   return (
     <>
-      <TextViewBar bare={!transcript} />
+      <div className="relative shrink-0">
+        <TextViewBar bare={!transcript} />
+        {transcript && moving && <MoveBar />}
+      </div>
       {transcript && searchOpen && mediaId && (
         <TranscriptSearch mediaId={mediaId} transcript={transcript} onHits={onSearchHits} onClose={() => setSearchOpen(false)} />
       )}
@@ -189,6 +236,7 @@ export default function TranscriptArea() {
           transcript={transcript}
           shown={shown}
           d={d}
+          effects={effects}
           selection={selection}
           onSelect={onSelect}
           onSelectEnd={toStart}

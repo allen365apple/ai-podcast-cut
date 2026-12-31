@@ -1,8 +1,8 @@
-// 最後更新：2026-12-29 18:25（台北時間）
+// 最後更新：2026-12-31 03:33（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：角色說明分聽得到、聽不到
+// 修改摘要：補上第一輪測試修正的測試
 import { describe, expect, it } from "vitest";
-import { fitNotes, handovers, parseRound, pieces, recordOf, roundPrompt, systemPrompt, turnPrompt, type Msg } from "./record";
+import { countFromOne, fitNotes, handovers, parseRound, pieces, recordOf, roundPrompt, stoppedLine, systemPrompt, turnPrompt, type Around, type Msg } from "./record";
 
 const TOOLS = [{ name: "get_state" }, { name: "cut_sentences" }];
 
@@ -22,7 +22,7 @@ describe("交接對話紀錄", () => {
 
   it("勾選清單：列了什麼、勾了哪些都交接", () => {
     const m = { id: "a", role: "assistant" as const, ts: 0, parts: [{ kind: "pick" as const, picked: [1], items: [{ from: 1, to: 2, title: "開場", at: 0 }, { from: 5, to: 6, title: "離題", at: 0 }] }] };
-    expect(recordOf([m])).toContain("〔列了可以剪的清單讓使用者勾：第 1–2 句「開場」、第 5–6 句「離題」。勾了：第 5–6 句「離題」；沒勾：第 1–2 句「開場」〕");
+    expect(recordOf([m])).toContain("〔列了可以剪的清單讓使用者勾：第 2–3 句「開場」、第 6–7 句「離題」。勾了：第 6–7 句「離題」；沒勾：第 2–3 句「開場」〕");
   });
 
   it("復原過的修改講明已經復原", () => {
@@ -56,7 +56,7 @@ describe("交接對話紀錄", () => {
   it("換去別的 AI 又換回來：只補它不在的那一段", () => {
     const more = [...talk.slice(0, 2), user("跟 Gemini 說的"), ai("Gemini 回的", "Gemini")];
     const p = turnPrompt(more, 2, "", "回來了");
-    expect(p).toContain("你不在的這段時間");
+    expect(p).toContain("這些你可能沒看到");
     expect(p).toContain("AI（Gemini）：Gemini 回的");
     expect(p).not.toContain("來賓叫小安");
   });
@@ -65,6 +65,17 @@ describe("交接對話紀錄", () => {
     const r = recordOf([{ ...ai(""), parts: [], stopped: true }, { ...ai(""), parts: [], error: "逾時" }]);
     expect(r).toContain("回到一半被使用者按停");
     expect(r).toContain("這一次出錯");
+  });
+
+  it("上一句被按停：講清楚到此為止、已經做了什麼；再下一句就不講了", () => {
+    const stop = { ...ai(""), stopped: true, parts: [{ kind: "step" as const, label: "剪掉第 3 句", ok: true, edit: true }, { kind: "step" as const, label: "剪掉第 9 句", ok: true, edit: true, undone: true }] };
+    const line = stoppedLine([user("把贅字全部剪掉"), stop]);
+    expect(line).toContain("把贅字全部剪掉");
+    expect(line).toContain("不要接著做");
+    expect(line).toContain("已經做了：剪掉第 3 句（");
+    expect(stoppedLine([user("剪掉"), { ...stop, parts: [] }])).toContain("什麼都還沒改");
+    expect(stoppedLine([user("剪掉"), stop, user("嗨"), ai("嗨")])).toBe("");
+    expect(stoppedLine([])).toBe("");
   });
 });
 
@@ -160,19 +171,49 @@ describe("回覆裡可以點的位置", () => {
       { kind: "text", text: " 和 " },
       { kind: "time", text: "1:02:03", ms: 3_723_000 },
       { kind: "text", text: "，" },
-      { kind: "sentence", text: "第 88 句", index: 88 },
+      { kind: "sentence", text: "第 88 句", index: 87 },
       { kind: "text", text: "、" },
-      { kind: "sentence", text: "第120句", index: 120 },
+      { kind: "sentence", text: "第120句", index: 119 },
       { kind: "text", text: "。" },
     ]);
   });
 
+  const links = (text: string, around?: Around) => pieces(text, around).flatMap((p) => (p.kind === "time" ? [p.text] : []));
+
   it("不是時間的不亂抓", () => {
     expect(pieces("比數 3:99、版本 1.2:30、12:345").every((p) => p.kind === "text")).toBe(true);
     const said = "剪掉第 1 句，少了 0:06，長度變成 1:30:06。在 2:00 接回去";
-    expect(pieces(said).filter((p) => p.kind === "time").map((p) => p.text)).toEqual(["2:00"]);
+    expect(links(said)).toEqual(["2:00"]);
     expect(pieces(said).map((p) => p.text).join("")).toBe(said);
-    expect(pieces("剪掉 12:34 到 12:40，現在 5:00 那句接得上").filter((p) => p.kind === "time").length).toBe(3);
-    expect(pieces("少了一段，在 0:06 那裡").filter((p) => p.kind === "time").length).toBe(1);
+    expect(links("剪掉 12:34 到 12:40，現在 5:00 那句接得上")).toHaveLength(3);
+    expect(links("少了一段，在 0:06 那裡")).toEqual(["0:06"]);
+    expect(pieces("第 0 句").every((p) => p.kind === "text")).toBe(true);
+  });
+
+  it("講多長的不做成連結；分不出來也不做", () => {
+    for (const x of ["共少 0:11", "成品現在 2:36", "現在長 2:36", "成品現在是 2:36", "第 29–34 句，0:13", "「營地」（0:13）", "剪到 2:36", "從 2:47 變成 2:36 了，省 0:11", "大約 0:15 長", "**0:13**"]) expect([x, links(x).filter((t) => t !== "2:47")]).toEqual([x, []]);
+  });
+
+  it("真的位置做成連結：從、在、範圍、一行的開頭、後面接「那句」", () => {
+    for (const x of ["可以從 0:05 開始聽", "在 0:05", "有，0:05 那句重講了", "跳到 0:05", "0:05 搬桌子", "0:05：搬桌子", "約 0:05 的地方"]) expect([x, links(x)]).toEqual([x, ["0:05"]]);
+    expect(links("放在最前面（0:00–0:19），共 0:19")).toEqual(["0:00", "0:19"]);
+    expect(links("在 0:05、0:09 和 1:20")).toHaveLength(3);
+    expect(links("從 2:47–2:36")).toEqual([]);
+  });
+
+  it("粗體把一句話切開：看前後的字；表格看那一欄", () => {
+    expect(links("0:05", { before: "可以從 **", after: "** 開始聽" })).toEqual(["0:05"]);
+    expect(links("0:05", { before: "少了 **", after: "**" })).toEqual([]);
+    expect(links("0:05", { column: true })).toEqual(["0:05"]);
+    expect(links("0:05")).toEqual([]);
+  });
+});
+
+describe("以前從 0 數的對話", () => {
+  it("第幾句都加 1，其他數字不動", () => {
+    const old: Msg[] = [user("> 〔0:03–0:05，第 3–5 句〕\n> 一句\n\n剪掉第 8 到 9 句"), ai("第 0 句、第 1–2、7 句，少了 0:11，共 3 段", "Claude", [{ kind: "step", label: "剪掉第 12–13 句（少了 0:11）", ok: true, edit: true }])];
+    const now = countFromOne(old);
+    expect(now[0].parts[0]).toMatchObject({ text: "> 〔0:03–0:05，第 4–6 句〕\n> 一句\n\n剪掉第 9 到 10 句" });
+    expect(now[1].parts).toMatchObject([{ label: "剪掉第 13–14 句（少了 0:11）" }, { text: "第 1 句、第 2–3、8 句，少了 0:11，共 3 段" }]);
   });
 });

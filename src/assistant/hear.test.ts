@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 18:36（台北時間）
+// 最後更新：2026-12-31 03:33（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補：每一句的音量、複製過的句子
+// 修改摘要：補上第一輪測試修正的測試
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const render = vi.fn();
@@ -87,7 +87,7 @@ describe("AI 聽一段", () => {
 
   it("要聽哪一段：照時間、句子前後多一點、對準剪過的地方、選取、播放頭", () => {
     expect(hearSpan(M, { start: "1:30", end: "1:59" })).toEqual({ startMs: 90_000, endMs: 119_000 });
-    const s = hearSpan(M, { from: 20, to: 22 });
+    const s = hearSpan(M, { from: 21, to: 23 });
     expect(s.startMs).toBeLessThan(19_000);
     expect(s.endMs).toBeGreaterThan(23_800);
     expect(hearSpan(M, {})).toEqual({ startMs: 25_000, endMs: 35_000 });
@@ -103,13 +103,13 @@ describe("AI 聽一段", () => {
 
   it("每一句的音量：剪掉的不算、複製的各算一次；只講差比較多的，數字直接能用", () => {
     runTool(M, "cut_time", { start: "0:01", end: "0:02" });
-    runTool(M, "copy_part", { from: 5, to: 5, at: "start" });
+    runTool(M, "copy_part", { from: 6, to: 6, at: "start" });
     const all = linesIn(tr(), derivedOf(M), { startMs: 0, endMs: 6000 });
     expect(all.map((x) => x.i)).toEqual([5, 0, 2, 3, 4, 5]);
     expect(all[2].sec[0]).toBeCloseTo(2, 1);
     const L = [0, 1, 2, 3, 4].map((i) => ({ i }));
-    expect(levelNote(L, [-20, -34, -20.5, -19, null])).toContain("第 1 句：比較小聲，change_db +14.0");
-    expect(levelNote(L, [-20, -34, -20.5, -19, null])).not.toContain("第 2 句");
+    expect(levelNote(L, [-20, -34, -20.5, -19, null])).toContain("第 2 句：比較小聲，change_db +14.0");
+    expect(levelNote(L, [-20, -34, -20.5, -19, null])).not.toContain("第 3 句");
     expect(levelNote(L, [-20, -21, -20.5, -19, -20])).toContain("都差不多");
     expect(levelNote(L, [-20, null, null, null, null])).toBe("");
   });
@@ -205,7 +205,7 @@ describe("AI 聽一段", () => {
     await idle();
     expect(aiHear).toHaveBeenCalledTimes(4);
     expect(told(1)).toContain("最多聽 4 段");
-    expect(() => runTool(M, "undo_last", {})).toThrow(/不是你/);
+    expect(() => runTool(M, "undo_last", { scope: "own" })).toThrow(/不是你/);
     expect(derivedOf(M).outMs).toBe(300_000);
   });
 

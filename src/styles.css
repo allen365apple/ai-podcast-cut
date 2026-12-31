@@ -1,6 +1,6 @@
-/* 最後更新：2026-12-29 07:52（台北時間） */
-/* 誰幫忙的：Claude Code（Claude Fable 5.2） */
-/* 修改摘要：圓角放大一級、字體算法跟 macOS 一致、選單和提示框半透明、面板淡入 */
+/* 最後更新：2026-12-31 05:18（台北時間） */
+/* 誰幫忙的：Claude Code（Claude Opus 5.6） */
+/* 修改摘要：「帶我去」亮的那一圈 */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -53,6 +53,12 @@
   --c-kind-unclear: 160 146 184;  /* 含糊 / 離題（建議）：灰紫 */
   --c-kind-noise: 196 152 104;    /* 雜音：棕 */
   --c-kind-manual: 237 237 237;   /* 手動：白 */
+
+  /* ---- AI 助手自己的顏色：按鈕、窗格底色、標題列、泡泡都從這一個來；後面三個是各混多少 ---- */
+  --c-ai: 143 166 255;            /* 靛藍 */
+  --ai-pane: 10%;
+  --ai-head: 0.12;
+  --ai-bubble: 0.2;
   color-scheme: dark;
 }
 
@@ -85,6 +91,11 @@
   --c-kind-unclear: 100 74 201;
   --c-kind-noise: 170 110 20;
   --c-kind-manual: 31 31 31;
+
+  --c-ai: 38 92 214;              /* 亮色的強調色是紫，這裡偏藍才分得開 */
+  --ai-pane: 9%;
+  --ai-head: 0.1;
+  --ai-bubble: 0.14;
   color-scheme: light;
 }
 
@@ -200,6 +211,75 @@ input[type="range"]:focus-visible {
   }
 }
 
+/* ---- AI 助手：新的一則往上浮出來；正在輸入的三個點 ---- */
+.bubble-in {
+  animation: bubble-in 0.18s ease-out;
+}
+@keyframes bubble-in {
+  from { opacity: 0; transform: translateY(6px); }
+}
+.typing i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgb(var(--c-fg) / 0.6);
+  animation: typing 1.2s infinite;
+}
+.typing i:nth-child(2) { animation-delay: 0.15s; }
+.typing i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes typing {
+  0%, 60%, 100% { opacity: 0.3; }
+  30% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bubble-in,
+  .typing i {
+    animation: none;
+  }
+}
+
+/* ---- AI 助手：自己一個淡色調，跟別的窗格分得開。混進面板色裡，每個主題都跟著走 ---- */
+.ai-pane {
+  background: color-mix(in srgb, rgb(var(--c-ai)) var(--ai-pane), rgb(var(--c-panel)));
+}
+.ai-head {
+  background: rgb(var(--c-ai) / var(--ai-head));
+  border-color: rgb(var(--c-ai) / 0.3);
+}
+/* 輸入那一列的大小都跟著 --u（按鈕的高）；窗格拉很窄就整列縮小，不折成兩行 */
+.ai-ask {
+  --u: 37px;
+  container-type: inline-size;
+}
+@container (max-width: 270px) {
+  .ai-ask > * {
+    --u: 30px;
+  }
+}
+.ai-bubble {
+  background: rgb(var(--c-ai) / var(--ai-bubble));
+}
+
+/* 「帶我去」：把那一顆亮給他看。滑鼠移上去才出現的，亮的時候也看得到 */
+.point-ring {
+  position: fixed;
+  z-index: 200;
+  pointer-events: none;
+  border-radius: 10px;
+  box-shadow: 0 0 0 2.5px rgb(var(--c-ai)), 0 0 18px 4px rgb(var(--c-ai) / 0.55);
+  animation: point-ring 0.9s ease-in-out infinite alternate;
+}
+@keyframes point-ring {
+  from { opacity: 1; transform: scale(1); }
+  to { opacity: 0.55; transform: scale(1.03); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .point-ring { animation: none; }
+}
+[data-point] {
+  opacity: 1 !important;
+}
+
 /* 圖示線寬全站一致 */
 svg.lucide {
   stroke-width: 1.5;
@@ -293,6 +373,11 @@ svg.lucide {
   color: rgb(var(--c-fg) / 0.4);
   text-decoration: line-through 1.5px rgb(var(--c-danger) / 0.9);
 }
+/* 加了效果的字（回音、變聲這類） */
+.word-chip--fx {
+  text-decoration: underline dotted 1.5px rgb(var(--c-info));
+  text-underline-offset: 0.3em;
+}
 .word-chip--active {
   background-color: rgb(var(--c-accent) / 0.28);
 }
@@ -305,6 +390,23 @@ svg.lucide {
   50% {
     box-shadow: none;
   }
+}
+/* 正在挑要搬到哪：滑到哪一句，那一句前面有一條線 */
+[data-moving] [data-sid] {
+  position: relative;
+}
+[data-moving] [data-sid]:hover {
+  background-color: rgb(var(--c-fg) / 0.06);
+}
+[data-moving] [data-sid]:hover::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: 0;
+  width: 3px;
+  height: 1.5em;
+  border-radius: 2px;
+  background-color: rgb(var(--c-accent));
 }
 /* 剪掉的字收成的記號；點開是原文 */
 .cut-mark {

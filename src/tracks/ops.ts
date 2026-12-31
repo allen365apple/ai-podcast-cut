@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 13:51（台北時間）
+// 最後更新：2026-12-31 03:32（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增軌道、換順序都在自己那一區；片段換區時照那一區的樣子
+// 修改摘要：搬動之後章節、選取、效果、配樂的位置都對
 // 時間軸能做的事，一律是「舊的進、新的出」：不碰 store、不改原本的物件，沒有變化就回同一個物件。
 // 鎖住的軌道在這一層就動不了，介面只負責講原因。
 import type { CutRange } from "../analysis/cuts";
@@ -770,8 +770,12 @@ function patch<T extends object>(o: T, p: Partial<NoInfer<T>>): T {
   return Object.keys({ ...o, ...next }).every((k) => (o as Record<string, unknown>)[k] === next[k]) ? o : (next as T);
 }
 
+/** 比這長、又超出搬走那一段的，當成配樂。 */
+const LONG_SFX_MS = 3000;
+
 /**
- * 把主軌的這幾個片段（連在一起的一段）搬到 atMs。它底下的配樂、音效跟著它走，其他的跟著各自底下的內容。
+ * 把主軌的這幾個片段（連在一起的一段）搬到 atMs。它底下的音效、整段都在它底下的配樂跟著它走；
+ * 比它還長的配樂不是它專屬的，留在原地。其他的跟著各自底下的內容。
  * 原本的地方：自動接合開著就補起來，關著就留空白。不能搬到它自己中間。
  */
 export function moveOnMain(tl: Timeline, ids: readonly string[], atMs: number): Timeline {
@@ -793,7 +797,8 @@ export function moveOnMain(tl: Timeline, ids: readonly string[], atMs: number): 
   });
   const tracks = tl.tracks.map((t, i) => {
     if (i && t.locked) return t;
-    const next = i ? t.clips.map((c) => ({ ...c, startMs: c.startMs >= from && c.startMs < to ? dest + c.startMs - from : rest(c.startMs, c.startMs >= to, c.startMs >= atMs) })) : clips;
+    const goes = (c: Clip) => (endOf(c) > to && lenOf(c) > Math.max(len, LONG_SFX_MS) ? c.startMs : dest + c.startMs - from);
+    const next = i ? t.clips.map((c) => ({ ...c, startMs: c.startMs >= from && c.startMs < to ? goes(c) : rest(c.startMs, c.startMs >= to, c.startMs >= atMs) })) : clips;
     return { ...t, clips: next.sort((a, b) => a.startMs - b.startMs) };
   });
   return tidy({ ...tl, tracks });

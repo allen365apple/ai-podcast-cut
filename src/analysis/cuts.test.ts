@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-31 03:16（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：測試改用多軌時間軸
+// 修改摘要：剪掉整集最前面、最後面的字：外側不留碎片
 import { describe, expect, it } from "vitest";
 import { baseOf, coverage, cutWordIds, wordCut, wordRestore, type Cut } from "./cuts";
 import type { Transcript, Word } from "./types";
@@ -41,6 +41,12 @@ describe("wordCut", () => {
   it("空太久的不收，那可能是沒寫出來的笑聲", () => {
     const far = tr(2, (i) => [i * 5000, i * 5000 + 200]);
     expect(wordCut(far, [cut(0, 200, far)], { startMs: 5000, endMs: 5200 }).startMs).toBe(4960);
+  });
+  it("整集的第一個字、最後一個字：外側沒聲音的一起剪，不留碎片；太長的可能是片頭，留著", () => {
+    const at = (first: number) => ({ ...tr(3, (i) => [first + i * 300, first + i * 300 + 200]), durationMs: first + 1500 });
+    expect(wordCut(at(800), [], { startMs: 800, endMs: 1000 })).toEqual({ startMs: 0, endMs: 1060 });
+    expect(wordCut(at(800), [], { startMs: 1400, endMs: 1600 })).toEqual({ startMs: 1360, endMs: 2300 });
+    expect(wordCut(at(3000), [], { startMs: 3000, endMs: 3200 }).startMs).toBe(2960);
   });
   it("沒有逐字稿、或那裡沒有字：照給的範圍", () => {
     expect(wordCut(null, [], { startMs: 10, endMs: 20 })).toEqual({ startMs: 10, endMs: 20 });

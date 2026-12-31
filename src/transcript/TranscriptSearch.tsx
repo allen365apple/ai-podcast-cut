@@ -1,7 +1,7 @@
-// 最後更新：2026-12-29 16:47（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：搜尋結果全部剪掉標上是從搜尋下手的（給剪輯紀錄用）
-import { useEffect, useMemo, useRef, useState } from "react";
+// 最後更新：2026-12-31 06:04（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：很短的長度寫到小數
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Scissors } from "lucide-react";
 import { findText, nearestHit, totalMs, type TextHit } from "../analysis/textSearch";
 import { seekSrc } from "../engine/player";
@@ -11,8 +11,11 @@ import { useTimeline } from "../store/timeline";
 import { cutRanges } from "../timeline/actions";
 import { Button, IconButton } from "../ui/index";
 import type { Transcript } from "../analysis/types";
-import { formatMs } from "../time";
+import { formatLen, formatMs } from "../time";
 import { withOrigin } from "../journal/store";
+import { useDerived } from "../tracks/current";
+import { toOut } from "../tracks/derive";
+import { orderOf } from "./order";
 
 /**
  * 逐字稿搜尋列：找一個詞，一個一個跳過去，或整集的它一次剪掉。
@@ -36,8 +39,17 @@ export default function TranscriptSearch({
   const [pos, setPos] = useState({ at: 0, there: false, show: 0 });
   const inputRef = useRef<HTMLInputElement>(null);
   const setWords = useTimeline((s) => s.setWords);
+  const d = useDerived(mediaId);
 
-  const hits = useMemo(() => findText(transcript, query), [transcript, query]);
+  const order = orderOf(transcript.words, d);
+  const search = useCallback(
+    (q: string) => {
+      const list = findText(transcript, q);
+      return order ? list.sort((a, b) => order.pos[a.wordIds[0]] - order.pos[b.wordIds[0]]) : list;
+    },
+    [transcript, order],
+  );
+  const hits = useMemo(() => search(query), [search, query]);
   // 逐字稿在搜尋開著的時候被改字，命中可能變少
   const at = Math.min(pos.at, hits.length - 1);
 
@@ -49,8 +61,10 @@ export default function TranscriptSearch({
   /** 打字：從播放線往後最近的那一筆先標起來。只動畫面不動播放線，他原本停的位置還在。 */
   const type = (value: string) => {
     setQuery(value);
-    const { currentMs, playing } = usePlayback.getState();
-    const first = nearestHit(findText(transcript, value), currentMs);
+    const { currentMs, outMs, playing } = usePlayback.getState();
+    const found = search(value);
+    const after = order ? found.findIndex((h) => order.to[order.pos[h.wordIds[0]]] >= outMs) : -1;
+    const first = order && found.length ? Math.max(0, after) : nearestHit(found, currentMs);
     // 播放中畫面是跟著聲音走的，這時候帶過去馬上又會被帶回來
     setPos((p) => ({ at: Math.max(0, first), there: false, show: first >= 0 && !playing ? p.show + 1 : p.show }));
   };
@@ -83,7 +97,12 @@ export default function TranscriptSearch({
             e.stopPropagation();
             // 注音、拼音選字時按的 Enter 是在選字，不是要跳
             if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-            if (e.key === "Escape") onClose();
+            if (e.key === "Escape") {
+              // 選起來的是搜尋帶過去的那一筆：不找了就放掉，接著按 Delete 才不會剪到它
+              const { words, clearSelection } = useTimeline.getState();
+              if (words && hits.some((h) => h.startMs === words.startMs && h.endMs === words.endMs)) clearSelection();
+              onClose();
+            }
             if (e.key === "Enter") (e.shiftKey ? back : forward)();
           }}
           placeholder={t("搜尋")}
@@ -91,12 +110,12 @@ export default function TranscriptSearch({
         />
         {query.trim() !== "" && (
           <span className="mono text-[11px] text-fg/50 tabular-nums shrink-0">
-            {hits.length ? `${at + 1} / ${hits.length} · ${formatMs(totalMs(hits), { millis: false })}` : t("沒有命中")}
+            {hits.length ? `${at + 1} / ${hits.length} · ${formatMs(toOut(d, hits[at].startMs), { millis: false })}` : t("沒有命中")}
           </span>
         )}
         <IconButton icon={ChevronUp} label={t("上一個（Shift+Enter）")} disabled={!hits.length} onClick={back} />
         <IconButton icon={ChevronDown} label={t("下一個（Enter）")} disabled={!hits.length} onClick={forward} />
-        <Button size="sm" variant="danger" icon={Scissors} disabled={!hits.length} onClick={cutAll} title={t("命中的全部剪掉")}>
+        <Button size="sm" variant="danger" icon={Scissors} disabled={!hits.length} onClick={cutAll} title={t("找到的 {n} 處全部剪掉，共 {len}", { n: hits.length, len: formatLen(totalMs(hits)) })}>
           {hits.length}
         </Button>
       </div>

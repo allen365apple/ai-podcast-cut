@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 20:28（台北時間）
+// 最後更新：2026-12-31 04:18（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：併入發給夥伴的安裝與更新
+// 修改摘要：查破音的指令
 //! Tauri command 薄層：`AppState` + 設定 / ffmpeg / 媒體 / 專案 / 開啟路徑。
 use std::path::PathBuf;
 use std::collections::HashMap;
@@ -377,6 +377,21 @@ pub async fn render_start(app: AppHandle, state: State<'_, AppState>, job_id: St
 pub async fn sound_noise(app: AppHandle, state: State<'_, AppState>, path: String, channels: u32) -> AppResult<Vec<f32>> {
     let file = crate::pcm::ready(&app, state.ffmpeg_bins(), &path).await?;
     tokio::task::spawn_blocking(move || crate::sound::noise_of(&file, channels.clamp(1, 2) as usize)).await.map_err(|e| AppError::Io(e.to_string()))?
+}
+
+/// 這份錄音哪裡破音。parts 有給就只查那幾段修過之後的樣子，一段回一份。
+#[tauri::command]
+pub async fn clip_scan(app: AppHandle, state: State<'_, AppState>, path: String, parts: Option<Vec<crate::clips::Part>>) -> AppResult<Vec<Vec<crate::clips::Spot>>> {
+    let file = crate::pcm::ready(&app, state.ffmpeg_bins(), &path).await?;
+    let Some(parts) = parts else {
+        return tokio::task::spawn_blocking(move || crate::clips::scan(&file).map(|s| vec![s])).await.map_err(|e| AppError::Io(e.to_string()))?;
+    };
+    let bins = state.ffmpeg_bins().await?;
+    let mut out = Vec::with_capacity(parts.len());
+    for p in &parts {
+        out.push(crate::clips::scan_wet(&bins, &file, p).await?);
+    }
+    Ok(out)
 }
 
 #[derive(Debug, Deserialize)]

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 14:13（台北時間）
+// 最後更新：2026-12-31 06:05（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：輸出右邊多一顆「上架」，兩顆都是粉紅實心
+// 修改摘要：剪完那兩秒寫「暫存中」，真的沒存到才寫「未儲存」
 import { commandLabel } from "../commands/menuModel";
 import { command, runCommand, useCommandTick } from "../commands/registry";
 import { formatShortcut } from "../commands/shortcut";
@@ -34,6 +34,9 @@ export default function Toolbar() {
   useProbeLoop();
   const dirty = useProject((s) => s.dirty);
   const path = useProject((s) => s.path);
+  // 改完 2 秒內會自己存（installAutosave），這時候不用提醒他；存失敗、還沒有地方存的才算沒存到
+  const saving = useProject((s) => s.dirty && !!s.path && !s.saveFailed);
+  const bad = dirty && !saving;
   // 這一集的名字：現在開著的那個音檔
   const episode = useProject((s) => s.media.find((m) => m.id === s.activeMediaId)?.name);
   // 專案名稱：自己取過就用取的，沒有就是音檔的名字
@@ -68,7 +71,7 @@ export default function Toolbar() {
     if (!en.ok) return `${commandLabel(c)}${key}\n${t(en.why)}`;
     const what = c.id === "edit.undo" ? undo : c.id === "edit.redo" ? redo : undefined;
     if (c.id !== "file.save") return `${commandLabel(c)}${what ? `：${t(what)}` : ""}${key}`;
-    const state = dirty ? t("未儲存") : isDraftPath(path) ? t("已自動暫存") : path;
+    const state = saving ? t("暫存中") : dirty ? t("未儲存") : isDraftPath(path) ? t("已自動暫存") : path;
     return `${commandLabel(c)}${key}${state ? `\n${state}` : ""}`;
   };
 
@@ -120,10 +123,10 @@ export default function Toolbar() {
   };
 
   const save = command("file.save");
-  const state = dirty ? t("未儲存") : isDraftPath(path) ? t("已自動暫存") : "";
+  const state = saving ? t("暫存中") : dirty ? t("未儲存") : isDraftPath(path) ? t("已自動暫存") : "";
 
   return (
-    <div className="flex h-11 shrink-0 items-center gap-1 border-b border-fg/10 bg-bar px-1.5">
+    <div data-area="top" className="flex h-11 shrink-0 items-center gap-1 border-b border-fg/10 bg-bar px-1.5">
       {/* 左邊照順序：選單、logo、剪輯台的名字；開了音檔才在後面接專案名稱（點一下改名）、存檔狀態（按它＝存檔）、復原和重做。開檔在媒體那一塊的「＋」和選單裡，這裡不重複 */}
       <MenuBar />
       <span className="flex shrink-0 items-center gap-2 pl-0.5 pr-1" data-testid="brand">
@@ -167,8 +170,8 @@ export default function Toolbar() {
               <span key={x} aria-hidden className="invisible col-start-1 row-start-1 whitespace-nowrap px-1.5 text-[11px]">{x}</span>
             ))}
             {state && (
-              <button type="button" title={tipOf(save)} aria-label={`${state} · ${commandLabel(save)}`} data-cmd="file.save" data-testid="save-state" onClick={() => void runCommand("file.save", "toolbar")} className={`col-start-1 row-start-1 flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-1 text-[11px] transition-colors duration-150 hover:bg-fg/10 active:bg-fg/[0.14] focus-visible:outline-2 focus-visible:outline-accent/60 ${dirty ? "text-warning" : "text-fg/55"}`}>
-                {dirty && <span className="h-1.5 w-1.5 rounded-full bg-warning" aria-hidden />}
+              <button type="button" title={tipOf(save)} aria-label={`${state} · ${commandLabel(save)}`} data-cmd="file.save" data-testid="save-state" onClick={() => void runCommand("file.save", "toolbar")} className={`col-start-1 row-start-1 flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-1 text-[11px] transition-colors duration-150 hover:bg-fg/10 active:bg-fg/[0.14] focus-visible:outline-2 focus-visible:outline-accent/60 ${bad ? "text-warning" : "text-fg/55"}`}>
+                {bad && <span className="h-1.5 w-1.5 rounded-full bg-warning" aria-hidden />}
                 {state}
               </button>
             )}

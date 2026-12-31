@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 08:04（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：面板疊成分頁的測試
+// 最後更新：2026-12-31 04:23（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：左右兩區下限加起來超過六成時可以多給一點
 import { beforeEach, describe, expect, it } from "vitest";
 import { arrange, BAND, docked, EDGE, fillOf, floated, homed, raised, readLayout, SPLIT, START, targetAt, widened, TIMELINE_CHROME, TIMELINE_MIN, useDock, type Layout, type PanelId } from "./dock";
 
@@ -109,11 +109,25 @@ describe("arrange", () => {
     expect(used).toBeLessThanOrEqual(700);
   });
 
-  it("左右兩區加起來最多佔六成寬；視窗變矮時上排至少留四分之一", () => {
+  it("AI 對話拉到最寬：逐字稿還有 370 寬，旁邊的先讓；預設的樣子不變", () => {
+    const shown = new Set<PanelId>(["media", "transcript", "chapters", "timeline", "ai"]);
+    const wide = { ...START, w: { ...START.w, ai: 760 } };
+    const a = arrange(wide, 1440, 850, shown).rects;
+    expect(a.transcript!.width).toBeGreaterThanOrEqual(370);
+    expect([a.media!.width, a.chapters!.width]).toEqual([180, 240]);
+    expect(a.ai!.width).toBeGreaterThan(600);
+    // 視窗小到大家都放不下：AI 對話不會被壓到比自己的下限窄
+    expect(arrange(wide, 1000, 700, shown).rects.ai!.width).toBeGreaterThanOrEqual(300);
+    expect(arrange(START, 1512, 786, shown).rects.ai!.width).toBe(380);
+  });
+
+  it("左右兩區加起來最多佔六成寬，下限加起來更多才放寬到三分之二；視窗變矮時上排至少留四分之一", () => {
     const sides = docked(docked(START, "chapters", "left", 0, ALL), "transcript", "right", 0, ALL);
     const a = arrange({ ...sides, w: { ...sides.w, chapters: 600, transcript: 900 } }, 1000, 600, ALL);
-    expect(a.rects.chapters!.width + a.rects.transcript!.width + a.rects.tools!.width).toBeLessThanOrEqual(600);
-    expect(a.centre.width).toBeGreaterThanOrEqual(380);
+    expect(a.rects.chapters!.width + a.rects.transcript!.width + a.rects.tools!.width).toBeLessThanOrEqual(660);
+    expect(a.centre.width).toBeGreaterThanOrEqual(320);
+    const two = arrange({ ...sides, w: { ...sides.w, chapters: 600, transcript: 900 } }, 1600, 600, ALL);
+    expect(two.rects.chapters!.width + two.rects.transcript!.width + two.rects.tools!.width).toBeLessThanOrEqual(960);
     const short = arrange({ ...START, bottomH: 900 }, W, 600, NO_TOOLS);
     expect(short.rects.media!.height).toBe(150);
     expect(short.rects.timeline!.height).toBe(600 - 150 - SPLIT);

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 13:56（台北時間）
+// 最後更新：2026-12-31 06:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拿掉主要錄音之後不自己找別的檔頂上，等使用者加
+// 修改摘要：記得上一次存檔有沒有失敗，畫面才分得出「正在存」和「沒存到」
 import { create } from "zustand";
 import { useSettings } from "./settings";
 import { cleanName } from "../project/format";
@@ -26,6 +26,8 @@ export interface MediaItem {
 interface ProjectStore {
   path: string | null;
   dirty: boolean;
+  /** 上一次存檔沒有成功。 */
+  saveFailed: boolean;
   createdAt: string | null;
   /** 使用者自己取的專案名稱；null = 沒取過，用音檔的名字。 */
   name: string | null;
@@ -78,6 +80,7 @@ export const isSaving = (): boolean => saving > 0;
 export const useProject = create<ProjectStore>((set, get) => ({
   path: null,
   dirty: false,
+  saveFailed: false,
   createdAt: null,
   name: null,
   media: [],
@@ -140,7 +143,7 @@ export const useProject = create<ProjectStore>((set, get) => ({
   newProject: () =>
     // 新專案要吃設定裡的「預設激進度」。這一條原本寫死 50，設定裡那個滑桿因此
     // **完全沒有作用** —— 使用者拉了它，每一個新專案還是 50。
-    set({ path: null, dirty: false, createdAt: null, name: null, media: [], activeMediaId: null, analysis: {}, aggressiveness: defaultAggressiveness(), targetLufs: DEFAULT_TARGET_LUFS, leveling: true }),
+    set({ path: null, dirty: false, saveFailed: false, createdAt: null, name: null, media: [], activeMediaId: null, analysis: {}, aggressiveness: defaultAggressiveness(), targetLufs: DEFAULT_TARGET_LUFS, leveling: true }),
 
   loadFrom: async (path, onParsed) => {
     const doc = await api.projectLoad(path);
@@ -149,6 +152,7 @@ export const useProject = create<ProjectStore>((set, get) => ({
     set({
       path,
       dirty: false,
+      saveFailed: false,
       createdAt: f.createdAt,
       name: f.name ?? null,
       media: f.media.map((m) => ({ ...m, analysis: f.analysis[m.id] ? "ready" : "none" })),
@@ -178,12 +182,12 @@ export const useProject = create<ProjectStore>((set, get) => ({
     try {
       await api.projectSave(target, doc);
     } catch (e) {
-      set({ dirty: true });
+      set({ dirty: true, saveFailed: true });
       throw e;
     } finally {
       saving--;
     }
-    set({ path: target, createdAt: doc.createdAt });
+    set({ path: target, createdAt: doc.createdAt, saveFailed: false });
     return target;
   },
 }));

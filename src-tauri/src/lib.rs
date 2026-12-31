@@ -1,10 +1,11 @@
-// 最後更新：2026-12-29 20:28（台北時間）
+// 最後更新：2026-12-31 04:18（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：併入發給夥伴的安裝與更新
+// 修改摘要：破音改成一個樣本一個樣本看
 mod agent;
 mod agy;
 mod ai_setup;
 mod align;
+mod clips;
 mod codex;
 mod convert;
 mod asr_models;
@@ -17,6 +18,7 @@ mod formats;
 mod interchange;
 mod fx;
 mod hear;
+mod leash;
 mod llm;
 mod mcp;
 mod merge;
@@ -30,6 +32,7 @@ mod sound;
 mod spectrum;
 mod stems;
 mod store;
+mod studio_link;
 mod notes;
 mod team;
 mod update;
@@ -74,6 +77,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::new())
+        .manage(studio_link::Link::default())
         .setup(move |app| {
             let handle = app.handle().clone();
             let loaded: store::AppSettings =
@@ -97,6 +101,7 @@ pub fn run() {
                     Err(e) => eprintln!("[mcp] failed to start: {e}"),
                 }
             }
+            studio_link::start(&handle);
             if web_mode {
                 let port = web::start(&handle)?;
                 eprintln!("[web] http://localhost:{port}/");
@@ -153,6 +158,7 @@ pub fn run() {
             commands::pcm_read,
             commands::render_start,
             commands::sound_noise,
+            commands::clip_scan,
             commands::sound_measure,
             commands::sound_listen,
             commands::render_cancel,
@@ -204,6 +210,10 @@ pub fn run() {
             mcp::mcp_set_tools,
             mcp::mcp_tool_result,
             mcp::mcp_info,
+            studio_link::studio_link_status,
+            studio_link::studio_link_connect,
+            studio_link::studio_link_disconnect,
+            studio_link::studio_link_handoff,
         ])
         .build(ctx)
         .expect("error while running tauri application")

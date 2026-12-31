@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 16:47（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：專案檔多存一份剪輯紀錄（每一刀怎麼剪的）
+// 最後更新：2026-12-31 04:53（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：接回復原紀錄時，拿專案檔裡寫的那一份去對
 // 專案檔 ↔ 執行期 store 的橋：存檔時把剪輯寫進 analysis[mediaId]；載入時還原。
 import type { AudioEffect } from "../analysis/effects";
 import type { NoisePrint } from "../analysis/levels";
@@ -12,6 +12,7 @@ import { emptyReport, sanitizeEffects, sanitizeMarkers, sanitizeNoisePrint, sani
 import { sanitizeJournal, type Journal } from "../journal/model";
 import { journalOf, useJournal } from "../journal/store";
 import { useEdits } from "../store/edits";
+import { bringBack } from "../store/history";
 import { useNoisePrint } from "../store/noisePrint";
 import { freeOutlineOf, outlineOf, useOutline } from "../store/outline";
 import { useProject } from "../store/project";
@@ -107,6 +108,7 @@ export function restoreEdits(mediaId: string, rec: StoredAnalysis | undefined): 
   const timeline =
     sanitizeTimeline(rec?.timeline, r) ?? (legacy && durationMs && hasLegacyEdits(legacy) ? migrate({ ...legacy, effects: sanitizeEffects(legacy.effects, r) }, mediaId, durationMs, rec?.transcript?.words ?? []) : null);
   useEdits.getState().load(mediaId, { timeline, effects: effects.filter(isRangeEffect), markers: sanitizeMarkers(rec?.markers, r), sections: sanitizeSections(rec?.sections, r), sound: savedSound(rec?.sound, rec?.cleanup), stems: readStems(rec?.stems, (id) => useProject.getState().media.some((m) => m.id === id)) });
+  void bringBack(mediaId, rec && { timeline: rec.timeline ?? null, effects: rec.effects, markers: rec.markers, sections: rec.sections, sound: rec.sound ?? null, stems: rec.stems ?? null });
   // 靜靜地少東西比壞掉更難查，所以要留下痕跡
   if (r.total > 0) console.warn("[project] 專案檔有壞掉的欄位，已略過：", r.dropped);
 }

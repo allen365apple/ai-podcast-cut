@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 00:04（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：一筆修改可以帶著「順手換掉的東西」，復原、重做時跟著換回去（章節大綱用）
+// 最後更新：2026-12-31 06:10（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：整則「拿回來」時，後面還沒重做的那幾步要留著
 // 每個錄音的剪輯：軌道與片段、範圍效果（降噪…）、標記。每次修改是一筆可復原的動作。
 import { create } from "zustand";
 import type { AudioEffect } from "../analysis/effects";
@@ -11,7 +11,7 @@ import type { Timeline } from "../tracks/model";
 import type { Section } from "../tracks/sections";
 import { useProject } from "./project";
 
-interface Snapshot {
+export interface Snapshot {
   /** null = 還沒剪過，整份錄音原樣放在主軌。 */
   timeline: Timeline | null;
   /** 位置是來源時間。 */
@@ -32,9 +32,37 @@ interface Snapshot {
 export interface Side {
   undo: () => void;
   redo: () => void;
+  /** 寫成存得起來的樣子，重新整理之後 `sideFrom` 才做得回來。沒有的就只活到重新整理。 */
+  keep?: () => Kept | null;
+}
+export interface Kept {
+  kind: string;
+  data: unknown;
 }
 
-interface Patch {
+const kinds = new Map<string, (mediaId: string, data: never) => Side>();
+/** 登記一種存得起來的「順手換掉的東西」。 */
+export const keepable = <T>(kind: string, make: (mediaId: string, data: T) => Side): void => void kinds.set(kind, make as never);
+/** 存著的那一份 → 可以用的。不認得的回 null。 */
+export function sideFrom(mediaId: string, k: Kept): Side | null {
+  if (k.kind === MANY) {
+    const list = (k.data as Kept[]).map((x) => sideFrom(mediaId, x));
+    return list.every((x) => x !== null) ? joinSides(list as Side[]) : null;
+  }
+  return kinds.get(k.kind)?.(mediaId, k.data as never) ?? null;
+}
+const MANY = "many";
+/** 好幾個併成一個：照順序重做、倒著復原。 */
+export const joinSides = (list: readonly Side[]): Side => ({
+  undo: () => [...list].reverse().forEach((x) => x.undo()),
+  redo: () => list.forEach((x) => x.redo()),
+  keep: () => {
+    const data = list.map((x) => x.keep?.() ?? null);
+    return data.every((x) => x !== null) ? { kind: MANY, data } : null;
+  },
+});
+
+export interface Patch {
   label: string;
   mediaId: string;
   before: Snapshot;
@@ -47,6 +75,10 @@ interface Patch {
 }
 
 const MAX_HISTORY = 200;
+
+/** 退掉過的那幾筆。再做回來的還是同一筆，誰做的不會因此換人。 */
+const undone = new WeakSet<Patch>();
+export const wasUndone = (p: object): boolean => undone.has(p as Patch);
 
 interface EditsStore {
   timelines: Record<string, Timeline>;
@@ -61,6 +93,8 @@ interface EditsStore {
   follow: boolean;
   /** 換掉其中幾份（一筆復原）。內容都沒變就不記，回 false。 */
   commit: (mediaId: string, label: string, next: Partial<Snapshot>, follow?: boolean, merge?: string, side?: Side) => boolean;
+  /** 剪輯內容沒動，只記一筆復原：改的是專案名稱、上架資料、詞表這些不在 Snapshot 裡的東西。 */
+  note: (mediaId: string, label: string, side: Side) => void;
   addMarker: (mediaId: string, ms: number, title?: string) => string;
   updateMarker: (mediaId: string, id: string, patch: Partial<Omit<Marker, "id">>) => void;
   removeMarker: (mediaId: string, id: string) => void;
@@ -70,6 +104,10 @@ interface EditsStore {
   removeEffect: (mediaId: string, id: string) => void;
   undo: () => void;
   redo: () => void;
+  /** 一次換掉最上面幾筆：off 退掉、on 做回來（都是由舊到新）。能不能這樣換由叫的人先確認。 */
+  shift: (off: readonly Patch[], on: readonly Patch[]) => void;
+  /** 重新整理之後：剪輯、復原紀錄都放回離開時的那一份。 */
+  resume: (mediaId: string, state: Snapshot, past: Patch[], future: Patch[]) => void;
   /** 專案載入：直接放入，不記復原。 */
   load: (mediaId: string, next: Partial<Snapshot>) => void;
   clear: (mediaId: string) => void;
@@ -119,6 +157,7 @@ export const useEdits = create<EditsStore>((set, get) => {
     const p = list[list.length - 1];
     if (!p) return;
     const to = from === "past" ? "future" : "past";
+    if (from === "past") undone.add(p);
     set((s) => ({ ...put(s, p.mediaId, from === "past" ? p.before : p.after), follow: p.follow, [from]: s[from].slice(0, -1), [to]: [...s[to], p] }));
     p.side?.[from === "past" ? "undo" : "redo"]();
     useProject.getState().markDirty();
@@ -135,6 +174,11 @@ export const useEdits = create<EditsStore>((set, get) => {
     future: [],
     follow: true,
     commit,
+    note: (mediaId, label, side) => {
+      const same = snapshot(mediaId);
+      set((s) => ({ follow: false, past: [...s.past.slice(-(MAX_HISTORY - 1)), { label, mediaId, before: same, after: same, follow: false, side }], future: [] }));
+      useProject.getState().markDirty();
+    },
 
     addMarker: (id, ms, title = "") => {
       const m: Marker = { id: markerId(ms), ms: Math.max(0, Math.round(ms)), title };
@@ -168,6 +212,20 @@ export const useEdits = create<EditsStore>((set, get) => {
 
     undo: () => step("past"),
     redo: () => step("future"),
+    shift: (off, on) => {
+      for (let i = 0; i < off.length; i++) step("past");
+      if (!on.length) return;
+      // 本來就是接下來要重做的那幾步：後面剩下的還能繼續重做，不要丟掉
+      const { future } = get();
+      if (!on.every((p, i) => future[future.length - 1 - i] === p)) set({ future: [...on].reverse() });
+      for (let i = 0; i < on.length; i++) step("future");
+    },
+    resume: (id, state, past, future) => {
+      future.forEach((p) => undone.add(p));
+      // 分兩次：先放剪輯再放紀錄，剪輯紀錄（journal）才不會當成剛剪了一刀
+      set((s) => put(s, id, state));
+      set({ past, future });
+    },
     load: (id, next) => set((s) => put(s, id, { timeline: null, effects: NONE, markers: NONE, sections: NONE, sound: null, stems: null, ...next })),
     clear: (id) =>
       set((s) => {

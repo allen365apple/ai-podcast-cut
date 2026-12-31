@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:22（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：剪字前後多剪多少可以由剪輯守則調整
+// 最後更新：2026-12-31 03:14（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：剪掉整集最前面或最後面的字，外側那一小段沒聲音的一起剪，不留碎片
 // 剪掉的範圍（來源時間）：某一段剪掉多少、剪字的時候前後要多剪多少、放回來要放多少。純函式。
 import type { Transcript, Word } from "./types";
 
@@ -101,10 +101,14 @@ export function wordCut(tr: Transcript | null | undefined, cuts: readonly Cut[],
   const pc = cutOf(p);
   const nc = cutOf(n);
   let { startMs, endMs } = range;
+  // 整集第一個字前面、最後一個字後面沒有別的字了：剩下的那一小段放著也沒用，跟著剪
+  const head = !p && first.startMs <= PAUSE_MS;
+  const rest = tr.durationMs - last.endMs;
+  const foot = !n && rest > 0 && rest <= PAUSE_MS;
   if (Math.abs(startMs - first.startMs) <= 1)
-    startMs = pc && startMs - pc.endMs <= PAUSE_MS ? Math.min(startMs, pc.endMs) : Math.min(first.startMs, Math.max(first.startMs - pads.before, p && !pc ? p.endMs + CLEAR_MS : 0));
+    startMs = head ? 0 : pc && startMs - pc.endMs <= PAUSE_MS ? Math.min(startMs, pc.endMs) : Math.min(first.startMs, Math.max(first.startMs - pads.before, p && !pc ? p.endMs + CLEAR_MS : 0));
   if (Math.abs(endMs - last.endMs) <= 1)
-    endMs = nc && nc.startMs - endMs <= PAUSE_MS ? Math.max(endMs, nc.startMs) : Math.max(last.endMs, Math.min(last.endMs + pads.after, n && !nc ? n.startMs - CLEAR_MS : Infinity));
+    endMs = foot ? tr.durationMs : nc && nc.startMs - endMs <= PAUSE_MS ? Math.max(endMs, nc.startMs) : Math.max(last.endMs, Math.min(last.endMs + pads.after, n && !nc ? n.startMs - CLEAR_MS : Infinity));
   return { startMs, endMs };
 }
 

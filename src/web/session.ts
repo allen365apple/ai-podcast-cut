@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 00:04（台北時間）
+// 最後更新：2026-12-31 04:53（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：已經交棒給另一頁的分頁，關掉時不再詢問
+// 修改摘要：離開頁面時還有沒存的，當場先存
 
 // 瀏覽器的分頁隨時可能被重新整理或關掉，所以瀏覽器版不等使用者按存檔：
 // 一開檔就在設定資料夾建一份暫存專案，之後走原本的自動儲存。使用者按 Ctrl+S 才問要存成哪個檔。
@@ -92,7 +92,10 @@ export function installWebSession(): () => void {
   const onLeave = (e: BeforeUnloadEvent) => {
     if (useWebLink.getState().state === "replaced") return; // 後端已經不收這一頁的東西
     const busy = useJobs.getState().jobs.some((j) => j.status === "running" || j.status === "queued");
-    if (useProject.getState().dirty || isSaving() || busy) e.preventDefault();
+    const { dirty, path, saveTo } = useProject.getState();
+    if (dirty || isSaving() || busy) e.preventDefault();
+    // 先送出去：檔案是寫好才換上的，來不及也不會寫壞
+    if (dirty && path) void saveTo(path, enrichAnalysis).catch(() => {});
   };
   window.addEventListener("beforeunload", onLeave);
   return () => {

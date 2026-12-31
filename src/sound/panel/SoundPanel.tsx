@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:25（台北時間）
+// 最後更新：2026-12-31 04:13（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：EQ 現成設定的選單放寬，提示講清楚箭頭兩邊的意思
+// 修改摘要：窄的時候「自動調整」和比較鈕換行排，字不會直著掉下來
 import { Ear, RotateCcw, WandSparkles } from "lucide-react";
 import EffectPanel from "../../effects/panel/EffectPanel";
 import { useT } from "../../i18n";
@@ -111,8 +111,8 @@ function Panel({ mediaId }: { mediaId: string }) {
       <DockHeader id="tools" title={t("聲音")} onClose={close}>
         <IconButton icon={RotateCcw} label={t("全部關掉，增益回到自動")} iconSize={14} disabled={!saved} onClick={clearSound} />
       </DockHeader>
-      <div className="flex shrink-0 items-center gap-2 px-3 py-2.5">
-        <Button variant={saved ? "secondary" : "primary"} icon={WandSparkles} loading={step !== null} onClick={() => void autoSound()} title={t("不知道怎麼調就先按\n聽完整集，自動設好下面四項\n逐段平衡和小聲拉大也一起設")} className="flex-1" data-testid="sound-auto">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 px-3 py-2.5">
+        <Button variant={saved ? "secondary" : "primary"} icon={WandSparkles} loading={step !== null} onClick={() => void autoSound()} title={t("不知道怎麼調就先按\n聽完整集，自動設好下面四項\n逐段平衡和小聲拉大也一起設")} className="flex-1 whitespace-nowrap" data-testid="sound-auto">
           {t("自動調整")}
         </Button>
         {saved && (

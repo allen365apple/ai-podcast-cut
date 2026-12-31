@@ -1,47 +1,57 @@
-// 最後更新：2026-12-29 17:15（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：存檔時把內容一起回傳，上傳用同一份
+// 最後更新：2026-12-30 16:26（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：能傳的預設勾起來，跟「只存在成品旁邊」分開記；只輸出一段時只算那一段
 // 從各個 store 湊齊資料、整理成剪輯經驗、寫檔。整理本身是 report.ts 的純函式。
+import type { CutRange } from "../analysis/cuts";
 import { api } from "../api";
 import { useEdits } from "../store/edits";
 import { useProject } from "../store/project";
 import { useTranscript } from "../store/transcript";
 import { derivedOf, sourceMs } from "../tracks/current";
 import { buildNotes, type CutNotes } from "./report";
+import { scopeOf } from "./scope";
 import { journalOf } from "./store";
 
-const KEY = "aicut:cutNotes";
+/** 兩件事分開記：這台電腦能傳就是「要不要傳」，不能傳是「要不要存」。 */
+const keyOf = (canSend: boolean) => (canSend ? "aicut:sendNotes" : "aicut:cutNotes");
 
-/** 上次有沒有勾「存下剪輯經驗」。每台電腦各自記。 */
-export function readKeep(): boolean {
+/**
+ * 上次有沒有勾剪輯經驗。每台電腦各自記。
+ * 能傳的預設勾起來（建議傳送）；以前預設不勾時留下的紀錄不算。不能傳的照舊，勾了才存。
+ */
+export function readKeep(canSend: boolean): boolean {
   try {
-    return localStorage.getItem(KEY) === "1";
+    const was = localStorage.getItem(keyOf(canSend));
+    return canSend ? was !== "0" : was === "1";
   } catch {
+    // 讀不到上次選什麼：說不定是不要傳，就不勾
     return false;
   }
 }
 
-export function rememberKeep(on: boolean): void {
+export function rememberKeep(canSend: boolean, on: boolean): void {
   try {
-    localStorage.setItem(KEY, on ? "1" : "0");
+    localStorage.setItem(keyOf(canSend), on ? "1" : "0");
   } catch {
     // 存不了就下次再勾
   }
 }
 
-/** 這一集現在的剪輯經驗。沒有這個錄音回 null。 */
-export function notesOf(mediaId: string, at: Date = new Date()): CutNotes | null {
+/** 這一集現在的剪輯經驗。range：只輸出這一段（成品時間），外面的不算。沒有這個錄音回 null。 */
+export function notesOf(mediaId: string, range: CutRange | null = null, at: Date = new Date()): CutNotes | null {
   const p = useProject.getState();
   const media = p.media.find((m) => m.id === mediaId);
   if (!media) return null;
-  const d = derivedOf(mediaId);
+  const words = useTranscript.getState().byMedia[mediaId]?.words ?? [];
+  const { cuts, outside, outMs } = scopeOf(derivedOf(mediaId), words, range);
   return buildNotes({
     name: p.name ?? media.name.replace(/\.[^.]+$/, ""),
     mediaName: media.name,
     durationMs: sourceMs(mediaId),
-    outMs: d.outMs,
-    words: useTranscript.getState().byMedia[mediaId]?.words ?? [],
-    cuts: d.cuts,
+    outMs,
+    words,
+    cuts,
+    outside,
     sections: useEdits.getState().sections[mediaId] ?? [],
     journal: journalOf(mediaId),
     app: __APP_VERSION__,
@@ -60,8 +70,8 @@ export interface SavedNotes {
 }
 
 /** 整理並存檔。回傳內容與存在哪裡。 */
-export async function saveNotes(mediaId: string, outPath: string): Promise<SavedNotes> {
-  const notes = notesOf(mediaId);
+export async function saveNotes(mediaId: string, outPath: string, range: CutRange | null = null): Promise<SavedNotes> {
+  const notes = notesOf(mediaId, range);
   if (!notes) throw new Error("找不到這個錄音");
   const path = notesPath(outPath);
   const text = `${JSON.stringify(notes, null, 1)}\n`;

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:50（台北時間）
+// 最後更新：2026-12-31 03:35（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：反白文字時 ⌘C 複製文字，不再當成複製片段
+// 修改摘要：游標在空的輸入框裡按 ⌘Z：沒有字可以退，就退剪輯
 import { seekBy } from "./engine/player";
 import { allCommands, runCommandObject, useCommands } from "./commands/registry";
 import { chordKey, chordOf, effectiveKey, isPageNav, parseShortcut, typingTarget } from "./commands/shortcut";
@@ -72,6 +72,14 @@ export function installHotkeys(h: HotkeyHandlers): () => void {
       return;
     }
     if (document.body.dataset.modalCount) return;
+    // 跟 AI 說完話，游標還留在空的輸入框：先讓它退自己打過的字，沒有字可以退才退剪輯
+    if (cmd && (cmd.id === "edit.undo" || cmd.id === "edit.redo") && e.target instanceof HTMLTextAreaElement && !e.target.value) {
+      e.preventDefault();
+      const box = e.target;
+      document.execCommand(cmd.id === "edit.undo" ? "undo" : "redo");
+      if (!box.value) void runCommandObject(cmd, "hotkey");
+      return;
+    }
     if (typingTarget(e)) return;
     const ctrl = e.ctrlKey || e.metaKey;
     const k = effectiveKey(e);

@@ -1,13 +1,16 @@
-// 最後更新：2026-12-29 18:17（台北時間）
+// 最後更新：2026-12-30 16:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：改成交給收件口，不用貼金鑰
+// 修改摘要：多記「問到了沒」，還沒問到前不當成不能傳
 // 能不能傳、這次傳得怎麼樣。舊的主程式沒有這些指令：on 是 false，畫面就只有存檔。
 import { create } from "zustand";
 import { api, type NotesOutcome } from "../api";
 import { readGuide } from "./guide";
 
 interface ShareStore {
+  /** 這台電腦能不能傳。 */
   on: boolean;
+  /** 問過主程式了沒；還沒問到之前 on 不算數。 */
+  known: boolean;
   sending: boolean;
   /** 最近一次傳的結果；還沒傳過是 null。 */
   sent: NotesOutcome | null;
@@ -18,9 +21,10 @@ interface ShareStore {
 
 export const useShare = create<ShareStore>((set, get) => ({
   on: false,
+  known: false,
   sending: false,
   sent: null,
-  load: async () => set({ on: await api.notesOn().catch(() => false) }),
+  load: async () => set({ on: await api.notesOn().catch(() => false), known: true }),
   send: async (text) => {
     if (get().sending) return;
     set({ sending: true, sent: null });
