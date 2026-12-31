@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 06:04（台北時間）
+// 最後更新：2026-12-31 08:29（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：散在好幾處的一章也能整章搬、整章複製；很短的長度寫到小數
+// 修改摘要：搬章節、放到某一章某一句旁邊，跟拖章節、「搬到…」同一段程式：分界塗在句子中間也不會切斷句子
 // 時間軸上做得到的事，做成 AI 能用的工具。都走使用者自己按的時候同一批函式，每個工具一筆復原。
 // 不動使用者的選取：他可能正在選別的東西。
 import { placeBed } from "../analysis/bedPlacement";
@@ -25,7 +25,7 @@ import { useTimeline } from "../store/timeline";
 import { formatDuration, formatLen } from "../time";
 import { addXfade, nudgeCut, placeAudio, revertJoin, setXfade, whyNoXfade } from "../timeline/actions";
 import { derivedOf, editTimeline, sourceMs, timelineOf } from "../tracks/current";
-import { outRuns, outStart, toOut, toSrc, type Derived } from "../tracks/derive";
+import { outRuns, toOut, toSrc, type Derived } from "../tracks/derive";
 import { endOf, findClip, gapAtMs, trackEnd, type Clip, type Timeline, type Track } from "../tracks/model";
 import { COLORS } from "../tracks/colors";
 import { trackName } from "../tracks/names";
@@ -33,8 +33,12 @@ import * as ops from "../tracks/ops";
 import { partColor } from "../tracks/parts";
 import { pickOpenFiles, toast } from "../ui";
 import { audioFrom, isMusic, zoneOf, type Zone } from "../tracks/zones";
-import { chapterAt, listedChapters, splitChapters, splitLine } from "./chapterList";
-import { moveRuns, openAt } from "../tracks/move";
+import { chapterAt, listedChapters, rowsNow, splitChapters, splitLine } from "./chapterList";
+import { openAt } from "../tracks/move";
+import type { Section } from "../tracks/sections";
+import { slotSpot } from "../timeline/chapterDrop";
+import { planMove, runsOfLines, spotAt, tidyFor, type Spot } from "../timeline/moveTo";
+import type { ChapterRow } from "../store/chapterRows";
 import { bool, clock, colorIn, editsSince, given, int, LINE, lengthLine, mergeSince, need, needMain, nth, num, NUM, open, own, pastNow, runsOf, saidLines, sentence, text, timeOf, ToolError, where, WHERE, WHERE_HELP, type Args, type Place, type ToolOut, type ToolSpec, type Wait } from "./kit";
 
 /** 一次最多列這麼多個片段。 */
@@ -47,9 +51,9 @@ const NUDGE_MAX = 1000;
 const round1 = (n: number) => Math.round(n * 10) / 10;
 export const signed = (db: number) => `${db > 0 ? "+" : ""}${round1(db)} dB`;
 
-/** 改一次時間軸，沒改到就講原因。AI 切開了使用者正選著的片段時放掉選取：不然他按 Delete 刪到的不是他以為的那一塊。 */
-export function change(mediaId: string, label: string, fn: (tl: Timeline) => Timeline, why: string, follow = true): Derived {
-  if (!editTimeline(mediaId, label, fn, follow)) throw new ToolError(why);
+/** 改一次時間軸，沒改到就講原因。sections：章節分界要跟著對齊的，算在同一筆復原。AI 切開了使用者正選著的片段時放掉選取：不然他按 Delete 刪到的不是他以為的那一塊。 */
+export function change(mediaId: string, label: string, fn: (tl: Timeline) => Timeline, why: string, follow = true, sections?: Section[]): Derived {
+  if (!editTimeline(mediaId, label, fn, follow, undefined, sections)) throw new ToolError(why);
   if (useTimeline.getState().clips.length) useTimeline.getState().clearSelection();
   return derivedOf(mediaId);
 }
@@ -127,35 +131,41 @@ function timelineText(mediaId: string, args: Args): string {
     .join("\n");
 }
 
-/** 「放到哪裡」：開頭、結尾、某個時間、某一句前面、某一章的前面或後面。 */
-function spotOf(mediaId: string, args: Args): { at: number; say: string } {
+/** 「放到哪裡」：開頭、結尾、某個時間、某一句前面、某一章的前面或後面。to 給搬動用，at 是成品的幾毫秒。 */
+function spotOf(mediaId: string, args: Args): { to: Spot; at: number; say: string } {
   const { tl, d } = open(mediaId);
+  const put = (to: Spot, say: string) => ({ to, at: spotAt(mediaId, to), say });
   for (const side of ["after_chapter", "before_chapter"] as const) {
     if (!given(args[side])) continue;
     const { part, rows, n } = chapterAt(mediaId, args[side], side);
     if (!rows.length) throw new ToolError(`第 ${n} 章整段剪掉了，換一章或給時間。`);
     const title = part.title || tr("第 {n} 章", { n });
-    return side === "after_chapter" ? { at: rows[rows.length - 1].own!.endMs, say: tr("「{title}」後面", { title }) } : { at: rows[0].own!.startMs, say: tr("「{title}」前面", { title }) };
+    // 跟把章節拖到它的前面、後面同一格
+    const list = rowsNow(mediaId, d);
+    const same = (from: number | undefined) => (r: ChapterRow) => !!r.part && r.part.from === from;
+    const who = given(args.chapter) ? list.findIndex(same(chapterAt(mediaId, args.chapter, "chapter").part.from)) : -1;
+    const mine = list.flatMap((r, i) => (same(part.from)(r) ? [i] : []));
+    return side === "after_chapter" ? put(slotSpot(mediaId, list, who, mine[mine.length - 1] + 1), tr("「{title}」後面", { title })) : put(slotSpot(mediaId, list, who, mine[0]), tr("「{title}」前面", { title }));
   }
   if (given(args.before_sentence)) {
     const { t } = need(mediaId);
     const i = sentence(t, args.before_sentence, "before_sentence");
-    return { at: outStart(d, cutRangeOf(t, i, i)), say: tr("{s}前面", { s: saidLines(t, [{ from: i, to: i }]) }) };
+    return put(t.sentences[i], tr("{s}前面", { s: saidLines(t, [{ from: i, to: i }]) }));
   }
   const at = text(args.at, 20) || (typeof args.at === "number" ? String(args.at) : "");
-  if (at === "start") return { at: 0, say: tr("最前面") };
-  if (at === "end") return { at: trackEnd(tl.tracks[0]), say: tr("最後面") };
+  if (at === "start") return put("start", tr("最前面"));
+  if (at === "end") return put("end", tr("最後面"));
   if (!at) throw new ToolError('要講放到哪裡：at 給 "start"、"end" 或 "m:ss"，或給 before_sentence、after_chapter、before_chapter。');
   const ms = Math.min(timeOf(at, "at"), trackEnd(tl.tracks[0]));
-  return { at: ms, say: formatDuration(ms) };
+  return put(ms, formatDuration(ms));
 }
 
 /** 一整章在成品的哪裡。散在好幾處的照先後全部列出來。 */
-function wholeChapter(mediaId: string, v: unknown): Pick<Place, "runs" | "say"> {
+function wholeChapter(mediaId: string, v: unknown): Place {
   const { part, rows, n } = chapterAt(mediaId, v, "chapter");
   const title = part.title || tr("第 {n} 章", { n });
   if (!rows.length) throw new ToolError(`第 ${n} 章整段剪掉了，先放回來。`);
-  return { runs: rows.map((r) => r.own!), say: tr("「{title}」", { title }) };
+  return { runs: runsOfLines(mediaId, part.from, part.to), src: [cutRangeOf(need(mediaId).t, part.from, part.to)], say: tr("「{title}」", { title }) };
 }
 
 /** 複製（或搬）主軌的一段，插進主軌的另一個地方，後面往後推。 */
@@ -169,32 +179,34 @@ function copyPart(mediaId: string, args: Args): ToolOut {
   const to = spotOf(mediaId, args);
   const was = listedChapters(mediaId, d);
   // 用句子講、又已經有好幾份：拿最完整的那一份；一樣完整就拿後面的（前面的多半是複製出來的精華）
-  const runs = given(args.chapter) ? p.runs : [p.runs.reduce((a, r) => (r.endMs - r.startMs >= a.endMs - a.startMs ? r : a))];
-  if (move && runs.some((r) => to.at > r.startMs && to.at < r.endMs)) throw new ToolError("不能搬到它自己中間。");
+  const lines = given(args.from) && !given(args.chapter) && p.runs.length === 1 ? runsOfLines(mediaId, int(args.from)! - 1, (int(args.to) ?? int(args.from)!) - 1) : [];
+  const runs = given(args.chapter) ? p.runs : lines.length === 1 ? lines : [p.runs.reduce((a, r) => (r.endMs - r.startMs >= a.endMs - a.startMs ? r : a))];
+  // 照句子、照章節講的才知道是哪些字；照時間講的就照時間切
+  const words = given(args.chapter) || given(args.from) ? p.src[0] : null;
+  // 放在某一章旁邊不會是它自己中間：碰到自己就是本來就在那裡，或把散開的接起來
+  const byChapter = given(args.after_chapter) || given(args.before_chapter);
+  if (move && !byChapter && runs.some((r) => to.at > r.startMs + 1 && to.at < r.endMs - 1)) throw new ToolError("不能搬到它自己中間。");
   const color = name ? partColor(useEdits.getState().sections[mediaId] ?? []) : undefined;
   let copied = 0;
-  const now = change(
-    mediaId,
-    move ? "搬移一段" : "複製一段",
-    (x) => {
-      if (move) {
-        copied = runs.reduce((s, r) => s + r.endMs - r.startMs, 0);
-        return moveRuns(x, runs, to.at);
-      }
-      const { tl: open, at } = openAt(x, to.at);
-      const items = runs.flatMap((run) => x.tracks[0].clips.flatMap((c) => {
-        const [a, b] = [Math.max(run.startMs, c.startMs), Math.min(run.endMs, endOf(c))];
-        if (b - a < 20) return [];
-        const { fadeInMs, fadeOutMs, xfade: _x, join: _j, name: _n, color: _c, ...rest } = c;
-        return [{ ...rest, ...(name ? { name, color } : {}), inMs: c.inMs + a - c.startMs, outMs: c.inMs + b - c.startMs, ...(fadeInMs && a === c.startMs ? { fadeInMs } : {}), ...(fadeOutMs && b === endOf(c) ? { fadeOutMs } : {}) }];
-      }));
-      copied = items.reduce((s, c) => s + c.outMs - c.inMs, 0);
-      // 每一條軌一起往後推，配樂和音效才對得上
-      return ops.insertOnMain(open, items, at);
-    },
-    move ? "沒有變化：它本來就在那裡。" : "沒有變化：那一段沒有東西可以複製。",
-    false,
-  );
+  const copy = (x: Timeline): Timeline => {
+    const { tl: open, at } = openAt(x, to.at);
+    const items = runs.flatMap((run) => x.tracks[0].clips.flatMap((c) => {
+      const [a, b] = [Math.max(run.startMs, c.startMs), Math.min(run.endMs, endOf(c))];
+      if (b - a < 20) return [];
+      const { fadeInMs, fadeOutMs, xfade: _x, join: _j, name: _n, color: _c, ...rest } = c;
+      return [{ ...rest, ...(name ? { name, color } : {}), inMs: c.inMs + a - c.startMs, outMs: c.inMs + b - c.startMs, ...(fadeInMs && a === c.startMs ? { fadeInMs } : {}), ...(fadeOutMs && b === endOf(c) ? { fadeOutMs } : {}) }];
+    }));
+    copied = items.reduce((s, c) => s + c.outMs - c.inMs, 0);
+    // 每一條軌一起往後推，配樂和音效才對得上
+    return ops.insertOnMain(open, items, at);
+  };
+  let now: Derived;
+  if (move) {
+    const plan = planMove(mediaId, runs, to.to, words);
+    if (!plan || plan === "here") throw new ToolError("沒有變化：它本來就在那裡。");
+    copied = runs.reduce((s, r) => s + r.endMs - r.startMs, 0);
+    now = change(mediaId, "搬移一段", () => plan.next.timeline, "沒有變化：它本來就在那裡。", false, plan.next.sections);
+  } else now = change(mediaId, "複製一段", copy, "沒有變化：那一段沒有東西可以複製。", false, tidyFor(mediaId, words, to.to));
   const len = formatLen(copied);
   const split = splitLine(splitChapters(mediaId, now, was));
   const care = split ? `${split}他要的如果是放在那一章的前面或後面，就復原再用 before_chapter 或 after_chapter 放一次；他本來就要放中間的話，跟他說一聲。` : "";

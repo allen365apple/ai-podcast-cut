@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 08:04（台北時間）
+// 最後更新：2026-12-31 08:28（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新檔：章節直接拖：放開的地方換成「搬到…」的哪一句前面，搬的還是同一段程式
+// 修改摘要：放開的地方換成哪一句，AI 搬章節也用同一份
 // 章節清單、時間軸的章節名條共用。只管「拖到第幾格」，真正搬動一律交給 moveTo.ts。
 import type { CutRange } from "../analysis/cuts";
 import { cutRangeOf } from "../analysis/outline";
@@ -13,7 +13,7 @@ import { blocksOf, COPY_AT, shownOf } from "../transcript/copies";
 import { derivedOf, timelineOf } from "../tracks/current";
 import { hitOf } from "../tracks/derive";
 import { toast } from "../ui";
-import { moveSelected } from "./moveTo";
+import { moveSelected, type Spot } from "./moveTo";
 
 /** 剪掉的章節不在成品裡：放在它前面，就是放在它後面第一個還在的那一章前面。沒有了就是最後面（rows.length）。 */
 const liveFrom = (rows: readonly ChapterRow[], g: number): number => {
@@ -67,6 +67,16 @@ function firstLine(mediaId: string, r: ChapterRow): Sentence | number {
   return own.startMs;
 }
 
+/** 第 g 格換成「搬到…」的哪裡。who：正在搬的是哪一列，沒有就 -1。 */
+export function slotSpot(mediaId: string, rows: readonly ChapterRow[], who: number, g: number): Spot {
+  const to = liveFrom(rows, g);
+  if (to === rows.length) return "end";
+  if (to === liveFrom(rows, 0)) return "start";
+  // 放在自己另一段的前面：不是「點到自己」，是要接成一整章，所以給時間
+  const mine = !!rows[who]?.part && rows[to].part === rows[who].part;
+  return mine ? rows[to].own!.startMs : firstLine(mediaId, rows[to]);
+}
+
 /** 開始拖之前：搬不動的講原因。 */
 export function canLift(mediaId: string, r: ChapterRow | undefined): boolean {
   if (!r?.at) return false;
@@ -80,10 +90,7 @@ export function dropChapter(mediaId: string, rows: readonly ChapterRow[], who: n
   const tr = useTranscript.getState().byMedia[mediaId];
   const r = rows[who];
   if (!tr || !r || !canDrop(rows, who, g)) return false;
-  const to = liveFrom(rows, g);
-  // 放在自己另一段的前面：不是「點到自己」，是要接成一整章，所以給時間
-  const mine = !!r.part && rows[to]?.part === r.part;
-  const at = to === rows.length ? "end" : to === liveFrom(rows, 0) ? "start" : mine ? rows[to].own!.startMs : firstLine(mediaId, rows[to]);
+  const at = slotSpot(mediaId, rows, who, g);
   const s = useTimeline.getState();
   if (r.part) s.setWords(cutRangeOf(tr, r.part.from, r.part.to));
   else s.setRange({ startMs: r.named!.startMs, endMs: r.named!.endMs });

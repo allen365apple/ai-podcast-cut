@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 05:45（台北時間）
+// 最後更新：2026-12-31 08:28（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：取得目前的時間軸與它算出來的資料
+// 修改摘要：改時間軸時可以連章節分界一起存成一筆復原
 // 目前的時間軸，以及由它算出來的唯讀資料。同樣的輸入回同一個物件，畫面不會白白重畫。
 import { useMemo } from "react";
 import type { Word } from "../analysis/types";
@@ -9,6 +9,7 @@ import { useProject } from "../store/project";
 import { useTranscript } from "../store/transcript";
 import { derive, type Derived } from "./derive";
 import { newTimeline, type Timeline } from "./model";
+import type { Section } from "./sections";
 
 /** 錄音本身多長（毫秒）。 */
 export function sourceMs(mediaId: string): number {
@@ -44,10 +45,10 @@ export function derivedOf(mediaId: string): Derived {
 }
 
 /** 改時間軸（一筆復原）。沒有變化回 false。 */
-export function editTimeline(mediaId: string, label: string, fn: (tl: Timeline) => Timeline, follow = true, merge?: string): boolean {
+export function editTimeline(mediaId: string, label: string, fn: (tl: Timeline) => Timeline, follow = true, merge?: string, sections?: Section[]): boolean {
   const before = timelineOf(mediaId);
   const after = fn(before);
-  return after !== before && useEdits.getState().commit(mediaId, label, { timeline: after }, follow, merge);
+  return after !== before && useEdits.getState().commit(mediaId, label, { timeline: after, ...(sections ? { sections } : {}) }, follow, merge);
 }
 
 const EMPTY = derive({ autoJoin: true, tracks: [{ id: "main", kind: "main", clips: [] }] }, "", 0);
