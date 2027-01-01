@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 04:48（台北時間）
+// 最後更新：2027-01-02 05:25（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：AI 助手第一次點開是浮動視窗，標題列一顆按鈕固定在右邊或變回浮動；浮動的面板四邊都能拉大小
+// 修改摘要：面板放到別塊的標題上一定疊成分頁，不會因為偏左偏右變成並排
 // 版面：媒體、逐字稿、章節、聲音、效果、時間軸、AI 對話七塊各放在哪裡、多寬。個人習慣，存在 localStorage，不進專案檔。
 //
 // 畫面分成四區加上浮動：最左、最右兩區從上到下佔滿；中間分上排、下排。每一區裡的面板由左到右排。
@@ -417,6 +417,8 @@ export function arrange(saved: Layout, W: number, H: number, shown: ReadonlySet<
 export const EDGE = 28;
 /** 拖到別的面板左右邊這麼近（最多佔它三成寬），就插在它旁邊。 */
 export const SNAP = 140;
+/** 每一塊最上面標題那一列多高（DockHeader 的 h-9）。 */
+const HEADER_H = 36;
 /** 上排或下排是空的時候，拖到中間那塊的最上面／最下面這麼高，就停成那一排。 */
 export const BAND = 90;
 
@@ -452,13 +454,15 @@ export function targetAt(x: number, y: number, a: Arranged, l: Layout, shown: Re
       i += slot.length;
       if (!r || x < r.left || x > r.left + r.width || y < r.top || y > r.top + r.height) continue;
       if (!can(area)) return null;
+      // 兩邊都是能疊的就疊成分頁；本來就疊在這一格的不用動
+      const tab = TABBED.has(id) && TABBED.has(slot[0]) && !groupOf(l, id).includes(slot[0]) ? { area, index: at + slot.length, rect: r, tab: slot[0] } : null;
+      // 放在標題那一列上，不管偏左偏右都是要疊：名字在最左邊，照著名字放的時候不能變成並排
+      if (tab && y < r.top + HEADER_H) return tab;
       const snap = Math.min(SNAP, r.width * 0.3);
       const pw = Math.min(w, Math.round(r.width / 2));
       if (x < r.left + snap) return { area, index: at, rect: { left: r.left, top: r.top, width: pw, height: r.height } };
       if (x > r.left + r.width - snap) return { area, index: at + slot.length, rect: { left: r.left + r.width - pw, top: r.top, width: pw, height: r.height } };
-      // 拖到中間：兩邊都是能疊的就疊成分頁；本來就疊在這一格的不用動
-      if (TABBED.has(id) && TABBED.has(slot[0]) && !groupOf(l, id).includes(slot[0])) return { area, index: at + slot.length, rect: r, tab: slot[0] };
-      return null;
+      return tab;
     }
   }
   return null;
