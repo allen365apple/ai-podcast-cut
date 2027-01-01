@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 04:41（台北時間）
+// 最後更新：2027-01-02 05:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新檔：練習用的內容：從自己的錄音切一小段，或用內建的示範
+// 修改摘要：認得開錄前的試音
 import type { Sentence, Transcript, Word } from "../analysis/types";
 import { normText } from "../analysis/normalize";
 import type { CutRange } from "../analysis/cuts";
@@ -35,6 +35,9 @@ export function buildTranscript(lines: readonly Line[], durationMs: number): Tra
   });
   return { words, segments, sentences, vad: [], durationMs, language: "zh", model: "practice" };
 }
+
+/** 這個章節名是不是開錄前的試音。只認很像的：「心理測試」不算。 */
+export const isSoundcheck = (title: string): boolean => /試音|試麥|試錄|试音|试麦|试录|(測試|测试)(麥|麦|收音|錄音|录音|聲音|声音)|(麥克風|麦克风|收音|錄音|录音)(測試|测试)|開錄前|开录前|sound ?check|mic ?(check|test)|マイクテスト|収録前/i.test(title);
 
 /** 從自己的逐字稿挑一段來練；整集太短回 null。 */
 export function pickWindow(t: Transcript): CutRange | null {

@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 05:10（台北時間）
+// 最後更新：2027-01-02 05:27（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：膠囊和按鈕的字短一點，小視窗不會蓋到復原鍵
+// 修改摘要：輸出前那一步不變暗；歡迎卡還開著就拖錄音進來，直接接著帶
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Check, GraduationCap, X } from "lucide-react";
@@ -199,7 +199,7 @@ function Point({ view, lesson, cheer, onDemo }: { view: View; lesson: Lesson; ch
   const head = busy ? <Spinner size={16} /> : <Icon icon={cheer ? Check : lesson.icon} size={17} className={cheer ? "text-success" : lesson.id === "ai" ? "text-ai" : ""} />;
   return (
     <>
-      {at && !busy && !view.modal && lesson.road === "first" && <div className="guide-hole" style={at} />}
+      {at && !busy && !view.modal && lesson.road === "first" && !step.extra && <div className="guide-hole" style={at} />}
       {at && !busy && !cheer && !demoing && <div className="point-ring" data-point-ring style={{ left: at.left - 4, top: at.top - 4, width: at.width + 8, height: at.height + 8 }} />}
       {also && !busy && !cheer && !demoing && <div className="point-ring" data-point-ring style={{ left: also.left - 4, top: also.top - 4, width: also.width + 8, height: also.height + 8 }} />}
       <Card at={by} want={step.side ?? "bottom"} id="guide-card" step={step.id}>
@@ -364,6 +364,12 @@ function Sheet({ id, children }: { id: string; children: ReactNode }) {
 
 function Welcome() {
   const t = useT();
+  const has = useProject((s) => !!s.activeMediaId);
+  const had = useRef(has);
+  // 沒選就直接把錄音拖進來了：不要蓋在上面，從這裡接著帶
+  useEffect(() => {
+    if (has && !had.current) void start("first");
+  }, [has]);
   const way = (road: Road, title: string, text: string) => (
     <button type="button" className={`guide-way ${road === "first" ? "main" : ""}`} onClick={() => void start(road)} data-testid={`guide-start-${road}`}>
       <b>{title}</b>

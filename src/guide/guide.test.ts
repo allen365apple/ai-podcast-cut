@@ -1,10 +1,10 @@
-// 最後更新：2027-01-02 04:51（台北時間）
+// 最後更新：2027-01-02 05:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：切的起點對齊整句，會比三十秒早一點點
+// 修改摘要：試音的章節名認得出來
 import { describe, expect, it } from "vitest";
 import { placeCard } from "./place";
 import { readGuide } from "./progress";
-import { clipOf, pickWindow } from "./material";
+import { clipOf, isSoundcheck, pickWindow } from "./material";
 import { buildTranscript } from "./material";
 
 const view = { width: 1440, height: 900 };
@@ -37,6 +37,13 @@ describe("做到哪裡", () => {
   });
   it("練習到一半重新整理：回到原本的專案，不會停在練習場", () => {
     expect(readGuide('{"seen":true,"road":"practice","lesson":"keys"}')).toMatchObject({ seen: true, road: null, lesson: null });
+  });
+});
+
+describe("第一章是不是試音", () => {
+  it("試音才圈剪刀，正片的開場不圈", () => {
+    for (const x of ["試音", "開錄前的試音與閒聊", "麥克風測試", "Mic check", "Soundcheck", "マイクテスト"]) expect(isSoundcheck(x)).toBe(true);
+    for (const x of ["蛋餅、奶茶與唱歌老闆", "心理測試", "開場", "Opening"]) expect(isSoundcheck(x)).toBe(false);
   });
 });
 

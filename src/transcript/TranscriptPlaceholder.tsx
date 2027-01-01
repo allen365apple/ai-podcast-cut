@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 04:17（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：匯入逐字稿時小清單寫「準備音檔」「對時間」
+// 最後更新：2027-01-02 05:24（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：辨識時寫跑了多久、大約要多久
 import { useEffect, useRef, useState } from "react";
 import { Download, FileText } from "lucide-react";
 import { api } from "../api";
@@ -10,6 +10,7 @@ import { useJobs, type JobPhase } from "../store/jobs";
 import { useProject } from "../store/project";
 import { activeModel, estimateTranscribeMs, sizeText, useSpeech } from "../store/speech";
 import { formatDuration } from "../time";
+import { paceText } from "./pace";
 import SpeechModelMenu from "./SpeechModelMenu";
 
 export interface TranscriptPlaceholderProps {
@@ -54,6 +55,15 @@ export default function TranscriptPlaceholder({ mediaId, onAnalyze, onImport }: 
   };
   const phases: JobPhase[] = job && setup.current === job.id ? ["prepare", "setup", "transcribe", "normalize"] : ["prepare", "transcribe", "normalize"];
 
+  // 沒有真的進度可以畫的時候，寫跑了多久、大約要多久；每秒動一次才知道沒有當掉
+  const [, beat] = useState(0);
+  const timed = job?.phase === "transcribe" && job.pct == null;
+  useEffect(() => {
+    if (!timed) return;
+    const timer = setInterval(() => beat((n) => n + 1), 1000);
+    return () => clearInterval(timer);
+  }, [timed]);
+
   if (!media) return null;
 
   if (media.analysis === "analyzing" || job) {
@@ -75,6 +85,11 @@ export default function TranscriptPlaceholder({ mediaId, onAnalyze, onImport }: 
               <div className="h-full bg-accent transition-[width]" style={{ width: `${Math.max(2, Math.min(100, job.pct))}%` }} />
             )}
           </div>
+          {timed && job && (
+            <p className="tabular-nums text-fg/60" data-testid="asr-pace">
+              {paceText(job, media.probe?.duration_ms)}
+            </p>
+          )}
           <ol className="space-y-1">
             {phases.map((ph, i) => (
               <li key={ph} className={`flex items-center gap-2 ${i === cur ? "text-fg/90" : i < cur ? "text-fg/45" : "text-fg/30"}`}>

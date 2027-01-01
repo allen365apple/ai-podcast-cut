@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 17:21（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：補測試：一刀是好幾個動作剪出來的，算剪掉最多的
+// 最後更新：2027-01-02 05:24（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：不到一分鐘寫秒數；留白幾毫秒不寫
 import { describe, expect, it } from "vitest";
 import type { Cut } from "../analysis/cuts";
 import { cutWordIds } from "../analysis/cuts";
@@ -168,9 +168,9 @@ describe("給人看的摘要", () => {
   it("幾行重點", () => {
     const j = journal({ events: [{ n: 1, at: 1, origin: "words", removed: [r(860, 1460)], restored: [] }] });
     const lines = summaryLines(buildNotes(base({ cuts: [cut(860, 1460)], journal: j })));
-    expect(lines[0]).toEqual({ key: "這一集剪了 {n} 刀，共 {m} 分鐘", vars: { n: 1, m: "0.0" } });
+    expect(lines[0]).toEqual({ key: "這一集剪了 {n} 刀，共 {s} 秒", vars: { n: 1, s: "0.6" } });
     expect(lines[1].vars).toEqual({ a: 1, b: 0, c: 0 });
-    expect(lines[2].vars).toEqual({ ms: 100 });
+    expect(lines).toHaveLength(2);
   });
   it("開始記錄之前就剪好的另外講，不混進別的裡面", () => {
     const j = journal({ events: [{ n: 1, at: 10, origin: "words", removed: [r(860, 1460)], restored: [] }] });

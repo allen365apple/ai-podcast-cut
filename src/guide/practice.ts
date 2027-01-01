@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 04:41（台北時間）
+// 最後更新：2027-01-02 05:22（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新檔：進出練習場：原本的專案先存好、放一邊，練完原樣接回來
+// 修改摘要：離開練習場時，面板疊放的前後順序也還原，並且存起來
 import { api, errMessage } from "../api";
 import { basisOf, normalizeOutline } from "../analysis/outline";
 import type { Transcript } from "../analysis/types";
@@ -75,6 +75,9 @@ export function bringHabits(): void {
     ui.setAiOpen(h.ui.aiOpen);
     const p = useSoundPanel.getState();
     for (const k of ["sound", "effect"] as const) if (p[k] !== h[k]) p.toggle(k);
+    // 開關面板會把它疊到最上面，最後再放一次，前後順序才跟原本一樣
+    useDock.getState().set(() => h.layout);
+    useDock.getState().keep();
   } catch {
     /* 壞掉就不動 */
   }
