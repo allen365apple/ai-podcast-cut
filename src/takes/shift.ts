@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 05:45（台北時間）
+// 最後更新：2027-01-02 05:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：章節名字往後移時，可以只移某一句以後的
+// 修改摘要：接上的那一段片段換編號時，配樂記著的接點一起換
 // 純函式。主要錄音的代號從頭到尾不變，接在前面的話它的每一個來源時間都要往後移，才還是指著同一句話。
 import type { CutRange } from "../analysis/cuts";
 import type { NoisePrint } from "../analysis/levels";
@@ -8,7 +8,7 @@ import { basisOf, transcriptKey, type Outline, type OutlinePart } from "../analy
 import type { Sentence, Transcript, Word } from "../analysis/types";
 import type { Journal } from "../journal/model";
 import type { Snapshot } from "../store/edits";
-import { continuous, newTimeline, trackEnd, trackId, type Clip, type Timeline, type Track } from "../tracks/model";
+import { continuous, newTimeline, trackEnd, trackId, type Clip, type Cue, type Timeline, type Track } from "../tracks/model";
 
 const range = <T extends CutRange>(r: T, by: number): T => ({ ...r, startMs: r.startMs + by, endMs: r.endMs + by });
 
@@ -90,7 +90,10 @@ export function joinEdits(id: string, first: Half, second: Half, mine: Half): Pi
   };
   const [x, y] = [own(mine), own(other)];
   const ids = new Set(allClips(x).map((c) => c.id));
-  const fresh = (c: Clip, out: number): Clip => ({ ...c, startMs: c.startMs + out, ...(ids.has(c.id) ? { id: `${c.id}~${ids.size}` } : {}) });
+  const named = (v: string) => (ids.has(v) ? `${v}~${ids.size}` : v);
+  // 配樂記著它跟著哪兩段錄音，編號換了要一起換，不然會跑去跟著主要錄音的片段
+  const cued = (c: Cue): Cue => ({ ...c, ...(c.next ? { next: named(c.next) } : {}), ...(c.out ? { out: { ...c.out, id: named(c.out.id) } } : {}), ...(c.in ? { in: { ...c.in, id: named(c.in.id) } } : {}) });
+  const fresh = (c: Clip, out: number): Clip => ({ ...c, id: named(c.id), startMs: c.startMs + out, ...(c.cue ? { cue: cued(c.cue) } : {}) });
   const ahead = mine === first ? 0 : trackEnd(y.tracks[0]);
   const after = mine === first ? trackEnd(x.tracks[0]) : 0;
   const mineMain = x.tracks[0].clips.map((c) => ({ ...c, startMs: c.startMs + ahead }));

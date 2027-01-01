@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 05:45（台北時間）
+// 最後更新：2027-01-02 05:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上一般錄音接整批多聲道檔、章節名字跟著移的測試
+// 修改摘要：加上接上的那一段有開頭配樂、自己剪過時的測試
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MediaProbe } from "../api";
 
@@ -45,13 +45,16 @@ vi.mock("../engine/player", () => ({ heardMs: () => 0, seek: vi.fn(), seekBy: vi
 
 import { applySections, basisOf, chapterSpans, transcriptKey, type Outline } from "../analysis/outline";
 import type { Transcript } from "../analysis/types";
-import { addNextTake, openPaths, openPublish } from "../commands/appActions";
+import { addNextTake, joinMedia, openPaths, openPublish } from "../commands/appActions";
 import { useEdits } from "../store/edits";
 import { useOutline } from "../store/outline";
 import { useProject } from "../store/project";
 import { usePublish } from "../store/shownotes";
 import { useTranscript } from "../store/transcript";
 import { timelineOf } from "../tracks/current";
+import { seek } from "../engine/player";
+import { cueOf, placeOpening } from "../tracks/cues";
+import { newTimeline } from "../tracks/model";
 import * as ops from "../tracks/ops";
 import { pickOpenFiles } from "../ui";
 import { nearFirst } from "./add";
@@ -59,7 +62,7 @@ import { byNames, bySession, nameStep, namesIn, readTake, seamFits, seamMiss, to
 import { putPart } from "./fill";
 import { guess, LONG_MS, type Clues } from "./guess";
 import { pendingOf } from "./join";
-import { joinTranscripts, partOf } from "./shift";
+import { joinEdits, joinTranscripts, partOf, type Half } from "./shift";
 import { statusOf, useTakes } from "./status";
 
 const H = (part: string, day = "2027.01.01;20.00") => `${day};${part}:`;
@@ -191,6 +194,16 @@ beforeEach(() => {
   files.set("/r/bgm.mp3", { ms: 30_000, ch: 2 });
 });
 
+it("接上的那一段有開頭配樂：音樂還是跟著它的第一句，不會跑到整集最前面", () => {
+  const half = (id: string, at: number): Half => ({ timeline: newTimeline(id, 60_000), effects: [], markers: [], sections: [], id, at, endMs: at + 60_000 });
+  const [a, b] = [half("a", 0), half("b", 60_000)];
+  b.timeline = placeOpening(b.timeline!, 0, { mediaId: "song", inMs: 0, outMs: 10_000, gainDb: 0, name: "開頭" }, { out: null, in: null }, "配樂");
+  expect(b.timeline.tracks[0].clips[0].id).toBe(newTimeline("a", 1).tracks[0].clips[0].id);
+  const tl = ops.tidy(joinEdits("a", a, b, a).timeline!);
+  expect(tl.tracks[0].clips.map((c) => c.startMs)).toEqual([0, 69_800]);
+  expect(cueOf(tl, "opening")!.clip.startMs).toBe(60_000);
+});
+
 describe("一個一個加", () => {
   it("多聲道、一樣長：不問，跟一次加三個一樣（從原始檔拆成三段接好的混音和麥克風）", async () => {
     for (const n of [1, 2, 3]) await openPaths([`/r/POD0000${n}.WAV`]);
@@ -224,6 +237,16 @@ describe("一個一個加", () => {
     expect([main().path, clips(), useTranscript.getState().byMedia[id].words[0].startMs, pendingOf(id), status()]).toEqual(["/r/REC002.wav", before, 100, [], ["single", 1]]);
     useEdits.getState().redo();
     expect([main().path, useTranscript.getState().byMedia[id].words[0].startMs]).toEqual(["/r/REC001-REC002.wav", 60_100]);
+  });
+
+  it("主要錄音沒剪過、接在前面的自己剪過：播放線只往後移前面那一段的長度", async () => {
+    await openPaths(["/r/REC002.wav"]);
+    const id = await project().openMedia("/r/REC001.wav", { activate: false });
+    useEdits.setState((s) => ({ timelines: { ...s.timelines, [id]: ops.cutSource(newTimeline(id, 60_000), id, [{ startMs: 20_000, endMs: 60_000 }], () => true) }, effects: { ...s.effects, [id]: [] } }));
+    vi.mocked(seek).mockClear();
+    await joinMedia(id, "before");
+    expect(clips()).toEqual([[0, 20_000, 0], [60_000, 121_000, 20_000]]);
+    expect(seek).toHaveBeenLastCalledWith(20_000);
   });
 
   it("接上的那一段補辨識：插在前面，原本的字不動，不再說少了逐字稿", async () => {

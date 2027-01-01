@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 05:45（台北時間）
+// 最後更新：2027-01-02 05:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：主要錄音是一般的檔、接上的是多聲道檔時，先把整批拆好再接
+// 修改摘要：接在前面時，播放線留在原本聽的那一句（主要錄音沒剪過也對）
 // 做法：主要錄音的代號不變，只把底下的檔案換成接好的那一份。逐字稿、剪輯、章節、復原紀錄、對話都認代號，
 // 所以都留著；復原就是把檔案換回原本那一份。接好的檔放在錄音旁邊，原本的檔都不動。
 import { listen } from "@tauri-apps/api/event";
@@ -438,7 +438,7 @@ async function run(mainId: string, source: Source, side: Side, say: (n: number) 
     }
     const sideOf = joined(mainId, { side, mine, other, total, title: b.names.length > 1 ? `${b.names[0]}-${b.names[b.names.length - 1]}` : b.names[0], before: media.filter((m) => taken.has(m.id) || keep.has(m.id)), after, words: own.words, had: { t: false, main: false, free: false } }, locals);
     const heard = heardMs();
-    const shift = side === "before" ? trackEnd({ clips: next.timeline?.tracks[0].clips ?? [] }) - trackEnd({ clips: half.timeline?.tracks[0].clips ?? [] }) : 0;
+    const shift = side === "before" ? trackEnd({ clips: next.timeline?.tracks[0].clips ?? [] }) - (half.timeline ? trackEnd(half.timeline.tracks[0]) : a.ms) : 0;
     // 先換剪輯再換檔案，跟復原、重做走的順序一樣：章節要照平移好的顏色去對
     if (!useEdits.getState().commit(mainId, LABEL, next, false, undefined, sideOf)) useEdits.getState().note(mainId, LABEL, sideOf);
     sideOf.on();
