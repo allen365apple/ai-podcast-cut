@@ -122,17 +122,19 @@ studio() {
   [ -n "$want" ] || return 0
   printf '%s\n' "" "再裝「上架工作台」（寫標題、簡介用的），大約 1–2 分鐘。剪輯台現在就能用，不用等它…"
   if (
-    set -e
-    curl -fL --retry 3 -sS -o "$tmp/studio.tar.gz" "$base/studio.tar.gz"
+    # 在 if 的條件裡 set -e 沒有作用，每一步都要自己寫失敗就停
+    curl -fL --retry 3 -sS -o "$tmp/studio.tar.gz" "$base/studio.tar.gz" || exit 1
     got="$(shasum -a 256 "$tmp/studio.tar.gz" | awk '{print $1}')"
-    [ "$want" = "$got" ]
-    tar -xzf "$tmp/studio.tar.gz" -C "$tmp"
+    [ "$want" = "$got" ] || { echo "下載的檔案不完整"; exit 1; }
+    tar -xzf "$tmp/studio.tar.gz" -C "$tmp" && cd "$tmp/studio" || exit 1
     tools="$support/episode-studio-tools"
     uv="$tools/bin/uv"
-    if [ ! -x "$uv" ]; then curl -fsSL https://astral.sh/uv/install.sh | UV_UNMANAGED_INSTALL="$tools/bin" sh; fi
+    if [ ! -x "$uv" ]; then
+      curl -fsSL -o "$tmp/uv.sh" https://astral.sh/uv/install.sh || exit 1
+      UV_UNMANAGED_INSTALL="$tools/bin" sh "$tmp/uv.sh" || exit 1
+    fi
     export UV_PYTHON_INSTALL_DIR="$tools/python" UV_CACHE_DIR="$tools/cache" UV_PYTHON_PREFERENCE=only-managed
-    cd "$tmp/studio"
-    STUDIO_UV="$uv" "$uv" --no-config run --no-project --python 3.12 python local/install.py --to "$support/episode-studio" --port "${AICUT_STUDIO_PORT:-5580}"
+    STUDIO_UV="$uv" "$uv" --no-config run --no-project --python 3.12 python local/install.py --to "$support/episode-studio" --port "${AICUT_STUDIO_PORT:-5580}" || exit 1
   ) > "$tmp/studio.log" 2>&1 < /dev/null; then
     printf '%s\n' "上架工作台也裝好了。"
   else

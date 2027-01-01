@@ -43,9 +43,9 @@ irm https://github.com/allen365apple/new-era-boysss-cut/releases/latest/download
 
 `install.ps1` 整個檔只能有英數字（原因寫在檔頭），所以它的修改紀錄記在這裡。
 
-- 最後更新：2026-12-29 17:04（台北時間）
-- 誰幫忙的：Claude Code（Claude Fable 5.2）
-- 修改摘要：repo 改名成 new-era-boysss-cut，下載網址跟著換
+- 最後更新：2027-01-02 04:55（台北時間）
+- 誰幫忙的：Claude Code（Claude Opus 5.6）
+- 修改摘要：每一步說在做什麼；失敗說原因和怎麼辦；裝好後說接下來做什麼
 
 ## 修改紀錄：scripts/ffmpeg-manifest.json、THIRD-PARTY-NOTICES.txt
 
