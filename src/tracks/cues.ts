@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 05:08（台北時間）
+// 最後更新：2027-01-02 05:26（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新檔：開頭／中場配樂怎麼放進時間軸，以及前後段再剪、再搬時配樂跟著接點走
+// 修改摘要：開頭配樂前面那一段整個剪掉時，音樂變成最前面，不蓋到第一句
 // 純函式：舊的時間軸進、新的出，不碰 store。位置從哪裡來見 analysis/cueSpots.ts。
 import { clipId, endOf, findClip, lenOf, mainOf, type Clip, type Cue, type CueFade, type CueKind, type Timeline, type Track } from "./model";
 import * as ops from "./ops";
@@ -245,8 +245,11 @@ function keepOpening(before: Timeline, after: Timeline, was: { clip: Clip; cue: 
     return forget(before, mapCue(after, now.clip.id, ({ cue: _c, ...c }) => c), was);
   }
   const gap = now.cue.gapMs ?? 0;
-  const gapMs = gap ? Math.max(0, gap + grown) : 0;
-  const cue: Cue = { ...now.cue, next: right.id, ...(now.cue.gapMs === undefined ? {} : { gapMs }), leadMs: now.cue.leadMs + (gap ? gapMs - gap : 0) };
+  const room = Math.max(0, gap + grown);
+  const leadMs = now.cue.leadMs + (gap ? room - gap : 0);
+  // 前面那一段整個剪掉了：沒有尾巴可以疊，音樂從 0 開始，後面要多讓一點才不會蓋到第一句
+  const gapMs = gap ? (k ? room : Math.max(room, leadMs)) : 0;
+  const cue: Cue = { ...now.cue, next: right.id, ...(now.cue.gapMs === undefined ? {} : { gapMs }), leadMs };
   let tl = mapCue(after, now.clip.id, (c) => ({ ...c, cue }));
   if (!tl.autoJoin && gapMs !== gap && !mainOf(tl).locked) {
     const shifted = mapMain(tl, (c) => (c.startMs >= right.startMs ? { ...c, startMs: c.startMs + gapMs - gap } : c));

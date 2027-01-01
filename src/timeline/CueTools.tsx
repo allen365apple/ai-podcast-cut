@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 05:05（台北時間）
+// 最後更新：2027-01-02 05:26（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新檔：「開頭」「中場」兩顆配樂鈕，和挑位置時接在後面的那一小排
+// 修改摘要：挑中場位置的時候講清楚：墊在講話下面，不會空出時間
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronLeft, ChevronRight, Music, Music4, RefreshCw, RotateCcw, MoveHorizontal, Trash2, X } from "lucide-react";
 import { commandLabel } from "../commands/menuModel";
@@ -39,7 +39,7 @@ function CueButton({ kind, icon }: { kind: CueKind; icon: boolean }) {
   const c = command(`music.${kind}`);
   if (!c) return null;
   const en = c.enabled();
-  const how = on ? t("換位置、換音樂、拿掉") : kind === "opening" ? t("放在精華和正片中間，後面自動往後讓") : t("放在換話題的地方，左右可以換位置");
+  const how = on ? t("換位置、換音樂、拿掉") : kind === "opening" ? t("放在精華和正片中間，後面自動往後讓") : t("放在換話題的地方，墊在講話下面");
   return (
     <span ref={ref} className="flex shrink-0">
       <Button
@@ -78,7 +78,7 @@ export function CueButtons({ icon }: { icon: boolean }) {
 }
 
 /** 窄的時候先收「放這裡」三個字，再窄收章節名，時間一直看得到。 */
-const ROOMY = { word: 320, name: 190 };
+const ROOMY = { how: 360, word: 320, name: 190 };
 
 /** 挑位置：時間軸已經畫出放下去的樣子，← → 換下一個、Enter 放、Esc 不放。 */
 export function CuePicker({ room }: { room: number }) {
@@ -100,16 +100,19 @@ export function CuePicker({ room }: { room: number }) {
   const spot = now.spots[now.i];
   const many = now.spots.length > 1;
   const at = cueOf(now.d.tl, now.kind)?.clip.startMs ?? 0;
+  // 開頭那首會空出時間、中場不會：不講的話會以為疊在一起是放錯
+  const how = now.kind === "break" ? t("墊在講話下面") : t("後面往後讓");
   return (
     <div className="flex min-w-0 items-center gap-0.5 overflow-hidden text-xs whitespace-nowrap" data-testid="cue-picker" role="group" aria-label={cueName(now.kind)}>
       <Line />
       <IconButton icon={ChevronLeft} label={`${t("前一個位置")}（←）`} disabled={!many} onClick={() => stepPlace(-1)} />
-      <span className="min-w-0 truncate text-fg/85" title={spotName(spot)} data-testid="cue-spot">
-        {room >= ROOMY.name && <span className="mr-1.5">{spotName(spot)}</span>}
-        <span className="tabular-nums text-fg/55">{formatDuration(at)}</span>
+      <span className="flex min-w-0 text-fg/85" title={spotName(spot)} data-testid="cue-spot">
+        {room >= ROOMY.name && <span className="mr-1.5 min-w-0 truncate">{spotName(spot)}</span>}
+        <span className="shrink-0 tabular-nums text-fg/55">{formatDuration(at)}</span>
       </span>
       <IconButton icon={ChevronRight} label={`${t("後一個位置")}（→）`} disabled={!many} onClick={() => stepPlace(1)} />
-      <Button variant="accent" icon={Check} className="ml-1 !h-6 shrink-0 !px-2 !text-xs" aria-label={t("放在這裡")} title={`${t("放在這裡")}（Enter）`} onClick={() => void confirmPlace()} data-testid="cue-ok">
+      {room >= ROOMY.how && <span className="ml-1.5 text-fg/55" data-testid="cue-how">{how}</span>}
+      <Button variant="accent" icon={Check} className="ml-1 !h-6 shrink-0 !px-2 !text-xs" aria-label={t("放在這裡")} title={`${t("放在這裡")}（Enter）\n${how}`} onClick={() => void confirmPlace()} data-testid="cue-ok">
         {room >= ROOMY.word && t("放這裡")}
       </Button>
       <IconButton icon={X} label={`${t("不放了")}（Esc）`} onClick={cancelPlace} data-testid="cue-cancel" />

@@ -1,7 +1,7 @@
-// 最後更新：2027-01-02 05:08（台北時間）
+// 最後更新：2027-01-02 05:26（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新檔：一鍵加開頭／中場配樂，換位置、換音樂、拿掉
-import { bestSpot, breakSpots, openingSpots, placeCue, spotHere, type CuePart, type CueSpot } from "../analysis/cueSpots";
+// 修改摘要：再按一次同一顆不會弄丟音樂；放開頭配樂時講一聲前面還有試音、旁邊本來就有音樂
+import { bestSpot, breakSpots, isSetup, openingSpots, placeCue, spotHere, type CuePart, type CueSpot } from "../analysis/cueSpots";
 import { errMessage } from "../api";
 import { rowsNow } from "../assistant/chapterList";
 import { withUndoToast } from "../commands/undoToast";
@@ -17,7 +17,7 @@ import { useTranscript } from "../store/transcript";
 import { derivedOf, editTimeline, sourceMs, timelineOf } from "../tracks/current";
 import { cueOf, removeCue, type CueMusic } from "../tracks/cues";
 import { derive, type Derived } from "../tracks/derive";
-import { gainOf, type CueKind, type Timeline } from "../tracks/model";
+import { endOf, gainOf, type CueKind, type Timeline } from "../tracks/model";
 import { toast } from "../ui";
 
 const active = () => useProject.getState().activeMediaId;
@@ -29,10 +29,12 @@ export function cueNow(kind: CueKind, mediaId = active()) {
   return mediaId ? cueOf(timelineOf(mediaId), kind) : null;
 }
 
+const partsOf = (mediaId: string, d: Derived) => rowsNow(mediaId, d).flatMap((r): CuePart[] => (r.own ? [{ ...r.own, title: r.part?.title ?? r.named?.name ?? "" }] : []));
+
 /** 在這條時間軸上可以放哪些地方。tl 要是還沒放這首的。 */
 export function spotsOf(mediaId: string, kind: CueKind, tl: Timeline, headMs: number): CueSpot[] {
   const d = derived(mediaId, tl);
-  const parts = rowsNow(mediaId, d).flatMap((r): CuePart[] => (r.own ? [{ ...r.own, title: r.part?.title ?? r.named?.name ?? "" }] : []));
+  const parts = partsOf(mediaId, d);
   return (kind === "opening" ? openingSpots : breakSpots)(d, useTranscript.getState().byMedia[mediaId], parts, headMs);
 }
 
@@ -42,6 +44,21 @@ export function spotName(s: CueSpot): string {
   if (s.at === "teaser") return t("精華後面");
   if (s.at === "here") return t("這裡");
   return s.title || (s.at === "playhead" ? t("播放線這裡") : t("中間"));
+}
+
+/** 比這短的是音效，不算已經有音樂。 */
+const SONG_MS = 8000;
+const BESIDE_MS = 15_000;
+/** 放開頭配樂的時候順便講一聲的事：照放，但不講會以為放錯。base 是還沒放的時間軸。 */
+export function cueNotes(mediaId: string, kind: CueKind, base: Timeline, spot: CueSpot): string[] {
+  if (kind !== "opening") return [];
+  const media = useProject.getState().media;
+  const had = base.tracks.flatMap((x) => (x.kind !== "audio" || x.muted ? [] : x.clips)).find((c) => !c.cue && !c.muted && c.outMs - c.inMs >= SONG_MS && c.startMs < spot.atMs + BESIDE_MS && endOf(c) > spot.atMs - BESIDE_MS);
+  const first = partsOf(mediaId, derived(mediaId, base))[0];
+  return [
+    ...(had ? [t("旁邊本來就有「{name}」，現在有兩段音樂，不要的那段刪掉", { name: media.find((m) => m.id === had.mediaId)?.name ?? had.name ?? t("音樂") })] : []),
+    ...(first && first.startMs < 2000 && isSetup(first.title) ? [t("最前面的「{name}」還沒剪掉，剪掉之後配樂就在最前面", { name: first.title })] : []),
+  ];
 }
 
 const LABEL: Record<CueKind, string> = { opening: "加開頭配樂", break: "加中場配樂" };
@@ -178,6 +195,10 @@ export async function addCue(kind: CueKind): Promise<void> {
   const mediaId = active();
   if (!mediaId) return;
   if (cueNow(kind)) return moveCue(kind);
+  // 正在挑同一首：帶回正在看的位置就好。重新載入的話，收掉舊預覽會把新預覽要用的同一首音樂也收走
+  const { now } = useCuePlace.getState();
+  if (now?.kind === kind && now.mediaId === mediaId) return look(now);
+  cancelPlace();
   await withBusy(kind, async () => {
     const got = await loadMusic(mediaId, kind);
     if (!got) return;
@@ -187,8 +208,10 @@ export async function addCue(kind: CueKind): Promise<void> {
     if (kind === "break") whyHere(mediaId);
     if (kind === "break") return begin({ mediaId, kind, spots, i, music: got.music, from, base: from, fresh: got.fresh });
     await withUndoToast(t("{name}：{at}", { name: cueName(kind), at: spotName(spots[i]) }), () => void commitCue(mediaId, kind, from, spots[i], got.music));
-    if (cueNow(kind, mediaId)) showCue(kind);
-    else unload(got.music, got.fresh);
+    if (cueNow(kind, mediaId)) {
+      showCue(kind);
+      cueNotes(mediaId, kind, from, spots[i]).forEach((s) => toast.info(s));
+    } else unload(got.music, got.fresh);
   });
 }
 

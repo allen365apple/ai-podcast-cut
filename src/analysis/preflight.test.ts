@@ -1,11 +1,11 @@
-// 最後更新：2026-12-31 02:01（台北時間）
+// 最後更新：2027-01-02 05:26（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：忽大忽小的位置本來就是成品時間
+// 修改摘要：一鍵放的配樂不提醒；要調的是哪幾軌
 import { describe, expect, it } from "vitest";
 import { derive } from "../tracks/derive";
 import type { Clip, Timeline, Track } from "../tracks/model";
 import type { QcFinding } from "./audioQc";
-import { FIRST_SPOTS, firstSpots, hasBlocker, preflight } from "./preflight";
+import { FIRST_SPOTS, firstSpots, hasBlocker, loudTracks, preflight } from "./preflight";
 
 const M = "m";
 const clip = (id: string, mediaId: string, inMs: number, outMs: number, startMs: number, more: Partial<Clip> = {}): Clip => ({ id, mediaId, inMs, outMs, startMs, ...more });
@@ -73,6 +73,12 @@ describe("說話時配樂沒變小聲", () => {
   });
   it("有開自動變小聲、整軌靜音、那一段靜音、短的音效、沒跟說話疊在一起：都不提", () => {
     for (const row of [{ clips: [music], duck: true }, { clips: [music], muted: true }, { clips: [{ ...music, muted: true }] }, { clips: [clip("x", "ding", 0, 3000, 45_000)] }, { clips: [clip("x", "bgm", 0, 15_000, 50_000)] }]) expect(preflight(of(tl(row)), null)).toEqual([]);
+  });
+  it("一鍵放的開頭、中場配樂不提；旁邊自己拖進來的照樣提", () => {
+    const cue = { ...music, cue: { kind: "break" as const, leadMs: 1500 } };
+    expect(preflight(of(tl({ clips: [cue] })), null)).toEqual([]);
+    expect(preflight(of(tl({ clips: [cue] }, { clips: [{ ...music, id: "y", startMs: 5000 }] })), null)[0]).toMatchObject({ id: "duck", spots: [{ ms: 5000 }] });
+    expect(loudTracks(of(tl({ clips: [cue] }, { clips: [{ ...music, id: "y", startMs: 5000 }] })))).toEqual(["t1"]);
   });
   it("另外加的錄音不是配樂；配樂疊到它也要提醒", () => {
     const guest = { id: "v2", kind: "voice" as never, clips: [clip("g", "guest", 0, 30_000, 60_000)] };

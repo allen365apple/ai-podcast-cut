@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 05:08（台北時間）
+// 最後更新：2027-01-02 05:26（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新檔：開頭／中場配樂可以放在哪裡，以及放下去的時候怎麼避開講到一半的字
+// 修改摘要：開頭的「試音」不當成精華
 // 純函式，不碰 store。「放」本身在 tracks/cues.ts。
 import { cueOf, cutAt, placeBreak, placeOpening, type CueMusic, type CueRoom } from "../tracks/cues";
 import type { Derived } from "../tracks/derive";
@@ -29,6 +29,9 @@ export interface CuePart extends CutRange {
 }
 
 const TEASER = /精華|預告|前情|片頭|teaser|highlight|preview|ハイライト|予告/i;
+/** 還沒剪掉的試音：不是精華，配樂放在它後面，之後剪掉試音，配樂就在最前面。 */
+const SETUP = /試音|试音|測試|测试|收音|sound ?check|mic ?(?:check|test)|マイクテスト/i;
+export const isSetup = (title: string): boolean => SETUP.test(title);
 const BREAK = /大哉問|大哉问|中場|中场|休息一下|break/i;
 const SPONSOR = /工商|業配|业配|贊助|赞助|廣告|广告|sponsor|スポンサー/i;
 /** 主持人常常換了話題才講出來是什麼：交界後面這麼久以內講到的也算。 */
@@ -120,12 +123,15 @@ export function openingSpots(d: Derived, t: Transcript | undefined, parts: reado
   if (named && named.startMs < 2000 && TEASER.test(named.name)) after(named.endMs, 5);
   const copied = teaserAtStart(d.keeps);
   if (copied) after(copied.endMs, 4);
-  const first = parts[0];
-  if (first && first.startMs < 2000 && TEASER.test(first.title)) after(first.endMs, 3.5);
+  const setup = parts[0] && parts[0].startMs < 2000 && isSetup(parts[0].title) ? parts[0] : undefined;
+  const first = parts[setup ? 1 : 0];
+  if (first && (setup || first.startMs < 2000) && TEASER.test(first.title)) after(first.endMs, 3.5);
+  if (setup && parts[1]) list.push(spotAt(said, setup.endMs, { title: parts[1].title, score: 2.5 }));
   if (t) {
     for (let i = 0; i < said.length && said[i].startMs < HELLO_WITHIN_MS; i++) {
       if (!said[i].first || !HELLO.test(t.sentences[said[i].line].wordIds.map((id) => t.words.find((w) => w.id === id)?.text ?? "").join(""))) continue;
-      if (said[i].startMs - said[0].startMs >= TEASER_MIN_MS) after(said[i].startMs - 1, 3);
+      // 從試音後面算起夠久才是精華；試音一完就打招呼的，上面已經列了
+      if (said[i].startMs - Math.max(said[0].startMs, setup?.endMs ?? 0) >= TEASER_MIN_MS) after(said[i].startMs - 1, 3);
       break;
     }
   }

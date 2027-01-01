@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 05:08（台北時間）
+// 最後更新：2027-01-02 05:26（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新檔：配樂放進去、再剪再搬、拿掉之後的樣子
+// 修改摘要：加上「前面那一段整個剪掉」的情況
 import { describe, expect, it } from "vitest";
 import { cueOf, cutAt, keepCues, placeBreak, placeOpening, removeCue, type CueMusic } from "./cues";
 import { endOf, mainOf, type Clip, type CueKind, type Timeline } from "./model";
@@ -48,6 +48,12 @@ describe("開頭配樂", () => {
     const tl = placeOpening(base(), 0, music, NONE, "配樂");
     expect(cue(tl, "opening")).toBe(0);
     expect(at(tl, "t")).toBe(14_800);
+  });
+  it.each([true, false])("放在試音後面、之後把試音剪掉：配樂變成最前面，不蓋到第一句（自動接合 %s）", (auto) => {
+    const tl = edit(open(base(auto)), (x) => O.removeClips(x, ["t"]));
+    expect(at(tl, "a") - cue(tl, "opening")).toBe(14_800);
+    if (auto) expect(cue(tl, "opening")).toBe(0);
+    expect(mainOf(removeCue(tl, "opening")).clips.map((x) => x.id)).toEqual(["a", "b", "d"]);
   });
   it("主軌鎖著不動", () => {
     const tl = O.setTrack(base(), "main", { locked: true });
