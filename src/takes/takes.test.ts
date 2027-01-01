@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 06:07（台北時間）
+// 最後更新：2027-01-02 06:15（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上中場配樂遇到前面接一段錄音的測試
+// 修改摘要：加上片段編號不會重複的測試
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MediaProbe } from "../api";
 
@@ -202,6 +202,18 @@ it("接上的那一段有開頭配樂：音樂還是跟著它的第一句，不�
   const tl = ops.tidy(joinEdits("a", a, b, a).timeline!);
   expect(tl.tracks[0].clips.map((c) => c.startMs)).toEqual([0, 69_800]);
   expect(cueOf(tl, "opening")!.clip.startMs).toBe(60_000);
+});
+
+it("接上的那一段自己也是接起來的：片段編號不會重複", () => {
+  const half = (id: string, at: number, clips: [string, number, number, number?][]): Half => {
+    const tl = newTimeline(id, 60_000);
+    tl.tracks[0].clips = clips.map(([c, a, b, gainDb]) => ({ id: c, mediaId: id, inMs: a, outMs: b, startMs: a, ...(gainDb ? { gainDb } : {}) }));
+    return { timeline: tl, effects: [], markers: [], sections: [], id, at, endMs: at + 60_000 };
+  };
+  const a = half("a", 0, [["c0", 0, 60_000, 3]]);
+  const b = half("b", 60_000, [["c0", 0, 30_000], ["c0~1", 30_000, 60_000, -4]]);
+  const ids = joinEdits("a", a, b, a).timeline!.tracks[0].clips.map((c) => c.id);
+  expect([ids.length, new Set(ids).size, ids[0]]).toEqual([3, 3, "c0"]);
 });
 
 describe("一個一個加", () => {

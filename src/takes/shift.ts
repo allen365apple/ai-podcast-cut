@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 05:54（台北時間）
+// 最後更新：2027-01-02 06:15（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：接上的那一段片段換編號時，配樂記著的接點一起換
+// 修改摘要：接上的那一段片段換編號時，兩邊用過的編號都避開
 // 純函式。主要錄音的代號從頭到尾不變，接在前面的話它的每一個來源時間都要往後移，才還是指著同一句話。
 import type { CutRange } from "../analysis/cuts";
 import type { NoisePrint } from "../analysis/levels";
@@ -89,8 +89,18 @@ export function joinEdits(id: string, first: Half, second: Half, mine: Half): Pi
     return moveTimeline(tl, { from: id, to: id, by: h.at }, 0);
   };
   const [x, y] = [own(mine), own(other)];
+  // 接上的那一段有跟主要錄音一樣的編號就換一個，兩邊用過的都避開：編號重複的話，刪一段會連另一段一起刪
   const ids = new Set(allClips(x).map((c) => c.id));
-  const named = (v: string) => (ids.has(v) ? `${v}~${ids.size}` : v);
+  const used = new Set([...ids, ...allClips(y).map((c) => c.id)]);
+  const renamed = new Map<string, string>();
+  for (const { id: v } of allClips(y)) {
+    if (!ids.has(v)) continue;
+    let n = 1;
+    while (used.has(`${v}~${n}`)) n++;
+    used.add(`${v}~${n}`);
+    renamed.set(v, `${v}~${n}`);
+  }
+  const named = (v: string) => renamed.get(v) ?? v;
   // 配樂記著它跟著哪兩段錄音，編號換了要一起換，不然會跑去跟著主要錄音的片段
   const cued = (c: Cue): Cue => ({ ...c, ...(c.next ? { next: named(c.next) } : {}), ...(c.out ? { out: { ...c.out, id: named(c.out.id) } } : {}), ...(c.in ? { in: { ...c.in, id: named(c.in.id) } } : {}) });
   const fresh = (c: Clip, out: number): Clip => ({ ...c, id: named(c.id), startMs: c.startMs + out, ...(c.cue ? { cue: cued(c.cue) } : {}) });
