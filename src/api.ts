@@ -135,6 +135,11 @@ export interface MediaProbe {
   audio: AudioStreamInfo | null;
   video: { codec: string; width: number; height: number } | null;
   fingerprint: string;
+  /** 錄音機寫在檔頭的錄音日期（WAV 的 ICRD）；舊的主程式不給這三個。 */
+  recorded?: string | null;
+  /** 檔案什麼時候建立、最後寫完（Unix 毫秒）。 */
+  born_ms?: number | null;
+  saved_ms?: number | null;
 }
 
 export interface TtlsHealth {

@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 04:54（台北時間）
+// 最後更新：2027-01-02 04:58（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：疊面板只亮標題；取名字和疊面板也有示範
+// 修改摘要：接 AI 的說明放在視窗旁邊，不蓋住它；亮框框住放錄音的那一格
 import { AudioLines, Bot, Captions, Keyboard, ListOrdered, Mic, Music, PanelsTopLeft, Scissors, SlidersHorizontal, TextSelect, type LucideIcon } from "lucide-react";
 import { command, runCommand } from "../commands/registry";
 import { formatShortcut } from "../commands/shortcut";
@@ -146,7 +146,7 @@ const FIRST: Lesson[] = [
     already: aiReady,
     steps: () => [
       { id: "ai.open", title: t("先接上 AI"), text: t("分章節、找哪裡可以剪，都靠它。"), at: () => el("[data-testid=ai-toggle]"), side: "bottom", done: () => useUi.getState().aiOpen || aiReady() },
-      { id: "ai.menu", title: t("用你自己的帳號"), text: t("Claude、ChatGPT、Gemini，有哪個就接哪個。"), at: () => el("[data-testid=ai-connect]") ?? el("[data-testid=ai-picker]"), side: "left", done: () => useUi.getState().aiMenu || aiReady() },
+      { id: "ai.menu", title: t("用你自己的帳號"), text: t("Claude、ChatGPT、Gemini，有哪個就接哪個。"), at: () => el("[data-testid=ai-connect]") ?? el("[data-testid=ai-picker]"), by: () => el('[data-panel="ai"]'), side: "left", done: () => useUi.getState().aiMenu || aiReady() },
       { id: "ai.login", title: t("選一個，照畫面登入"), text: t("登入好了會自己往下。"), at: () => null, by: () => el("[data-testid=ai-picker-menu]"), side: "left", done: aiReady },
     ],
   },
@@ -162,7 +162,7 @@ const FIRST: Lesson[] = [
         id: "record.add",
         title: t("把錄音拖進來"),
         text: t("也可以點一下選檔。分成好幾段錄的，一起選，會接成一個。"),
-        at: () => el("[data-testid=timeline-empty] [data-zone=voice]"),
+        at: () => el("[data-testid=timeline-empty] [data-zone=voice] > *") ?? el("[data-testid=timeline-empty] [data-zone=voice]"),
         side: "top",
         done: () => !!id(),
       },

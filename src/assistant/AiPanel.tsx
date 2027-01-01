@@ -12,7 +12,7 @@ import { ArrowDown, ArrowRight, ArrowUp, Bot, Bug, ChevronDown, Ear, Lock, LockO
 import AiBackendSettings from "../dialogs/AiBackendSettings";
 import { useT } from "../i18n";
 import { aiLabel, choiceOf, EFFORT_LABEL } from "../llm/models";
-import { DockFrame, DockHeader } from "../shell/DockPanel";
+import { DockFrame, DockHeader, PinButton } from "../shell/DockPanel";
 import { byRounds, useChat, who } from "../store/chat";
 import { useHear } from "../store/hear";
 import { selectActiveMedia, useProject } from "../store/project";
@@ -193,6 +193,7 @@ export default function AiPanel() {
     <DockFrame {...frame}>
       <DockHeader id="ai" icon={Bot} title={t("AI 助手")} onClose={close} closeLabel={t("收起\n對話和打到一半的字都會留著")}>
         {mediaId && messages.length > 0 && <IconButton icon={SquarePen} label={t("新對話\n清掉這一串，從頭開始")} iconSize={15} onClick={() => useChat.getState().clear(mediaId)} data-testid="ai-new" />}
+        <PinButton id="ai" />
       </DockHeader>
       <div className="relative flex min-h-0 flex-1 flex-col">
         <div ref={list} onScroll={onScroll} role="log" aria-label={t("對話")} className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3.5" data-testid="ai-list">

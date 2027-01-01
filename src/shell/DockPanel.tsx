@@ -1,14 +1,14 @@
-// 最後更新：2026-12-31 13:49（台北時間）
+// 最後更新：2027-01-02 04:48（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：AI 助手的機器人圖示改成玫瑰粉紅
+// 修改摘要：AI 助手第一次點開是浮動視窗，標題列一顆按鈕固定在右邊或變回浮動；浮動的面板四邊都能拉大小
 // 版面：媒體、逐字稿、章節、聲音、效果、時間軸、AI 對話都可以拖著換位置。
 // 抓著每一塊最上面那一列拖：靠到視窗左右邊、或拖到別塊的左右邊，出現框框時放開就停進去；其他地方放開就浮著。
 // 章節、聲音、效果、AI 對話拖到彼此的中間放開，就疊在同一欄、用分頁切換；抓著分頁拖出去就拆開。
 // 位置都是算出來的（store/dock.ts 的 arrange），每一塊在畫面裡固定是同一個元件，換位置不會重新載入。
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type HTMLAttributes, type PointerEvent, type ReactNode } from "react";
-import { GripVertical, X, type LucideIcon } from "lucide-react";
+import { GripVertical, PanelRight, PictureInPicture2, X, type LucideIcon } from "lucide-react";
 import { useT } from "../i18n";
-import { arrange, docked, floated, PANELS, TABBED, targetAt, TIMELINE_MIN, useDock, widened, type Arranged, type Bar, type PanelId } from "../store/dock";
+import { arrange, docked, floated, PANELS, settled, TABBED, targetAt, TIMELINE_MIN, useDock, widened, type Arranged, type Bar, type PanelId } from "../store/dock";
 import { useProject } from "../store/project";
 import { Icon, IconButton } from "../ui/index";
 import Splitter from "./Splitter";
@@ -19,6 +19,12 @@ let live: { a: Arranged; shown: ReadonlySet<PanelId>; W: number; H: number; host
 /** 這些東西上面按下去是在操作它們，不是要拖面板。 */
 const BUSY = "button, input, select, textarea, a, [role=slider], [role=switch], [role=radio], [role=menuitem], [data-nodrag]";
 
+/** 要開始拖、拉大小了：AI 助手還沒擺過的話，把現在看到的位置記下來，從那裡開始動。 */
+function place() {
+  useDock.getState().set((l) => (live ? settled(l, live.W, live.H, live.shown) : l));
+  return useDock.getState().layout;
+}
+
 function drag(id: PanelId, e: PointerEvent<HTMLElement>): void {
   if (e.button !== 0 || (e.target as Element).closest(BUSY) || !live) return;
   const panel = e.currentTarget.closest<HTMLElement>("[data-panel]");
@@ -28,7 +34,7 @@ function drag(id: PanelId, e: PointerEvent<HTMLElement>): void {
   const box = panel.getBoundingClientRect();
   const from = { x: e.clientX, y: e.clientY };
   const { set, setDrag, keep } = useDock.getState();
-  const start = useDock.getState().layout;
+  const start = place();
   const floating = start.floating.includes(id);
   // 停著的拖出來會變成浮著的大小：外框就畫那麼大，抓的位置照比例換算，放開時游標還在標題上
   const gw = floating ? box.width : Math.min(start.box[id].w, live.W);
@@ -157,6 +163,14 @@ export function DockHeader({ id, title, icon, onClose, closeLabel, children }: {
   );
 }
 
+/** 浮動 ⇄ 固定在右邊。 */
+export function PinButton({ id }: { id: PanelId }) {
+  const t = useT();
+  const float = useDock((s) => s.layout.floating.includes(id));
+  const label = float ? t("固定在右邊") : t("變成浮動視窗");
+  return <IconButton icon={float ? PanelRight : PictureInPicture2} label={label} iconSize={15} onClick={() => live && useDock.getState().pin(id, live.shown)} data-testid={`pin-${id}`} />;
+}
+
 /** 拉把手：改某一塊的寬度，或下排的高度。 */
 function pull(b: Bar, e: PointerEvent): void {
   e.preventDefault();
@@ -184,16 +198,32 @@ function pull(b: Bar, e: PointerEvent): void {
   document.body.style.userSelect = "none";
 }
 
-/** 浮著的面板右下角：拉大拉小。 */
-function resize(id: PanelId, e: PointerEvent): void {
+/** 浮著的面板從哪裡拉大小：左右兩邊、下面、下面兩個角。上面那一列是拿來拖的。 */
+const EDGES = [
+  { at: "e", className: "inset-y-3 right-0 w-1.5 cursor-ew-resize" },
+  { at: "w", className: "inset-y-3 left-0 w-1.5 cursor-ew-resize" },
+  { at: "s", className: "inset-x-3 bottom-0 h-1.5 cursor-ns-resize" },
+  { at: "sw", className: "bottom-0 left-0 h-3.5 w-3.5 cursor-nesw-resize" },
+  { at: "se", className: "bottom-0 right-0 h-3.5 w-3.5 cursor-nwse-resize" },
+] as const;
+
+/** 浮著的面板拉邊或拉角：拉大拉小。拉左邊的時候右邊不動。 */
+function resize(id: PanelId, at: string, e: PointerEvent): void {
   e.preventDefault();
   e.stopPropagation();
   const { set, keep } = useDock.getState();
-  const b = useDock.getState().layout.box[id];
+  const b = place().box[id];
   const r = live?.a.rects[id];
-  const [w0, h0] = [r?.width ?? b.w, r?.height ?? b.h];
+  const [x0, w0, h0] = [r?.left ?? b.x, r?.width ?? b.w, r?.height ?? b.h];
   const from = { x: e.clientX, y: e.clientY };
-  const move = (ev: globalThis.PointerEvent) => set((l) => ({ ...l, box: { ...l.box, [id]: { ...l.box[id], w: Math.round(Math.max(id === "timeline" ? 420 : 240, w0 + ev.clientX - from.x)), h: Math.round(Math.max(id === "timeline" ? TIMELINE_MIN : 160, h0 + ev.clientY - from.y)) } } }));
+  const [minW, minH] = id === "timeline" ? [420, TIMELINE_MIN] : id === "ai" ? [300, 260] : [240, 160];
+  const move = (ev: globalThis.PointerEvent) => {
+    const [dx, dy] = [ev.clientX - from.x, ev.clientY - from.y];
+    const w = Math.round(at.includes("e") ? Math.max(minW, w0 + dx) : at.includes("w") ? Math.max(minW, Math.min(x0 + w0, w0 - dx)) : w0);
+    const x = at.includes("w") ? Math.round(x0 + w0 - w) : x0;
+    const h = Math.round(at.includes("s") ? Math.max(minH, h0 + dy) : h0);
+    set((l) => ({ ...l, box: { ...l.box, [id]: { ...l.box[id], x, w, h } } }));
+  };
   const up = () => {
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", up);
@@ -271,12 +301,12 @@ export function DockLayout({ shown, panels }: { shown: ReadonlySet<PanelId>; pan
               data-behind={behind || undefined}
               aria-hidden={behind || undefined}
               // 浮著的照先後疊：後面碰的在上面
-              className={`panel-in absolute flex min-h-0 min-w-0 flex-col ${float ? "overflow-hidden rounded-md border border-fg/15 bg-panel shadow-2xl" : id === "timeline" ? "" : "overflow-hidden"}`}
+              className={`panel-in absolute flex min-h-0 min-w-0 flex-col ${float ? `overflow-hidden border border-fg/15 bg-panel shadow-2xl ${id === "ai" ? "rounded-xl" : "rounded-md"}` : id === "timeline" ? "" : "overflow-hidden"}`}
               style={{ left: r.left, top: r.top, width: r.width, height: r.height, zIndex: float ? 30 + layout.floating.indexOf(id) : undefined, visibility: behind ? "hidden" : undefined }}
               onPointerDownCapture={float && layout.floating[layout.floating.length - 1] !== id ? () => useDock.getState().set((l) => floated(l, id)) : undefined}
             >
               {panels[id]}
-              {float && <span data-nodrag title={t("拉這裡調整大小")} onPointerDown={(e) => resize(id, e)} className="absolute bottom-0 right-0 z-10 h-3.5 w-3.5 cursor-nwse-resize" />}
+              {float && EDGES.map((g) => <span key={g.at} data-nodrag data-edge={g.at} title={g.at.length > 1 ? t("拉這裡調整大小") : undefined} onPointerDown={(e) => resize(id, g.at, e)} className={`absolute z-10 ${g.className}`} />)}
             </section>
           );
         })}

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 01:09（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：辨識完照詞表改字、在開著的逐字稿上改、改回去
+// 最後更新：2027-01-02 04:50（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：接上的那一段錄音，逐字稿也照詞表改
 // 照詞表改逐字稿：剛辨識好的自動改；已經開著的由使用者在「詞表檢查」按了才改。
 import { create } from "zustand";
 import { applyFixes, findFixes, fromSettings, tally, type Entry, type Fix, type Tally } from "../analysis/glossary";
@@ -47,6 +47,9 @@ export function fixFresh(mediaId: string, tr: Transcript): { transcript: Transcr
   useGlossaryRun.getState().put(mediaId, r.count ? { before: tr, after: r.transcript, changes: tally(sure), count: r.count } : null);
   return { transcript: r.transcript, changed: r.count, asks: fixes.length - sure.length };
 }
+
+/** 後來才接上的那一段：一樣照詞表改好。不記「改回去」，那記的是整份逐字稿。 */
+export const fixPart = (tr: Transcript): Transcript => applyFixes(tr, findFixes(tr, glossary()).filter((f) => !f.ask && f.next)).transcript;
 
 /** 辨識完跟使用者說一聲改了什麼；有要他看的就給一顆按鈕。 */
 export function sayFixed(changed: number, asks: number): void {

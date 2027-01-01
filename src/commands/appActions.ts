@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 04:46（台北時間）
+// 最後更新：2027-01-02 04:50（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：在練習場開別的檔會先離開；練習的內容不存檔、不輸出
+// 修改摘要：一個一個加錄音也會接成一份；一次加好幾個先看是不是同一場；接上的那一段可以只補辨識
 import { api, errMessage } from "../api";
 import { MEDIA_EXTENSIONS } from "../brand";
 import { t } from "../i18n";
@@ -20,6 +20,11 @@ import { activeRange, useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { commitMedia, onSeam, restoreSelected, splitAtPlayhead, trimToPlayhead } from "../timeline/actions";
 import { NEW_VOICE, planMedia } from "../timeline/mediaPlan";
+import { addTake, askBatch, batchOf, joinTo, mergePlain, nearFirst, saySame, type Batch, type Mode } from "../takes/add";
+import type { Side } from "../takes/clues";
+import { fillTranscript } from "../takes/fill";
+import { pendingOf } from "../takes/join";
+import { useTakes } from "../takes/status";
 import { attachStems, byName, MULTI, openMulti, outPaths } from "../stems/import";
 import { useWaiting } from "../store/waiting";
 import { editTimeline, timelineOf } from "../tracks/current";
@@ -71,12 +76,14 @@ export async function openMedia(path?: string): Promise<void> {
 /** 好幾個檔裡有一個開不了：寫出是哪一個，其他的照樣開。 */
 const notOpened = (p: string, e: unknown) => toast.error(t("{name} 沒開成：{why}", { name: p.split(/[\\/]/).pop() ?? p, why: errMessage(e) }));
 
-async function openOne(p: string): Promise<void> {
+/** how：已經有主要錄音時，先看是不是同一場的另一段；null = 剛問過了，直接放清單。 */
+async function openOne(p: string, how: Mode | null = "open"): Promise<void> {
   if (isProject(p)) {
     await loadProject(p);
     return rememberRecent(p);
   }
   const main = mainId();
+  if (main && how && (await addTake(main, { paths: [p] }, how)) !== "apart") return rememberRecent(p);
   if (await isMulti(p)) {
     // 拆好的混音才是主錄音：之前拆過、剪過，就接著剪
     if (!main && (await resume(outPaths([p]).mix))) return;
@@ -87,17 +94,23 @@ async function openOne(p: string): Promise<void> {
   rememberRecent(p);
 }
 
+/** 媒體清單裡看得到幾個：分軌拆出來的不算。 */
+function listed(): number {
+  const hide = new Set(Object.values(useEdits.getState().stems).flatMap((x) => x.list.map((y) => y.mediaId)));
+  return useProject.getState().media.filter((m) => !hide.has(m.id)).length;
+}
+
 /** 開檔前後該說、該收尾的：只進了清單要講一聲；剛有了主要錄音，先加的音效配樂就放進去。 */
 async function opening(run: () => Promise<void>): Promise<void> {
   const main = mainId();
-  const had = useProject.getState().media.length;
+  const had = listed();
   try {
     await run();
   } catch (e) {
     toast.error(errMessage(e));
   }
   const s = useProject.getState();
-  if (main && s.activeMediaId === main && s.media.length > had) toast.info(t("加進媒體清單了，拖到時間軸的「錄音」或「音效配樂」"));
+  if (main && s.activeMediaId === main && listed() > had) toast.info(t("加進媒體清單了，拖到時間軸的「錄音」或「音效配樂」"));
   if (!main && s.activeMediaId) await placeWaiting(s.activeMediaId);
 }
 
@@ -131,6 +144,18 @@ function placeAt(id: string, at: number, to: string | null): number | null {
 /** 媒體清單裡的檔改當主要錄音。每份錄音的剪輯各自留著，換回來還在。 */
 export const makeMain = (id: string): Promise<void> => opening(async () => useProject.getState().setActive(id));
 
+/** 「接下一段錄音」：同一場的另一段接到主要錄音上。看不出來就問，不會默默放進清單。 */
+export async function addNextTake(): Promise<void> {
+  const list = await pickAudio().catch((e) => (toast.error(errMessage(e)), []));
+  if (list.length) await opening(() => (list.length === 1 ? openOne(list[0], "next") : openSeveral(list, "next")));
+}
+
+/** 媒體清單右鍵：不猜，照他說的接在主要錄音後面或前面。 */
+export async function joinMedia(id: string, side: Side): Promise<void> {
+  const main = mainId();
+  if (main) await joinTo(main, id, side);
+}
+
 /** 時間軸上「加入錄音」「加入音效配樂」：沒給檔案就讓人選。已經有錄音時放在播放線的位置。 */
 export async function addTo(zone: Zone, paths?: readonly string[]): Promise<void> {
   const list = paths ?? (await pickAudio().catch((e) => (toast.error(errMessage(e)), [])));
@@ -140,12 +165,15 @@ export async function addTo(zone: Zone, paths?: readonly string[]): Promise<void
     if (!inList) return openPaths([...list]);
     return makeMain(inList.id);
   }
-  if (!mainId()) return useWaiting.getState().add(list);
+  const main = mainId();
+  if (!main) return useWaiting.getState().add(list);
   const from = heardMs();
   let at = from;
   const files = list.filter((x) => !isProject(x));
   for (const p of files) {
     try {
+      // 從清單右鍵來的（已經在專案裡）是他自己選的，不問
+      if (zone === "voice" && !useProject.getState().media.some((m) => m.path === p) && (await addVoice(main, p))) continue;
       at = placeAt(await useProject.getState().openMedia(p, { activate: false }), at, zone === "voice" ? NEW_VOICE : null) ?? at;
     } catch (e) {
       notOpened(p, e);
@@ -153,6 +181,12 @@ export async function addTo(zone: Zone, paths?: readonly string[]): Promise<void
   }
   // 用選檔視窗加的（拖進來的自己看得到放在哪）：畫面可能正好捲在別的地方，講清楚放在哪
   if (!paths && files.length === 1 && at > from && from >= 500) sayPlaced(from);
+}
+
+/** 新加進錄音區的檔是不是同一場的另一段、另一支麥克風：是的話在這裡處理完，回 true。 */
+async function addVoice(main: string, p: string): Promise<boolean> {
+  const source = (await isMulti(p)) ? { paths: [p] } : { id: await useProject.getState().openMedia(p, { activate: false }) };
+  return (await addTake(main, source, "place")) !== "apart";
 }
 
 /** 剛放好、還選著的那一段在播放線上；要放開頭的按一下就過去。 */
@@ -205,31 +239,80 @@ async function openStems(paths: string[]): Promise<boolean> {
   }
 }
 
-/** 一次選了好幾個：都是同一台錄音機的多聲道檔就接成一份，不然一個一個開；還沒有主要錄音時，最長的那個就是。 */
-async function openSeveral(paths: string[]): Promise<void> {
+/** 同一場錄音切開的好幾個檔當主要錄音開。都處理完回 true；要一個一個開回 false。 */
+async function openBatch(b: Batch): Promise<boolean> {
+  const ok = await askBatch(b);
+  if (!ok) return ok === null;
+  if (b.multi) {
+    if (await resume(outPaths(b.paths).mix)) return true;
+    if (!(await openStems(b.paths))) return false;
+  } else await openOne(await mergePlain(b.paths));
+  const path = useProject.getState().media.find((m) => m.id === mainId())?.path;
+  if (!path) return true;
+  if (b.missing.length) useTakes.setState({ gap: { path, parts: b.paths.length, missing: b.missing } });
+  else if (b.sure) {
+    const [main, steps] = [mainId(), useEdits.getState().past.length];
+    // 開出來就是接好的，沒有上一步可以復原：給一顆「分開放」
+    const apart = () => (mainId() === main && useEdits.getState().past.length === steps ? void openApart(b.paths) : toast.info(t("已經開始剪了，要分開的話開一份新專案再加")));
+    toast.success(saySame(b.paths.length), { label: t("分開放"), onClick: apart });
+  }
+  return true;
+}
+
+/** 從頭來，一個一個開，不接。 */
+async function openApart(paths: readonly string[]): Promise<void> {
+  await newProject();
+  await opening(async () => {
+    for (const p of paths) await openOne(p, null).catch((e) => notOpened(p, e));
+  });
+}
+
+/** 一次選了好幾個：是同一場錄音切開的就接成一份，不然一個一個開；還沒有主要錄音時，最長的那個就是。 */
+async function openSeveral(paths: string[], how: Mode = "open"): Promise<void> {
   const long = new Map<string, number>();
-  const multi = await Promise.all(
+  const multi = new Set<string>();
+  await Promise.all(
     paths.map(async (p) => {
       if (isProject(p)) return void long.set(p, Infinity);
       try {
         const info = await api.mediaProbe(p);
         long.set(p, info.duration_ms);
-        return (info.audio?.channels ?? 0) >= MULTI;
+        if ((info.audio?.channels ?? 0) >= MULTI) multi.add(p);
       } catch (e) {
         notOpened(p, e);
       }
     }),
   );
-  const good = paths.filter((p) => long.has(p));
-  if (good.length < 2) return good.length ? openOne(good[0]) : undefined;
-  if (good.every((p) => multi[paths.indexOf(p)])) {
+  let good = paths.filter((p) => long.has(p));
+  if (good.length < 2) return good.length ? openOne(good[0], how) : undefined;
+  const main = mainId();
+  const each = async (list: readonly string[], ask: Mode | null) => {
+    for (const p of list) await openOne(p, ask).catch((e) => notOpened(p, e));
+  };
+  if (good.some(isProject)) return each([...good].sort((a, b) => long.get(b)! - long.get(a)!), how);
+  const batch = await batchOf(good).catch(() => null);
+  if (main) {
+    // 都是同一台錄音機的多聲道檔、一段沒少：整批一次接，不用接好幾次
+    if (batch?.multi && !batch.missing.length && batch.paths.length > 1) {
+      if ((await addTake(main, { paths: batch.paths }, how)) === "apart") await each(batch.paths, null);
+      return each(batch.rest, how);
+    }
+    return each(await nearFirst(main, good), how);
+  }
+  let ask: Mode | null = how;
+  if (batch) {
+    if (await openBatch(batch)) good = batch.rest;
+    else ask = null;
+    if (!mainId() && good === batch.rest) return;
+  } else if (good.every((p) => multi.has(p))) {
     const list = byName(good);
-    if (!mainId() && (await resume(outPaths(list).mix))) return;
+    if (await resume(outPaths(list).mix)) return;
     if (!(await uiConfirm(t("這 {n} 個檔會照檔名接成一份錄音。", { n: list.length }), { title: t("分軌錄音"), confirmText: t("接起來") }))) return;
     if (await openStems(list)) return;
   }
+  if (!good.length) return;
   const first = mainId() ? null : good.reduce((a, b) => (long.get(b)! > long.get(a)! ? b : a));
-  for (const p of first ? [first, ...good.filter((x) => x !== first)] : good) await openOne(p).catch((e) => notOpened(p, e));
+  await each(first ? [first, ...good.filter((x) => x !== first)] : good, ask);
 }
 
 /** 幫現在這份主錄音加上分軌（每支麥克風各一條）。 */
@@ -397,11 +480,22 @@ export function analyzeWithPreflight(mediaId?: string, opts: AnalyzeOptions = {}
 /** 章節是照句子編號記的，換了逐字稿就要重分；先講，免得白等一次。 */
 const chaptersNote = (mediaId: string) => (outlineOf(mediaId) ? t("章節會重新分析。") : "");
 
+/** 只辨識接上的、還沒有逐字稿的那一段。 */
+export async function recognizeRest(): Promise<void> {
+  const id = mainId();
+  const { ffmpeg } = useSettings.getState();
+  if (!id) return;
+  if (ffmpeg && !ffmpeg.found) return analyzeWithPreflight(id);
+  await fillTranscript(id);
+}
+
 /** 選單的「語音辨識」。已經有逐字稿的話，問過才重來一次。 */
 export async function recognize(): Promise<void> {
   const media = selectActiveMedia(useProject.getState());
   if (!media) return;
   if (media.analysis !== "ready") return analyzeWithPreflight(media.id);
+  // 後來接上的那一段還沒有逐字稿：只補那一段
+  if (pendingOf(media.id).length) return recognizeRest();
   await useSpeech.getState().refresh();
   const model = activeModel(useSpeech.getState().models);
   const ok = await uiConfirm(t("用 {model} 重新辨識？現在的逐字稿會換掉，剪好的地方不變。", { model: model?.name ?? "" }) + chaptersNote(media.id));

@@ -1,19 +1,18 @@
-// 最後更新：2026-12-31 03:32（台北時間）
+// 最後更新：2027-01-02 04:50（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：搬動之後章節、選取、效果、配樂的位置都對
+// 修改摘要：主要錄音剪光了可以拖回來或按一下放回來；拖進錄音區的先看是不是下一段錄音
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { Music } from "lucide-react";
+import { Mic, Music } from "lucide-react";
 import type { CutRange } from "../analysis/cuts";
 import type { AudioEffect } from "../analysis/effects";
 import type { Marker, Transcript } from "../analysis/types";
-import { addTo } from "../commands/appActions";
+import { addTo, makeMain } from "../commands/appActions";
 import { joinsNear, seamOf, xfadeFit, xfadeRoom } from "../engine/mix";
 import { scrub, seek } from "../engine/player";
 import { useT } from "../i18n";
 import { useChapters } from "../store/chapters";
 import { useEdits } from "../store/edits";
 import { useSolo } from "../store/solo";
-import { couldLink, linkMedia } from "../stems/import";
 import { audible, lanesOf } from "../stems/model";
 import { usePlayback } from "../store/playback";
 import { useProject } from "../store/project";
@@ -21,7 +20,7 @@ import { pxPerSecOf, useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { useTheme } from "../theme";
 import { formatMs } from "../time";
-import { sourceMs } from "../tracks/current";
+import { sourceMs, timelineOf } from "../tracks/current";
 import { outSpan, toOut, toSrc, type Derived } from "../tracks/derive";
 import { endOf, findClip, lenOf, trackId, type Clip, type Timeline as Tracks } from "../tracks/model";
 import * as ops from "../tracks/ops";
@@ -34,13 +33,14 @@ import { follow } from "./follow";
 import { CAPTION_H, clipsIn, dividerAt, hitAt, joinNear, laneAt, laneSizes, layoutRows, mainMinH, MIN_ROW_H, pullDivider, rowAt, RULER_H, seamYields, snapBy, snapPoints, STRIP_H, type Grip, type Hit, type SeamHit } from "./geometry";
 import MarkerOverlay from "./MarkerOverlay";
 import { draggedMedia, MEDIA_DRAG, onMediaDragEnd, onMediaDragStart } from "./mediaDrag";
-import { aimMedia, type Placed } from "./mediaPlan";
+import { aimMedia, NEW_VOICE, planBack, planMedia, type Placed } from "./mediaPlan";
 import PlayheadOverlay from "./PlayheadOverlay";
 import TimelinePlaceholder from "./TimelinePlaceholder";
 import TrackHeaders from "./TrackHeaders";
 import { onXfadeDrag, type XfadeDragTarget } from "./xfadeDrag";
 import { COPY_AT, shownOf } from "../transcript/copies";
-import { toast, uiConfirm } from "../ui";
+import { addTake } from "../takes/add";
+import { toast } from "../ui";
 import Icon from "../ui/Icon";
 import { waveOf } from "./wave";
 
@@ -166,6 +166,9 @@ export default function Timeline(props: TimelineProps) {
   /** 音效配樂區還沒有東西：在第一條空的軌上放一顆「加入音效配樂」。 */
   const viewTop = useTimeline((s) => s.viewTop);
   const bare = !extra && !fresh && shown.tracks.every((x) => x.kind !== "audio" || !x.clips.length) ? (rows.find((_, i) => shown.tracks[i]?.kind === "audio") ?? { top: zones.audio.top, h: MIN_ROW_H }) : undefined;
+
+  /** 主要錄音整段剪掉了、主軌是空的：中間放一顆「把它放回來」。 */
+  const gone = !extra && !fresh && !shown.tracks[0].clips.length && rows[0] ? media.find((m) => m.id === mediaId) : undefined;
 
   const live = useRef<Live>({ ...IDLE });
   /** ⇧ 連選從哪一段開始算。 */
@@ -798,7 +801,7 @@ export default function Timeline(props: TimelineProps) {
     const box = stageH - top;
     const base = layoutRows(tl.tracks, box, heights, mainMin, fresh);
     if (scroll && inRows(p.y)) now.top0 = Math.max(0, Math.min(base.height - box, now.top0 + (y > box - EDGE_PX ? EDGE_PX / 3 : y < EDGE_PX ? -EDGE_PX / 3 : 0)));
-    const to = aimMedia({ tl, rows: base.rows, slots: base.slots, item: { id: item.id, ms: item.probe?.duration_ms ?? 0 }, out: p.out, rowY: inRows(p.y) ? y + now.top0 : null, snaps: now.snaps, tolMs: SNAP_PX / p.pxPerMs, fresh });
+    const to = aimMedia({ tl, rows: base.rows, slots: base.slots, item: { id: item.id, ms: item.probe?.duration_ms ?? 0 }, out: p.out, rowY: inRows(p.y) ? y + now.top0 : null, snaps: now.snaps, tolMs: SNAP_PX / p.pxPerMs, fresh, main: item.id === mediaId });
     // 去的不是指著的那一軌：捲到看得見它
     const after = to.placed?.tl.tracks ?? tl.tracks;
     const row = layoutRows(after, box, heights, mainMin, fresh).rows[to.row];
@@ -855,16 +858,32 @@ export default function Timeline(props: TimelineProps) {
     if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
     clearIncoming(true);
   };
-  /** 放進錄音區的檔跟主要錄音一樣長，多半是同一場的另一支麥克風：問要不要一起剪。 */
+  /** 主要錄音整段都不在時間軸上了，放回來。 */
+  const putBack = (placed: Placed | null) => {
+    if (!placed) return sayLocked();
+    commitMedia(tl, placed, "放回主要錄音");
+  };
+  /**
+   * 放下去。錄音區的先看是什麼：同一場的下一段、上一段就接起來，另一支麥克風就一起剪，都不是才放在那裡。
+   * 時間軸整個是空的：拖進錄音區的就是現在要剪的錄音，直接當主要錄音，原本那份的剪輯留著。
+   */
   const settle = async (placed: Placed) => {
     const f = findClip(placed.tl, placed.clip);
     const id = f?.clip.mediaId;
-    if (f && id && zoneOf(f.track) === "voice" && couldLink(mediaId, id)) {
+    if (!f || !id) return;
+    if (id === mediaId) return putBack(placed);
+    if (zoneOf(f.track) !== "voice") return void commitMedia(tl, placed);
+    if (tl.tracks.every((x) => !x.clips.length)) {
+      await makeMain(id);
       const name = media.find((m) => m.id === id)?.name ?? "";
-      const ok = await uiConfirm(t("「{name}」跟主要錄音一樣長，應該是同一場的另一支麥克風。\n一起剪的話，主要錄音剪哪裡，它就跟著剪哪裡。", { name }), { title: t("一起剪嗎？"), confirmText: t("一起剪"), cancelText: t("分開放") });
-      if (ok) return linkMedia(mediaId, id);
+      return toast.undo(t("「{name}」現在是主要錄音", { name }), () => void makeMain(mediaId));
     }
-    commitMedia(tl, placed);
+    if ((await addTake(mediaId, { id }, "place")) !== "apart") return;
+    if (useProject.getState().activeMediaId !== mediaId) return;
+    // 看檔案的時候時間軸可能改過：照原本指的地方重新放一次
+    const now = timelineOf(mediaId);
+    const again = now === tl ? placed : planMedia(now, { id, ms: lenOf(f.clip) }, f.clip.startMs, now.tracks.some((x) => x.id === f.track.id) ? f.track.id : NEW_VOICE);
+    if (again) commitMedia(now, again);
   };
   const onDrop = (e: ReactDragEvent) => {
     if (!e.dataTransfer.types.includes(MEDIA_DRAG)) return;
@@ -900,6 +919,18 @@ export default function Timeline(props: TimelineProps) {
             >
               <Icon icon={Music} size={13} />
               {t("加入音效配樂")}
+            </button>
+          )}
+          {gone && (
+            <button
+              type="button"
+              data-testid="put-back"
+              onClick={() => putBack(planBack(tl, { id: mediaId, ms: gone.probe?.duration_ms ?? 0 }))}
+              className="absolute left-1/2 flex h-7 max-w-[90%] -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 rounded-md border border-dashed border-fg/25 bg-well px-3 text-xs text-fg/60 hover:border-fg/45 hover:text-fg"
+              style={{ top: top - viewTop + rows[0].top + rows[0].h / 2 }}
+            >
+              <Icon icon={Mic} size={13} className="shrink-0" />
+              <span className="truncate">{t("把「{name}」放回來", { name: gone.name })}</span>
             </button>
           )}
           {strip && <ChapterStrip mediaId={mediaId} d={d} sections={sections} parts={parts} top={stripTop} />}

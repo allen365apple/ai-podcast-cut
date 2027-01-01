@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 13:56（台北時間）
+// 最後更新：2027-01-02 04:50（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：已經在專案裡、跟主要錄音一樣長的檔，可以變成一起剪的分軌
+// 修改摘要：一次開好幾個檔照給的順序接，不再自己照檔名排
 // 匯入分軌錄音：錄音機的 WAV 一個檔裡有很多聲道（前兩個是混好的，後面每支麥克風一個）。
 // 這裡把它拆成各自的音檔，空的聲道問一聲要不要拿掉。原本的錄音不動。
 import { listen } from "@tauri-apps/api/event";
@@ -117,11 +117,11 @@ async function toStems(mainId: string, mics: Split["mics"], taken: ReadonlySet<s
 const sayMuted = () => toast.info(t("麥克風那幾條先關著（M），現在聽到的還是混音"));
 
 /**
- * 開一份分軌錄音當主錄音（幾個檔就照檔名接起來）；activate = false 只放進清單，不換掉現在的主錄音。回主錄音的 id；使用者取消回 null。
+ * 開一份分軌錄音當主錄音（幾個檔就照給的順序接起來）；activate = false 只放進清單，不換掉現在的主錄音。回主錄音的 id；使用者取消回 null。
  * 後端太舊或不是 WAV 會丟錯，呼叫的人退回一般的開法。
  */
 export async function openMulti(paths: readonly string[], activate = true): Promise<string | null> {
-  const r = await split(byName(paths), true);
+  const r = await split([...paths], true);
   if (!r?.mix) return null;
   const mainId = await useProject.getState().openMedia(r.mix, { activate });
   const list = await toStems(mainId, r.mics, new Set());
