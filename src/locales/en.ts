@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 05:41（台北時間）
+// 最後更新：2027-01-02 05:42（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上還沒逐字稿的提醒、再試一次、照樣上架的翻譯
+// 修改摘要：教學卡的「跳過」改成按鈕的說法
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -972,7 +972,7 @@ const en: Catalog = {
   "一次只跑一集：轉寫伺服器有排隊上限、GPU 只有一張、響度正規化是兩趟 CPU 重活 —— 平行不會比較快，只會讓三個瓶頸互相踩。某一集失敗不會影響其他集。": "One episode at a time: the transcription server has a queue cap, there is one GPU, and loudness normalisation is two CPU-heavy passes — running in parallel would not be faster, just three bottlenecks fighting. A failure on one episode does not affect the others.",
   "{d} 集完成、{f} 集失敗；共省 {s}（{p}%）": "{d} done, {f} failed; {s} saved in total ({p}%)",
   "省 {s}": "saved {s}",
-  "跳過": "skipped",
+  "跳過": "Skip",
   "分析（轉寫 + 規則）": "Analyse (transcribe + rules)",
   "{n} 個字": "{n} words",
   "沒有逐字稿": "no transcript",
