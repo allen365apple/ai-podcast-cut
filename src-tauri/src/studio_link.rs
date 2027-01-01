@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 04:15（台北時間）
+// 最後更新：2027-01-02 04:28（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：這台電腦自己的工作台：按「上架」就自動叫起來、連上，不用貼連接碼
+// 修改摘要：工作台叫起來或交稿成功就馬上重新報到，不等離線重試；第一次報到不等 Gemini 的模型清單
 //! 連接網頁版的上架工作台。
 //!
 //! 工作台自己沒有 AI。使用者在網頁上按了「產文案」，題目由這裡領回來，
@@ -376,6 +376,8 @@ struct Api {
     http: reqwest::Client,
     base: Url,
     token: String,
+    /// 知道工作台剛剛醒著（叫起來了、收下稿子了）：離線在等重試的不用再等。
+    awake: Notify,
 }
 
 impl Api {
@@ -391,7 +393,7 @@ impl Api {
             .redirect(reqwest::redirect::Policy::none())
             .user_agent(concat!("ai-podcast-cut/", env!("CARGO_PKG_VERSION")))
             .build()?;
-        Ok(Api { http, base, token })
+        Ok(Api { http, base, token, awake: Notify::new() })
     }
 
     async fn post(&self, what: &str, body: &Value) -> Result<Value, NetError> {
@@ -429,6 +431,7 @@ async fn hand_over(api: &Api, episode: &Value) -> Result<String, NetError> {
     // 編號會放進網址，只收單純的字元
     let id = said.get("id").and_then(|v| v.as_str()).filter(|s| (8..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'));
     let id = id.ok_or_else(|| NetError::Refused("工作台回的內容不對".into()))?;
+    api.awake.notify_one();
     let mut url = api.base.clone();
     url.set_query(Some(&format!("from={id}")));
     Ok(url.into())
@@ -475,8 +478,8 @@ trait Desk: Send + Sync + 'static {
     fn busy(&self) -> bool;
     fn health(&self) -> impl Future<Output = Health> + Send;
     fn quotas(&self) -> Vec<Quota>;
-    /// 對話能用哪些 AI。
-    fn menu(&self) -> impl Future<Output = ChatMenu> + Send;
+    /// 對話能用哪些 AI。`quick`＝要上網問的先不等，沒問過的給預設值。
+    fn menu(&self, quick: bool) -> impl Future<Output = ChatMenu> + Send;
     /// 寫到一半的從 `tell` 說。
     fn answer(&self, task: Task, tell: Tell) -> impl Future<Output = Result<Answer, Fail>> + Send;
 }
@@ -496,8 +499,10 @@ async fn serve<D: Desk>(api: Arc<Api>, desk: Arc<D>, view: Arc<Mutex<View>>, bre
     let freed = Arc::new(Notify::new());
     let mut jobs = JoinSet::new();
     let mut taken: VecDeque<(Instant, bool)> = VecDeque::new();
-    let mut wait = Duration::from_secs(2);
-    // 第一次只報到、不領工作：工作台會馬上回，畫面不用等到它的長等待結束才顯示「已連接」
+    let first_wait = breather / 5;
+    let mut wait = first_wait;
+    // 第一次只報到、不領工作：工作台會馬上回，畫面不用等到它的長等待結束才顯示「已連接」。
+    // Gemini 的模型清單要上網問，也等第二次再帶
     let mut hello = true;
     loop {
         let round = Instant::now();
@@ -505,8 +510,9 @@ async fn serve<D: Desk>(api: Arc<Api>, desk: Arc<D>, view: Arc<Mutex<View>>, bre
         while taken.front().is_some_and(|(t, _)| t.elapsed() > Duration::from_secs(86_400)) {
             taken.pop_front();
         }
+        // 選單會同時問每一家，接著問 `health` 就有現成的
+        let menu = desk.menu(hello).await;
         let mut health = desk.health().await;
-        let menu = desk.menu().await;
         let chats = taken.iter().filter(|(_, chat)| *chat).count();
         let hold = |used: usize, cap: usize| if desk.busy() { Some(Problem::Busy) } else { (used >= cap).then_some(Problem::Cap) };
         health.problem = health.problem.or_else(|| hold(taken.len() - chats, DAILY_CAP));
@@ -528,7 +534,7 @@ async fn serve<D: Desk>(api: Arc<Api>, desk: Arc<D>, view: Arc<Mutex<View>>, bre
         });
         match api.post("poll", &body).await {
             Ok(v) => {
-                wait = Duration::from_secs(2);
+                wait = first_wait;
                 view.lock().phase = Phase::Online;
                 let mut took = false;
                 for key in v.get("stop").and_then(|t| t.as_array()).into_iter().flatten().take(MAX_TASKS).filter_map(|k| k.as_str()) {
@@ -568,8 +574,10 @@ async fn serve<D: Desk>(api: Arc<Api>, desk: Arc<D>, view: Arc<Mutex<View>>, bre
             }
             Err(_) => {
                 view.lock().phase = Phase::Offline;
-                tokio::time::sleep(wait).await;
-                wait = (wait * 2).min(Duration::from_secs(60));
+                wait = tokio::select! {
+                    _ = tokio::time::sleep(wait) => (wait * 2).min(breather * 6),
+                    _ = api.awake.notified() => first_wait,
+                };
             }
         }
     }
@@ -1339,11 +1347,12 @@ impl ThisMac {
         h
     }
 
-    async fn gemini_models(&self) -> Vec<Model> {
+    async fn gemini_models(&self, quick: bool) -> Vec<Model> {
         if let Some((_, m)) = self.gemini.lock().as_ref().filter(|(at, _)| at.elapsed() < Duration::from_secs(900)) {
             return m.clone();
         }
-        let live: Vec<Model> = agy::models().await.models.into_iter().map(|m| Model { id: m.id, name: m.name, efforts: m.efforts, default_effort: m.default_effort }).collect();
+        let live = if quick { Vec::new() } else { agy::models().await.models };
+        let live: Vec<Model> = live.into_iter().map(|m| Model { id: m.id, name: m.name, efforts: m.efforts, default_effort: m.default_effort }).collect();
         if live.is_empty() {
             // 這次沒問到：先給預設的那個，下次再問
             let (id, effort) = gemini_id("");
@@ -1383,11 +1392,11 @@ impl Desk for ThisMac {
         }
     }
 
-    async fn menu(&self) -> ChatMenu {
+    async fn menu(&self, quick: bool) -> ChatMenu {
         let (backend, model, effort) = self.choice();
         let (claude, chatgpt, gemini, live) = tokio::join!(self.check("claude", backend != "claude"), self.check("codex", backend != "codex"), self.check("antigravity", backend != "antigravity"), codex::models());
         // 沒裝、沒登入也列出來，網頁才能說明原因
-        let gems = if gemini.problem.is_none() { self.gemini_models().await } else { Vec::new() };
+        let gems = if gemini.problem.is_none() { self.gemini_models(quick).await } else { Vec::new() };
         let mut models: Vec<Model> = live.models.into_iter().map(|m| Model { id: m.id, name: m.name, efforts: m.efforts, default_effort: m.default_effort }).collect();
         if models.is_empty() {
             // 還沒列出清單：只能用它自己設定的那一個
@@ -1412,7 +1421,7 @@ impl Desk for ThisMac {
 
     async fn answer(&self, task: Task, tell: Tell) -> Result<Answer, Fail> {
         let (backend, model, effort) = match &task.pick {
-            Some(p) if self.menu().await.allows(p) => (p.engine.clone(), p.model.clone(), p.effort.clone()),
+            Some(p) if self.menu(false).await.allows(p) => (p.engine.clone(), p.model.clone(), p.effort.clone()),
             Some(_) => return Err(Fail::new(FailKind::Failed, "這台電腦現在不能用這個模型，換一個再試")),
             None => self.choice(),
         };
@@ -1662,11 +1671,13 @@ pub fn start(app: &AppHandle) {
         let token = token_of(&app, &saved).await;
         match token.and_then(|t| Api::new(base.clone(), t).ok()) {
             Some(api) => {
-                let on = link.begin(turn, Arc::new(api), run_link(&app, turn));
+                let api = Arc::new(api);
+                let on = link.begin(turn, api.clone(), run_link(&app, turn));
                 // 連著的就是這台電腦的：順便叫起來，網頁開著就能用。叫不起來也沒關係，按「上架」時會再試
                 if let Some((dir, ..)) = studio_here().filter(|(_, b, _)| on && *b == base) {
-                    if let Err(why) = studio_local::wake(&dir).await {
-                        eprintln!("[studio-link] {why}");
+                    match studio_local::wake(&dir).await {
+                        Ok(()) => api.awake.notify_one(),
+                        Err(why) => eprintln!("[studio-link] {why}"),
                     }
                 }
                 on
@@ -1790,6 +1801,7 @@ pub async fn studio_link_handoff(app: AppHandle, link: State<'_, Link>, episode:
             if let Some((dir, ..)) = &here {
                 // 重開機之後第一次按：先把它叫起來
                 studio_local::wake(dir).await.map_err(AppError::Agent)?;
+                api.awake.notify_one();
             }
             match hand_over(&api, &episode).await {
                 // 工作台那邊解除過：使用者現在按了「上架」，重新連一次

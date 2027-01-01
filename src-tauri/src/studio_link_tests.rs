@@ -1,12 +1,12 @@
-// 最後更新：2027-01-02 04:15（台北時間）
+// 最後更新：2027-01-02 04:28（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：這台電腦自己的工作台：按「上架」就自動叫起來、連上，不用貼連接碼
+// 修改摘要：加：離線時被叫醒就馬上重試、等待歸零；第一次報到不等模型清單
 use super::*;
 use axum::extract::State as Ax;
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post;
 use axum::{Json, Router};
-use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 
 const KEY: &str = "0123456789abcdef";
 
@@ -371,6 +371,8 @@ async fn result(Ax(s): Ax<Arc<Site>>, Json(b): Json<Value>) -> (StatusCode, Json
 struct Fake {
     busy: AtomicBool,
     slow: AtomicBool,
+    /// 完整的選單一直問不到。
+    no_menu: AtomicBool,
     dropped: Arc<AtomicBool>,
     /// 真的開程式來做（外面一層、裡面一層），兩個的編號寫在這個資料夾。
     #[cfg(unix)]
@@ -394,7 +396,10 @@ impl Desk for Fake {
     fn quotas(&self) -> Vec<Quota> {
         Vec::new()
     }
-    async fn menu(&self) -> ChatMenu {
+    async fn menu(&self, quick: bool) -> ChatMenu {
+        if !quick && self.no_menu.load(SeqCst) {
+            std::future::pending::<()>().await;
+        }
         let models = vec![Model { id: "m1".into(), name: "假".into(), efforts: vec!["low".into()], default_effort: None }];
         ChatMenu { engines: vec![Engine { id: "claude", name: "假", problem: None, limits: Vec::new(), models }], now: Pick::default() }
     }
@@ -440,6 +445,37 @@ async fn until(what: &str, f: impl Fn() -> bool) {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     panic!("等不到：{what}");
+}
+
+#[tokio::test]
+async fn checks_in_before_the_model_list_is_ready() {
+    let r = rig(Vec::new(), Fake { no_menu: AtomicBool::new(true), ..Default::default() }).await;
+    until("已連接", || r.view.lock().phase == Phase::Online).await;
+}
+
+#[tokio::test]
+async fn tries_again_at_once_when_the_site_is_known_to_be_awake() {
+    // 接了就掛斷：每一次都算離線，數得到試了幾次
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = Url::parse(&format!("http://{}/", l.local_addr().unwrap())).unwrap();
+    let tries = Arc::new(AtomicUsize::new(0));
+    let n = tries.clone();
+    tokio::spawn(async move {
+        while let Ok((s, _)) = l.accept().await {
+            n.fetch_add(1, SeqCst);
+            drop(s);
+        }
+    });
+    let api = Arc::new(Api::new(base, "ec_test".into()).unwrap());
+    // 等待是 0.2、0.4、0.8、1.6 秒…
+    let task = tokio::spawn(serve(api.clone(), Arc::new(Fake::default()), Arc::default(), Duration::from_secs(1)));
+    until("第四次", || tries.load(SeqCst) >= 4).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let (at, before) = (Instant::now(), tries.load(SeqCst));
+    api.awake.notify_one();
+    until("馬上重試，再來也只等 0.2 秒", || tries.load(SeqCst) >= before + 2).await;
+    assert!(at.elapsed() < Duration::from_millis(1000), "{:?}", at.elapsed());
+    task.abort();
 }
 
 #[tokio::test]
