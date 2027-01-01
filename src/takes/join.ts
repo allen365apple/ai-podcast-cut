@@ -1,10 +1,10 @@
 // 最後更新：2027-01-02 05:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：接在後面時從拆好的那一份接著寫，不重拆、不多占空間
+// 修改摘要：接在後面時從拆好的那一份接著寫；進度從頭寫到尾（寫檔一半、波形一半）
 // 做法：主要錄音的代號不變，只把底下的檔案換成接好的那一份。逐字稿、剪輯、章節、復原紀錄、對話都認代號，
 // 所以都留著；復原就是把檔案換回原本那一份。接好的檔放在錄音旁邊，原本的檔都不動。
 import { listen } from "@tauri-apps/api/event";
-import { api, errMessage, type MediaProbe, type StemPick, type StemsProgress } from "../api";
+import { api, errMessage, type MediaProbe, type MediaProgress, type StemPick, type StemsProgress } from "../api";
 import { parseAnalysis, type LocalAnalysis } from "../analysis/peaks";
 import type { NoisePrint } from "../analysis/levels";
 import { transcriptKey, type Outline } from "../analysis/outline";
@@ -134,9 +134,12 @@ async function planOf(a: Piece, b: Piece, side: Side, job: string): Promise<Plan
 const plainWav = (p: MediaProbe) => !!p.audio && p.audio.codec.startsWith("pcm_") && p.container === "wav" && p.audio.channels <= 2;
 const alike = (a: MediaProbe, b: MediaProbe) => plainWav(a) && plainWav(b) && a.audio!.codec === b.audio!.codec && a.audio!.channels === b.audio!.channels && a.audio!.sample_rate === b.audio!.sample_rate;
 
+/** 換成整件事的前一半（後一半再加 50）。 */
+const halfOf = (pct: number) => Math.round(pct / 2);
+
 /** 寫檔。回後一段實際從哪裡開始；取消回 null。 */
 async function write(plan: Plan, job: string, stopped: () => boolean): Promise<number | null> {
-  const pct = (v: number) => useJobs.getState().upsert({ id: job, pct: Math.round(v) });
+  const pct = (v: number) => useJobs.getState().upsert({ id: job, pct: halfOf(v) });
   if (plan.raws) {
     const there = await api.pathsExist(plan.lanes.map((l) => l.out));
     const picks: StemPick[] = plan.lanes.filter((_, i) => !there[i]).map((l) => ({ channels: l.stem ? [l.channel! - 1] : [0, 1], out: l.out, ...(l.base ? { base: l.base } : {}) }));
@@ -363,7 +366,11 @@ async function run(mainId: string, source: Source, side: Side, say: (n: number) 
   const canceled = () => stop;
   jobs.upsert({ id: job, kind: "merge", mediaId: mainId, step: t("接錄音"), pct: null, status: "running", cancel: () => ((stop = true), void api.mediaCancel(job).catch(() => {})) });
   const unlisten = await listen<StemsProgress>("stems-progress", (ev) => {
-    if (ev.payload.job_id === job) useJobs.getState().upsert({ id: job, pct: Math.round(ev.payload.pct) });
+    if (ev.payload.job_id === job) useJobs.getState().upsert({ id: job, pct: halfOf(ev.payload.pct) });
+  });
+  // 長的錄音算波形跟寫檔差不多久：寫檔是前一半，波形是後一半，數字一路走到底
+  const unlistenWave = await listen<MediaProgress>("media-progress", (ev) => {
+    if (ev.payload.job_id === job) useJobs.getState().upsert({ id: job, pct: 50 + halfOf(ev.payload.pct) });
   });
   try {
     // 辨識到一半的先等它：辨識完的逐字稿是照原本那個檔的時間
@@ -384,7 +391,7 @@ async function run(mainId: string, source: Source, side: Side, say: (n: number) 
     const probes = await Promise.all(plan.lanes.map((l) => api.mediaProbe(l.out)));
     const mix = probes[0];
     const total = mix.duration_ms;
-    useJobs.getState().upsert({ id: job, step: t("計算波形 / 響度"), pct: null });
+    useJobs.getState().upsert({ id: job, step: t("計算波形 / 響度"), pct: 50 });
     // 波形先算好再換上，時間軸才不會先空一陣子
     const local = parseAnalysis(await api.mediaAnalyzeLocal(job, mix.path, mix.fingerprint, total));
     const own = await ownWork(b);
@@ -435,6 +442,7 @@ async function run(mainId: string, source: Source, side: Side, say: (n: number) 
     return false;
   } finally {
     unlisten();
+    unlistenWave();
     useJobs.getState().remove(job);
   }
 }
