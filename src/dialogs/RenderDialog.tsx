@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 05:08（台北時間）
+// 最後更新：2027-01-02 05:26（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：檢查過沒問題也寫出來
+// 修改摘要：「說話時配樂沒變小聲」旁邊可以一鍵調好
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Folder, FolderOpen, TriangleAlert, Volume1, Volume2 } from "lucide-react";
 import { api, errMessage, type RenderProgress } from "../api";
@@ -21,7 +21,7 @@ import { effectiveBitDepth } from "../analysis/convertPlan";
 import { FORMATS, hasRates, rateKbps, RATES, RENDER_FORMATS, type BitDepth, type Rate } from "../analysis/formats";
 import { alreadyRepaired, repairsForQc, type RepairPlan } from "../analysis/fx/repairs";
 import { loudnessNote, lufsText, TRUE_PEAK_DBTP, type LoudnessNote } from "../analysis/loudness/compliance";
-import { hasBlocker, preflight, type PreflightFinding } from "../analysis/preflight";
+import { hasBlocker, loudTracks, preflight, type PreflightFinding } from "../analysis/preflight";
 import { openPublish } from "../commands/appActions";
 import { withUndoToast } from "../commands/undoToast";
 import { pause } from "../engine/player";
@@ -46,7 +46,8 @@ import { useSoundPanel } from "../store/soundPanel";
 import { useTranscript } from "../store/transcript";
 import { formatMs } from "../time";
 import { setTrack } from "../timeline/actions";
-import { useDerived } from "../tracks/current";
+import { editTimeline, useDerived } from "../tracks/current";
+import * as ops from "../tracks/ops";
 import { pickSaveFile, toast, uiPrompt } from "../ui";
 import { ExportIcon, PublishIcon } from "../ui/actionIcons";
 import { Button, Field, FormGrid, Icon, Input, Modal, Segmented, Select } from "../ui/index";
@@ -207,6 +208,12 @@ export default function RenderDialog({
   const jumpsLeveled = useMemo(() => (jumpsNow && !leveling ? jumps({ leveling: true }) : null), [jumpsNow, leveling, qc]); // eslint-disable-line react-hooks/exhaustive-deps
   const fixOf = (id: PreflightFinding["id"]) => {
     if (id === "muted") return { done: false, label: t("取消靜音"), run: () => void withUndoToast(t("主要錄音有聲音了"), () => setTrack(d.tl.tracks[0].id, { muted: false }, "靜音音軌")) };
+    if (id === "duck")
+      return {
+        done: false,
+        label: t("幫我調好"),
+        run: () => void withUndoToast(t("有人說話時，配樂會自動變小聲"), () => void editTimeline(mediaId, "自動變小聲", (tl) => loudTracks(d).reduce((x, k) => ops.setTrack(x, k, { duck: true }), tl))),
+      };
     if (id === "qc-jump") {
       if (jumpsLeveled !== null && jumpsLeveled < jumps({ leveling: false }))
         return {

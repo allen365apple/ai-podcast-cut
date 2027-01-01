@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 04:57（台北時間）
+// 最後更新：2027-01-02 05:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：內建配樂的指令
+// 修改摘要：拆聲道可以接著之前拆好的那一份往後寫；內建配樂的指令
 import { invoke } from "@tauri-apps/api/core";
 import type { Heard as HeardTone } from "./sound/spec";
 import type { RenderFxRegion, RenderRangeFx } from "./analysis/fx/regions";
@@ -199,6 +199,8 @@ export interface StemScan {
 export interface StemPick {
   channels: number[];
   out: string;
+  /** 前面那幾個檔之前拆好的那一份：從它後面接著寫，不用重拆。對不起來後端會自己從頭拆。 */
+  base?: string;
 }
 
 /** `stems-progress` 事件 payload。 */

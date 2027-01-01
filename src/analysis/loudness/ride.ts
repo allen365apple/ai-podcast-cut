@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 14:23（台北時間）
+// 最後更新：2027-01-02 05:18（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：說話小聲的地方一個字一個字往上補
+// 修改摘要：複製過的片段同一格只換算一次，不會把小聲的那句當成安靜
 // 「小聲拉大」拉到後半段用的：逐段平衡一段最長 15 秒，同一段裡有人大聲有人小聲時整段一起動，
 // 小聲的那句反而被帶得更小；壓縮器轉到底又會把換氣聲和底噪一起推上來。
 // 這裡改成 50 毫秒看一次，只在有人說話、而且比較小聲的那一刻往上補。
@@ -67,13 +67,15 @@ export function rideOf(units: readonly Unit[], gains: readonly number[], a: Loca
       cross[c] += (a.zx ? (a.zx[i] === 255 ? longest : (a.zx[i] * 1000) / a.sampleRate) : VOICE_MS) / (to - from);
     }
   }
-  const level = blur(power, 2);
+  const plain = blur(power, 2).map(toDb);
+  const level = new Float64Array(n);
   const wait = blur(cross, 2);
   const used = new Uint8Array(n);
   units.forEach((u, k) => {
     for (let c = Math.max(0, Math.floor(u.startMs / CELL_MS)); c < Math.min(n, Math.ceil(u.endMs / CELL_MS)); c++) {
+      // 同一格會來兩次：這段素材複製過，或剛好在兩小段的交界。照比較大聲的那份算，不會補過頭
+      level[c] = used[c] ? Math.max(level[c], plain[c] + gains[k]) : plain[c] + gains[k];
       used[c] = 1;
-      level[c] = toDb(level[c]) + gains[k];
     }
   });
   const all = level.filter((_, c) => used[c] === 1).sort();

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 14:09（台北時間）
+// 最後更新：2027-01-02 05:25（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：成品記得是輸出哪一段，上架台只看那一段
+// 修改摘要：章節不多的時候，描述欄跟剪輯時分好的一段對一條，不會出現兩套
 // 上架台：剪完、輸出完之後，把這一集寫成可以直接貼上平台的文案（標題、簡介、章節、社群貼文、封面文字）。
 //
 // 這裡只有「怎麼做」，沒有任何一個節目自己的東西：寫作規則、固定要接在後面的段落、一定要有的 hashtag
@@ -326,6 +326,9 @@ export function titledHints(hints: readonly ChapterHint[], titles: Readonly<Reco
   return hints.map((h) => ({ ...h, title: (titles[h.id] ?? "").trim() || h.title }));
 }
 
+/** 剪輯時分好的章節在這個數以內，描述欄就一段對一條；更多才請 AI 合併（平台上一長串沒有人看）。 */
+export const CHAPTERS_AS_IS = 12;
+
 export const chapterText = (lines: readonly ChapterLine[]): string => lines.map((l) => `${l.time} ${l.title}`.trim()).join("\n");
 
 const TEASER_MAX = 600;
@@ -519,8 +522,15 @@ export function shownotesPrompt({ pack, meta, timed, feedback = "", languageLine
     out.push(
       "",
       "## 剪輯時分好的章節（時間已經是成品時間）",
-      "這一份是參考，不是規定：要合併、刪掉哪幾段，或另外加一條，由你判斷。剪輯時通常分得比較細，成品的章節以 8 條左右為準（寫作規則有給條數範圍的話，在範圍裡取接近 8 的），同一個話題、相鄰的請併成一條。",
-      "time 優先從下面的時間裡挑（照抄方括號裡的寫法），也可以用小重點的時間；要用這裡沒有的時間，就從逐字稿每行開頭的時間裡挑。title 照寫作規則重寫，不要照抄段名。",
+      ...(hints.length <= CHAPTERS_AS_IS
+        ? [
+            "chapters 照這一份：一段對一條，不多不少，順序一樣，time 照抄方括號裡的寫法（小重點不用列）。第一段不是從 00:00 開始時，前面補一條 00:00。",
+            "title 以這裡的段名為底，照寫作規則修順就好，要看得出是同一段。",
+          ]
+        : [
+            "這一份是參考，不是規定：要合併、刪掉哪幾段，或另外加一條，由你判斷。剪輯時分得比較細，成品的章節以 8 條左右為準（寫作規則有給條數範圍的話，在範圍裡取接近 8 的），同一個話題、相鄰的請併成一條。",
+            "time 優先從下面的時間裡挑（照抄方括號裡的寫法），也可以用小重點的時間；要用這裡沒有的時間，就從逐字稿每行開頭的時間裡挑。title 照寫作規則重寫，不要照抄段名。",
+          ]),
     );
     for (const h of hints) {
       out.push(`- [${markerTime(h.ms / 1000)}] ${h.title}${h.summary ? `：${h.summary}` : ""}`);

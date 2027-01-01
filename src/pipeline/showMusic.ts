@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 05:05（台北時間）
+// 最後更新：2027-01-02 05:26（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新檔：開頭／中場配樂用哪個檔（內建或自己換過的），以及照這一集的人聲要放多大聲
+// 修改摘要：量音量的時候音樂被收掉了就再加回來
 import { api, type SoundJob } from "../api";
 import { AUDIO_EXTENSIONS } from "../brand";
 import { t } from "../i18n";
@@ -101,5 +101,10 @@ export async function loadMusic(mediaId: string, kind: CueKind, ask = true): Pro
   void ensureLocalAnalysis(id).catch(() => {}); // 挑位置的時候就看得到波形
   const lufs = await loudness(id, path, ms);
   if (now().activeMediaId !== mediaId) return null;
+  // 量音量的這段時間，另一個預覽取消會把同一首收掉
+  if (!now().media.some((m) => m.id === id)) {
+    await now().openMedia(path, { activate: false });
+    if (now().activeMediaId !== mediaId) return null;
+  }
   return { music: { mediaId: id, inMs: 0, outMs: ms, gainDb: musicGain(voiceLufs(mediaId), lufs), name: cueName(kind) }, fresh: !had.has(id) };
 }

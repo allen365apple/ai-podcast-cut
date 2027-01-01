@@ -1,6 +1,6 @@
-// 最後更新：2026-12-28 19:09（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：新增：分軌錄音掃每個聲道有沒有聲音、把要的聲道拆成各自的 WAV
+// 最後更新：2027-01-02 05:21（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：再接一段的時候從已經拆好的那一份往後寫，不用整批重拆；空間不夠先講
 //! 分軌錄音：錄音機把混音和每支麥克風錄在同一個 WAV 的不同聲道，太長還會自動切成好幾個檔。
 //!
 //! 這裡做兩件事：把整份錄音讀一遍，看每個聲道最大聲到哪（都沒聲音的就是空的）；
@@ -39,6 +39,9 @@ pub struct Scan {
 pub struct Pick {
     pub channels: Vec<u32>,
     pub out: String,
+    /// 前面那幾個來源檔之前已經拆好、接好的那一份。有它就複製過來再往後接：又快，在 Mac 上前面那段也不用再占一次空間。
+    #[serde(default)]
+    pub base: Option<String>,
 }
 
 struct Source {
@@ -65,12 +68,12 @@ fn open(paths: &[String]) -> AppResult<Vec<Source>> {
     Ok(out)
 }
 
-/// 照順序把每個檔讀過一遍；each 拿到的是整格整格的原始 byte。回 false = 被取消。
-fn walk(srcs: &mut [Source], cancel: &AtomicBool, mut progress: impl FnMut(f64), mut each: impl FnMut(&Wav, &[u8]) -> AppResult<()>) -> AppResult<bool> {
+/// 照順序把每個檔讀過一遍；each 拿到的是第幾個檔、整格整格的原始 byte。回 false = 被取消。
+fn walk(srcs: &mut [Source], cancel: &AtomicBool, mut progress: impl FnMut(f64), mut each: impl FnMut(usize, &Wav, &[u8]) -> AppResult<()>) -> AppResult<bool> {
     let total: u64 = srcs.iter().map(|s| s.w.frames).sum::<u64>().max(1);
     let mut done = 0u64;
     let mut buf = Vec::new();
-    for s in srcs.iter_mut() {
+    for (i, s) in srcs.iter_mut().enumerate() {
         let step = s.w.ch * s.w.width();
         s.f.seek(SeekFrom::Start(s.w.data))?;
         let mut left = s.w.frames;
@@ -81,7 +84,7 @@ fn walk(srcs: &mut [Source], cancel: &AtomicBool, mut progress: impl FnMut(f64),
             let n = (left as usize).min(BLOCK_FRAMES);
             buf.resize(n * step, 0);
             s.f.read_exact(&mut buf)?;
-            each(&s.w, &buf)?;
+            each(i, &s.w, &buf)?;
             left -= n as u64;
             done += n as u64;
             progress(done as f64 * 100.0 / total as f64);
@@ -95,7 +98,7 @@ pub fn scan(paths: &[String], cancel: &AtomicBool, progress: impl FnMut(f64)) ->
     let mut srcs = open(paths)?;
     let (ch, rate) = (srcs[0].w.ch, srcs[0].w.rate);
     let mut peak = vec![0f32; ch];
-    let ok = walk(&mut srcs, cancel, progress, |w, bytes| {
+    let ok = walk(&mut srcs, cancel, progress, |_, w, bytes| {
         let one = w.width();
         for frame in bytes.chunks_exact(ch * one) {
             for (c, b) in frame.chunks_exact(one).enumerate() {
@@ -136,6 +139,26 @@ fn header(ch: u16, rate: u32, width: u16, float: bool, bytes: u32) -> [u8; 44] {
     h
 }
 
+/// base 剛好是前幾個來源檔接起來的那一份（格式、長度都對）：回是前幾個。對不起來回 0，從頭拆。
+fn covered(srcs: &[Source], p: &Pick) -> usize {
+    let fits = || -> Option<usize> {
+        let mut f = File::open(p.base.as_ref()?).ok()?;
+        let b = wav_of(&mut f).ok()??;
+        let w = srcs[0].w;
+        // 只認自己寫出來的檔：聲音從第 44 個 byte 開始、一路到檔尾
+        let size = f.metadata().ok()?.len();
+        if b.data != 44 || size != 44 + b.frames * (b.ch * b.width()) as u64 || b.ch != p.channels.len() || b.rate != w.rate || b.width() != w.width() || b.float() != w.float() {
+            return None;
+        }
+        let mut sum = 0;
+        srcs.iter().take(srcs.len() - 1).position(|s| {
+            sum += s.w.frames;
+            sum == b.frames
+        })
+    };
+    fits().map_or(0, |i| i + 1)
+}
+
 /// 把要的聲道拆成各自的檔案（幾個來源檔照順序接起來）。被取消回 None，寫到一半的不留。
 pub fn extract(paths: &[String], picks: &[Pick], cancel: &AtomicBool, progress: impl FnMut(f64)) -> AppResult<Option<Vec<String>>> {
     let mut srcs = open(paths)?;
@@ -155,24 +178,43 @@ pub fn extract(paths: &[String], picks: &[Pick], cancel: &AtomicBool, progress: 
             return Err(AppError::Invalid("不能蓋掉原本的錄音".into()));
         }
     }
+    let skip: Vec<usize> = picks.iter().map(|p| covered(&srcs, p)).collect();
+    // 空間不夠就先講，不要寫到一半才失敗。Mac 的 APFS 複製檔案不占空間，只算新接上的
+    let need = picks.iter().zip(&skip).map(|(p, &n)| srcs.iter().skip(if cfg!(target_os = "macos") { n } else { 0 }).map(|s| s.w.frames).sum::<u64>() * (p.channels.len() * w0.width()) as u64).sum();
+    crate::disk::room_for(Path::new(&picks[0].out), need)?;
+    // 每一條都已經有前面那幾個檔了：那幾個就不用再讀
+    let first = skip.iter().copied().min().unwrap_or(0);
     let parts: Vec<PathBuf> = picks.iter().map(|p| PathBuf::from(format!("{}.part", p.out))).collect();
     let clean = |parts: &[PathBuf]| parts.iter().for_each(|p| drop(std::fs::remove_file(p)));
     let run = |srcs: &mut [Source], progress: &mut dyn FnMut(f64)| -> AppResult<bool> {
         let mut outs = Vec::new();
-        for (p, part) in picks.iter().zip(&parts) {
+        for ((p, part), &n) in picks.iter().zip(&parts).zip(&skip) {
             if let Some(dir) = Path::new(&p.out).parent() {
                 std::fs::create_dir_all(dir)?;
             }
-            let mut f = BufWriter::with_capacity(1 << 20, File::create(part)?);
+            let _ = std::fs::remove_file(part);
+            let mut file = match &p.base {
+                Some(base) if n > 0 => {
+                    std::fs::copy(base, part)?;
+                    File::options().write(true).open(part)?
+                }
+                _ => File::create(part)?,
+            };
+            file.seek(SeekFrom::Start(0))?;
+            let mut f = BufWriter::with_capacity(1 << 20, file);
             let bytes = (frames * (p.channels.len() * w0.width()) as u64) as u32;
             f.write_all(&header(p.channels.len() as u16, w0.rate, w0.width() as u16, w0.float(), bytes))?;
+            f.seek(SeekFrom::End(0))?;
             outs.push(f);
         }
         let one = w0.width();
         let step = w0.ch * one;
         let mut tmp: Vec<Vec<u8>> = picks.iter().map(|_| Vec::new()).collect();
-        let ok = walk(srcs, cancel, |pct| progress(pct), |_, bytes| {
-            for ((p, t), o) in picks.iter().zip(tmp.iter_mut()).zip(outs.iter_mut()) {
+        let ok = walk(&mut srcs[first..], cancel, |pct| progress(pct), |i, _, bytes| {
+            for (((p, t), o), &n) in picks.iter().zip(tmp.iter_mut()).zip(outs.iter_mut()).zip(&skip) {
+                if first + i < n {
+                    continue;
+                }
                 t.clear();
                 for frame in bytes.chunks_exact(step) {
                     for &c in &p.channels {
@@ -256,7 +298,7 @@ mod tests {
         let dir = tmp("extract");
         let (a, b) = (poly(dir.as_path(), "a.wav", 100, 4), poly(dir.as_path(), "b.wav", 200, 3));
         let out = |n: &str| dir.as_path().join("拆").join(n).to_string_lossy().into_owned();
-        let picks = [Pick { channels: vec![2], out: out("mic.wav") }, Pick { channels: vec![0, 2], out: out("pair.wav") }];
+        let picks = [Pick { channels: vec![2], out: out("mic.wav"), base: None }, Pick { channels: vec![0, 2], out: out("pair.wav"), base: None }];
         let mut last = 0.0;
         let done = extract(&[a.clone(), b.clone()], &picks, &AtomicBool::new(false), |p| last = p).unwrap().unwrap();
         assert_eq!(done, vec![out("mic.wav"), out("pair.wav")]);
@@ -268,11 +310,33 @@ mod tests {
     }
 
     #[test]
+    fn joining_onto_what_was_already_split_gives_the_same_file() {
+        let dir = tmp("base");
+        let all = [poly(dir.as_path(), "a.wav", 100, 4), poly(dir.as_path(), "b.wav", 200, 3), poly(dir.as_path(), "c.wav", 300, 5)];
+        let out = |n: &str| dir.as_path().join(n).to_string_lossy().into_owned();
+        let go = |n: usize, picks: &[Pick]| extract(&all[..n], picks, &AtomicBool::new(false), |_| {}).unwrap().unwrap();
+        let pick = |ch: Vec<u32>, to: &str, base: Option<String>| Pick { channels: ch, out: out(to), base };
+        go(2, &[pick(vec![2], "m2.wav", None), pick(vec![0, 1], "p2.wav", None)]);
+        let before = std::fs::read(out("m2.wav")).unwrap();
+        go(3, &[pick(vec![2], "m3.wav", None), pick(vec![0, 1], "p3.wav", None)]);
+        // 兩條都接著寫；一條接著寫、一條從頭；拿錯的（長度、聲道數對不起來、不存在）就從頭拆
+        go(3, &[pick(vec![2], "m3b.wav", Some(out("m2.wav"))), pick(vec![0, 1], "p3b.wav", Some(out("p2.wav")))]);
+        go(3, &[pick(vec![2], "m3c.wav", Some(out("m2.wav"))), pick(vec![0, 1], "p3c.wav", None)]);
+        go(3, &[pick(vec![2], "m3d.wav", Some(out("p2.wav"))), pick(vec![0, 1], "p3d.wav", Some(out("沒有.wav")))]);
+        for x in ["b", "c", "d"] {
+            assert!(std::fs::read(out("m3.wav")).unwrap() == std::fs::read(out(&format!("m3{x}.wav"))).unwrap(), "麥克風 {x}");
+            assert!(std::fs::read(out("p3.wav")).unwrap() == std::fs::read(out(&format!("p3{x}.wav"))).unwrap(), "混音 {x}");
+        }
+        // 拿來接的那一份沒有動到
+        assert_eq!(before, std::fs::read(out("m2.wav")).unwrap());
+    }
+
+    #[test]
     fn bad_requests_are_refused_and_cancel_leaves_nothing() {
         let dir = tmp("refuse");
         let a = poly(dir.as_path(), "a.wav", 100, 4);
         let out = dir.as_path().join("x.wav").to_string_lossy().into_owned();
-        let go = |ch: Vec<u32>, to: &str, stop: bool| extract(&[a.clone()], &[Pick { channels: ch, out: to.to_string() }], &AtomicBool::new(stop), |_| {});
+        let go = |ch: Vec<u32>, to: &str, stop: bool| extract(&[a.clone()], &[Pick { channels: ch, out: to.to_string(), base: None }], &AtomicBool::new(stop), |_| {});
         assert!(go(vec![3], &out, false).is_err());
         assert!(go(vec![0, 1, 2], &out, false).is_err());
         assert!(go(vec![0], &a, false).is_err());

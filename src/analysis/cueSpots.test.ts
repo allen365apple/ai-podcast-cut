@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 05:05（台北時間）
+// 最後更新：2027-01-02 05:26（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新檔：配樂放哪裡的挑法（內容都是編的）
+// 修改摘要：加上「開頭還留著試音」的情況（內容都是編的）
 import { describe, expect, it } from "vitest";
 import { cueOf, removeCue, type CueMusic } from "../tracks/cues";
 import { derive } from "../tracks/derive";
@@ -44,6 +44,15 @@ describe("開頭放哪裡", () => {
     expect(pick(openingSpots(of(whole), t, [], 0))).toMatchObject({ atMs: 0, at: "start" });
     const hi = talk(Array.from({ length: N }, (_, i) => (i === 5 ? "歡迎收聽我們的節目喔" : "今天天氣真的很好對不對")));
     expect(pick(openingSpots(of(whole, hi), hi, [], 0))).toMatchObject({ atMs: 25_000, at: "teaser" });
+  });
+  it("最前面還留著試音：放在試音後面，不說成精華；試音後面才是精華的放在精華後面", () => {
+    const hi = talk(Array.from({ length: N }, (_, i) => (i === 5 ? "歡迎收聽我們的節目喔" : "今天天氣真的很好對不對")));
+    const parts = (ms: number, next: string) => [{ startMs: 0, endMs: ms, title: "試音" }, { startMs: ms, endMs: 25_000 + ms, title: next }, { startMs: 25_000 + ms, endMs: 300_000, title: "聊天" }];
+    const s = pick(openingSpots(of(whole, hi), hi, parts(25_000, "開場"), 0));
+    expect(s).toMatchObject({ atMs: 25_000, title: "開場" });
+    expect((s as { at?: string }).at).toBeUndefined();
+    expect(pick(openingSpots(of(whole), t, parts(25_000, "開頭精華"), 0))).toMatchObject({ atMs: 50_000, at: "teaser" });
+    expect(pick(openingSpots(of(whole, hi), hi, parts(10_000, "搶先聽"), 0))).toMatchObject({ atMs: 25_000, at: "teaser" });
   });
 });
 

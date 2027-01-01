@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 14:25（台北時間）
+// 最後更新：2027-01-02 05:18（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新增：說話小聲的地方往上補的測試
+// 修改摘要：複製過的片段、兩小段的交界，補的量跟沒複製時一樣
 import { describe, expect, it } from "vitest";
 import type { Keep } from "../../tracks/derive";
 import type { LocalAnalysis } from "../peaks";
@@ -59,6 +59,18 @@ describe("說話小聲的地方往上補", () => {
   it("最多補到給的上限", () => {
     expect(mid(rideOf(units, flat, a, 6), 8000, 11_000)).toBeCloseTo(6, 1);
     expect(rideOf(units, flat, a, 0)).toBeNull();
+  });
+
+  it("小聲的那句複製到開頭當精華：兩份都照樣補", () => {
+    const copied = splitUnits([keep(1, 8000, 0, 3000), keep(0, 0, 3000, a.durationMs)], [], 60_000);
+    const r = rideOf(copied, copied.map(() => 0), a, 20);
+    expect(mid(r, 8000, 11_000)).toBeCloseTo(16, 0);
+    expect(mid(r, 0, 6000)).toBeLessThan(0.5);
+  });
+
+  it("兩小段的交界落在同一格：那一格不會漏掉", () => {
+    const two: Unit[] = [{ id: 0, keepId: 0, startMs: 0, endMs: 9525 }, { id: 1, keepId: 0, startMs: 9525, endMs: a.durationMs }];
+    expect(rideMean(rideOf(two, [0, 0], a, 20)!, 9400, 9650)).toBeCloseTo(16, 0);
   });
 
   it("逐段平衡已經補過的，只補還差的", () => {

@@ -1,12 +1,12 @@
-// 最後更新：2027-01-02 05:05（台北時間）
+// 最後更新：2027-01-02 05:26（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新檔：AI 也能加、移、拿掉開頭／中場配樂
+// 修改摘要：使用者正在挑位置時請 AI 放，音樂不會被收掉；旁邊本來就有音樂、還留著試音時 AI 會講
 import { bestSpot, spotHere, type CueSpot } from "../analysis/cueSpots";
 import { t as tr } from "../i18n";
 import { cueName, loadMusic } from "../pipeline/showMusic";
 import { usePlayback } from "../store/playback";
 import { useTranscript } from "../store/transcript";
-import { cancelPlace, commitCue, cueNow, musicOf, showCue, spotName, spotsOf } from "../timeline/cueActions";
+import { cancelPlace, commitCue, cueNotes, cueNow, musicOf, showCue, spotName, spotsOf } from "../timeline/cueActions";
 import { derivedOf, editTimeline, sourceMs } from "../tracks/current";
 import { removeCue } from "../tracks/cues";
 import { derive } from "../tracks/derive";
@@ -70,12 +70,15 @@ function quick(mediaId: string, args: Args): ToolOut | null {
 }
 
 function put(mediaId: string, kind: CueKind, base: Parameters<typeof commitCue>[2], spot: CueSpot, music: Parameters<typeof commitCue>[4]): ToolOut {
+  // 先放再收預覽：使用者正在挑的可能是同一首，先收會把這首從專案拿掉，放下去就沒聲音
+  const ok = commitCue(mediaId, kind, base, spot, music);
   cancelPlace();
-  if (!commitCue(mediaId, kind, base, spot, music)) throw new ToolError("沒有變化。");
+  if (!ok) throw new ToolError("沒有變化。");
   showCue(kind);
   const x = cueNow(kind, mediaId)!;
+  const notes = cueNotes(mediaId, kind, base, spot);
   const how = kind === "opening" ? "前一段講完音樂就進來，後面的錄音整個往後讓了" : "比新話題的第一句早 1.5 秒進來，之後小聲墊在講話下面，沒有空出時間";
-  return { edit: true, label: tr("{name}：{at}", { name: cueName(kind), at: spotName(spot) }), text: `${name(kind)}放在 ${clock(x.clip.startMs)}–${clock(endOf(x.clip))}（${spotName(spot)}），${how}。之後再剪，它會跟著那個接點走。${lengthLine(derivedOf(mediaId))}` };
+  return { edit: true, label: tr("{name}：{at}", { name: cueName(kind), at: spotName(spot) }), text: `${name(kind)}放在 ${clock(x.clip.startMs)}–${clock(endOf(x.clip))}（${spotName(spot)}），${how}。之後再剪，它會跟著那個接點走。${lengthLine(derivedOf(mediaId))}${notes.map((s) => `\n要跟使用者說：${s}。`).join("")}` };
 }
 
 export const CUE_TOOL: ToolSpec = {

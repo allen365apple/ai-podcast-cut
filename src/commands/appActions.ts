@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 04:50（台北時間）
+// 最後更新：2027-01-02 05:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：一個一個加錄音也會接成一份；一次加好幾個先看是不是同一場；接上的那一段可以只補辨識
+// 修改摘要：加檔案排隊：前一段還沒好就拖下一段，那一段不會不見
 import { api, errMessage } from "../api";
 import { MEDIA_EXTENSIONS } from "../brand";
 import { t } from "../i18n";
@@ -67,6 +67,19 @@ export function isAudioPath(p: string): boolean {
 const isProject = (p: string): boolean => p.endsWith(".aicut.json");
 const pickAudio = () => pickOpenFiles([{ name: t("音訊 / 影片"), extensions: MEDIA_EXTENSIONS }]);
 const mainId = () => useProject.getState().activeMediaId;
+
+let line: Promise<unknown> = Promise.resolve();
+let ahead = 0;
+/**
+ * 加檔案要排隊：長的錄音一段要好一會兒，常常前一段還沒好就拖了下一段。同時跑的話兩邊都以為自己是第一個，
+ * 問的視窗也會互相蓋掉。選檔案要在排隊之前（瀏覽器只准在剛按下去的時候開選檔視窗）。
+ */
+function inTurn<T>(run: () => Promise<T>): Promise<T> {
+  if (ahead++) toast.info(t("前一個好了就接著加"));
+  const mine = line.then(run).finally(() => ahead--);
+  line = mine.catch(() => {});
+  return mine;
+}
 
 /** 開檔。還沒有主要錄音時它就是主要錄音；已經有了就只進媒體清單，等人拖到時間軸的錄音區或音效配樂區。 */
 export async function openMedia(path?: string): Promise<void> {
@@ -147,22 +160,27 @@ export const makeMain = (id: string): Promise<void> => opening(async () => usePr
 /** 「接下一段錄音」：同一場的另一段接到主要錄音上。看不出來就問，不會默默放進清單。 */
 export async function addNextTake(): Promise<void> {
   const list = await pickAudio().catch((e) => (toast.error(errMessage(e)), []));
-  if (list.length) await opening(() => (list.length === 1 ? openOne(list[0], "next") : openSeveral(list, "next")));
+  if (list.length) await inTurn(() => opening(() => (list.length === 1 ? openOne(list[0], "next") : openSeveral(list, "next"))));
 }
 
 /** 媒體清單右鍵：不猜，照他說的接在主要錄音後面或前面。 */
 export async function joinMedia(id: string, side: Side): Promise<void> {
-  const main = mainId();
-  if (main) await joinTo(main, id, side);
+  await inTurn(async () => {
+    const main = mainId();
+    if (main) await joinTo(main, id, side);
+  });
 }
 
 /** 時間軸上「加入錄音」「加入音效配樂」：沒給檔案就讓人選。已經有錄音時放在播放線的位置。 */
 export async function addTo(zone: Zone, paths?: readonly string[]): Promise<void> {
   const list = paths ?? (await pickAudio().catch((e) => (toast.error(errMessage(e)), [])));
-  if (!list.length) return;
+  if (list.length) await inTurn(() => putIn(zone, list, !paths));
+}
+
+async function putIn(zone: Zone, list: readonly string[], chosen: boolean): Promise<void> {
   if (!mainId() && (zone === "voice" || list.some(isProject))) {
     const inList = useProject.getState().media.find((m) => list.length === 1 && m.path === list[0]);
-    if (!inList) return openPaths([...list]);
+    if (!inList) return openAll([...list]);
     return makeMain(inList.id);
   }
   const main = mainId();
@@ -180,7 +198,7 @@ export async function addTo(zone: Zone, paths?: readonly string[]): Promise<void
     }
   }
   // 用選檔視窗加的（拖進來的自己看得到放在哪）：畫面可能正好捲在別的地方，講清楚放在哪
-  if (!paths && files.length === 1 && at > from && from >= 500) sayPlaced(from);
+  if (chosen && files.length === 1 && at > from && from >= 500) sayPlaced(from);
 }
 
 /** 新加進錄音區的檔是不是同一場的另一段、另一支麥克風：是的話在這裡處理完，回 true。 */
@@ -207,8 +225,11 @@ function sayPlaced(at: number): void {
 
 /** 一次進來好幾個檔（拖進來的）：跟在「開啟音檔」裡一次選好幾個一樣。 */
 export async function openPaths(paths: string[]): Promise<void> {
-  if (paths.length) await leaveFirst();
-  if (paths.length) await opening(() => (paths.length === 1 ? openOne(paths[0]) : openSeveral(paths)));
+  if (paths.length) await inTurn(() => openAll(paths));
+}
+async function openAll(paths: string[]): Promise<void> {
+  await leaveFirst();
+  await opening(() => (paths.length === 1 ? openOne(paths[0]) : openSeveral(paths)));
 }
 
 /** 瀏覽器版會自動暫存：同一個音檔剪過就接著剪，不要從頭來。 */
@@ -253,7 +274,7 @@ async function openBatch(b: Batch): Promise<boolean> {
   else if (b.sure) {
     const [main, steps] = [mainId(), useEdits.getState().past.length];
     // 開出來就是接好的，沒有上一步可以復原：給一顆「分開放」
-    const apart = () => (mainId() === main && useEdits.getState().past.length === steps ? void openApart(b.paths) : toast.info(t("已經開始剪了，要分開的話開一份新專案再加")));
+    const apart = () => (mainId() === main && useEdits.getState().past.length === steps ? void inTurn(() => openApart(b.paths)) : toast.info(t("已經開始剪了，要分開的話開一份新專案再加")));
     toast.success(saySame(b.paths.length), { label: t("分開放"), onClick: apart });
   }
   return true;
