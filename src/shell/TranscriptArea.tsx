@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 04:50（台北時間）
+// 最後更新：2027-01-02 05:41（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：接上的那一段還沒有逐字稿時，上面有一條可以按了補辨識
+// 修改摘要：辨識沒成功時提示條換字，看得出可以再試
 import { useCallback, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, Copy, Pencil, ScanText, Scissors } from "lucide-react";
 import { coverage } from "../analysis/cuts";
@@ -15,6 +15,7 @@ import { useT } from "../i18n";
 import { askAi } from "../assistant/ask";
 import { quoteOf } from "../assistant/quote";
 import { usePlayback } from "../store/playback";
+import { useJobs } from "../store/jobs";
 import { selectActiveMedia, useProject } from "../store/project";
 import { useSettings } from "../store/settings";
 import { useEdits } from "../store/edits";
@@ -63,6 +64,8 @@ export default function TranscriptArea() {
   const mediaId = active?.id ?? null;
   const transcript = useTranscript((s) => (mediaId ? s.byMedia[mediaId] ?? null : null));
   const pending = useProject((s) => !!mediaId && !!(s.analysis[mediaId]?.pending as unknown[] | undefined)?.length);
+  /** 上一次辨識沒成：提示條要換字，不然看起來像按了沒反應。 */
+  const failed = useJobs((s) => s.jobs.filter((j) => j.kind === "analyze" && j.mediaId === mediaId).pop()?.status === "error");
   const d = useDerived(mediaId);
   const words = useTimeline((s) => s.words);
   const clips = useTimeline((s) => s.clips);
@@ -233,7 +236,7 @@ export default function TranscriptArea() {
       {transcript && pending && active?.analysis !== "analyzing" && (
         <button type="button" data-testid="transcribe-rest" onClick={() => void recognizeRest()} className="flex h-8 w-full shrink-0 items-center justify-center gap-1.5 border-b border-fg/10 bg-fg/5 text-xs text-fg/75 hover:bg-fg/10 hover:text-fg">
           <Icon icon={ScanText} size={14} />
-          {t("接上的那一段還沒有逐字稿，按這裡辨識")}
+          {t(failed ? "剛剛沒有辨識成功，按這裡再試一次" : "接上的那一段還沒有逐字稿，按這裡辨識")}
         </button>
       )}
       {transcript && searchOpen && mediaId && (

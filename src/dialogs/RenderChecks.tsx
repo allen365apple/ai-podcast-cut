@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 05:08（台北時間）
+// 最後更新：2027-01-02 05:41（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：沒問題的也寫一行：檢查過，沒有破音…
+// 修改摘要：多一條還沒逐字稿的提醒；只輸出字幕時也看得到
 import { useEffect, useRef, useState } from "react";
 import { Check, Headphones, MoveRight, Play, Square, TriangleAlert } from "lucide-react";
 import { cleared, firstSpots, type PreflightFinding, type Spot } from "../analysis/preflight";
@@ -30,7 +30,7 @@ const clock = (ms: number) => formatMs(ms, { millis: false });
  * 輸出前可以先聽的地方。點了就在視窗裡播那幾秒，視窗不關、播放線聽完回原位；
  * 想去改才按「到時間軸」。fix：那一項的一鍵修（沒有就不顯示）。
  */
-export default function RenderChecks({ findings, checked, clips, outMs, fix, onClose }: { findings: PreflightFinding[]; /** 聲音分析完了，檢查過了。 */ checked: boolean; clips: ClipState; outMs: number; fix: (id: PreflightFinding["id"]) => { done: boolean; run: () => void; label?: string } | null; onClose: () => void }) {
+export default function RenderChecks({ findings, checked, clips, outMs, fix, onClose, sound = true }: { findings: PreflightFinding[]; /** 聲音分析完了，檢查過了。 */ checked: boolean; clips: ClipState; outMs: number; fix: (id: PreflightFinding["id"]) => { done: boolean; run: () => void; label?: string } | null; onClose: () => void; /** false = 只輸出字幕：聲音的檢查不用講。 */ sound?: boolean }) {
   const t = useT();
   const [open, setOpen] = useState<string[]>([]);
   /** 最後試聽的是哪一項的哪裡。同一秒可能有兩項，光看時間分不出來。 */
@@ -80,7 +80,7 @@ export default function RenderChecks({ findings, checked, clips, outMs, fix, onC
   const fine = checked ? cleared(findings, clips === "ok") : [];
   const note = checked ? CLIPS[clips] : "聲音還在分析，還沒檢查有沒有破音、忽大忽小";
   /** 沒問題的也講一聲：什麼都不寫，看起來像沒檢查。 */
-  const rest = (
+  const rest = sound && (
     <>
       {fine.length > 0 && (
         <p className="flex items-start gap-1.5 leading-5 text-fg/55" data-testid="render-fine">
@@ -95,7 +95,7 @@ export default function RenderChecks({ findings, checked, clips, outMs, fix, onC
       )}
     </>
   );
-  if (!findings.length) return <div className="flex flex-col gap-1 text-xs">{rest}</div>;
+  if (!findings.length) return rest && <div className="flex flex-col gap-1 text-xs">{rest}</div>;
 
   const chip = (id: string, s: Spot) => {
     const last = heard?.id === id && heard.ms === s.ms;
@@ -137,11 +137,12 @@ export default function RenderChecks({ findings, checked, clips, outMs, fix, onC
           return (
             <div key={f.id} className="contents" data-check={f.id}>
               <span className="cursor-help leading-6 text-fg/75" title={t(f.detail)}>
-                {t(f.title)}
+                {t(f.title, f.vars)}
                 {f.spots.length > 1 && <span className="ml-1.5 tabular-nums text-fg/45">{t("{n} 處", { n: f.spots.length })}</span>}
               </span>
               <div className={`flex min-w-0 flex-wrap items-center gap-x-0.5 ${all ? "max-h-32 overflow-auto" : ""}`}>
                 {shown.map((s) => chip(f.id, s))}
+                {f.id === "no-words" && <span className="px-1.5 text-fg/55">{t("字幕不會有這段")}</span>}
                 {f.id === "qc-dc" && <span className="px-1.5 text-fg/45">{t("聽不出來")}</span>}
                 {more > 0 && (
                   <button type="button" title={t("現在列的是最明顯的 {n} 處", { n: shown.length })} onClick={() => setOpen([...open, f.id])} className="h-6 rounded px-1.5 text-fg/55 hover:bg-fg/10 hover:text-fg">
@@ -150,7 +151,7 @@ export default function RenderChecks({ findings, checked, clips, outMs, fix, onC
                 )}
                 {repair &&
                   (repair.done ? (
-                    <span className="px-1.5 text-success">{t("已加修復")}</span>
+                    <span className="px-1.5 text-success">{repair.label ?? t("已加修復")}</span>
                   ) : (
                     <button type="button" className="h-6 rounded px-1.5 text-accent hover:bg-accent/10" onClick={repair.run} data-testid={`repair-${f.id}`}>
                       {repair.label ?? t("一鍵修")}
@@ -161,7 +162,7 @@ export default function RenderChecks({ findings, checked, clips, outMs, fix, onC
           );
         })}
       </div>
-      <div className="mt-1.5 flex flex-col gap-1">{rest}</div>
+      {rest && <div className="mt-1.5 flex flex-col gap-1">{rest}</div>}
     </section>
   );
 }

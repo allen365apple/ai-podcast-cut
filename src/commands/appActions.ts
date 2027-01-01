@@ -1,7 +1,9 @@
-// 最後更新：2027-01-02 05:20（台北時間）
+// 最後更新：2027-01-02 05:41（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加檔案排隊：前一段還沒好就拖下一段，那一段不會不見
+// 修改摘要：按上架時，接上的那一段還沒辨識就先講一次
 import { api, errMessage } from "../api";
+import { ScanText } from "lucide-react";
+import { missingWords } from "../analysis/preflight";
 import { MEDIA_EXTENSIONS } from "../brand";
 import { t } from "../i18n";
 import { restoreAnalysis, runAnalyze, type AnalyzeOptions } from "../pipeline/analyze";
@@ -27,12 +29,13 @@ import { pendingOf } from "../takes/join";
 import { useTakes } from "../takes/status";
 import { attachStems, byName, MULTI, openMulti, outPaths } from "../stems/import";
 import { useWaiting } from "../store/waiting";
-import { editTimeline, timelineOf } from "../tracks/current";
+import { derivedOf, editTimeline, timelineOf } from "../tracks/current";
 import { moveClips } from "../tracks/ops";
 import { formatMs } from "../time";
 import { endOf, findClip } from "../tracks/model";
 import type { Zone } from "../tracks/zones";
-import { pickOpenFile, pickOpenFiles, pickSaveFile, toast, uiConfirm } from "../ui";
+import { pickOpenFile, pickOpenFiles, pickSaveFile, toast, uiConfirm, uiPick } from "../ui";
+import { PublishIcon } from "../ui/actionIcons";
 import { keysInText } from "./shortcut";
 import { isWeb } from "../web/env";
 import { useJournal } from "../journal/store";
@@ -42,7 +45,7 @@ import { sendToStudio } from "../web/studioHandoff";
 import { useChat } from "../store/chat";
 import { useNoisePrint } from "../store/noisePrint";
 import { useOutline } from "../store/outline";
-import { usePublish } from "../store/shownotes";
+import { publishOf, usePublish } from "../store/shownotes";
 import { needsIdle } from "./guards";
 import { leaveFirst, practicing } from "../guide/flag";
 import { switchWindow } from "../web/window";
@@ -414,9 +417,36 @@ export async function switchWebWindow(): Promise<void> {
   }
 }
 
+/** 講過、他說照樣上架的那幾段：同一段不再問。 */
+const toldWordless = new Set<string>();
+
+/** 接上的那一段還沒辨識，文案會少掉它：上架之前講一次。false = 先不上架。新分頁一開就蓋住這一頁，所以要在開之前講。 */
+async function wordsReady(): Promise<boolean> {
+  const media = selectActiveMedia(useProject.getState());
+  if (!media) return true;
+  const { id } = media;
+  const pending = useTranscript.getState().byMedia[id]?.sentences.length ? pendingOf(id) : [];
+  const bare = pending.length ? missingWords(derivedOf(id), pending, publishOf(id).output?.range) : null;
+  const key = JSON.stringify([id, pending]);
+  if (!bare || toldWordless.has(key)) return true;
+  const go = await uiPick(
+    t(bare.title, bare.vars),
+    [
+      { id: "words", label: t(media.analysis === "analyzing" ? "等辨識完" : "去辨識"), hint: t("辨識完再按一次上架"), icon: ScanText },
+      { id: "go", label: t("照樣上架"), hint: t("標題、簡介、章節不會寫到這一段"), icon: PublishIcon },
+    ],
+    { best: "words" },
+  );
+  if (go === "words") void recognizeRest();
+  if (go !== "go") return false;
+  toldWordless.add(key);
+  return true;
+}
+
 /** 連接了網頁版的工作台，就把這一集帶過去那邊做（這一頁不用停）。沒連接、連不上就開剪輯台自己的上架台：另一個分頁，這一頁會先停住，從上架台按「剪輯台」或在這一頁按「回來剪輯」就接回來。 */
 export async function openPublish(): Promise<void> {
   if (practicing()) return void toast.info(t("這是練習用的，先離開練習場"));
+  if (!(await wordsReady())) return;
   const { done, tab } = await sendToStudio(selectActiveMedia(useProject.getState())?.id ?? null);
   if (done) return;
   // 這一頁一交棒，跑到一半的工作就沒有地方收結果了

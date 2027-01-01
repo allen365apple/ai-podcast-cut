@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 05:29（台北時間）
+// 最後更新：2027-01-02 05:41（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新手教學照盲測改：剪字那一課、跑了多久、傳了什麼
+// 修改摘要：加上還沒逐字稿的提醒、再試一次、照樣上架的翻譯
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -2893,6 +2893,16 @@ const en: Catalog = {
   "突然變大 {db} dB": "Suddenly {db} dB louder",
   "突然變小 {db} dB": "Suddenly {db} dB quieter",
   "空白 {s} 秒": "{s}s of silence",
+  "最後 {len} 還沒有逐字稿": "The last {len} has no transcript yet",
+  "有 {len} 還沒有逐字稿": "{len} has no transcript yet",
+  "字幕不會有這段": "Missing from subtitles",
+  "字幕不會有這段，上架的文案也不會寫到。": "Subtitles and show notes will leave this part out.",
+  "去辨識": "Transcribe",
+  "等辨識完": "Wait for the transcript",
+  "剛剛沒有辨識成功，按這裡再試一次": "That didn't work. Click to try transcribing again",
+  "照樣上架": "Publish anyway",
+  "辨識完再按一次上架": "Then press Publish again",
+  "標題、簡介、章節不會寫到這一段": "Title, description and chapters will leave this part out",
   "可以先聽一下": "Worth a listen",
   "不處理也能輸出": "You can export without fixing these",
   "去時間軸改": "Edit on timeline",

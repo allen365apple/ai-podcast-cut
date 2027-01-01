@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 05:20（台北時間）
+// 最後更新：2027-01-02 05:41（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上已經分好章節再接一段、前一段還沒好就拖下一段的測試
+// 修改摘要：加上預設接在後面、上架前提醒的測試
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MediaProbe } from "../api";
 
@@ -8,6 +8,8 @@ import type { MediaProbe } from "../api";
 const files = vi.hoisted(() => new Map<string, { ms: number; ch: number; head?: string }>());
 const calls = vi.hoisted(() => ({ extract: [] as unknown[][], merge: [] as { inputs: { path: string }[]; join_ms: number; out_path: string }[] }));
 const pick = vi.hoisted(() => vi.fn());
+const publish = vi.hoisted(() => vi.fn(async () => "ok"));
+vi.mock("../web/publish", () => ({ openPublishPage: publish, PUBLISH_TAB: "x", isPublishPage: () => false }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 vi.mock("../api", () => {
   const probe = async (path: string) => {
@@ -43,13 +45,14 @@ vi.mock("../engine/player", () => ({ heardMs: () => 0, seek: vi.fn(), seekBy: vi
 
 import { applySections, basisOf, chapterSpans, transcriptKey, type Outline } from "../analysis/outline";
 import type { Transcript } from "../analysis/types";
-import { openPaths } from "../commands/appActions";
+import { addNextTake, openPaths, openPublish } from "../commands/appActions";
 import { useEdits } from "../store/edits";
 import { useOutline } from "../store/outline";
 import { useProject } from "../store/project";
 import { useTranscript } from "../store/transcript";
 import { timelineOf } from "../tracks/current";
 import * as ops from "../tracks/ops";
+import { pickOpenFiles } from "../ui";
 import { nearFirst } from "./add";
 import { byNames, bySession, nameStep, namesIn, readTake, seamFits, seamMiss, together } from "./clues";
 import { putPart } from "./fill";
@@ -253,6 +256,44 @@ describe("一個一個加", () => {
     await openPaths(["/r/REC001.wav"]);
     await openPaths(["/r/bgm.mp3"]);
     expect([pick.mock.calls.length, main().path, project().media.length]).toEqual([0, "/r/REC001.wav", 2]);
+  });
+});
+
+it("按「接下一段錄音」選了看不出來的檔：問，反白的是接在後面", async () => {
+  await openPaths(["/r/REC001.wav"]);
+  vi.mocked(pickOpenFiles).mockResolvedValueOnce(["/r/bgm.mp3"]);
+  pick.mockResolvedValueOnce("after");
+  await addNextTake();
+  expect([pick.mock.calls[0][2].best, pick.mock.calls[0][2].message, main().path]).toEqual(["after", undefined, "/r/REC001-bgm.wav"]);
+});
+
+describe("接上的那一段還沒辨識就按上架", () => {
+  const two = async () => {
+    await openPaths(["/r/REC001.wav"]);
+    useTranscript.getState().setTranscript(main().id, script(3, 60_000));
+    await openPaths(["/r/REC002.wav"]);
+    publish.mockClear();
+    pick.mockReset();
+  };
+  it("按取消：不上架，下次再講", async () => {
+    await two();
+    pick.mockResolvedValue(null);
+    await openPublish();
+    await openPublish();
+    expect([pick.mock.calls.length, publish.mock.calls.length]).toEqual([2, 0]);
+  });
+  it("先講最後少多長；照樣上架就去，同一段不再問", async () => {
+    await two();
+    pick.mockResolvedValueOnce("go");
+    await openPublish();
+    await openPublish();
+    expect([pick.mock.calls.length, pick.mock.calls[0][0], publish.mock.calls.length]).toEqual([1, "最後 1:01 還沒有逐字稿", 2]);
+  });
+  it("都辨識好了：不問", async () => {
+    await two();
+    putPart(main().id, pendingOf(main().id)[0], script(3, 61_000));
+    await openPublish();
+    expect([pick.mock.calls.length, publish.mock.calls.length]).toEqual([0, 1]);
   });
 });
 
