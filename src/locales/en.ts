@@ -1,4 +1,4 @@
-// 最後更新：2027-01-02 04:57（台北時間）
+// 最後更新：2027-01-02 05:08（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：開頭、中場配樂的字
 import type { Catalog } from "../i18n";
@@ -3333,6 +3333,9 @@ const en: Catalog = {
   "換中場配樂": "Change break music",
   "看{name}可以放哪裡": "Checked where {name} can go",
   "時間軸上面的「{name}」鈕上": "the “{name}” button above the timeline",
+  "還沒有逐字稿，沒辦法自動挑。點時間軸選要放哪裡": "No transcript yet, so a spot can't be picked for you. Click the timeline to choose one",
+  "還沒分章節，先挑停頓比較久的地方。點時間軸可以換地方": "No chapters yet, so it starts at a longer pause. Click the timeline to move it",
+  "這裡": "here",
 };
 
 

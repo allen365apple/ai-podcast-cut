@@ -1,4 +1,4 @@
-// 最後更新：2027-01-02 05:05（台北時間）
+// 最後更新：2027-01-02 05:08（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：新檔：開頭／中場配樂可以放在哪裡，以及放下去的時候怎麼避開講到一半的字
 // 純函式，不碰 store。「放」本身在 tracks/cues.ts。
@@ -18,7 +18,7 @@ export interface CueSpot {
   /** 下一段叫什麼；不是章節的就是那句話開頭的字，空的是最前面。 */
   title: string;
   /** 在精華後面、節目最前面，或照播放線的位置：畫面上用自己的話講。 */
-  at?: "start" | "teaser" | "playhead";
+  at?: "start" | "teaser" | "playhead" | "here";
   /** 多適合，越大越好。只在同一次裡面比。 */
   score: number;
 }

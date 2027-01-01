@@ -1,4 +1,4 @@
-// 最後更新：2027-01-02 05:05（台北時間）
+// 最後更新：2027-01-02 05:08（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：新檔：開頭／中場配樂怎麼放進時間軸，以及前後段再剪、再搬時配樂跟著接點走
 // 純函式：舊的時間軸進、新的出，不碰 store。位置從哪裡來見 analysis/cueSpots.ts。
@@ -50,7 +50,11 @@ function putMusic(tl: Timeline, startMs: number, m: CueMusic, cue: Cue, trackNam
   const end = startMs + m.outMs - m.inMs;
   const free = (t: Track) => t.clips.every((c) => endOf(c) <= startMs || c.startMs >= end);
   const ok = (t: Track) => t.kind === "audio" && !t.locked && !t.muted && free(t);
-  const found = tl.tracks.find((t) => ok(t) && t.clips.some((c) => c.cue)) ?? tl.tracks.find((t) => ok(t) && !t.clips.length && !t.duck && (!t.name || t.name === trackName));
+  const ours = (t: Track) => t.name === trackName || (t.name?.startsWith(`${trackName} `) ?? false);
+  const found = tl.tracks.find((t) => ok(t) && t.clips.some((c) => c.cue)) ?? tl.tracks.find((t) => ok(t) && !t.clips.length && (!t.name || ours(t)));
+  // 兩首疊在一起才會有第二條，名字要分得出來
+  const same = tl.tracks.filter((t) => t.id !== found?.id && ours(t)).length;
+  const name = same ? `${trackName} ${same + 1}` : trackName;
   const base = found ? { tl, id: found.id } : ops.addTrack(tl);
   return {
     ...base.tl,
@@ -69,7 +73,9 @@ function putMusic(tl: Timeline, startMs: number, m: CueMusic, cue: Cue, trackNam
         ...(m.fadeOutMs ? { fadeOutMs: m.fadeOutMs } : {}),
         cue,
       };
-      return { ...t, ...(t.name ? {} : { name: trackName }), clips: [...t.clips, clip].sort((a, b) => a.startMs - b.startMs) };
+      // 空的軌當作新的用：以前留下來的「講話時變小聲」不算
+      const { duck, ...row } = t;
+      return { ...row, ...(duck && t.clips.length ? { duck } : {}), ...(t.name ? {} : { name }), clips: [...t.clips, clip].sort((a, b) => a.startMs - b.startMs) };
     }),
   };
 }
