@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 04:50（台北時間）
+// 最後更新：2027-01-02 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新檔：接上錄音之後，剪輯、逐字稿、章節的時間和編號怎麼移、怎麼接
+// 修改摘要：章節名字往後移時，可以只移某一句以後的
 // 純函式。主要錄音的代號從頭到尾不變，接在前面的話它的每一個來源時間都要往後移，才還是指著同一句話。
 import type { CutRange } from "../analysis/cuts";
 import type { NoisePrint } from "../analysis/levels";
@@ -192,11 +192,12 @@ export function joinOutlines(list: readonly OutlinePiece[], t: Transcript, secti
   return { parts, transcript: transcriptKey(t), madeAt: was.madeAt, ...(basis ? { basis } : {}) };
 }
 
-/** 在上架台改過的章節名字：章節編號是「第幾句開始」，前面多了句子就跟著加。 */
-export const moveTitles = (titles: Readonly<Record<string, string>>, by: number): Record<string, string> =>
+/** 在上架台改過的章節名字：章節編號是「第幾句開始」，前面多了句子就跟著加。from：從第幾句開始才移。 */
+export const moveTitles = (titles: Readonly<Record<string, string>>, by: number, from = 0): Record<string, string> =>
   Object.fromEntries(Object.entries(titles).flatMap(([id, v]) => {
     const m = /^p(\d+)$/.exec(id);
-    return m ? (Number(m[1]) + by < 0 ? [] : [[`p${Number(m[1]) + by}`, v]]) : [[id, v]];
+    if (!m || Number(m[1]) < from) return [[id, v]];
+    return Number(m[1]) + by < 0 ? [] : [[`p${Number(m[1]) + by}`, v]];
   }));
 
 // ---- 剪輯紀錄、噪音樣本 ----

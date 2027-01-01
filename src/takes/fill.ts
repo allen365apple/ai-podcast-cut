@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 04:50（台北時間）
+// 最後更新：2027-01-02 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新檔：只辨識接上的那一段，併進原本的逐字稿
+// 修改摘要：補辨識前面那一段時，上架台改過的章節名字跟著移
 // 接上的那一段還沒有逐字稿：只辨識那一段，併進原本的逐字稿。原本改過的字、章節都不動。
 import { listen } from "@tauri-apps/api/event";
 import { api, errMessage, type SpeechEvent } from "../api";
@@ -14,10 +14,11 @@ import { newJobId, useJobs } from "../store/jobs";
 import { useOutline } from "../store/outline";
 import { useProject } from "../store/project";
 import { sizeText, useSpeech } from "../store/speech";
+import { usePublish } from "../store/shownotes";
 import { useTranscript } from "../store/transcript";
 import { toast } from "../ui";
 import { pendingOf, validOutline, type Pending } from "./join";
-import { joinOutlines, joinTranscripts, partOf, sentencesIn, cutOutline } from "./shift";
+import { joinOutlines, joinTranscripts, moveTitles, partOf, sentencesIn, cutOutline } from "./shift";
 
 /** 把這一段的逐字稿放進去：前後兩邊照舊，章節也跟著句子的編號移。 */
 export function putPart(id: string, hole: Pending, part: Transcript | null): void {
@@ -42,6 +43,8 @@ export function putPart(id: string, hole: Pending, part: Transcript | null): voi
   useTranscript.getState().setTranscript(id, next);
   o.set(id, main);
   o.setFree(id, free);
+  const desk = usePublish.getState().byMedia[id];
+  if (desk && part?.sentences.length) usePublish.setState((s) => ({ byMedia: { ...s.byMedia, [id]: { ...desk, chapterTitles: moveTitles(desk.chapterTitles, part.sentences.length, sentencesIn(was, sides[0])[1]) } } }));
   const { pending: _was, ...rec } = (useProject.getState().analysis[id] ?? {}) as StoredAnalysis;
   const left = pendingOf(id).filter((p) => p.startMs !== hole.startMs || p.endMs !== hole.endMs);
   useProject.getState().setAnalysis(id, { ...rec, transcript: next, ...(left.length ? { pending: left } : {}) });

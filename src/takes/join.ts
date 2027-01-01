@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 05:20（台北時間）
+// 最後更新：2027-01-02 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：接在後面時從拆好的那一份接著寫；進度從頭寫到尾（寫檔一半、波形一半）
+// 修改摘要：主要錄音是一般的檔、接上的是多聲道檔時，先把整批拆好再接
 // 做法：主要錄音的代號不變，只把底下的檔案換成接好的那一份。逐字稿、剪輯、章節、復原紀錄、對話都認代號，
 // 所以都留著；復原就是把檔案換回原本那一份。接好的檔放在錄音旁邊，原本的檔都不動。
 import { listen } from "@tauri-apps/api/event";
@@ -18,7 +18,7 @@ import { fixPart } from "../pipeline/glossary";
 import type { StoredAnalysis } from "../pipeline/persist";
 import { cancelLocalAnalysis } from "../pipeline/waveform";
 import { emptyReport, sanitizeEffects, sanitizeMarkers, sanitizeSections, sanitizeTimeline } from "../project/sanitize";
-import { micsOf } from "../stems/import";
+import { micsOf, MULTI, openMulti } from "../stems/import";
 import { writePatch, type Patch, type Stem, type Stems } from "../stems/model";
 import { keepable, useEdits, type Side as Extra } from "../store/edits";
 import { newJobId, useJobs } from "../store/jobs";
@@ -84,12 +84,15 @@ async function outsOf(dir: string, base: string, lanes: readonly Pick<Lane, "ste
   }
 }
 
+/** 兩邊都找得到原始檔、格式一樣：可以從原始檔直接拆。 */
+const fromRaws = (a: Piece, b: Piece): boolean => allMulti(a) && allMulti(b) && a.raws[0].audio!.channels === b.raws[0].audio!.channels && a.raws[0].audio!.sample_rate === b.raws[0].audio!.sample_rate && a.raws[0].audio!.codec === b.raws[0].audio!.codec;
+
 async function planOf(a: Piece, b: Piece, side: Side, job: string): Promise<Plan | null> {
   const [first, second] = side === "after" ? [a, b] : [b, a];
   const base = `${first.names[0]}-${second.names[second.names.length - 1]}`;
   const live = (x: Piece) => x.stems.filter((s) => s.mediaId);
   // 都找得到原始檔，而且每一條都是從它拆出來的
-  if (allMulti(a) && allMulti(b) && a.raws[0].audio!.channels === b.raws[0].audio!.channels && a.raws[0].audio!.sample_rate === b.raws[0].audio!.sample_rate && a.raws[0].audio!.codec === b.raws[0].audio!.codec && live(a).length && [...a.stems, ...b.stems].every((s) => s.channel)) {
+  if (fromRaws(a, b) && live(a).length && [...a.stems, ...b.stems].every((s) => s.channel)) {
     let heard = live(b).map((s) => s.channel!);
     if (!heard.length) {
       const scan = await api.stemsScan(job, b.raws.map((x) => x.path));
@@ -384,7 +387,13 @@ async function run(mainId: string, source: Source, side: Side, say: (n: number) 
     };
     const was = await main();
     const a = await pieceOf(was.path, mainId);
-    const b = "id" in source ? await pieceOf(itemOf(source.id)?.path ?? "", source.id) : await pieceOfMany(source.paths);
+    let b = "id" in source ? await pieceOf(itemOf(source.id)?.path ?? "", source.id) : await pieceOfMany(source.paths);
+    // 還沒拆的多聲道檔，又不能跟主要錄音一起從原始檔拆：先把整批拆成一份混音和各支麥克風，不然只接得到第一個檔
+    if ("paths" in source && !stop && (b.probe.audio?.channels ?? 0) >= MULTI && !(fromRaws(a, b) && a.stems.some((s) => s.mediaId) && a.stems.every((s) => s.channel))) {
+      const id = await openMulti(source.paths, false);
+      if (!id) return false;
+      b = await pieceOf(itemOf(id)?.path ?? "", id);
+    }
     const plan = stop ? null : await planOf(a, b, side, job);
     const at = plan && !stop ? await write(plan, job, canceled) : null;
     if (!plan || at === null || stop) return false;

@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 05:41（台北時間）
+// 最後更新：2027-01-02 05:45（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上預設接在後面、上架前提醒的測試
+// 修改摘要：加上一般錄音接整批多聲道檔、章節名字跟著移的測試
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MediaProbe } from "../api";
 
@@ -49,6 +49,7 @@ import { addNextTake, openPaths, openPublish } from "../commands/appActions";
 import { useEdits } from "../store/edits";
 import { useOutline } from "../store/outline";
 import { useProject } from "../store/project";
+import { usePublish } from "../store/shownotes";
 import { useTranscript } from "../store/transcript";
 import { timelineOf } from "../tracks/current";
 import * as ops from "../tracks/ops";
@@ -235,6 +236,21 @@ describe("一個一個加", () => {
     expect(pendingOf(id)).toEqual([]);
   });
 
+  it("主要錄音是一般的檔，一次接兩個多聲道檔：兩個都接上，每支麥克風也在", async () => {
+    await openPaths(["/r/Talk-01.wav"]);
+    const was = project().media[0].probe!.duration_ms;
+    pick.mockResolvedValueOnce("after");
+    vi.mocked(pickOpenFiles).mockResolvedValueOnce(["/r/POD00001.WAV", "/r/POD00002.WAV"]);
+    await addNextTake();
+    const two = files.get("/r/POD00001.WAV")!.ms + files.get("/r/POD00002.WAV")!.ms;
+    expect(main().probe!.duration_ms).toBe(was + two);
+    expect(useEdits.getState().stems[main().id].list.map((x) => x.channel)).toEqual([3, 4]);
+    // 清單裡只有主要錄音和兩支麥克風
+    expect(project().media).toHaveLength(3);
+    useEdits.getState().undo();
+    expect([main().path, main().probe!.duration_ms]).toEqual(["/r/Talk-01.wav", was]);
+  });
+
   it("少了一段：問，寫出少第幾段；按取消什麼都不變，補上就接好", async () => {
     await openPaths(["/r/REC001.wav"]);
     pick.mockResolvedValueOnce(null);
@@ -338,14 +354,18 @@ describe("已經分好章節再接一段", () => {
   it("接在前面：名字、顏色、小段都在，位置整個往後；補辨識之後、復原之後也對", async () => {
     const id = await setup("/r/REC002.wav");
     const was = [shown(id), colors(id), free(id)!];
+    usePublish.getState().setChapterTitle(id, "p10", "我改的名字");
+    const named = () => usePublish.getState().byMedia[id].chapterTitles;
     await openPaths(["/r/REC001.wav"]);
     expect([shown(id), colors(id)]).toEqual([later(was[0]!, 60_000), later(was[1]!, 60_000)]);
     putPart(id, pendingOf(id)[0], script(5, 60_000));
     expect(shown(id).filter((x) => was[0]!.some((y) => y[0] === x[0]))).toEqual(later(was[0]!, 60_000));
+    expect(named()).toEqual({ p15: "我改的名字" });
     // 沒看顏色分的那一份：前面多了一塊，原本的編號往後 5 句
     expect(free(id)!.slice(1)).toEqual(later(was[2]!, 5));
     useEdits.getState().undo();
     expect([shown(id), colors(id), free(id)]).toEqual(was);
+    expect(named()).toEqual({ p10: "我改的名字" });
     useEdits.getState().redo();
     expect(shown(id).filter((x) => was[0]!.some((y) => y[0] === x[0]))).toEqual(later(was[0]!, 60_000));
   });
