@@ -6,7 +6,8 @@
 # 用法（貼進「終端機」按 Enter）：
 #   curl -fsSL https://github.com/allen365apple/new-era-boysss-cut/releases/latest/download/install.sh | bash
 #
-# 它做的事：下載最新一版 → 核對檔案完整 → 放進「應用程式」→ 打開 → 裝上架工作台（發布檔裡有才裝）。
+# 它做的事：下載最新一版 → 核對檔案完整 → 放進「應用程式」→ 裝上架工作台（發布檔裡有才裝）→ 打開。
+# 全部好了才打開：瀏覽器一跳出來，很多人就會把終端機關掉。從剪輯台裡按更新的反過來，先打開，不讓人等。
 # 上架工作台裝不起來不影響剪輯台：按「上架」會用剪輯台內建的。
 # 舊的那一份會先搬到暫存資料夾（系統會自己清掉），換到一半失敗會搬回來。
 # 不需要管理員密碼，也不會動到其他程式。
@@ -36,7 +37,7 @@ main() {
   say ""
   say "開始安裝「${name}」。不用輸入密碼，這個視窗先不要關。"
   say ""
-  say "1/3 下載（約 35 MB）…"
+  say "1. 下載（約 35 MB）…"
   # 人在看的時候給進度條；從剪輯台裡按更新時不用
   local bar="-sS"
   [ ! -t 2 ] || bar="-#"
@@ -46,7 +47,7 @@ main() {
   got="$(shasum -a 256 "$tmp/$asset" | awk '{print $1}')"
   [ -n "$want" ] && [ "$want" = "$got" ] || fail "下載的檔案不完整" "$net"
 
-  say "2/3 放進「應用程式」…"
+  say "2. 放進「應用程式」…"
   mkdir "$tmp/new"
   tar -xzf "$tmp/$asset" -C "$tmp/new" || fail "解不開下載的檔案"
   [ -x "$tmp/new/Cut.app/Contents/MacOS/ai-podcast-cut" ] || fail "下載的檔案內容不對"
@@ -88,20 +89,19 @@ main() {
     fail "放不進「${dir}」" "看看硬碟是不是滿了，清出 1 GB 以上再貼一次同一行指令。"
   fi
 
-  if [ -n "${AICUT_NO_OPEN:-}" ]; then
-    say "裝好了：${app}"
-  elif [ -n "${AICUT_UPDATE:-}" ]; then
+  if [ -n "${AICUT_UPDATE:-}" ] && [ -z "${AICUT_NO_OPEN:-}" ]; then
     # 從程式裡按的更新：原本那一頁會自己接回來，不用再開一個分頁
     open --env AICUT_UPDATE=1 "$app"
-  else
-    say "3/3 打開剪輯台…"
-    open "$app"
   fi
 
   studio "$tmp" "$base"
 
   # 變數後面緊接中文時要加大括號：macOS 內建的 bash 3.2 會把中文字當成變數名的一部分
-  if [ -z "${AICUT_NO_OPEN:-}${AICUT_UPDATE:-}" ]; then
+  if [ -n "${AICUT_NO_OPEN:-}" ]; then
+    say "裝好了：${app}"
+  elif [ -z "${AICUT_UPDATE:-}" ]; then
+    say "打開剪輯台…"
+    open "$app"
     say ""
     say "✓ 裝好了！接下來："
     say "  1. 看瀏覽器，剪輯台已經自己打開了。沒看到的話，在瀏覽器網址列輸入 localhost:5480"
@@ -120,7 +120,7 @@ studio() {
   local support="$HOME/Library/Application Support"
   want="$(awk '$2=="studio.tar.gz"{print $1}' "$tmp/SHA256SUMS")"
   [ -n "$want" ] || return 0
-  printf '%s\n' "" "再裝「上架工作台」（寫標題、簡介用的），大約 1–2 分鐘。剪輯台現在就能用，不用等它…"
+  printf '%s\n' "3. 裝「上架工作台」（寫標題、簡介用的），大約 1–2 分鐘。裝好會自己打開，視窗先不要關…"
   if (
     # 在 if 的條件裡 set -e 沒有作用，每一步都要自己寫失敗就停
     curl -fL --retry 3 -sS -o "$tmp/studio.tar.gz" "$base/studio.tar.gz" || exit 1
@@ -136,9 +136,9 @@ studio() {
     export UV_PYTHON_INSTALL_DIR="$tools/python" UV_CACHE_DIR="$tools/cache" UV_PYTHON_PREFERENCE=only-managed
     STUDIO_UV="$uv" "$uv" --no-config run --no-project --python 3.12 python local/install.py --to "$support/episode-studio" --port "${AICUT_STUDIO_PORT:-5580}" || exit 1
   ) > "$tmp/studio.log" 2>&1 < /dev/null; then
-    printf '%s\n' "上架工作台也裝好了。"
+    printf '%s\n' "   上架工作台裝好了。"
   else
-    printf '%s\n' "上架工作台這次沒裝好，不影響剪接：按「上架」會先用剪輯台內建的。之後更新剪輯台時會再試一次。"
+    printf '%s\n' "   上架工作台這次沒裝好，不影響剪接：按「上架」會先用剪輯台內建的。之後更新剪輯台時會再試一次。"
     tail -n 3 "$tmp/studio.log" 2>/dev/null | sed 's/^/  /' || true
   fi
 }

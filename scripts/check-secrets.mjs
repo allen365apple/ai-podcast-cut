@@ -1,18 +1,26 @@
-// 最後更新：2026-12-29 20:30（台北時間）
+// 最後更新：2027-01-02 04:59（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：錄音、逐字稿、專案檔也不准放進來
+// 修改摘要：確定可以公開的聲音檔要在清單裡，路徑和內容都對得上才放行
 // push 前的祕密掃描：只掃 git 追蹤的檔案，找 API key / token 樣式與不該入庫的檔名。
 // 有命中就 exit 1（npm run check 會擋）。
 import { execSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 const files = execSync("git ls-files", { encoding: "utf-8" })
   .split(/\r?\n/)
   .filter(Boolean);
 
+// 確定可以公開的聲音檔。路徑和內容（sha256）都要一樣才放行，換了檔案就要重新確認、改這裡
+const PUBLIC_MEDIA = {
+  // 新手教學的示範：編造的對話、合成的聲音
+  "src-tauri/resources/practice/practice.mp3": "8a54290dca367c58766aa2d3746caf168c230565bf39f074655d47e969006d84",
+};
+const isPublic = (f) => PUBLIC_MEDIA[f] === createHash("sha256").update(readFileSync(f)).digest("hex");
+
 const badNames = files.filter((f) => /(^|\/)\.env(\..*)?$/.test(f) && !f.endsWith(".env.example"))
   // 這個專案是公開的：錄音、逐字稿、字幕、專案檔、剪接檔都可能是還沒播的節目內容
-  .concat(files.filter((f) => /\.(aicut\.json|剪輯經驗\.json|wav|mp3|m4a|flac|aiff?|ogg|opus|srt|vtt|drt)$/i.test(f)));
+  .concat(files.filter((f) => /\.(aicut\.json|剪輯經驗\.json|wav|mp3|m4a|flac|aiff?|ogg|opus|srt|vtt|drt)$/i.test(f) && !isPublic(f)));
 
 const patterns = [
   { name: "X-API-Key literal", re: /x-api-key\s*[:=]\s*["']?[A-Za-z0-9_\-]{12,}/i },
