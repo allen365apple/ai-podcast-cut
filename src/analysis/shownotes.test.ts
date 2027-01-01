@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 05:25（台北時間）
+// 最後更新：2027-01-02 05:37（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：章節不多時一段對一條、太多才合併的測試
+// 修改摘要：描述欄和左邊的章節一定同一套的測試
 import { describe, expect, it } from "vitest";
 import type { Keep } from "../tracks/derive";
 import type { Cue } from "./captions";
@@ -18,6 +18,7 @@ import {
   START_ID,
   teaserWords,
   CHAPTERS_AS_IS,
+  polishedLines,
   titledHints,
   withEpisode,
   cjkNumber,
@@ -378,6 +379,24 @@ describe("剪輯台交過來的東西", () => {
     expect(sanitizeChapterTitles({ a: "夜班", b: 3, c: "  " })).toEqual({ a: "夜班" });
     expect(sanitizeChapterTitles(["夜班"])).toEqual({});
   });
+});
+
+it("描述欄的章節照剪輯台的段數和時間，名字用 AI 的；自己改過的不動", () => {
+  const lines = [
+    { id: "@start", time: "00:00", title: "開場" },
+    { id: "a", time: "00:33", title: "夜班" },
+    { id: "b", time: "01:42", title: "找水杯" },
+    { id: "c", time: "01:50", title: "交班" },
+  ];
+  const ai = [
+    { time: "00:00", title: "節目開始" },
+    { time: "00:35", title: "夜班的第一天" },
+    { time: "01:50", title: "交班的規矩" },
+    { time: "02:30", title: "多寫的一段" },
+  ];
+  const out = polishedLines(lines, ai, { c: "我自己取的" });
+  expect(out.map((l) => `${l.time} ${l.title}`)).toEqual(["00:00 節目開始", "00:33 夜班的第一天", "01:42 找水杯", "01:50 我自己取的"]);
+  expect(polishedLines(out, out, {})).toEqual(out);
 });
 
 it("只輸出一段時，那一段是不是這一集", () => {

@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 05:22（台北時間）
+// 最後更新：2027-01-02 05:37（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：浮著的視窗：四個角都好抓（以前圓角把可以拉的範圍切掉），右下角有小斜線
+// 修改摘要：浮著的視窗：四個角都能拉（上面兩個角也可以）
 // 版面：媒體、逐字稿、章節、聲音、效果、時間軸、AI 對話都可以拖著換位置。
 // 抓著每一塊最上面那一列拖：靠到視窗左右邊、或拖到別塊的左右邊，出現框框時放開就停進去；其他地方放開就浮著。
 // 章節、聲音、效果、AI 對話拖到彼此的中間放開，就疊在同一欄、用分頁切換；抓著分頁拖出去就拆開。
@@ -198,7 +198,7 @@ function pull(b: Bar, e: PointerEvent): void {
   document.body.style.userSelect = "none";
 }
 
-/** 浮著的面板從哪裡拉大小：左右兩邊、下面、下面兩個角。上面那一列是拿來拖的。 */
+/** 浮著的面板從哪裡拉大小：左右兩邊、下面、四個角。上面那一列是拿來拖的，所以上面的角做小一點、只在最外緣。 */
 const EDGES = [
   // 邊跟角都往外多 4px：游標差一點點也抓得到，不會點到底下的時間軸
   { at: "e", className: "inset-y-4 -right-1 w-2.5 cursor-ew-resize" },
@@ -206,24 +206,27 @@ const EDGES = [
   { at: "s", className: "inset-x-4 -bottom-1 h-2.5 cursor-ns-resize" },
   { at: "sw", className: "-bottom-1 -left-1 h-5 w-5 cursor-nesw-resize" },
   { at: "se", className: "-bottom-1 -right-1 h-5 w-5 cursor-nwse-resize" },
+  { at: "nw", className: "-left-1.5 -top-1.5 h-3.5 w-3.5 cursor-nwse-resize" },
+  { at: "ne", className: "-right-1.5 -top-1.5 h-3.5 w-3.5 cursor-nesw-resize" },
 ] as const;
 
-/** 浮著的面板拉邊或拉角：拉大拉小。拉左邊的時候右邊不動。 */
+/** 浮著的面板拉邊或拉角：拉大拉小。拉左邊的時候右邊不動，拉上面的時候下面不動。 */
 function resize(id: PanelId, at: string, e: PointerEvent): void {
   e.preventDefault();
   e.stopPropagation();
   const { set, keep } = useDock.getState();
   const b = place().box[id];
   const r = live?.a.rects[id];
-  const [x0, w0, h0] = [r?.left ?? b.x, r?.width ?? b.w, r?.height ?? b.h];
+  const [x0, y0, w0, h0] = [r?.left ?? b.x, r?.top ?? b.y, r?.width ?? b.w, r?.height ?? b.h];
   const from = { x: e.clientX, y: e.clientY };
   const [minW, minH] = id === "timeline" ? [420, TIMELINE_MIN] : id === "ai" ? [300, 260] : [240, 160];
   const move = (ev: globalThis.PointerEvent) => {
     const [dx, dy] = [ev.clientX - from.x, ev.clientY - from.y];
     const w = Math.round(at.includes("e") ? Math.max(minW, w0 + dx) : at.includes("w") ? Math.max(minW, Math.min(x0 + w0, w0 - dx)) : w0);
     const x = at.includes("w") ? Math.round(x0 + w0 - w) : x0;
-    const h = Math.round(at.includes("s") ? Math.max(minH, h0 + dy) : h0);
-    set((l) => ({ ...l, box: { ...l.box, [id]: { ...l.box[id], x, w, h } } }));
+    const h = Math.round(at.includes("s") ? Math.max(minH, h0 + dy) : at.includes("n") ? Math.max(minH, Math.min(y0 + h0, h0 - dy)) : h0);
+    const y = at.includes("n") ? Math.round(y0 + h0 - h) : y0;
+    set((l) => ({ ...l, box: { ...l.box, [id]: { ...l.box[id], x, y, w, h } } }));
   };
   const up = () => {
     window.removeEventListener("pointermove", move);

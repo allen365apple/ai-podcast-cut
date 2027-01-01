@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 05:25（台北時間）
+// 最後更新：2027-01-02 05:37（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：章節不多的時候，描述欄跟剪輯時分好的一段對一條，不會出現兩套
+// 修改摘要：描述欄的章節和左邊那一份一定同一套：段數、時間照剪輯台，名字用 AI 修順的
 // 上架台：剪完、輸出完之後，把這一集寫成可以直接貼上平台的文案（標題、簡介、章節、社群貼文、封面文字）。
 //
 // 這裡只有「怎麼做」，沒有任何一個節目自己的東西：寫作規則、固定要接在後面的段落、一定要有的 hashtag
@@ -324,6 +324,22 @@ export function chapterLines(hints: readonly ChapterHint[], opts: { titles?: Rea
 /** 給 AI 的章節也用上架台改過的標題。 */
 export function titledHints(hints: readonly ChapterHint[], titles: Readonly<Record<string, string>>): ChapterHint[] {
   return hints.map((h) => ({ ...h, title: (titles[h.id] ?? "").trim() || h.title }));
+}
+
+/** 兩個章節時間差這麼多秒以內算同一段（AI 抄時間偶爾會抄到隔壁一行）。 */
+const SAME_SEC = 3;
+const nearest = (ai: readonly { time: string; title: string }[], time: string): string => {
+  const at = parseTime(time) ?? 0;
+  const near = ai.map((c) => ({ c, d: Math.abs((parseTime(c.time) ?? Infinity) - at) })).filter((x) => x.d <= SAME_SEC && x.c.title.trim());
+  return near.sort((a, b) => a.d - b.d)[0]?.c.title.trim() ?? "";
+};
+
+/**
+ * 章節時間軸用 AI 修順過的名字；使用者自己改過的（`titles`）不動，AI 沒寫到的那一段留原本的段名。
+ * 描述欄和左邊那一份都經過這裡，所以段數、時間、名字一定一樣。
+ */
+export function polishedLines(lines: readonly ChapterLine[], ai: readonly { time: string; title: string }[], titles: Readonly<Record<string, string>>): ChapterLine[] {
+  return lines.map((l) => ({ ...l, title: (titles[l.id] ?? "").trim() || nearest(ai, l.time) || l.title }));
 }
 
 /** 剪輯時分好的章節在這個數以內，描述欄就一段對一條；更多才請 AI 合併（平台上一長串沒有人看）。 */

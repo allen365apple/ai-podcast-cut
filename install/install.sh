@@ -1,7 +1,7 @@
 #!/bin/bash
-# 最後更新：2027-01-02 04:51（台北時間）
+# 最後更新：2027-01-02 05:38（台北時間）
 # 誰幫忙的：Claude Code（Claude Opus 5.6）
-# 修改摘要：每一步都說在做什麼、失敗說怎麼辦、最後說接下來做什麼；發布檔裡有上架工作台就一起裝
+# 修改摘要：上架工作台只裝核對過的那一包（sha256 寫死在這裡，對不上就不裝）
 #
 # 用法（貼進「終端機」按 Enter）：
 #   curl -fsSL https://github.com/allen365apple/new-era-boysss-cut/releases/latest/download/install.sh | bash
@@ -17,6 +17,9 @@
 # 測試用的變數：AICUT_BASE（下載來源）、AICUT_INSTALL_DIR（裝到哪）、AICUT_NO_OPEN（裝完不打開）、
 # AICUT_STUDIO_PORT（上架工作台的埠）。
 set -euo pipefail
+
+# 核對過、可以公開的那一包上架工作台（scripts/add-studio.sh 也讀這一行）。換新的一包要先看過檔案清單和敏感掃描，再改這裡。
+STUDIO_SHA256=6883305060d52b7ef52a918821daac521607d96e05a9a7c5aea3ffae22c68467
 
 main() {
   local repo="${AICUT_REPO:-allen365apple/new-era-boysss-cut}"
@@ -126,6 +129,7 @@ studio() {
     curl -fL --retry 3 -sS -o "$tmp/studio.tar.gz" "$base/studio.tar.gz" || exit 1
     got="$(shasum -a 256 "$tmp/studio.tar.gz" | awk '{print $1}')"
     [ "$want" = "$got" ] || { echo "下載的檔案不完整"; exit 1; }
+    [ "$got" = "$STUDIO_SHA256" ] || { echo "不是核對過的那一包"; exit 1; }
     tar -xzf "$tmp/studio.tar.gz" -C "$tmp" && cd "$tmp/studio" || exit 1
     tools="$support/episode-studio-tools"
     uv="$tools/bin/uv"

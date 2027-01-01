@@ -1,10 +1,10 @@
-// 最後更新：2027-01-02 05:25（台北時間）
+// 最後更新：2027-01-02 05:37（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：章節的說明跟著新的做法改
+// 修改摘要：左邊的章節和描述欄同一套；改左邊的名字，描述欄跟著改
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, BookMarked, Copy, FileAudio, FolderOpen, ListTree, Quote, ScrollText, Sparkles, TriangleAlert, Upload, X } from "lucide-react";
 import { PublishIcon } from "../ui/actionIcons";
-import { CHAPTER_TITLE_MAX, chapterLines, chapterText, EMPTY_META, episodeFromName, markerTime, META_MAX, type ChapterLine, type Meta } from "../analysis/shownotes";
+import { CHAPTER_TITLE_MAX, CHAPTERS_AS_IS, polishedLines, chapterLines, chapterText, EMPTY_META, episodeFromName, markerTime, META_MAX, type ChapterLine, type Meta } from "../analysis/shownotes";
 import { api, errMessage } from "../api";
 import { hideBootSplash } from "../bootSplash";
 import { STUDIO_LOGO } from "../brand";
@@ -165,7 +165,19 @@ function Desk({ mediaId, name }: { mediaId: string; name: string }) {
   const hand = useMemo(() => handoffOf(mediaId), [mediaId, parts, transcript, d, output?.range, hotwords, corrections]);
   const first = (hand?.teaser ? pack?.teaser : pack?.plain) ?? "";
   const start = hand?.teaser ? t("精華片段") : t("開場");
-  const lines = useMemo(() => chapterLines(hand?.hints ?? [], { titles, first, start }), [hand, titles, first, start]);
+  const lines = useMemo(() => {
+    const own = chapterLines(hand?.hints ?? [], { titles, first, start });
+    return result && own.length <= CHAPTERS_AS_IS + 1 ? polishedLines(own, result.chapters, titles) : own;
+  }, [hand, titles, first, start, result]);
+  /** 改章節的名字：描述欄裡同一條跟著改（描述欄那一行自己改過的就不動它）。 */
+  const rename = (l: ChapterLine, title: string) => {
+    usePublish.getState().setChapterTitle(mediaId, l.id, title);
+    const now = title.trim();
+    if (!now || !result) return;
+    const rows = result.description.split("\n");
+    const i = rows.indexOf(`${l.time} ${l.title}`);
+    if (i >= 0) edit(mediaId, { description: rows.map((x, k) => (k === i ? `${l.time} ${now}` : x)).join("\n") });
+  };
   const guess = episodeFromName(name);
   const stale = !!output && Math.abs(output.outMs - d.outMs) > 50;
 
@@ -239,7 +251,7 @@ function Desk({ mediaId, name }: { mediaId: string; name: string }) {
             {lines.length > 0 && <IconButton icon={Copy} label={t("複製章節時間軸")} onClick={() => copy(chapterText(lines))} />}
           </div>
           {lines.map((l) => (
-            <ChapterRow key={l.id} line={l} onChange={(v) => usePublish.getState().setChapterTitle(mediaId, l.id, v)} />
+            <ChapterRow key={l.id} line={l} onChange={(v) => rename(l, v)} />
           ))}
         </section>
         {hand?.teaser && (
