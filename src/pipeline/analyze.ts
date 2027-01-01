@@ -1,6 +1,6 @@
-// 最後更新：2026-12-29 04:17（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：匯入逐字稿時畫面寫「準備音檔」「對時間」，不再寫成轉檔、語音辨識
+// 最後更新：2027-01-02 05:24（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：記下辨識從什麼時候開始跑，畫面才寫得出跑了多久
 // 分析流程狀態機：probe → [本機波形/響度（waveform.ts，開檔時多半已好）∥ prepare → 本機轉寫] → normalize → 存 store / 專案。
 import { listen } from "@tauri-apps/api/event";
 import { api, errMessage, errKind, type SpeechEvent } from "../api";
@@ -70,8 +70,11 @@ export async function runAnalyze(mediaId: string, opts: AnalyzeOptions = {}): Pr
   });
   proj.updateMedia(mediaId, { analysis: "analyzing", error: undefined });
 
-  const step = (label: string, pct: number | null = null, message = "", phase?: JobPhase) =>
-    jobs.upsert({ id: jobId, step: label, pct, message, ...(phase ? { phase } : {}) });
+  let phaseNow: JobPhase | undefined;
+  const step = (label: string, pct: number | null = null, message = "", phase?: JobPhase) => {
+    jobs.upsert({ id: jobId, step: label, pct, message, ...(phase ? { phase, ...(phase !== phaseNow ? { phaseAt: Date.now() } : {}) } : {}) });
+    phaseNow = phase ?? phaseNow;
+  };
 
   try {
     const probe = media.probe ?? (await api.mediaProbe(media.path));
