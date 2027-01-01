@@ -135,6 +135,11 @@ export interface MediaProbe {
   audio: AudioStreamInfo | null;
   video: { codec: string; width: number; height: number } | null;
   fingerprint: string;
+  /** 錄音機寫在檔頭的錄音日期（WAV 的 ICRD）；舊的主程式不給這三個。 */
+  recorded?: string | null;
+  /** 檔案什麼時候建立、最後寫完（Unix 毫秒）。 */
+  born_ms?: number | null;
+  saved_ms?: number | null;
 }
 
 export interface TtlsHealth {
@@ -567,6 +572,8 @@ export const api = {
     invoke<string>("media_combine", { srcs, delaysMs, outPath, gates: gates ?? null }),
   mediaClip: (path: string, fingerprint: string, startMs: number, endMs: number) =>
     invoke<string>("media_clip", { path, fingerprint, startMs, endMs }),
+  /** 新手教學練習場的內建示範錄音：放到暫存資料夾，回路徑。 */
+  practiceAudio: () => invoke<string>("practice_audio"),
   mediaCacheWriteTranscript: (fingerprint: string, doc: unknown) => invoke<void>("media_cache_write_transcript", { fingerprint, doc }),
   mediaCacheReadTranscript: (fingerprint: string) => invoke<unknown | null>("media_cache_read_transcript", { fingerprint }),
   mediaCacheClear: (fingerprint?: string) => invoke<void>("media_cache_clear", { fingerprint: fingerprint ?? null }),

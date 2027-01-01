@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 06:03（台北時間）
+// 最後更新：2027-01-02 04:50（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：復原清單寫得出是哪一句：剪掉、放回、移動都帶開頭幾個字
+// 修改摘要：放進時間軸的步驟可以有自己的名字（放回主要錄音）
 // 在時間軸上做的每一件事：剪、切、修、搬、貼、音量、接點、標記。
 // 直接操作 store，滑鼠、快捷鍵、選單、逐字稿、章節共用。鎖住的軌道動不了時講一聲。
 import { baseOf, coverage, cutWordIds, wordCut, wordRestore, type Cut, type CutRange } from "../analysis/cuts";
@@ -700,9 +700,9 @@ export function placeAudio(mediaId: string, clip: Omit<Clip, "id">, track: Audio
 }
 
 /** 把算好的結果存起來（一筆復原）並選起來。base 是算的時候的時間軸，之後又改過就不算。 */
-export function commitMedia(base: Timeline, placed: Placed): boolean {
+export function commitMedia(base: Timeline, placed: Placed, label = "放進音檔"): boolean {
   const media = active();
-  const done = !!media && editTimeline(media, "放進音檔", (tl) => (tl === base ? placed.tl : tl), false);
+  const done = !!media && editTimeline(media, label, (tl) => (tl === base ? placed.tl : tl), false);
   if (done) sel().setClips([placed.clip]);
   return done;
 }

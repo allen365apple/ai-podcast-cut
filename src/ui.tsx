@@ -1,11 +1,14 @@
-// 最後更新：2026-12-29 21:34（台北時間）
+// 最後更新：2027-01-02 04:50（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：一般提示也可以帶一顆按鈕
+// 修改摘要：新增「挑一條路」的視窗（uiPick）：好幾個選項，最可能的排第一
 import { noteTrouble } from "./report/log";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { LucideIcon } from "lucide-react";
 import { create } from "zustand";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { t, useT } from "./i18n";
+import Icon from "./ui/Icon";
+import Modal from "./ui/Modal";
 
 // 對話框共用：按 Esc 關閉（onClose 以 ref 保持穩定，listener 只掛一次）。
 export function useEscToClose(onClose: () => void) {
@@ -85,14 +88,34 @@ interface PromptReq {
   resolve: (value: string | null) => void;
 }
 
+/** 好幾條路挑一條。 */
+export interface Choice<T extends string = string> {
+  id: T;
+  label: string;
+  /** 一句話講這是什麼情況。 */
+  hint?: string;
+  icon?: LucideIcon;
+}
+interface PickReq {
+  title: string;
+  message?: string;
+  options: readonly Choice[];
+  /** 最可能的那一個：排在最前面、按 Enter 就是它。 */
+  best: string;
+  resolve: (id: string | null) => void;
+}
+
 interface UiStore {
   toasts: Toast[];
+  pickReq: PickReq | null;
   confirmReq: ConfirmReq | null;
   promptReq: PromptReq | null;
   pushToast: (kind: Toast["kind"], text: string, opts?: { action?: Toast["action"]; ttlMs?: number }) => void;
   dismissToast: (id: number) => void;
   requestConfirm: (req: ConfirmReq) => void;
   resolveConfirm: (ok: boolean) => void;
+  requestPick: (req: PickReq) => void;
+  resolvePick: (id: string | null) => void;
   requestPrompt: (req: PromptReq) => void;
   resolvePrompt: (value: string | null) => void;
 }
@@ -103,6 +126,16 @@ export const useUi = create<UiStore>((set, get) => ({
   toasts: [],
   confirmReq: null,
   promptReq: null,
+  pickReq: null,
+  requestPick: (req) => {
+    get().pickReq?.resolve(null);
+    set({ pickReq: req });
+  },
+  resolvePick: (id) => {
+    const req = get().pickReq;
+    set({ pickReq: null });
+    req?.resolve(id);
+  },
   pushToast: (kind, text, opts) => {
     const id = toastSeq++;
     if (kind === "error") noteTrouble(text);
@@ -135,7 +168,7 @@ export const useUi = create<UiStore>((set, get) => ({
 }));
 
 export const toast = {
-  success: (text: string) => useUi.getState().pushToast("success", text),
+  success: (text: string, action?: Toast["action"]) => useUi.getState().pushToast("success", text, action && { action, ttlMs: 7000 }),
   error: (text: string) => useUi.getState().pushToast("error", text),
   /** 可以多給一顆按鈕，有按鈕的留久一點。 */
   info: (text: string, action?: Toast["action"]) => useUi.getState().pushToast("info", text, action && { action, ttlMs: 7000 }),
@@ -153,6 +186,10 @@ export function uiConfirm(
     useUi.getState().requestConfirm({ message, resolve, ...opts });
   });
 }
+
+/** 好幾條路讓人挑一條：按一下就是答案。按 Esc、按外面回 null。 */
+export const uiPick = <T extends string>(title: string, options: readonly Choice<T>[], opts: { message?: string; best: T }): Promise<T | null> =>
+  new Promise((resolve) => useUi.getState().requestPick({ title, options, ...opts, resolve: resolve as (id: string | null) => void }));
 
 /** 以 Promise 取代瀏覽器 prompt()。取消回傳 null、確定回傳輸入字串。 */
 export function uiPrompt(
@@ -230,7 +267,7 @@ export async function pickSaveFile(defaultPath?: string, filters?: Filter[]): Pr
 
 export function UiHost() {
   const t = useT();
-  const { toasts, dismissToast, confirmReq, resolveConfirm, promptReq, resolvePrompt } = useUi();
+  const { toasts, dismissToast, confirmReq, resolveConfirm, promptReq, resolvePrompt, pickReq, resolvePick } = useUi();
   const skipBox = useRef<HTMLInputElement>(null);
 
   // Esc 取消最上層的 confirm / prompt：用 capture 階段，先於 Modal 的 bubble 監聽並 stopPropagation，
@@ -349,8 +386,43 @@ export function UiHost() {
         </div>
       )}
 
+      {pickReq && <PickDialog req={pickReq} onPick={resolvePick} />}
       {promptReq && <PromptDialog key={promptReq.message + (promptReq.title ?? "")} />}
     </>
+  );
+}
+
+function PickDialog({ req, onPick }: { req: PickReq; onPick: (id: string | null) => void }) {
+  const close = useCallback(() => onPick(null), [onPick]);
+  const list = [...req.options].sort((a, b) => Number(b.id === req.best) - Number(a.id === req.best));
+  return (
+    <Modal title={req.title} size="sm" zClass="z-[110]" onClose={close}>
+      <div data-testid="pick">
+        {req.message && <p className="mb-3 whitespace-pre-wrap break-words text-sm text-fg/70">{req.message}</p>}
+        <div className="flex flex-col gap-2">
+          {list.map((x) => {
+            const best = x.id === req.best;
+            return (
+              <button
+                key={x.id}
+                type="button"
+                autoFocus={best}
+                data-pick={x.id}
+                data-best={best || undefined}
+                onClick={() => onPick(x.id)}
+                className={`flex items-center gap-3 rounded-md border px-3 py-2.5 text-left hover:bg-fg/10 ${best ? "border-fg/40 bg-fg/8" : "border-fg/12"}`}
+              >
+                {x.icon && <Icon icon={x.icon} size={18} className={best ? "text-fg" : "text-fg/50"} />}
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm text-fg">{x.label}</span>
+                  {x.hint && <span className="block text-xs text-fg/60">{x.hint}</span>}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </Modal>
   );
 }
 

@@ -217,7 +217,7 @@ describe("選單指令", () => {
     select.all select.forward select.backward select.clear select.zoom select.markIn select.markOut select.gotoIn select.gotoOut select.clearIn select.clearOut select.clearMarks select.segment select.prevEdit select.nextEdit select.prevMarker select.nextMarker select.find
     playback.toggle playback.playSelection playback.around playback.home playback.end
     view.snap view.skim view.overview view.loudness view.follow view.zoomIn view.zoomOut view.zoomFit view.railToggle view.resetLayout view.density.compact view.density.normal view.density.comfortable view.lang view.theme view.sound view.effects
-    tool.glossary tool.glossaryCheck tool.settings ai.analyze ai.music.introOutro music.opening music.break help.shortcuts help.report help.about repair.sound`.split(/\s+/);
+    tool.glossary tool.glossaryCheck tool.settings ai.analyze ai.music.introOutro music.opening music.break help.shortcuts help.guide help.report help.about repair.sound`.split(/\s+/);
   it("每一個都決定過 AI 能不能按", () => {
     const rest = allCommands().map((c) => c.id).filter((id) => !NOT_FOR_AI.has(id) && !OPEN.includes(id) && !/^(effect|repair)\./.test(id));
     expect(rest).toEqual([]);

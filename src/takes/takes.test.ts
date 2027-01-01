@@ -1,0 +1,274 @@
+// 最後更新：2027-01-02 04:50（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：新檔：一個一個加、加反、缺一段、一次加好幾個、復原的測試
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { MediaProbe } from "../api";
+
+/** 假的檔案：長度、幾聲道、檔頭。 */
+const files = vi.hoisted(() => new Map<string, { ms: number; ch: number; head?: string }>());
+const calls = vi.hoisted(() => ({ extract: [] as unknown[][], merge: [] as { inputs: { path: string }[]; join_ms: number; out_path: string }[] }));
+const pick = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+vi.mock("../api", () => {
+  const probe = async (path: string) => {
+    const f = files.get(path);
+    if (!f) throw new Error("讀不到");
+    return { path, fingerprint: path.replace(/[^\w一-龥]/g, "").split("").reverse().join("").padEnd(16, "0"), duration_ms: f.ms, container: "wav", audio: { channels: f.ch, sample_rate: 44100, codec: "pcm_s16le" }, recorded: f.head ?? null } as unknown as MediaProbe;
+  };
+  return {
+    errMessage: (e: unknown) => String(e),
+    api: {
+      mediaProbe: probe,
+      pathsExist: async (list: string[]) => list.map((p) => files.has(p)),
+      stemsScan: async (_: string, list: string[]) => ({ files: list.map((p) => ({ frames: files.get(p)!.ms * 44.1 })), sample_rate: 44100, channels: 4, peak_db: [-3, -3, -6, -6] }),
+      stemsExtract: async (_: string, list: string[], picks: { channels: number[]; out: string }[]) => {
+        calls.extract.push([list, picks.map((p) => p.out)]);
+        for (const p of picks) files.set(p.out, { ms: list.reduce((s, x) => s + files.get(x)!.ms, 0), ch: p.channels.length });
+        return true;
+      },
+      mergeFiles: async (m: (typeof calls.merge)[number]) => {
+        calls.merge.push(m);
+        files.set(m.out_path, { ms: m.inputs.reduce((s, x) => s + files.get(x.path)!.ms, 0) + m.join_ms, ch: 1 });
+      },
+      mediaAnalyzeLocal: async () => new ArrayBuffer(0),
+      mediaCacheReadTranscript: async () => null,
+      mediaCancel: async () => {},
+      pcmRead: async () => new ArrayBuffer(0),
+    },
+  };
+});
+vi.mock("../analysis/peaks", async (real) => ({ ...(await real<object>()), parseAnalysis: () => ({ rmsU8: new Uint8Array(0), pps: 100, nBuckets: 0 }) }));
+vi.mock("../ui", () => ({ toast: { error: vi.fn(), info: vi.fn(), success: vi.fn(), undo: vi.fn() }, uiConfirm: async () => true, uiPick: pick, pickOpenFiles: vi.fn(), pickOpenFile: vi.fn(), pickSaveFile: vi.fn() }));
+vi.mock("../engine/player", () => ({ heardMs: () => 0, seek: vi.fn(), seekBy: vi.fn(), seekSrc: vi.fn(), setShuttle: vi.fn(), pause: vi.fn(), playRange: vi.fn(), togglePlayback: vi.fn() }));
+
+import type { Transcript } from "../analysis/types";
+import { openPaths } from "../commands/appActions";
+import { useEdits } from "../store/edits";
+import { useProject } from "../store/project";
+import { useTranscript } from "../store/transcript";
+import { timelineOf } from "../tracks/current";
+import * as ops from "../tracks/ops";
+import { nearFirst } from "./add";
+import { byNames, bySession, nameStep, namesIn, readTake, seamFits, seamMiss, together } from "./clues";
+import { putPart } from "./fill";
+import { guess, LONG_MS, type Clues } from "./guess";
+import { pendingOf } from "./join";
+import { joinTranscripts, partOf } from "./shift";
+import { statusOf, useTakes } from "./status";
+
+const H = (part: string, day = "2027.01.01;20.00") => `${day};${part}:`;
+const T = (part: string) => readTake(H(part));
+
+describe("檔頭", () => {
+  it("讀得出哪一場、第幾段；別的寫法不猜", () => {
+    expect([T("A"), T("C")]).toEqual([{ session: "2027.01.01;20.00", part: 1 }, { session: "2027.01.01;20.00", part: 3 }]);
+    expect([readTake("2027-01-01"), readTake(null), readTake("")]).toEqual([null, null, null]);
+  });
+  it("接在後面、前面，中間少了哪幾段，已經有了，不是同一場", () => {
+    const [a, b, d] = [T("A"), T("B"), T("D")];
+    expect(bySession({ head: a, tail: a }, { head: b, tail: b })).toEqual({ at: "after", missing: [] });
+    expect(bySession({ head: b, tail: b }, { head: a, tail: a })).toEqual({ at: "before", missing: [] });
+    expect(bySession({ head: a, tail: a }, { head: d, tail: d })).toEqual({ at: "after", missing: [2, 3] });
+    expect(bySession({ head: a, tail: d }, { head: b, tail: b })).toEqual({ at: "same", missing: [] });
+    const other = readTake(H("B", "2027.01.02;20.00"));
+    expect([bySession({ head: a, tail: a }, { head: other, tail: other }), bySession({ head: a, tail: a }, { head: null, tail: null })]).toEqual(["other", null]);
+  });
+});
+
+describe("檔名", () => {
+  it("差一號是下一段；前面是 Tr、Mic 的是另一支麥克風", () => {
+    expect([nameStep("POD00001", "POD00002"), nameStep("talk-Tr1", "talk-Tr2"), nameStep("a1b1", "a2b2"), nameStep("host", "guest")]).toEqual([{ by: 1, mic: false }, { by: 1, mic: true }, null, null]);
+    expect([byNames(["POD1", "POD2"], ["POD3"]), byNames(["POD3"], ["POD2"]), byNames(["mic 1"], ["mic 2"]), byNames(["POD1"], ["POD5"])]).toEqual(["after", "before", "mic", null]);
+  });
+  it("接好的檔名拆得回每一段；日期、一般有減號的名字不拆", () => {
+    expect(namesIn("POD00001-POD00003")).toEqual(["POD00001", "POD00002", "POD00003"]);
+    expect([namesIn("12-13"), namesIn("2026-12-03"), namesIn("EP12-final")]).toEqual([["12-13"], ["2026-12-03"], ["EP12-final"]]);
+  });
+});
+
+describe("聽聲音", () => {
+  /** 好幾個頻率加一點雜訊，像連著錄的聲音。 */
+  const wave = (n: number, seed = 1) => {
+    let r = seed;
+    const noise = () => ((r = (r * 16807) % 2147483647) / 2147483647 - 0.5) * 0.002;
+    return Float32Array.from({ length: n }, (_, i) => 0.2 * Math.sin(i * 0.031 * seed) + 0.1 * Math.sin(i * 0.0712 + seed) + noise());
+  };
+  it("同一段切開的接得起來，別段的接不起來；沒聲音不猜", () => {
+    const a = wave(9600);
+    const b = wave(9600, 3);
+    expect(seamFits(seamMiss(a.slice(0, 4800), a.slice(4800)))).toBe(true);
+    expect(seamFits(seamMiss(a.slice(0, 4800), b.slice(4000, 8800)))).toBe(false);
+    expect(seamMiss(new Float32Array(4800), new Float32Array(4800))).toBeNull();
+  });
+  it("同時起伏才是同一場；一樣長但各講各的不是", () => {
+    let r = 7;
+    const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647;
+    const talk = (n: number) => {
+      const out = new Float32Array(n);
+      for (let i = 0, on = 0, left = 0; i < n; i++) {
+        if (left-- <= 0) [on, left] = [on ? 0 : 60 + rnd() * 100, 5 + rnd() * 40];
+        out[i] = on + rnd() * 10;
+      }
+      return out;
+    };
+    const a = talk(3000);
+    expect(together(a, a.map((v, i) => 0.4 * (a[i - 1] ?? 0) + v * 0.1 + rnd() * 12))).toBe(true);
+    expect(together(a, talk(3000))).toBe(false);
+    expect(together(a.slice(0, 200), a.slice(0, 200))).toBeNull();
+  });
+});
+
+describe("猜", () => {
+  const none: Clues = { session: null, times: null, seam: null, name: null, sameLength: false, together: null, aStems: false, bStems: false, aMs: LONG_MS * 2, bMs: LONG_MS * 2 };
+  const g = (x: Partial<Clues>) => {
+    const r = guess({ ...none, ...x });
+    return [r.pick, r.sure, r.hint];
+  };
+  it("只有檔頭寫清楚、一段沒少才不用問", () => {
+    expect(g({ session: { at: "before", missing: [] } })).toEqual(["before", true, true]);
+    expect(g({ session: { at: "after", missing: [2] } })).toEqual(["after", false, true]);
+    expect(g({ seam: "after", name: "after", times: "after" })).toEqual(["after", false, true]);
+  });
+  it("一樣長不是另一支麥克風的證據：要同時起伏", () => {
+    expect(g({ sameLength: true, name: "after" })).toEqual(["after", false, true]);
+    expect(g({ sameLength: true, together: true, seam: "after" })).toEqual(["mic", false, true]);
+    expect(guess({ ...none, sameLength: true }).options).toContain("mic");
+    expect(guess(none).options).not.toContain("mic");
+  });
+  it("短的音效、配樂看不出來就分開放，光靠接點不算", () => {
+    expect(g({ bMs: 20_000 })).toEqual(["apart", false, false]);
+    expect(g({ bMs: 20_000, seam: "after", times: "after" })).toEqual(["apart", false, false]);
+  });
+});
+
+const script = (n: number, durationMs: number): Transcript => ({
+  words: Array.from({ length: n }, (_, i) => ({ id: i, segId: i, text: `字${i}`, startMs: i * 1000 + 100, endMs: i * 1000 + 900 })),
+  segments: Array.from({ length: n }, (_, i) => ({ id: i, startMs: i * 1000 + 100, endMs: i * 1000 + 900, wordIds: [i] })),
+  sentences: Array.from({ length: n }, (_, i) => ({ id: i, text: `字${i}`, startMs: i * 1000 + 100, endMs: i * 1000 + 900, wordIds: [i] })),
+  vad: [],
+  durationMs,
+  language: "zh",
+  model: "x",
+}) as unknown as Transcript;
+
+it("逐字稿接起來、再拿其中一段出來：跟原本一樣", () => {
+  const [a, b] = [script(3, 10_000), script(4, 20_000)];
+  const both = joinTranscripts([{ t: a, at: 0 }, { t: b, at: 10_000 }], 30_000)!;
+  expect(both.words.map((w) => [w.id, w.startMs])).toEqual([[0, 100], [1, 1100], [2, 2100], [3, 10_100], [4, 11_100], [5, 12_100], [6, 13_100]]);
+  expect(partOf(both, { startMs: 10_000, endMs: 30_000 })).toEqual(b);
+  expect(partOf(both, { startMs: 5000, endMs: 10_000 })).toBeNull();
+});
+
+// ---- 從開檔走一遍 ----
+
+const project = () => useProject.getState();
+const main = () => project().media.find((m) => m.id === project().activeMediaId)!;
+const status = () => {
+  const { kind, parts, missing } = statusOf(project().activeMediaId ? main().path : null, useTakes.getState());
+  return [kind, parts, ...missing];
+};
+const clips = () => timelineOf(main().id).tracks[0].clips.map((c) => [c.inMs, c.outMs, c.startMs]);
+
+beforeEach(() => {
+  files.clear();
+  calls.extract = [];
+  calls.merge = [];
+  pick.mockReset();
+  useTakes.setState({ busy: false, gap: null });
+  useEdits.setState({ timelines: {}, stems: {}, effects: {}, markers: {}, sections: {}, past: [], future: [] });
+  project().newProject();
+  for (const [i, p] of ["A", "B", "C"].entries()) {
+    files.set(`/r/POD0000${i + 1}.WAV`, { ms: 60_000, ch: 4, head: H(p) });
+    files.set(`/r/REC00${i + 1}.wav`, { ms: 60_000 + i * 1000, ch: 1, head: H(p) });
+    files.set(`/r/Talk-0${i + 1}.wav`, { ms: 60_000, ch: 1 });
+  }
+  files.set("/r/bgm.mp3", { ms: 30_000, ch: 2 });
+});
+
+describe("一個一個加", () => {
+  it("多聲道、一樣長：不問，跟一次加三個一樣（從原始檔拆成三段接好的混音和麥克風）", async () => {
+    for (const n of [1, 2, 3]) await openPaths([`/r/POD0000${n}.WAV`]);
+    expect(pick).not.toHaveBeenCalled();
+    expect([main().path, status()]).toEqual(["/r/POD00001-POD00003 分軌/POD00001-POD00003 混音.wav", ["joined", 3]]);
+    expect(calls.extract[2]).toEqual([["/r/POD00001.WAV", "/r/POD00002.WAV", "/r/POD00003.WAV"], ["/r/POD00001-POD00003 分軌/POD00001-POD00003 混音.wav", "/r/POD00001-POD00003 分軌/POD00001-POD00003 聲道 3.wav", "/r/POD00001-POD00003 分軌/POD00001-POD00003 聲道 4.wav"]]);
+    const mics = useEdits.getState().stems[main().id].list.map((x) => project().media.find((m) => m.id === x.mediaId)!.path);
+    expect(mics).toEqual(["/r/POD00001-POD00003 分軌/POD00001-POD00003 聲道 3.wav", "/r/POD00001-POD00003 分軌/POD00001-POD00003 聲道 4.wav"]);
+    // 清單裡只多了分軌，沒有多出另一份錄音
+    expect(project().media).toHaveLength(3);
+  });
+
+  it("加反了（先 2 後 1）：接在前面，剪好的地方和逐字稿往後移；復原、重做都對", async () => {
+    await openPaths(["/r/REC002.wav"]);
+    const id = main().id;
+    useTranscript.getState().setTranscript(id, script(5, 61_000));
+    useEdits.getState().commit(id, "剪掉", { timeline: ops.cutSource(timelineOf(id), id, [{ startMs: 10_000, endMs: 20_000 }], () => true) }, false);
+    const before = clips();
+    await openPaths(["/r/REC001.wav"]);
+    expect([pick.mock.calls.length, main().id, main().path, status()]).toEqual([0, id, "/r/REC001-REC002.wav", ["joined", 2]]);
+    expect(clips().slice(-1)[0]).toEqual([80_000, 121_000, 70_000]);
+    expect(clips().reduce((s, c) => s + c[1] - c[0], 0)).toBe(111_000);
+    expect(useTranscript.getState().byMedia[id].words[0].startMs).toBe(60_100);
+    expect(pendingOf(id)).toEqual([{ startMs: 0, endMs: 60_000 }]);
+    useEdits.getState().undo();
+    expect([main().path, clips(), useTranscript.getState().byMedia[id].words[0].startMs, pendingOf(id), status()]).toEqual(["/r/REC002.wav", before, 100, [], ["single", 1]]);
+    useEdits.getState().redo();
+    expect([main().path, useTranscript.getState().byMedia[id].words[0].startMs]).toEqual(["/r/REC001-REC002.wav", 60_100]);
+  });
+
+  it("接上的那一段補辨識：插在前面，原本的字不動，不再說少了逐字稿", async () => {
+    await openPaths(["/r/REC002.wav"]);
+    const id = main().id;
+    useTranscript.getState().setTranscript(id, script(2, 61_000));
+    await openPaths(["/r/REC001.wav"]);
+    putPart(id, pendingOf(id)[0], script(3, 60_000));
+    expect(useTranscript.getState().byMedia[id].words.map((w) => w.startMs)).toEqual([100, 1100, 2100, 60_100, 61_100]);
+    expect(pendingOf(id)).toEqual([]);
+  });
+
+  it("少了一段：問，寫出少第幾段；按取消什麼都不變，補上就接好", async () => {
+    await openPaths(["/r/REC001.wav"]);
+    pick.mockResolvedValueOnce(null);
+    await openPaths(["/r/REC003.wav"]);
+    expect([pick.mock.calls[0][2].message.includes("2"), main().path, status(), project().media.length]).toEqual([true, "/r/REC001.wav", ["missing", 1, 2], 1]);
+    await openPaths(["/r/REC002.wav"]);
+    await openPaths(["/r/REC003.wav"]);
+    expect([pick.mock.calls.length, status()]).toEqual([1, ["joined", 3]]);
+  });
+
+  it("沒有檔頭、檔名連號：問，預設接在後面；選先放清單就放清單", async () => {
+    await openPaths(["/r/Talk-01.wav"]);
+    pick.mockResolvedValueOnce("apart");
+    await openPaths(["/r/Talk-02.wav"]);
+    expect([pick.mock.calls[0][2].best, main().path, project().media.length]).toEqual(["after", "/r/Talk-01.wav", 2]);
+  });
+
+  it("配樂：不問，進清單", async () => {
+    await openPaths(["/r/REC001.wav"]);
+    await openPaths(["/r/bgm.mp3"]);
+    expect([pick.mock.calls.length, main().path, project().media.length]).toEqual([0, "/r/REC001.wav", 2]);
+  });
+});
+
+describe("一次加好幾個", () => {
+  it("檔頭寫著同一場：不問，照段數接（跟選的順序無關），一起選的配樂進清單", async () => {
+    await openPaths(["/r/REC003.wav", "/r/bgm.mp3", "/r/REC001.wav", "/r/REC002.wav"]);
+    expect([pick.mock.calls.length, calls.merge[0].inputs.map((x) => x.path), status()]).toEqual([0, ["/r/REC001.wav", "/r/REC002.wav", "/r/REC003.wav"], ["joined", 3]]);
+    expect(project().media.map((m) => m.name)).toEqual(["REC001-REC003.wav", "bgm.mp3"]);
+  });
+  it("只有檔名像：問；選分開放就一個一個開，不再問", async () => {
+    pick.mockResolvedValueOnce("apart");
+    await openPaths(["/r/Talk-02.wav", "/r/Talk-01.wav"]);
+    expect([pick.mock.calls.length, calls.merge.length, project().media.length, status()]).toEqual([1, 0, 2, ["single", 1]]);
+  });
+  it("按取消：什麼都不開", async () => {
+    pick.mockResolvedValueOnce(null);
+    await openPaths(["/r/Talk-02.wav", "/r/Talk-01.wav"]);
+    expect([project().media.length, status()]).toEqual([0, ["none", 0]]);
+  });
+  it("主要錄音是第 3 段，一次補 1、2：先接 2 再接 1，不會說少了一段", async () => {
+    await openPaths(["/r/REC003.wav"]);
+    expect(await nearFirst(main().id, ["/r/REC001.wav", "/r/REC002.wav"])).toEqual(["/r/REC002.wav", "/r/REC001.wav"]);
+    await openPaths(["/r/REC001.wav", "/r/REC002.wav"]);
+    expect([pick.mock.calls.length, status()]).toEqual([0, ["joined", 3]]);
+  });
+});

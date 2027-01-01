@@ -1,9 +1,10 @@
-// 最後更新：2026-12-31 04:53（台北時間）
+// 最後更新：2027-01-02 04:46（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：重新整理後真的接得回去：對的是檔案裡存的那一份；能重做的、AI 每一則的紀錄也一起存
+// 修改摘要：練習場的復原紀錄不留
 // 存在 IndexedDB：同一次寫入裡共用的物件只存一份，幾十步的時間軸不會變成幾十倍大。
 // 不進專案檔。放回去之前先對：開回來的剪輯跟紀錄裡哪一步之後的樣子一模一樣，才從那一步接；都對不上就不用。
 // 對的是「專案檔裡寫的」，不是「讀進來整理過的」：讀檔會補編號、去小數，整理過的跟紀錄永遠差一點。
+import { practicing } from "../guide/flag";
 import { linkNotes, notesOf } from "../journal/store";
 import { sideFrom, useEdits, type Kept, type Patch, type Snapshot } from "./edits";
 import type { Turn } from "./turns";
@@ -200,7 +201,7 @@ export function installHistory(): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let due: string | null = null;
   const un = useEdits.subscribe((s, was) => {
-    if (s.past === was.past && s.future === was.future) return;
+    if (practicing() || (s.past === was.past && s.future === was.future)) return;
     const id = (s.past[s.past.length - 1] ?? s.future[s.future.length - 1] ?? was.past[was.past.length - 1])?.mediaId;
     if (!id) return;
     clearTimeout(timer);

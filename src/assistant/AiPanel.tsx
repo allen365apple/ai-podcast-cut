@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 12:55（台北時間）
+// 最後更新：2027-01-02 04:51（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：輸入框和常用指令改成中性灰，跟其他窗格一致；標誌上不再疊鎖頭
+// 修改摘要：還沒開錄音也先問要不要接上 AI，不用等放了錄音才看得到
 // AI 對話窗格：跟自己接的 AI（Claude、ChatGPT、Gemini、API 金鑰）聊這一集，也能請它動手剪。
 // 預設開在最右邊，跟其他面板一樣可以拖走或浮著。右上角的機器人就是它的開關。
 //
@@ -12,7 +12,7 @@ import { ArrowDown, ArrowRight, ArrowUp, Bot, Bug, ChevronDown, Ear, Lock, LockO
 import AiBackendSettings from "../dialogs/AiBackendSettings";
 import { useT } from "../i18n";
 import { aiLabel, choiceOf, EFFORT_LABEL } from "../llm/models";
-import { DockFrame, DockHeader } from "../shell/DockPanel";
+import { DockFrame, DockHeader, PinButton } from "../shell/DockPanel";
 import { byRounds, useChat, who } from "../store/chat";
 import { useHear } from "../store/hear";
 import { selectActiveMedia, useProject } from "../store/project";
@@ -193,18 +193,19 @@ export default function AiPanel() {
     <DockFrame {...frame}>
       <DockHeader id="ai" icon={Bot} title={t("AI 助手")} onClose={close} closeLabel={t("收起\n對話和打到一半的字都會留著")}>
         {mediaId && messages.length > 0 && <IconButton icon={SquarePen} label={t("新對話\n清掉這一串，從頭開始")} iconSize={15} onClick={() => useChat.getState().clear(mediaId)} data-testid="ai-new" />}
+        <PinButton id="ai" />
       </DockHeader>
       <div className="relative flex min-h-0 flex-1 flex-col">
         <div ref={list} onScroll={onScroll} role="log" aria-label={t("對話")} className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3.5" data-testid="ai-list">
-          {!mediaId ? (
-            <p className="px-1 pt-6 text-center text-[13px] leading-relaxed text-fg/65">{t("先開一個錄音，就能跟 AI 聊這一集、請它動手剪。")}</p>
-          ) : !ready ? (
+          {!ready ? (
             <div className="px-1 pt-6 text-center">
               <p className="text-[13px] leading-relaxed text-fg/65">{t("還沒接上 AI。接上你自己的 Claude、ChatGPT 或 Gemini 就能開始。")}</p>
               <Button variant="accent" className="mt-3" onClick={() => useUi.getState().setAiMenu(true)} data-testid="ai-connect">
                 {t("接上 AI")}
               </Button>
             </div>
+          ) : !mediaId ? (
+            <p className="px-1 pt-6 text-center text-[13px] leading-relaxed text-fg/65">{t("先開一個錄音，就能跟 AI 聊這一集、請它動手剪。")}</p>
           ) : !messages.length ? (
             <p className="mx-auto mt-auto max-w-[19rem] px-1 pb-2 text-center text-[12.5px] leading-relaxed text-fg/65" data-testid="ai-empty">
               {hasText ? t("它看得到逐字稿和章節。它做的每個修改都能復原。") : t("這個錄音還沒有逐字稿，AI 看不到內容；先轉出逐字稿。")}
