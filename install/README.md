@@ -1,7 +1,7 @@
 <!--
-最後更新：2026-12-29 17:04（台北時間）
-誰幫忙的：Claude Code（Claude Fable 5.2）
-修改摘要：repo 改名成 new-era-boysss-cut，下載網址跟著換
+最後更新：2027-01-02 05:42（台北時間）
+誰幫忙的：Claude Code（Claude Opus 5.6）
+修改摘要：加上 Mac 的上架工作台怎麼裝、怎麼放進發布檔
 -->
 
 # 安裝程式
@@ -29,7 +29,8 @@ irm https://github.com/allen365apple/new-era-boysss-cut/releases/latest/download
 1. 從這個專案的 GitHub Releases 下載最新一版（Mac 分 Apple 晶片和 Intel，Windows 是 64 位元）。
 2. 用 `SHA256SUMS` 核對下載的檔案完整。
 3. Mac 放進「應用程式」（不是管理員的帳號放在自己的「應用程式」）；Windows 放進 `%LOCALAPPDATA%\Programs\AIPodcastCut`，並在桌面和開始功能表各放一個捷徑。
-4. 打開剪輯台。
+4. Mac 另外裝上架工作台（發布檔裡有 `studio.tar.gz` 才裝）：放進 `~/Library/Application Support/episode-studio`，用 [uv](https://docs.astral.sh/uv/) 帶一份專用的 Python，放在旁邊的 `episode-studio-tools`，不動電腦上原本的。裝不起來不影響剪輯台。Windows 沒有這一步。
+5. 打開剪輯台。
 
 不需要管理員密碼。設定、草稿、下載過的語音模型都放在別的資料夾，更新不會動到。
 
@@ -37,7 +38,12 @@ irm https://github.com/allen365apple/new-era-boysss-cut/releases/latest/download
 
 ## 發新版
 
-打一個 `cut-數字` 的標籤（例如 `cut-3`）推上 GitHub，`.github/workflows/partner-release.yml` 會編出三個平台的檔案、放進一則「草稿」Release。確認沒問題後把草稿發布出去，夥伴才會收到更新。號碼要比上一版大。
+打一個 `cut-數字` 的標籤（例如 `cut-3`）推上 GitHub，`.github/workflows/partner-release.yml` 會編出三個平台的檔案、放進一則「草稿」Release。號碼要比上一版大。發布之前：
+
+1. 上架工作台的程式在另一個私人專案，由人看過檔案清單和敏感掃描，才放進草稿：`scripts/add-studio.sh cut-3 studio.tar.gz`。核對過的 sha256 寫在 `install/install.sh` 的 `STUDIO_SHA256`，對不上就放不進去、也裝不起來。
+2. Apple 晶片版是在 Intel 機器上編的，沒有在 GitHub 上開過。從草稿抓下來，在 Apple 晶片的 Mac 上裝一次、從舊版更新一次。
+
+確認沒問題後把草稿發布出去，夥伴才會收到更新。
 
 ## 修改紀錄：install.ps1
 
