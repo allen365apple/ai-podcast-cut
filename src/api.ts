@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 04:15（台北時間）
+// 最後更新：2027-01-02 04:50（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：這台電腦自己的工作台：按「上架」就連上，不用貼連接碼
+// 修改摘要：媒體資訊多了檔頭的錄音日期、建立和存檔時間
 import { invoke } from "@tauri-apps/api/core";
 import type { Heard as HeardTone } from "./sound/spec";
 import type { RenderFxRegion, RenderRangeFx } from "./analysis/fx/regions";
@@ -135,6 +135,11 @@ export interface MediaProbe {
   audio: AudioStreamInfo | null;
   video: { codec: string; width: number; height: number } | null;
   fingerprint: string;
+  /** 錄音機寫在檔頭的錄音日期（WAV 的 ICRD）；舊的主程式不給這三個。 */
+  recorded?: string | null;
+  /** 檔案什麼時候建立、最後寫完（Unix 毫秒）。 */
+  born_ms?: number | null;
+  saved_ms?: number | null;
 }
 
 export interface TtlsHealth {

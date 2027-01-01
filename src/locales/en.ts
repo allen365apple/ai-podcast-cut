@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 04:44（台北時間）
+// 最後更新：2027-01-02 04:50（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：AI 助手第一次點開是浮動視窗，標題列一顆按鈕固定在右邊或變回浮動；浮動的面板四邊都能拉大小
+// 修改摘要：加錄音、接上一段、放回主要錄音的字
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -3140,6 +3140,45 @@ const en: Catalog = {
   "正在打開上架工作台…": "Opening the publishing site…",
   "固定在右邊": "Pin to the right",
   "變成浮動視窗": "Pop out",
+  "已經開始剪了，要分開的話開一份新專案再加": "You've already started editing. To keep them apart, start a new project and add them again.",
+  "接在主要錄音後面": "Join after the main recording",
+  "接在主要錄音前面": "Join before the main recording",
+  "接上的那一段還沒有逐字稿": "The part you joined has no transcript yet",
+  "是同一場錄音，但中間少了第 {n} 段": "Same recording session, but part {n} is missing",
+  "同一場錄音切成好幾檔的，接成一份": "Join a session that was split into several files",
+  "正在接…": "Joining…",
+  "少了第 {n} 段": "Part {n} is missing",
+  "接下一段錄音": "Add next part",
+  "接上的那一段還沒有逐字稿，按這裡辨識": "The part you joined has no transcript yet. Click to transcribe it.",
+  "接在後面": "Join at the end",
+  "同一場的下一段錄音": "The next part of the same session",
+  "接在前面": "Join at the start",
+  "同一場的上一段錄音": "The previous part of the same session",
+  "同一場的另一支麥克風": "Another mic from the same session",
+  "先放在清單": "Keep it in the list",
+  "配樂、音效，或之後再決定": "Music, effects, or decide later",
+  "自己一軌，剪主要錄音的時候不會動到它": "On its own track, untouched when you cut the main recording",
+  "是同一場錄音，但中間少了第 {n} 段。先加那一段，順序才會對。": "Same session, but part {n} is missing in between. Add that part first so the order is right.",
+  "是同一場錄音，但這一段已經在主要錄音裡了。": "Same session, but this part is already in the main recording.",
+  "看起來是下一段錄音。": "This looks like the next part.",
+  "看起來是上一段錄音。": "This looks like the previous part.",
+  "看起來是同一場的另一支麥克風。": "This looks like another mic from the same session.",
+  "「{name}」要怎麼放？": "Where should “{name}” go?",
+  "這 {n} 個是同一場錄音，已經接起來": "These {n} files are one session. Joined.",
+  "「{name}」已經在主要錄音裡了": "“{name}” is already in the main recording",
+  "這 {n} 個看起來是同一場錄音。要接成一份嗎？": "These {n} files look like one session. Join them?",
+  "同一場錄音，中間少了第 {n} 段": "Same session, but part {n} is missing",
+  "先接起來": "Join anyway",
+  "接成一份": "Join into one",
+  "少的那一段之後插不進去": "The missing part can't be inserted later",
+  "最長的當主要錄音，其他放在清單": "The longest becomes the main recording, the rest go in the list",
+  "接錄音": "Join recordings",
+  "接上的這一段": "Joined part",
+  "主要錄音換過了，這次先不接": "The main recording changed, so nothing was joined",
+  "沒接成：{why}": "Couldn't join: {why}",
+  "已經接起來": "Joined",
+  "「{name}」現在是主要錄音": "“{name}” is now the main recording",
+  "把「{name}」放回來": "Put “{name}” back",
 };
 
 

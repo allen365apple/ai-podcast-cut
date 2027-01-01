@@ -1,3 +1,6 @@
+// 最後更新：2027-01-02 04:50（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：讀檔資訊多帶檔頭的錄音日期、檔案的建立和存檔時間，用來認出同一場錄音
 //! ffmpeg / ffprobe：偵測、探測媒體資訊、媒體指紋。
 //!
 //! 所有子程序走 `proc::cmd`（不彈黑窗）；路徑一律以 OsStr 傳參（不經 shell），中文 / 空白安全。
@@ -161,6 +164,15 @@ pub struct MediaProbe {
     /// mp3 封面圖（attached_pic）不算影片。
     pub video: Option<VideoStream>,
     pub fingerprint: String,
+    /// 錄音機寫在檔頭的錄音日期（WAV 的 ICRD），原樣照抄：錄太長自動切成好幾檔的，靠它認得出是同一場。
+    pub recorded: Option<String>,
+    /// 檔案什麼時候建立、最後寫完（Unix 毫秒）；讀不到就沒有。
+    pub born_ms: Option<u64>,
+    pub saved_ms: Option<u64>,
+}
+
+fn unix_ms(t: std::io::Result<std::time::SystemTime>) -> Option<u64> {
+    t.ok()?.duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_millis() as u64)
 }
 
 fn parse_num<T: std::str::FromStr>(v: &serde_json::Value) -> Option<T> {
@@ -231,6 +243,9 @@ pub async fn probe(bins: &FfmpegBins, path: &str) -> AppResult<MediaProbe> {
         audio,
         video,
         fingerprint,
+        recorded: fmt["tags"]["date"].as_str().map(|s| s.trim().chars().take(80).collect::<String>()).filter(|s| !s.is_empty()),
+        born_ms: unix_ms(meta.created()),
+        saved_ms: unix_ms(meta.modified()),
     })
 }
 

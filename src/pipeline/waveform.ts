@@ -1,3 +1,6 @@
+// 最後更新：2027-01-02 04:50（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：主要錄音換了檔案之後，舊的波形算完不會蓋上去
 // 本機波形 / 響度（Rust media_analyze_local → analysis.bin）：開檔即跑、與 ttls 無關。
 // 這裡是唯一呼叫 media_analyze_local 的地方；同一媒體同時只跑一次，進度統一走 useJobs（kind: waveform）。
 import { listen } from "@tauri-apps/api/event";
@@ -41,7 +44,8 @@ export function ensureLocalAnalysis(mediaId: string): Promise<LocalAnalysis> {
     try {
       const buf = await api.mediaAnalyzeLocal(jobId, path, fingerprint, durationMs);
       const a = parseAnalysis(buf);
-      useTranscript.getState().setLocal(mediaId, a);
+      // 算到一半換了檔案（後面接上了下一段）：這一份是舊檔的，不要蓋上去
+      if (useProject.getState().media.find((m) => m.id === mediaId)?.fingerprint === fingerprint) useTranscript.getState().setLocal(mediaId, a);
       useJobs.getState().upsert({ id: jobId, status: "done", step: t("波形就緒"), pct: 100, endedAt: Date.now() });
       window.setTimeout(() => {
         const j = useJobs.getState().jobs.find((x) => x.id === jobId);
@@ -60,7 +64,7 @@ export function ensureLocalAnalysis(mediaId: string): Promise<LocalAnalysis> {
       throw e;
     } finally {
       unlisten();
-      inflight.delete(mediaId);
+      if (inflight.get(mediaId)?.jobId === jobId) inflight.delete(mediaId);
     }
   })();
   inflight.set(mediaId, { promise, jobId });
@@ -70,7 +74,10 @@ export function ensureLocalAnalysis(mediaId: string): Promise<LocalAnalysis> {
 /** 移除媒體 / 關專案時：取消進行中的波形計算。 */
 export function cancelLocalAnalysis(mediaId: string): void {
   const cur = inflight.get(mediaId);
-  if (cur) useJobs.getState().cancel(cur.jobId);
+  if (!cur) return;
+  useJobs.getState().cancel(cur.jobId);
+  cur.promise.catch(() => {});
+  inflight.delete(mediaId);
 }
 
 /** 該媒體最近一筆波形 job（running / error 供 placeholder 顯示）。 */
