@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 04:51（台北時間）
+// 最後更新：2027-01-02 05:21（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：登記新手教學的示範錄音指令（practice_audio）；測試時可以不在 Dock 出現
+// 修改摘要：掛上看硬碟剩多少的模組（disk）；登記新手教學的示範錄音指令
 mod agent;
 mod agy;
 mod ai_setup;
@@ -8,6 +8,7 @@ mod align;
 mod clips;
 mod codex;
 mod convert;
+mod disk;
 mod asr_models;
 mod local_asr;
 mod local_separate;

@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 05:08（台北時間）
+// 最後更新：2027-01-02 05:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：開頭、中場配樂的字
+// 修改摘要：加上排隊時的那一句話；開頭、中場配樂的字
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -9,6 +9,7 @@ const en: Catalog = {
   "開啟音檔": "Open audio",
   "分析": "Analyze",
   "AI 判讀": "AI review",
+  "前一個好了就接著加": "Adding this once the one before it is done",
   "輸出": "Export",
   "儲存專案": "Save project",
   "AI 助手": "AI assistant",
