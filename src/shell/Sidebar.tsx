@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 04:50（台北時間）
+// 最後更新：2027-01-02 05:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：多一顆「接下一段錄音」；右鍵可以接在前面或後面；主要錄音不在時間軸上時可以再拖
+// 修改摘要：接錄音的按鈕寫出做到幾 %
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowLeftToLine, ArrowRightToLine, AudioLines, Check, ListX, Mic, Music, Play, Plus, ScanText, Trash, TriangleAlert, X } from "lucide-react";
@@ -63,6 +63,7 @@ export default function Sidebar() {
   // 主要錄音整段都剪掉了：可以從這裡再拖回時間軸
   const gone = useEdits((s) => !!activeId && !!s.timelines[activeId] && !s.timelines[activeId]!.tracks.some((x) => x.clips.some((c) => c.mediaId === activeId)));
   const takes = useTakeStatus();
+  const joining = useJobs((s) => s.jobs.find((j) => j.kind === "merge" && j.mediaId === activeId && j.status === "running")?.pct);
   const pending = useProject((s) => !!activeId && !!(s.analysis[activeId]?.pending as unknown[] | undefined)?.length);
   const removeMedia = useProject((s) => s.removeMedia);
   const local = useTranscript((s) => s.local);
@@ -218,7 +219,7 @@ export default function Sidebar() {
             className="m-2 flex h-8 w-[calc(100%-1rem)] items-center justify-center gap-1.5 rounded-md border border-dashed border-fg/20 text-xs text-fg/60 hover:border-fg/40 hover:text-fg disabled:opacity-60"
           >
             {takes.busy ? <Spinner size={13} /> : <Icon icon={takes.kind === "missing" ? TriangleAlert : ArrowRightToLine} size={13} className={takes.kind === "missing" ? "text-warning" : ""} />}
-            {takes.busy ? t("正在接…") : takes.kind === "missing" ? t("少了第 {n} 段", { n: takes.missing.join(t("、")) }) : t("接下一段錄音")}
+            {takes.busy ? `${t("正在接…")}${joining ? ` ${Math.round(joining)}%` : ""}` : takes.kind === "missing" ? t("少了第 {n} 段", { n: takes.missing.join(t("、")) }) : t("接下一段錄音")}
           </button>
         )}
       </div>

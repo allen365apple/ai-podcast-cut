@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 04:50（台北時間）
+// 最後更新：2027-01-02 05:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新檔：一個一個加、加反、缺一段、一次加好幾個、復原的測試
+// 修改摘要：加上已經分好章節再接一段、前一段還沒好就拖下一段的測試
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MediaProbe } from "../api";
 
@@ -41,9 +41,11 @@ vi.mock("../analysis/peaks", async (real) => ({ ...(await real<object>()), parse
 vi.mock("../ui", () => ({ toast: { error: vi.fn(), info: vi.fn(), success: vi.fn(), undo: vi.fn() }, uiConfirm: async () => true, uiPick: pick, pickOpenFiles: vi.fn(), pickOpenFile: vi.fn(), pickSaveFile: vi.fn() }));
 vi.mock("../engine/player", () => ({ heardMs: () => 0, seek: vi.fn(), seekBy: vi.fn(), seekSrc: vi.fn(), setShuttle: vi.fn(), pause: vi.fn(), playRange: vi.fn(), togglePlayback: vi.fn() }));
 
+import { applySections, basisOf, chapterSpans, transcriptKey, type Outline } from "../analysis/outline";
 import type { Transcript } from "../analysis/types";
 import { openPaths } from "../commands/appActions";
 import { useEdits } from "../store/edits";
+import { useOutline } from "../store/outline";
 import { useProject } from "../store/project";
 import { useTranscript } from "../store/transcript";
 import { timelineOf } from "../tracks/current";
@@ -197,6 +199,11 @@ describe("一個一個加", () => {
     expect(project().media).toHaveLength(3);
   });
 
+  it("前一段還沒好就拖下一段：排隊，一段都不會不見", async () => {
+    await Promise.all([1, 2, 3].map((n) => openPaths([`/r/POD0000${n}.WAV`])));
+    expect([main().path, status(), project().media.length]).toEqual(["/r/POD00001-POD00003 分軌/POD00001-POD00003 混音.wav", ["joined", 3], 3]);
+  });
+
   it("加反了（先 2 後 1）：接在前面，剪好的地方和逐字稿往後移；復原、重做都對", async () => {
     await openPaths(["/r/REC002.wav"]);
     const id = main().id;
@@ -246,6 +253,60 @@ describe("一個一個加", () => {
     await openPaths(["/r/REC001.wav"]);
     await openPaths(["/r/bgm.mp3"]);
     expect([pick.mock.calls.length, main().path, project().media.length]).toEqual([0, "/r/REC001.wav", 2]);
+  });
+});
+
+describe("已經分好章節再接一段", () => {
+  /** 前 10 句一個章節、後 10 句一個；塗兩種顏色。 */
+  const setup = async (path: string) => {
+    await openPaths([path]);
+    const id = main().id;
+    const tr = script(20, 60_000);
+    const sections = [
+      { id: "s1", startMs: 0, endMs: 10_000, color: 3, title: "" },
+      { id: "s2", startMs: 10_000, endMs: 20_000, color: 5, title: "自己取的" },
+    ];
+    const part = (from: number, to: number, title: string) => ({ id: `p${from}`, title, summary: `${title}在講什麼`, from, to, points: [{ id: `s${from}`, title: `${title}一`, chat: false, from, to: from + 4 }, { id: `s${from + 5}`, title: `${title}二`, chat: true, from: from + 5, to }] });
+    const o = { parts: [part(0, 9, "早餐"), part(10, 19, "午餐")], transcript: transcriptKey(tr), madeAt: "2027-01-01T00:00:00Z" } as Outline;
+    useTranscript.getState().setTranscript(id, tr);
+    useEdits.getState().commit(id, "塗顏色", { sections }, false);
+    useOutline.getState().set(id, { ...o, basis: basisOf(sections, tr) });
+    useOutline.getState().setFree(id, o);
+    return id;
+  };
+  /** 畫面上列的章節：名字、從哪到哪、裡面的小段。 */
+  const shown = (id: string) => {
+    const t = useTranscript.getState().byMedia[id];
+    const parts = applySections(useOutline.getState().byMedia[id] ?? null, useEdits.getState().sections[id] ?? [], t);
+    return chapterSpans(parts, t).map((x, i) => [x.title, x.startMs, x.endMs, parts[i].summary, ...parts[i].points.map((p) => p.title)]);
+  };
+  const free = (id: string) => useOutline.getState().free[id]?.parts.map((p) => [p.title, p.from, p.to]);
+  const colors = (id: string) => (useEdits.getState().sections[id] ?? []).map((x) => [`顏色 ${x.color}`, x.startMs, x.endMs, x.title]);
+  const later = (rows: unknown[][], by: number) => rows.map((r) => r.map((v) => (typeof v === "number" ? v + by : v)));
+
+  it("接在後面：原本的章節一個字、一毫秒都不變", async () => {
+    const id = await setup("/r/REC001.wav");
+    const was = [shown(id), colors(id), free(id)];
+    expect(was[0]).toHaveLength(2);
+    await openPaths(["/r/REC002.wav"]);
+    expect([shown(id), colors(id), free(id)]).toEqual(was);
+    putPart(id, pendingOf(id)[0], script(5, 61_000));
+    expect([shown(id).slice(0, 2), colors(id), free(id)!.slice(0, 2)]).toEqual(was);
+  });
+
+  it("接在前面：名字、顏色、小段都在，位置整個往後；補辨識之後、復原之後也對", async () => {
+    const id = await setup("/r/REC002.wav");
+    const was = [shown(id), colors(id), free(id)!];
+    await openPaths(["/r/REC001.wav"]);
+    expect([shown(id), colors(id)]).toEqual([later(was[0]!, 60_000), later(was[1]!, 60_000)]);
+    putPart(id, pendingOf(id)[0], script(5, 60_000));
+    expect(shown(id).filter((x) => was[0]!.some((y) => y[0] === x[0]))).toEqual(later(was[0]!, 60_000));
+    // 沒看顏色分的那一份：前面多了一塊，原本的編號往後 5 句
+    expect(free(id)!.slice(1)).toEqual(later(was[2]!, 5));
+    useEdits.getState().undo();
+    expect([shown(id), colors(id), free(id)]).toEqual(was);
+    useEdits.getState().redo();
+    expect(shown(id).filter((x) => was[0]!.some((y) => y[0] === x[0]))).toEqual(later(was[0]!, 60_000));
   });
 });
 

@@ -1,3 +1,6 @@
+// 最後更新：2027-01-02 05:21（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：合併之前先看硬碟放不放得下
 //! 合併檔案：幾個音檔接成一個（留白或交越），輸出 48k 24-bit wav 放在第一個檔旁邊，
 //! 要別的格式再走 convert（一條編碼路徑）。
 //!
@@ -97,6 +100,12 @@ pub async fn merge_files(bins: &FfmpegBins, spec: &MergeSpec) -> AppResult<Merge
     if spec.inputs.iter().any(|i| i.path == spec.out_path) {
         return Err(AppError::Invalid("輸出路徑不能跟任何一個來源一樣".into()));
     }
+    // 空間不夠就先講，不要寫到一半才失敗
+    let mut ms = spec.join_ms.max(0.0) * (spec.inputs.len() - 1) as f64;
+    for i in &spec.inputs {
+        ms += crate::ffmpeg::probe(bins, &i.path).await.map_or(0.0, |p| p.duration_ms as f64);
+    }
+    crate::disk::room_for(&out, (ms * 48.0) as u64 * 3 * spec.channels.clamp(1, 2) as u64)?;
     if let Some(dir) = out.parent() {
         tokio::fs::create_dir_all(dir).await?;
     }

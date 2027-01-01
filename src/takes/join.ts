@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 04:50（台北時間）
+// 最後更新：2027-01-02 05:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新檔：把一段錄音接在主要錄音前面或後面，逐字稿、剪輯、章節都留著，可以復原
+// 修改摘要：接在後面時從拆好的那一份接著寫，不重拆、不多占空間
 // 做法：主要錄音的代號不變，只把底下的檔案換成接好的那一份。逐字稿、剪輯、章節、復原紀錄、對話都認代號，
 // 所以都留著；復原就是把檔案換回原本那一份。接好的檔放在錄音旁邊，原本的檔都不動。
 import { listen } from "@tauri-apps/api/event";
@@ -45,6 +45,8 @@ interface Lane {
   /** 那一段沒有這支麥克風，是拿別的聲音墊的：要靜音。 */
   hush: ("first" | "second")[];
   channel?: number;
+  /** 前一段已經拆好的那一份：接著它寫。 */
+  base?: string;
   out: string;
 }
 interface Plan {
@@ -98,11 +100,16 @@ async function planOf(a: Piece, b: Piece, side: Side, job: string): Promise<Plan
     const more = heard.filter((c) => !a.stems.some((s) => s.channel === c)).map((channel, i) => ({ stem: newStem({ channel }, i), channel, on: true }));
     const lanes = [{ stem: null }, ...[...mics, ...more].filter((x) => x.on)];
     const raws = [...first.raws, ...second.raws];
+    // 接在後面：前面那段已經拆好了，接著寫就好（在 Mac 上前面那段不會再占一次空間）
+    const baseOf = (stem: Stem | null) => {
+      const base = stem ? itemOf(stem.mediaId)?.path : a.path;
+      return side === "after" && base ? { base } : {};
+    };
     const total = first.ms + second.ms;
     // 之前一次加過同一批檔：拆出來的就是這些，直接用，不用再占一份空間
     const same = async (outs: string[]) => (await Promise.all(outs.map((p) => api.mediaProbe(p)))).every((p) => Math.abs(p.duration_ms - total) <= 3 * raws.length);
     const outs = await outsOf(a.dir, base, lanes, same);
-    return { raws: raws.map((x) => x.path), at: first.ms, lanes: lanes.map((l, i) => ({ ...l, first: null, second: null, hush: [], out: outs[i] })) };
+    return { raws: raws.map((x) => x.path), at: first.ms, lanes: lanes.map((l, i) => ({ ...l, ...baseOf(l.stem), first: null, second: null, hush: [], out: outs[i] })) };
   }
   const pairs = pairUp(a.stems, b.stems).filter((x) => x.mine?.mediaId || x.other);
   const src = (s: Stem | null) => itemOf(s?.mediaId)?.path ?? null;
@@ -132,7 +139,7 @@ async function write(plan: Plan, job: string, stopped: () => boolean): Promise<n
   const pct = (v: number) => useJobs.getState().upsert({ id: job, pct: Math.round(v) });
   if (plan.raws) {
     const there = await api.pathsExist(plan.lanes.map((l) => l.out));
-    const picks: StemPick[] = plan.lanes.filter((_, i) => !there[i]).map((l) => ({ channels: l.stem ? [l.channel! - 1] : [0, 1], out: l.out }));
+    const picks: StemPick[] = plan.lanes.filter((_, i) => !there[i]).map((l) => ({ channels: l.stem ? [l.channel! - 1] : [0, 1], out: l.out, ...(l.base ? { base: l.base } : {}) }));
     if (picks.length && !(await api.stemsExtract(job, plan.raws, picks))) return null;
     return plan.at;
   }
@@ -147,7 +154,7 @@ async function write(plan: Plan, job: string, stopped: () => boolean): Promise<n
     const gap = at - a.duration_ms;
     const ch = l.stem && l.hush.length ? 1 : Math.min(2, Math.max(a.audio?.channels ?? 1, b.audio?.channels ?? 1));
     if (gap <= 2 && alike(a, b)) {
-      if (!(await api.stemsExtract(job, [l.first!, l.second!], [{ channels: Array.from({ length: a.audio!.channels }, (_, k) => k), out: l.out }]))) return null;
+      if (!(await api.stemsExtract(job, [l.first!, l.second!], [{ channels: Array.from({ length: a.audio!.channels }, (_, k) => k), out: l.out, base: l.first! }]))) return null;
     } else {
       await api.mergeFiles({ inputs: [{ path: l.first!, gain_db: 0 }, { path: l.second!, gain_db: 0 }], join: "gap", join_ms: gap > 2 ? gap : 0, channels: ch, out_path: l.out });
     }
