@@ -1,4 +1,4 @@
-// 最後更新：2027-01-02 04:57（台北時間）
+// 最後更新：2027-01-02 05:08（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：新檔：配樂放進去、再剪再搬、拿掉之後的樣子
 import { describe, expect, it } from "vitest";
@@ -33,7 +33,8 @@ describe("開頭配樂", () => {
     expect(at(tl, "d")).toBe(142_600);
     expect(tl.tracks[1].clips[0].startMs).toBe(99_600);
     const { track } = cueOf(tl, "opening")!;
-    expect(track).toMatchObject({ name: "配樂", duck: true });
+    expect(track).toMatchObject({ name: "配樂" });
+    expect(track.duck).toBeUndefined();
     expect(mainOf(tl).clips[0].fadeOutMs).toBe(160);
     expect(mainOf(tl).clips[1].fadeInMs).toBe(100);
   });
@@ -101,6 +102,15 @@ describe("中場配樂", () => {
     expect(cueOf(tl, "break")!.track.id).toBe(cueOf(tl, "opening")!.track.id);
     const back = keepCues(tl, removeCue(tl, "opening"));
     expect(cue(back, "break")).toBe(126_700);
+  });
+  it("空的配樂軌直接用，不多開；兩首疊到才有第二條，名字不一樣", () => {
+    const old = base();
+    const tl = open({ ...old, tracks: [...old.tracks, { id: "e", kind: "audio", name: "配樂", duck: true, clips: [] }] });
+    expect(tl.tracks).toHaveLength(3);
+    expect(cueOf(tl, "opening")!.track).toMatchObject({ id: "e", name: "配樂" });
+    expect(cueOf(tl, "opening")!.track.duck).toBeUndefined();
+    const two = placeBreak(tl, 40_000, music, NONE, "配樂");
+    expect(two.tracks.map((t) => t.name).slice(2)).toEqual(["配樂", "配樂 2"]);
   });
   it("沒有配樂的時間軸完全不碰", () => {
     const [a, b] = [base(), cutAt(base(), 40_000).tl];

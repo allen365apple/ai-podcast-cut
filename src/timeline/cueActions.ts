@@ -1,7 +1,7 @@
-// 最後更新：2027-01-02 04:57（台北時間）
+// 最後更新：2027-01-02 05:08（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：新檔：一鍵加開頭／中場配樂，換位置、換音樂、拿掉
-import { bestSpot, breakSpots, openingSpots, placeCue, type CuePart, type CueSpot } from "../analysis/cueSpots";
+import { bestSpot, breakSpots, openingSpots, placeCue, spotHere, type CuePart, type CueSpot } from "../analysis/cueSpots";
 import { errMessage } from "../api";
 import { rowsNow } from "../assistant/chapterList";
 import { withUndoToast } from "../commands/undoToast";
@@ -14,7 +14,7 @@ import { usePlayback } from "../store/playback";
 import { useProject } from "../store/project";
 import { pxPerSecOf, useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
-import { editTimeline, sourceMs, timelineOf } from "../tracks/current";
+import { derivedOf, editTimeline, sourceMs, timelineOf } from "../tracks/current";
 import { cueOf, removeCue, type CueMusic } from "../tracks/cues";
 import { derive, type Derived } from "../tracks/derive";
 import { gainOf, type CueKind, type Timeline } from "../tracks/model";
@@ -40,6 +40,7 @@ export function spotsOf(mediaId: string, kind: CueKind, tl: Timeline, headMs: nu
 export function spotName(s: CueSpot): string {
   if (s.at === "start") return t("最前面");
   if (s.at === "teaser") return t("精華後面");
+  if (s.at === "here") return t("這裡");
   return s.title || (s.at === "playhead" ? t("播放線這裡") : t("中間"));
 }
 
@@ -78,9 +79,9 @@ function preview(p: Omit<CuePlacing, "d" | "clip">): CuePlacing | null {
 const look = (p: CuePlacing) => reveal(cueOf(p.d.tl, p.kind)!.clip.startMs, p.kind === "break");
 
 let off: (() => void) | null = null;
-function begin(p: Omit<CuePlacing, "d" | "clip">): void {
+function begin(p: Omit<CuePlacing, "d" | "clip" | "headMs">): void {
   cancelPlace();
-  const now = preview(p);
+  const now = preview({ ...p, headMs: usePlayback.getState().outMs });
   if (!now) return void toast.info(t("主軌鎖住了，先解鎖才能改"));
   useTimeline.getState().clearSelection();
   useCuePlace.setState({ now });
@@ -102,7 +103,8 @@ export function pickPlace(i: number): void {
   useCuePlace.setState({ now: next });
   look(next);
 }
-/** 點時間軸：挑離那裡最近的。 */
+/** 點時間軸：旁邊有挑好的位置就用那一個，沒有就是點的地方（挪到最近的停頓）。 */
+const NEAR_PX = 24;
 export function pickPlaceAt(ms: number): void {
   const { now } = useCuePlace.getState();
   if (!now) return;
@@ -110,7 +112,13 @@ export function pickPlaceAt(ms: number): void {
   const x = cueOf(now.d.tl, now.kind)!;
   const gap = x.cue.gapMs ?? 0;
   const at = gap && ms > x.clip.startMs ? Math.max(x.clip.startMs, ms - gap) : ms;
-  pickPlace(now.spots.reduce((best, s, i) => (Math.abs(s.atMs - at) < Math.abs(now.spots[best].atMs - at) ? i : best), 0));
+  const i = nearest(now.spots, at);
+  const wide = (NEAR_PX / pxPerSecOf(useTimeline.getState())) * 1000;
+  if (Math.abs(now.spots[i].atMs - at) <= wide) return pickPlace(i);
+  const spot = { ...spotHere(derived(now.mediaId, now.base), useTranscript.getState().byMedia[now.mediaId], at), at: "here" as const };
+  const spots = [...now.spots.filter((s) => s.at !== "here" && s.atMs !== spot.atMs), spot].sort((a, b) => a.atMs - b.atMs);
+  const next = preview({ ...now, spots, i: spots.indexOf(spot) });
+  if (next) useCuePlace.setState({ now: next });
 }
 
 const close = () => {
@@ -129,6 +137,7 @@ export function cancelPlace(): void {
   const { now } = useCuePlace.getState();
   if (!now) return;
   close();
+  if (active() === now.mediaId && !usePlayback.getState().playing) seek(now.headMs);
   unload(now.music, now.fresh);
 }
 
@@ -155,6 +164,12 @@ async function withBusy(kind: CueKind, fn: () => Promise<void>): Promise<void> {
   }
 }
 
+/** 沒有章節可以照的時候講一聲是照什麼挑的，不然看不懂為什麼放在那裡。 */
+function whyHere(mediaId: string): void {
+  if (!useTranscript.getState().byMedia[mediaId]) toast.info(t("還沒有逐字稿，沒辦法自動挑。點時間軸選要放哪裡"));
+  else if (rowsNow(mediaId, derivedOf(mediaId)).filter((r) => r.part).length < 2) toast.info(t("還沒分章節，先挑停頓比較久的地方。點時間軸可以換地方"));
+}
+
 /**
  * 按一下：開頭直接放在精華後面（沒有精華就最前面）；中場先給看放在哪一個交界，左右可以換，確定了才放。
  * 已經放過的是換位置。
@@ -169,6 +184,7 @@ export async function addCue(kind: CueKind): Promise<void> {
     const from = timelineOf(mediaId);
     const spots = spotsOf(mediaId, kind, from, usePlayback.getState().outMs);
     const i = bestSpot(spots);
+    if (kind === "break") whyHere(mediaId);
     if (kind === "break") return begin({ mediaId, kind, spots, i, music: got.music, from, base: from, fresh: got.fresh });
     await withUndoToast(t("{name}：{at}", { name: cueName(kind), at: spotName(spots[i]) }), () => void commitCue(mediaId, kind, from, spots[i], got.music));
     if (cueNow(kind, mediaId)) showCue(kind);

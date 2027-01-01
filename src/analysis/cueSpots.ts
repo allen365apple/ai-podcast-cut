@@ -1,4 +1,4 @@
-// 最後更新：2027-01-02 04:57（台北時間）
+// 最後更新：2027-01-02 05:08（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：新檔：開頭／中場配樂可以放在哪裡，以及放下去的時候怎麼避開講到一半的字
 // 純函式，不碰 store。「放」本身在 tracks/cues.ts。
@@ -18,7 +18,7 @@ export interface CueSpot {
   /** 下一段叫什麼；不是章節的就是那句話開頭的字，空的是最前面。 */
   title: string;
   /** 在精華後面、節目最前面，或照播放線的位置：畫面上用自己的話講。 */
-  at?: "start" | "teaser" | "playhead";
+  at?: "start" | "teaser" | "playhead" | "here";
   /** 多適合，越大越好。只在同一次裡面比。 */
   score: number;
 }
@@ -29,8 +29,12 @@ export interface CuePart extends CutRange {
 }
 
 const TEASER = /精華|預告|前情|片頭|teaser|highlight|preview|ハイライト|予告/i;
-const BREAK = /大哉問|中場|休息|破冰|break/i;
-const SPONSOR = /工商|業配|贊助|廣告|sponsor|スポンサー/i;
+const BREAK = /大哉問|大哉问|中場|中场|休息一下|break/i;
+const SPONSOR = /工商|業配|业配|贊助|赞助|廣告|广告|sponsor|スポンサー/i;
+/** 主持人常常換了話題才講出來是什麼：交界後面這麼久以內講到的也算。 */
+const SOON_MS = 12_000;
+/** 章節沒分出來、但講到這些的那一句也列進去。 */
+const SAY_BREAK = /大哉問|大哉问|中場休息|中场休息|休息一下/;
 /** 正片的第一句通常這樣開始。 */
 const HELLO = /歡迎(?:收聽|收看|來到|回到)|欢迎(?:收听|收看|来到|回到)|大家好.{0,12}(?:這裡是|这里是|我是)|各位聽眾|各位听众|welcome (?:back )?to/i;
 const HELLO_WITHIN_MS = 5 * 60_000;
@@ -150,24 +154,36 @@ export function breakSpots(d: Derived, t: Transcript | undefined, parts: readonl
   const intro = cueOf(d.tl, "opening")?.clip;
   const from = Math.max(d.outMs * EDGE, teaserAtStart(d.keeps)?.endMs ?? 0, intro ? endOf(intro) + Math.min(APART_MS, d.outMs * EDGE) : 0);
   const inside = (ms: number) => ms > from && ms < d.outMs * (1 - EDGE);
-  const rate = (ms: number, title: string) => 2 * (1 - Math.abs(ms / d.outMs - 0.5) * 2) + (BREAK.test(title) ? 2 : SPONSOR.test(title) ? 1.5 : 0) + (headMs > 1000 && Math.abs(ms - headMs) < NEAR_MS ? 3 : 0);
+  const soon = (ms: number) => {
+    let line = "";
+    for (let i = wordAfter(said, ms - 1); i < said.length && said[i].startMs < ms + SOON_MS; i++) line += said[i].text;
+    return line;
+  };
+  const topic = (text: string) => (BREAK.test(text) ? 2 : SPONSOR.test(text) ? 1.5 : 0);
+  const place = (ms: number) => 2 * (1 - Math.abs(ms / d.outMs - 0.5) * 2) + (headMs > 1000 && Math.abs(ms - headMs) < NEAR_MS ? 3 : 0);
   const quiet = (s: CueSpot) => Math.min(2000, s.atMs - s.endMs) / 2000;
   const add = (ms: number, title: string): CueSpot => {
     const s = spotAt(said, ms, { title, score: 0 });
-    return { ...s, score: rate(s.atMs, title) + quiet(s) * 0.3 };
+    return { ...s, score: place(s.atMs) + Math.max(topic(title), topic(soon(s.atMs))) + quiet(s) * 0.3 };
   };
   let list = parts.slice(1).filter((p) => inside(p.startMs)).map((p) => add(p.startMs, p.title));
+  const lines = said.flatMap((w, i) => (i && w.first && inside(w.startMs) ? [i] : []));
   if (!list.length) {
-    const talk = said.flatMap((w, i) => (i && w.first && inside(w.startMs) ? [{ ...spotAt(said, w.startMs, { title: headOf(said, i), score: 0 }) }] : []));
-    const line = (s: CueSpot) => said.filter((w) => w.startMs >= s.atMs && w.startMs < s.atMs + 6000).map((w) => w.text).join("");
     // 每一句都去翻後面的字太慢：先照停頓和位置挑出前面幾十個再看內容
-    const rough = talk.map((s) => ({ ...s, score: rate(s.atMs, "") + quiet(s) * 2 })).sort((a, b) => b.score - a.score).slice(0, 60);
-    list = dedupe(rough.map((s) => ({ ...s, score: rate(s.atMs, line(s)) + quiet(s) * 2 })), 20_000)
+    const rough = lines.map((i) => spotAt(said, said[i].startMs, { title: headOf(said, i), score: 0 })).map((s) => ({ ...s, score: place(s.atMs) + quiet(s) * 2 }));
+    list = dedupe(rough.sort((a, b) => b.score - a.score).slice(0, 60).map((s) => ({ ...s, score: s.score + topic(soon(s.atMs)) })), 20_000)
       .sort((a, b) => b.score - a.score)
       .slice(0, 7);
   }
+  for (const i of lines) {
+    let text = "";
+    for (let k = i; k < said.length && said[k].line === said[i].line; k++) text += said[k].text;
+    if (!SAY_BREAK.test(text) || list.some((s) => Math.abs(s.atMs - said[i].startMs) < SOON_MS)) continue;
+    const s = spotAt(said, said[i].startMs, { title: headOf(said, i), score: 0 });
+    list.push({ ...s, score: place(s.atMs) + 1 });
+  }
   // 播放線停在別的地方也可以直接放那裡，但不搶第一個
-  if (headMs > 1000 && headMs < d.outMs - 1000 && list.every((s) => Math.abs(s.atMs - headMs) >= NEAR_MS)) {
+  if (headMs > from && headMs < d.outMs - 1000 && list.every((s) => Math.abs(s.atMs - headMs) >= NEAR_MS)) {
     const low = Math.min(0, ...list.map((s) => s.score)) - 1;
     list.push(spotAt(said, sentenceNear(said, headMs), { title: "", at: "playhead", score: low }));
   }

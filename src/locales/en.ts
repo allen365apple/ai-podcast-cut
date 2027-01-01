@@ -3338,6 +3338,9 @@ const en: Catalog = {
   "放這裡可以嗎？": "Is this spot good?",
   "左右箭頭換位置，好了按 ⟦Enter⟧。": "Use the left and right arrows to move it, then press ⟦Enter⟧.",
   "加開頭配樂": "Add intro music",
+  "還沒有逐字稿，沒辦法自動挑。點時間軸選要放哪裡": "No transcript yet, so a spot can't be picked for you. Click the timeline to choose one",
+  "還沒分章節，先挑停頓比較久的地方。點時間軸可以換地方": "No chapters yet, so it starts at a longer pause. Click the timeline to move it",
+  "這裡": "here",
 };
 
 

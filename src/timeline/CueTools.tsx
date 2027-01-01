@@ -1,4 +1,4 @@
-// 最後更新：2027-01-02 04:57（台北時間）
+// 最後更新：2027-01-02 05:05（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：新檔：「開頭」「中場」兩顆配樂鈕，和挑位置時接在後面的那一小排
 import { useEffect, useRef, useState } from "react";
@@ -77,8 +77,11 @@ export function CueButtons({ icon }: { icon: boolean }) {
   );
 }
 
+/** 窄的時候先收「放這裡」三個字，再窄收章節名，時間一直看得到。 */
+const ROOMY = { word: 320, name: 190 };
+
 /** 挑位置：時間軸已經畫出放下去的樣子，← → 換下一個、Enter 放、Esc 不放。 */
-export function CuePicker({ compact }: { compact: boolean }) {
+export function CuePicker({ room }: { room: number }) {
   const t = useT();
   const now = useCuePlace((s) => s.now);
   useEffect(() => {
@@ -102,12 +105,12 @@ export function CuePicker({ compact }: { compact: boolean }) {
       <Line />
       <IconButton icon={ChevronLeft} label={`${t("前一個位置")}（←）`} disabled={!many} onClick={() => stepPlace(-1)} />
       <span className="min-w-0 truncate text-fg/85" title={spotName(spot)} data-testid="cue-spot">
-        {!compact && <span className="mr-1.5">{spotName(spot)}</span>}
+        {room >= ROOMY.name && <span className="mr-1.5">{spotName(spot)}</span>}
         <span className="tabular-nums text-fg/55">{formatDuration(at)}</span>
       </span>
       <IconButton icon={ChevronRight} label={`${t("後一個位置")}（→）`} disabled={!many} onClick={() => stepPlace(1)} />
-      <Button variant="accent" icon={Check} className="ml-1 !h-6 shrink-0 !px-2 !text-xs" title={`${t("放在這裡")}（Enter）`} onClick={() => void confirmPlace()} data-testid="cue-ok">
-        {t("放這裡")}
+      <Button variant="accent" icon={Check} className="ml-1 !h-6 shrink-0 !px-2 !text-xs" aria-label={t("放在這裡")} title={`${t("放在這裡")}（Enter）`} onClick={() => void confirmPlace()} data-testid="cue-ok">
+        {room >= ROOMY.word && t("放這裡")}
       </Button>
       <IconButton icon={X} label={`${t("不放了")}（Esc）`} onClick={cancelPlace} data-testid="cue-cancel" />
     </div>

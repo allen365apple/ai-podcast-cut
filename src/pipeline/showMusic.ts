@@ -1,4 +1,4 @@
-// 最後更新：2027-01-02 04:57（台北時間）
+// 最後更新：2027-01-02 05:05（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：新檔：開頭／中場配樂用哪個檔（內建或自己換過的），以及照這一集的人聲要放多大聲
 import { api, type SoundJob } from "../api";
@@ -13,7 +13,7 @@ import type { CueKind } from "../tracks/model";
 import { ensureLocalAnalysis } from "./waveform";
 import { pickOpenFile, toast } from "../ui";
 
-/** 音樂單獨放的時候比人聲小這麼多；有人講話時軌道還會再自動壓低。 */
+/** 音樂比人聲小這麼多：單獨放的時候夠明顯，墊在講話下面也蓋不過去。 */
 const UNDER_VOICE_DB = 5;
 const GAIN = { min: -30, max: 9 };
 /** 量不到的時候當作一般成品音樂的大小。 */
