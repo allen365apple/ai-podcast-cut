@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 05:16（台北時間）
+// 最後更新：2027-01-02 05:10（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：速率的右鍵選單登記起來，AI 助手才講得出裡面有什麼
+// 修改摘要：播放鍵多一個記號，新手教學才指得到
 import { useRef, useState } from "react";
 import { Crosshair, FastForward, Pause, Play, Rewind, Target, Unlink } from "lucide-react";
 import { useFxBusy } from "../engine/fx";
@@ -46,6 +46,7 @@ export function PlayControls({ total = true, skip = true }: { total?: boolean; s
         label={playing || shuttle.dir ? t("暫停（Space）") : t("播放（Space）")}
         iconSize={18}
         box="w-8 h-8"
+        data-testid="play"
         onClick={() => {
           if (shuttle.dir) setShuttle(SHUTTLE_STOPPED);
           else togglePlayback();

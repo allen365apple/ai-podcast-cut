@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 16:26（台北時間）
+// 最後更新：2027-01-02 05:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：能傳的預設勾起來，後面寫建議傳送和為什麼
+// 修改摘要：傳好之後用白話說傳了什麼、放在哪裡
 import { Check, Loader2, RotateCw } from "lucide-react";
 import { api } from "../api";
 import { useT } from "../i18n";
@@ -13,7 +13,7 @@ export function NotesOption({ on, setOn, off }: { on: boolean; setOn: (v: boolea
   const t = useT();
   const { on: canSend, known } = useShare();
   const about = canSend
-    ? t("輸出完，把這一集每一刀剪了什麼、怎麼剪的傳到團隊的私人 GitHub，成品旁邊也留一份\n會附上你電腦的使用者名稱和電腦名稱，讓人知道是誰剪的\n裡面有被剪掉的話，所以只傳到私人的 repo，不要公開\n不想傳就取消勾選，下次會記得")
+    ? t("輸出完，把剪了哪裡、怎麼剪的，還有被剪掉的字，傳到節目的私人資料夾；成品旁邊也留一份\n不會傳聲音\n會附上你電腦的使用者名稱和電腦名稱，讓人知道是誰剪的\n裡面有被剪掉的話，不要公開\n不想傳就取消勾選，下次會記得")
     : t("把這一集每一刀剪了什麼、怎麼剪的整理成一個檔案，放在成品旁邊\n裡面有被剪掉的話，不要公開");
   return (
     <div className="flex items-start gap-1">
@@ -58,8 +58,8 @@ export function NotesResult({ notes, path, text }: { notes: CutNotes; path: stri
             </>
           ) : sent === "ok" ? (
             <>
-              <Icon icon={Check} size={13} />
-              {t("已經傳到 GitHub")}
+              <Icon icon={Check} size={13} className="shrink-0" />
+              {t("剪輯經驗傳好了：剪了哪裡、被剪掉的字，沒有聲音。只放在節目的私人資料夾。")}
             </>
           ) : (
             sent && (

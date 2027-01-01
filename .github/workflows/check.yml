@@ -1,6 +1,6 @@
-# 最後更新：2027-01-02 05:34（台北時間）
+# 最後更新：2027-01-02 06:15（台北時間）
 # 誰幫忙的：Claude Code（Claude Opus 5.6）
-# 修改摘要：mac 那一項改在 Intel 機器上跑，不再排不到
+# 修改摘要：mac 那一項用打包時編好的 ffmpeg：Intel 機器上用 brew 裝要四十分鐘
 name: check
 
 # 每個 PR 都跑，過了才能合併（main 的規則要求 web、mac、windows 三個都過）。
@@ -47,7 +47,16 @@ jobs:
           workspaces: src-tauri
       # 測試不需要真的介面，放一個空的讓主程式編得過
       - run: mkdir -p dist && echo '<!doctype html>' > dist/index.html
-      - run: brew install ffmpeg
+      # 跟 partner-release.yml 共用編好的那一份；brew 在 Intel 上要從頭編，會超過時限
+      - uses: actions/cache@v4
+        id: ffmpeg
+        with:
+          path: ffmpeg-out
+          key: ffmpeg-mac-x86_64-${{ hashFiles('scripts/build-ffmpeg-mac.sh') }}
+      - if: steps.ffmpeg.outputs.cache-hit != 'true'
+        run: bash scripts/build-ffmpeg-mac.sh x86_64 ffmpeg-out "$RUNNER_TEMP/ffmpeg-work"
+      - run: echo "$PWD/ffmpeg-out" >> "$GITHUB_PATH"
+      - run: ffmpeg -hide_banner -version
       - working-directory: src-tauri
         run: cargo test --lib
 

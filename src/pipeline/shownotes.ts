@@ -1,13 +1,13 @@
-// 最後更新：2026-12-30 14:09（台北時間）
+// 最後更新：2027-01-02 05:37（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：只看輸出的那一段，時間跟成品檔一樣
+// 修改摘要：章節不多時，描述欄照剪輯時分好的那一份
 // 只在使用者按了、確認過用哪個 AI 才跑（讀完整集要花他的額度）；失敗不自動重試。
 import { api, errMessage } from "../api";
 import { buildCues } from "../analysis/captions";
 import { outputLanguageLine } from "../analysis/lang";
 import { applySections } from "../analysis/outline";
 import { findFixes, tally } from "../analysis/glossary";
-import { assemble, chapterHints, hintTimes, landHints, namesUsed, normalizeShownotes, SHOWNOTES_SCHEMA, SHOWNOTES_SYSTEM, shownotesPrompt, teaserAtStart, teaserWords, timedTranscript, titledHints, withEpisode, type ChapterHint, type Suspect, type Timed } from "../analysis/shownotes";
+import { assemble, chapterHints, chapterLines, CHAPTERS_AS_IS, polishedLines, hintTimes, landHints, namesUsed, normalizeShownotes, SHOWNOTES_SCHEMA, SHOWNOTES_SYSTEM, shownotesPrompt, teaserAtStart, teaserWords, timedTranscript, titledHints, withEpisode, type ChapterHint, type Suspect, type Timed } from "../analysis/shownotes";
 import { aiOutputLanguage, t } from "../i18n";
 import { choiceOf } from "../llm/models";
 import { shownChapters } from "../store/chapters";
@@ -133,6 +133,11 @@ export async function runShownotes(mediaId: string, feedback = ""): Promise<void
     if (canceled) return;
     const draft = normalizeShownotes(raw);
     if (!draft) throw new Error(t("AI 回來的內容不完整（沒有標題或簡介），請再試一次。"));
+    // AI 有時候還是會少寫一段、多寫一段：不多的時候段數和時間以剪輯台的為準
+    if (hand.hints.length && hand.hints.length <= CHAPTERS_AS_IS) {
+      const lines = chapterLines(hand.hints, { titles: chapterTitles, first: hand.teaser ? pack.teaser : pack.plain, start: hand.teaser ? t("精華片段") : t("開場") });
+      draft.chapters = polishedLines(lines, draft.chapters, chapterTitles);
+    }
     usePublish.getState().setResult(mediaId, assemble(draft, meta, pack, timed.marks, { by: who, say: t }));
     upsert({ id, status: "done", step: t("完成"), pct: 100, endedAt: Date.now() });
     push("success", t("上架文案寫好了"));

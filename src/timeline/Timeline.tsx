@@ -1,32 +1,33 @@
-// 最後更新：2026-12-31 03:32（台北時間）
+// 最後更新：2027-01-02 05:25（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：搬動之後章節、選取、效果、配樂的位置都對
+// 修改摘要：拖著交叉淡化的圖示時標出接點、放近一點就吸上去、沒放準會說
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { Music } from "lucide-react";
+import { Mic, Music } from "lucide-react";
 import type { CutRange } from "../analysis/cuts";
 import type { AudioEffect } from "../analysis/effects";
 import type { Marker, Transcript } from "../analysis/types";
-import { addTo } from "../commands/appActions";
+import { addTo, makeMain } from "../commands/appActions";
 import { joinsNear, seamOf, xfadeFit, xfadeRoom } from "../engine/mix";
 import { scrub, seek } from "../engine/player";
 import { useT } from "../i18n";
 import { useChapters } from "../store/chapters";
 import { useEdits } from "../store/edits";
 import { useSolo } from "../store/solo";
-import { couldLink, linkMedia } from "../stems/import";
 import { audible, lanesOf } from "../stems/model";
+import { useCuePlace } from "../store/cuePlace";
 import { usePlayback } from "../store/playback";
 import { useProject } from "../store/project";
 import { pxPerSecOf, useTimeline } from "../store/timeline";
 import { useTranscript } from "../store/transcript";
 import { useTheme } from "../theme";
 import { formatMs } from "../time";
-import { sourceMs } from "../tracks/current";
+import { sourceMs, timelineOf } from "../tracks/current";
 import { outSpan, toOut, toSrc, type Derived } from "../tracks/derive";
 import { endOf, findClip, lenOf, trackId, type Clip, type Timeline as Tracks } from "../tracks/model";
 import * as ops from "../tracks/ops";
 import { zoneOf, type Zone } from "../tracks/zones";
 import { addXfadeAt, applyDraft, commitMedia, dropClips, dropGroup, moveGroup, sayLocked, selectFromClip, whyNoXfade } from "./actions";
+import { cancelPlace, pickPlaceAt } from "./cueActions";
 import CutFlash from "./CutFlash";
 import { drawTimeline, lengthText, sentenceAt, type Scene } from "./draw";
 import ChapterStrip from "./ChapterStrip";
@@ -34,13 +35,14 @@ import { follow } from "./follow";
 import { CAPTION_H, clipsIn, dividerAt, hitAt, joinNear, laneAt, laneSizes, layoutRows, mainMinH, MIN_ROW_H, pullDivider, rowAt, RULER_H, seamYields, snapBy, snapPoints, STRIP_H, type Grip, type Hit, type SeamHit } from "./geometry";
 import MarkerOverlay from "./MarkerOverlay";
 import { draggedMedia, MEDIA_DRAG, onMediaDragEnd, onMediaDragStart } from "./mediaDrag";
-import { aimMedia, type Placed } from "./mediaPlan";
+import { aimMedia, NEW_VOICE, planBack, planMedia, type Placed } from "./mediaPlan";
 import PlayheadOverlay from "./PlayheadOverlay";
 import TimelinePlaceholder from "./TimelinePlaceholder";
 import TrackHeaders from "./TrackHeaders";
 import { onXfadeDrag, type XfadeDragTarget } from "./xfadeDrag";
 import { COPY_AT, shownOf } from "../transcript/copies";
-import { toast, uiConfirm } from "../ui";
+import { addTake } from "../takes/add";
+import { toast } from "../ui";
 import Icon from "../ui/Icon";
 import { waveOf } from "./wave";
 
@@ -51,7 +53,7 @@ const SNAP_PX = 7;
 /** 拖到離左右邊這麼近就自動捲過去。 */
 const EDGE_PX = 28;
 /** 交叉淡化拖到離接點這麼近就算放在它上面。 */
-const DROP_PX = 28;
+const DROP_PX = 48;
 
 /** 右鍵選單需要的位置資訊（選單內容由 Workspace 決定）。 */
 export interface WaveMenuInfo {
@@ -101,9 +103,11 @@ interface Live {
   tip: Scene["tip"];
   seamHot: Scene["seamHot"];
   seamDrop: ReadonlySet<string> | null;
+  /** 正拖著交叉淡化的圖示。 */
+  seamOpen: boolean;
 }
 
-const IDLE: Live = { dragging: false, draft: null, picked: null, grip: null, divider: null, ghosts: [], faint: null, snapMs: null, marquee: null, tip: null, seamHot: null, seamDrop: null };
+const IDLE: Live = { dragging: false, draft: null, picked: null, grip: null, divider: null, ghosts: [], faint: null, snapMs: null, marquee: null, tip: null, seamHot: null, seamDrop: null, seamOpen: false };
 /** 交叉淡化用拉的最短拉到這麼短；要整個拿掉是選起來按 Delete。 */
 const XFADE_MIN_MS = 20;
 const CURSOR: Record<Grip, string> = { head: "ew-resize", tail: "ew-resize", roll: "col-resize", fadeIn: "ew-resize", fadeOut: "ew-resize" };
@@ -118,7 +122,10 @@ const seconds = (ms: number) => `${ms > 0 ? "+" : "−"}${(Math.abs(ms) / 1000).
  * 時間尺按住拖曳 = 找位置。滾輪左右捲，⌘ 或 ⌥ 加滾輪、觸控板兩指開合縮放：播放線留在原位，跟按鈕、快捷鍵一樣。
  */
 export default function Timeline(props: TimelineProps) {
-  const { mediaId, d, height } = props;
+  const { mediaId, height } = props;
+  /** 正在挑配樂放哪裡：先照放下去的樣子畫，還沒真的放。 */
+  const placing = useCuePlace((s) => (s.now?.mediaId === mediaId ? s.now : null));
+  const d = placing?.d ?? props.d;
   const { tl } = d;
   const t = useT();
   const stageRef = useRef<HTMLDivElement>(null);
@@ -167,11 +174,14 @@ export default function Timeline(props: TimelineProps) {
   const viewTop = useTimeline((s) => s.viewTop);
   const bare = !extra && !fresh && shown.tracks.every((x) => x.kind !== "audio" || !x.clips.length) ? (rows.find((_, i) => shown.tracks[i]?.kind === "audio") ?? { top: zones.audio.top, h: MIN_ROW_H }) : undefined;
 
+  /** 主要錄音整段剪掉了、主軌是空的：中間放一顆「把它放回來」。 */
+  const gone = !extra && !fresh && !shown.tracks[0].clips.length && rows[0] ? media.find((m) => m.id === mediaId) : undefined;
+
   const live = useRef<Live>({ ...IDLE });
   /** ⇧ 連選從哪一段開始算。 */
   const anchor = useRef<string | null>(null);
-  const latest = useRef({ props, rows, zones, slots, hot, stageH, top, sections, maxTop, local, media, t, lanes });
-  latest.current = { props, rows, zones, slots, hot, stageH, top, sections, maxTop, local, media, t, lanes };
+  const latest = useRef({ props, d, placing, rows, zones, slots, hot, stageH, top, sections, maxTop, local, media, t, lanes });
+  latest.current = { props, d, placing, rows, zones, slots, hot, stageH, top, sections, maxTop, local, media, t, lanes };
 
   const raf = useRef(0);
   const redraw = useRef(() => {
@@ -197,7 +207,7 @@ export default function Timeline(props: TimelineProps) {
         w: s.viewWidth,
         h: v.stageH,
         top: v.top,
-        tl: m.draft ?? p.d.tl,
+        tl: m.draft ?? v.d.tl,
         rows: v.rows,
         zones: v.zones,
         slots: v.slots,
@@ -213,7 +223,7 @@ export default function Timeline(props: TimelineProps) {
         transcript: p.transcript,
         effects: p.effects,
         sections: v.sections,
-        picked: new Set(m.picked ?? s.clips),
+        picked: new Set(m.picked ?? (v.placing ? [v.placing.clip] : s.clips)),
         // 正拖著交叉淡化要放上來：只畫預告，接點上原本的提示先不畫
         grip: m.seamDrop ? null : m.grip,
         divider: m.divider,
@@ -223,13 +233,14 @@ export default function Timeline(props: TimelineProps) {
         lanePick: s.lane,
         seamHot: m.seamDrop ? null : m.seamHot,
         seamDrop: m.seamDrop,
+        seamOpen: m.seamOpen,
         // 選的字畫在它現在的位置；那幾個字剪掉了就沒有寬度
-        range: s.range ?? (s.words ? outSpan(p.d, s.words) : null),
+        range: s.range ?? (s.words ? outSpan(v.d, s.words) : null),
         inMs: s.markInMs,
         outMs: s.markOutMs,
         preview: usePlayback.getState().preview,
         ghosts: m.ghosts,
-        faint: m.faint,
+        faint: m.faint ?? v.placing?.clip ?? null,
         snapMs: m.snapMs,
         marquee: m.marquee,
         tip: m.tip,
@@ -473,10 +484,10 @@ export default function Timeline(props: TimelineProps) {
   const dropXfade = useRef<XfadeDragTarget>(() => false);
   dropXfade.current = (phase, pt) => {
     const cv = canvasRef.current;
-    const show = (ids: readonly string[] | null) => {
+    const show = (ids: readonly string[] | null, open = false) => {
       const key = (v: Iterable<string> | null) => (v ? [...v].join("|") : "");
-      if (key(live.current.seamDrop) === key(ids)) return;
-      live.current = { ...live.current, seamDrop: ids?.length ? new Set(ids) : null };
+      if (key(live.current.seamDrop) === key(ids) && live.current.seamOpen === open) return;
+      live.current = { ...live.current, seamDrop: ids?.length ? new Set(ids) : null, seamOpen: open };
       redraw();
     };
     if (phase === "cancel" || !cv) return show(null), false;
@@ -486,13 +497,14 @@ export default function Timeline(props: TimelineProps) {
     const line = inside ? tl.tracks[rowAt(rows, p.rowY)] : undefined;
     const near = (ok?: (a: Clip, b: Clip) => boolean) => (line && !line.locked ? joinNear(line, p.out, DROP_PX / p.pxPerMs, ok) : null);
     const to = near((a, b) => !!xfadeFit(a, b, sourceMs));
-    if (phase === "move") return show(to ? joinsNear(tl, to.startMs, 1, sourceMs) : null), !!to;
+    if (phase === "move") return show(to ? joinsNear(tl, to.startMs, 1, sourceMs) : null, true), !!to;
     show(null);
     if (!to) {
       if (line?.locked) sayLocked();
       else {
         const no = near();
         if (no) toast.info(whyNoXfade(no.id));
+        else if (inside) toast.info(t("放在兩段中間的接點上"));
       }
       return false;
     }
@@ -697,6 +709,7 @@ export default function Timeline(props: TimelineProps) {
     e.preventDefault();
     (document.activeElement as HTMLElement | null)?.blur?.();
     const p = at(e);
+    if (placing) return inRows(p.y) ? pickPlaceAt(p.out) : undefined;
     if (!inRows(p.y)) return seekDrag(e);
     // 分隔線只有這幾個像素；片段邊緣整條高度都抓得到，讓給它
     const line = dividerAt(rows, p.rowY);
@@ -713,7 +726,7 @@ export default function Timeline(props: TimelineProps) {
   };
 
   const onPointerMove = (e: ReactPointerEvent) => {
-    if (live.current.dragging) return;
+    if (live.current.dragging || placing) return;
     const p = at(e);
     const divider = inRows(p.y) ? dividerAt(rows, p.rowY) : null;
     const h = inRows(p.y) && divider === null ? hit(p) : null;
@@ -741,6 +754,7 @@ export default function Timeline(props: TimelineProps) {
 
   const onContextMenu = (e: ReactMouseEvent) => {
     e.preventDefault();
+    if (placing) return;
     const p = at(e);
     const h = inRows(p.y) ? hit(p) : null;
     const ms = Math.min(d.outMs, Math.max(0, p.out));
@@ -770,6 +784,7 @@ export default function Timeline(props: TimelineProps) {
   };
 
   const onDoubleClick = (e: ReactMouseEvent) => {
+    if (placing) return;
     const p = at(e);
     const line = inRows(p.y) ? dividerAt(rows, p.rowY) : null;
     if (line !== null) return dividerReset(line);
@@ -798,7 +813,7 @@ export default function Timeline(props: TimelineProps) {
     const box = stageH - top;
     const base = layoutRows(tl.tracks, box, heights, mainMin, fresh);
     if (scroll && inRows(p.y)) now.top0 = Math.max(0, Math.min(base.height - box, now.top0 + (y > box - EDGE_PX ? EDGE_PX / 3 : y < EDGE_PX ? -EDGE_PX / 3 : 0)));
-    const to = aimMedia({ tl, rows: base.rows, slots: base.slots, item: { id: item.id, ms: item.probe?.duration_ms ?? 0 }, out: p.out, rowY: inRows(p.y) ? y + now.top0 : null, snaps: now.snaps, tolMs: SNAP_PX / p.pxPerMs, fresh });
+    const to = aimMedia({ tl, rows: base.rows, slots: base.slots, item: { id: item.id, ms: item.probe?.duration_ms ?? 0 }, out: p.out, rowY: inRows(p.y) ? y + now.top0 : null, snaps: now.snaps, tolMs: SNAP_PX / p.pxPerMs, fresh, main: item.id === mediaId });
     // 去的不是指著的那一軌：捲到看得見它
     const after = to.placed?.tl.tracks ?? tl.tracks;
     const row = layoutRows(after, box, heights, mainMin, fresh).rows[to.row];
@@ -820,7 +835,7 @@ export default function Timeline(props: TimelineProps) {
   cancelIncoming.current = () => clearIncoming(true);
   // 按 Esc、在別的地方放掉
   useEffect(() => {
-    const offs = [onMediaDragStart(() => setFresh(trackId())), onMediaDragEnd(() => (cancelIncoming.current(), setFresh(null)))];
+    const offs = [onMediaDragStart(() => (cancelPlace(), setFresh(trackId()))), onMediaDragEnd(() => (cancelIncoming.current(), setFresh(null)))];
     return () => offs.forEach((f) => f());
   }, []);
 
@@ -855,16 +870,32 @@ export default function Timeline(props: TimelineProps) {
     if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
     clearIncoming(true);
   };
-  /** 放進錄音區的檔跟主要錄音一樣長，多半是同一場的另一支麥克風：問要不要一起剪。 */
+  /** 主要錄音整段都不在時間軸上了，放回來。 */
+  const putBack = (placed: Placed | null) => {
+    if (!placed) return sayLocked();
+    commitMedia(tl, placed, "放回主要錄音");
+  };
+  /**
+   * 放下去。錄音區的先看是什麼：同一場的下一段、上一段就接起來，另一支麥克風就一起剪，都不是才放在那裡。
+   * 時間軸整個是空的：拖進錄音區的就是現在要剪的錄音，直接當主要錄音，原本那份的剪輯留著。
+   */
   const settle = async (placed: Placed) => {
     const f = findClip(placed.tl, placed.clip);
     const id = f?.clip.mediaId;
-    if (f && id && zoneOf(f.track) === "voice" && couldLink(mediaId, id)) {
+    if (!f || !id) return;
+    if (id === mediaId) return putBack(placed);
+    if (zoneOf(f.track) !== "voice") return void commitMedia(tl, placed);
+    if (tl.tracks.every((x) => !x.clips.length)) {
+      await makeMain(id);
       const name = media.find((m) => m.id === id)?.name ?? "";
-      const ok = await uiConfirm(t("「{name}」跟主要錄音一樣長，應該是同一場的另一支麥克風。\n一起剪的話，主要錄音剪哪裡，它就跟著剪哪裡。", { name }), { title: t("一起剪嗎？"), confirmText: t("一起剪"), cancelText: t("分開放") });
-      if (ok) return linkMedia(mediaId, id);
+      return toast.undo(t("「{name}」現在是主要錄音", { name }), () => void makeMain(mediaId));
     }
-    commitMedia(tl, placed);
+    if ((await addTake(mediaId, { id }, "place")) !== "apart") return;
+    if (useProject.getState().activeMediaId !== mediaId) return;
+    // 看檔案的時候時間軸可能改過：照原本指的地方重新放一次
+    const now = timelineOf(mediaId);
+    const again = now === tl ? placed : planMedia(now, { id, ms: lenOf(f.clip) }, f.clip.startMs, now.tracks.some((x) => x.id === f.track.id) ? f.track.id : NEW_VOICE);
+    if (again) commitMedia(now, again);
   };
   const onDrop = (e: ReactDragEvent) => {
     if (!e.dataTransfer.types.includes(MEDIA_DRAG)) return;
@@ -900,6 +931,18 @@ export default function Timeline(props: TimelineProps) {
             >
               <Icon icon={Music} size={13} />
               {t("加入音效配樂")}
+            </button>
+          )}
+          {gone && (
+            <button
+              type="button"
+              data-testid="put-back"
+              onClick={() => putBack(planBack(tl, { id: mediaId, ms: gone.probe?.duration_ms ?? 0 }))}
+              className="absolute left-1/2 flex h-7 max-w-[90%] -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 rounded-md border border-dashed border-fg/25 bg-well px-3 text-xs text-fg/60 hover:border-fg/45 hover:text-fg"
+              style={{ top: top - viewTop + rows[0].top + rows[0].h / 2 }}
+            >
+              <Icon icon={Mic} size={13} className="shrink-0" />
+              <span className="truncate">{t("把「{name}」放回來", { name: gone.name })}</span>
             </button>
           )}
           {strip && <ChapterStrip mediaId={mediaId} d={d} sections={sections} parts={parts} top={stripTop} />}

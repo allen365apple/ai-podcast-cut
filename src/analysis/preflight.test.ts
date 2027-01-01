@@ -1,11 +1,11 @@
-// 最後更新：2026-12-31 02:01（台北時間）
+// 最後更新：2027-01-02 05:41（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：忽大忽小的位置本來就是成品時間
+// 修改摘要：加上還沒逐字稿的提醒：最後、前面、剪掉、只輸出一段
 import { describe, expect, it } from "vitest";
 import { derive } from "../tracks/derive";
 import type { Clip, Timeline, Track } from "../tracks/model";
 import type { QcFinding } from "./audioQc";
-import { FIRST_SPOTS, firstSpots, hasBlocker, preflight } from "./preflight";
+import { FIRST_SPOTS, firstSpots, hasBlocker, loudTracks, preflight } from "./preflight";
 
 const M = "m";
 const clip = (id: string, mediaId: string, inMs: number, outMs: number, startMs: number, more: Partial<Clip> = {}): Clip => ({ id, mediaId, inMs, outMs, startMs, ...more });
@@ -74,9 +74,30 @@ describe("說話時配樂沒變小聲", () => {
   it("有開自動變小聲、整軌靜音、那一段靜音、短的音效、沒跟說話疊在一起：都不提", () => {
     for (const row of [{ clips: [music], duck: true }, { clips: [music], muted: true }, { clips: [{ ...music, muted: true }] }, { clips: [clip("x", "ding", 0, 3000, 45_000)] }, { clips: [clip("x", "bgm", 0, 15_000, 50_000)] }]) expect(preflight(of(tl(row)), null)).toEqual([]);
   });
+  it("一鍵放的開頭、中場配樂不提；旁邊自己拖進來的照樣提", () => {
+    const cue = { ...music, cue: { kind: "break" as const, leadMs: 1500 } };
+    expect(preflight(of(tl({ clips: [cue] })), null)).toEqual([]);
+    expect(preflight(of(tl({ clips: [cue] }, { clips: [{ ...music, id: "y", startMs: 5000 }] })), null)[0]).toMatchObject({ id: "duck", spots: [{ ms: 5000 }] });
+    expect(loudTracks(of(tl({ clips: [cue] }, { clips: [{ ...music, id: "y", startMs: 5000 }] })))).toEqual(["t1"]);
+  });
   it("另外加的錄音不是配樂；配樂疊到它也要提醒", () => {
     const guest = { id: "v2", kind: "voice" as never, clips: [clip("g", "guest", 0, 30_000, 60_000)] };
     expect(preflight(of(tl(guest)), null)).toEqual([]);
     expect(preflight(of(tl(guest, { clips: [clip("x", "bgm", 0, 15_000, 70_000)] })), null)[0]).toMatchObject({ id: "duck", spots: [{ ms: 70_000 }] });
+  });
+});
+
+describe("接上的那一段還沒辨識", () => {
+  const bare = (pending: { startMs: number; endMs: number }[], range: { startMs: number; endMs: number } | null = null) => preflight(of(), [], range, pending).map((f) => [f.id, f.title, f.vars, f.spots.map((s) => s.ms)]);
+  it("在最後：說最後多長，照剪完的算；不擋輸出", () => {
+    expect(bare([{ startMs: 44_000, endMs: 60_000 }])).toEqual([["no-words", "最後 {len} 還沒有逐字稿", { len: "0:16" }, [34_000]]]);
+    expect(hasBlocker(preflight(of(), [], null, [{ startMs: 44_000, endMs: 60_000 }]))).toBe(false);
+  });
+  it("接在前面：不說最後，扣掉剪掉的", () => {
+    expect(bare([{ startMs: 0, endMs: 25_000 }])).toEqual([["no-words", "有 {len} 還沒有逐字稿", { len: "0:20" }, [0]]]);
+  });
+  it("整段剪掉了、或不在要輸出的那一段裡：不提醒", () => {
+    expect(bare([{ startMs: 20_000, endMs: 30_000 }])).toEqual([]);
+    expect(bare([{ startMs: 44_000, endMs: 60_000 }], { startMs: 0, endMs: 30_000 })).toEqual([]);
   });
 });

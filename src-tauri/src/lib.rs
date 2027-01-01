@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:18（台北時間）
+// 最後更新：2027-01-02 05:21（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：破音改成一個樣本一個樣本看
+// 修改摘要：掛上看硬碟剩多少的模組（disk）；登記新手教學的示範錄音指令
 mod agent;
 mod agy;
 mod ai_setup;
@@ -8,6 +8,7 @@ mod align;
 mod clips;
 mod codex;
 mod convert;
+mod disk;
 mod asr_models;
 mod local_asr;
 mod local_separate;
@@ -33,6 +34,7 @@ mod spectrum;
 mod stems;
 mod store;
 mod studio_link;
+mod studio_local;
 mod notes;
 mod team;
 mod update;
@@ -80,6 +82,11 @@ pub fn run() {
         .manage(studio_link::Link::default())
         .setup(move |app| {
             let handle = app.handle().clone();
+            // 測試時常常同時開好幾份，Dock 會排滿沒有名字的圖示；平常打開不會有這個變數
+            #[cfg(target_os = "macos")]
+            if std::env::var_os("AICUT_NO_DOCK").is_some() {
+                app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            }
             let loaded: store::AppSettings =
                 tauri::async_runtime::block_on(store::read_json(&handle, store::SETTINGS_FILE))
                     .unwrap_or_default();
@@ -133,6 +140,7 @@ pub fn run() {
             commands::team_read,
             commands::team_sync,
             commands::notes_on,
+            commands::show_music,
             commands::notes_send,
             commands::notes_guide,
             commands::update_check,
@@ -152,6 +160,7 @@ pub fn run() {
             commands::media_cache_write_transcript,
             commands::media_cache_read_transcript,
             commands::media_cache_clear,
+            commands::practice_audio,
             commands::media_clip,
             commands::media_combine,
             commands::pcm_prepare,
@@ -212,6 +221,7 @@ pub fn run() {
             mcp::mcp_info,
             studio_link::studio_link_status,
             studio_link::studio_link_connect,
+            studio_link::studio_link_local,
             studio_link::studio_link_disconnect,
             studio_link::studio_link_handoff,
         ])

@@ -1,14 +1,18 @@
-// 最後更新：2026-12-31 02:05（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
-// 修改摘要：對話可以用 Gemini（自己的 Google 帳號或訂閱）：只剩上網搜尋一個工具，搜尋給的轉址換成真的網址
+// 最後更新：2027-01-02 04:28（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：工作台叫起來或交稿成功就馬上重新報到，不等離線重試；第一次報到不等 Gemini 的模型清單
 //! 連接網頁版的上架工作台。
 //!
 //! 工作台自己沒有 AI。使用者在網頁上按了「產文案」，題目由這裡領回來，
 //! 用這台電腦上已經登入的 Claude 或 ChatGPT 訂閱做完，再把答案送回去。對話另外可以選 Gemini。
 //!
 //! - **預設關閉。** 使用者在設定貼上工作台給的連接碼才會動；沒連接就完全不連網路。
-//! - **只有這裡主動連出去**，工作台連不進來。只跟連接時的那個網址說話，只走 https、不跟轉址。
-//! - 工作台只會給「同一個人按的」工作；憑證放在系統的鑰匙圈，兩邊都能撤銷。
+//! - **只有這裡主動連出去**，工作台連不進來。只跟連接時的那個網址說話，不跟轉址。
+//!   只走 https；唯一的例外是這台電腦自己（`127.0.0.1`、`localhost`），那一段不出這台電腦，也不經過代理。
+//! - **這台電腦自己有工作台的話**（`studio_local.rs`），使用者按「上架」或設定裡的按鈕就連上，不用貼連接碼。
+//!   按之前不連；在這裡按過「中斷」，之後也不會自己連回去（`Saved::off`）。
+//! - 工作台只會給「同一個人按的」工作；憑證放在系統的鑰匙圈，兩邊都能撤銷。這台電腦自己的那一種放在設定資料夾，
+//!   只有自己讀得到：它的連接碼本來就是同一個人讀得到的檔案，放鑰匙圈不會比較安全，只會多跳一次詢問。
 //! - **送來的東西一律當資料**：題目走 stdin 或暫存檔，種類、大小、圖片格式都先檢查。
 //!   AI 在鎖住的狀態下跑（`CHAT_LOCKDOWN`／`codex::lockdown`）：不能跑指令、不能碰檔案，
 //!   只有「找連結」能上網搜尋。
@@ -24,6 +28,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::future::Future;
+use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::Arc;
@@ -42,9 +47,10 @@ use tokio::task::JoinSet;
 
 use crate::commands::AppState;
 use crate::error::{AppError, AppResult};
-use crate::{agent, agy, codex, leash, proc, store};
+use crate::{agent, agy, codex, leash, proc, store, studio_local};
 
 const CONFIG_FILE: &str = "studio-link.json";
+const TOKEN_FILE: &str = "studio-link-token";
 /// 一次領工作的回應最多這麼大（封面的檢查圖是 base64 夾在裡面）。
 const MAX_POLL: usize = 24 * 1024 * 1024;
 const MAX_TEXT: usize = 2 * 1024 * 1024;
@@ -331,10 +337,14 @@ fn parse_link(link: &str) -> Option<(Url, String)> {
     Some((origin(&u)?, code))
 }
 
-/// 只留網站本身。只收 https；開發版可以連自己電腦上的測試站。
+/// 這台電腦自己的工作台。主機名稱要一字不差：區網位址、`127.0.0.1.別的網站` 都不算。
+fn on_this_mac(u: &Url) -> bool {
+    u.scheme() == "http" && matches!(u.host_str(), Some("127.0.0.1" | "localhost"))
+}
+
+/// 只留網站本身。只收 https，或這台電腦自己。
 fn origin(u: &Url) -> Option<Url> {
-    let local = cfg!(debug_assertions) && u.scheme() == "http" && matches!(u.host_str(), Some("127.0.0.1" | "localhost"));
-    if !(u.scheme() == "https" || local) || u.host_str().is_none() || !u.username().is_empty() || u.password().is_some() {
+    if !(u.scheme() == "https" || on_this_mac(u)) || u.host_str().is_none() || !u.username().is_empty() || u.password().is_some() {
         return None;
     }
     let mut o = u.clone();
@@ -342,6 +352,10 @@ fn origin(u: &Url) -> Option<Url> {
     o.set_query(None);
     o.set_fragment(None);
     Some(o)
+}
+
+fn unreachable(base: &Url) -> AppError {
+    AppError::Agent(if on_this_mac(base) { "這台電腦上的工作台沒有打開".into() } else { "連不上工作台，檢查一下網路".into() })
 }
 
 fn host_of(u: &Url) -> String {
@@ -362,17 +376,24 @@ struct Api {
     http: reqwest::Client,
     base: Url,
     token: String,
+    /// 知道工作台剛剛醒著（叫起來了、收下稿子了）：離線在等重試的不用再等。
+    awake: Notify,
 }
 
 impl Api {
     fn new(base: Url, token: String) -> AppResult<Api> {
-        let http = reqwest::Client::builder()
+        let mut http = reqwest::Client::builder();
+        if on_this_mac(&base) {
+            // 沒有加密的憑證不能離開這台電腦：不走代理，localhost 也不去問 DNS
+            http = http.no_proxy().resolve_to_addrs("localhost", &[(Ipv4Addr::LOCALHOST, 0).into(), (Ipv6Addr::LOCALHOST, 0).into()]);
+        }
+        let http = http
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(60))
             .redirect(reqwest::redirect::Policy::none())
             .user_agent(concat!("ai-podcast-cut/", env!("CARGO_PKG_VERSION")))
             .build()?;
-        Ok(Api { http, base, token })
+        Ok(Api { http, base, token, awake: Notify::new() })
     }
 
     async fn post(&self, what: &str, body: &Value) -> Result<Value, NetError> {
@@ -410,6 +431,7 @@ async fn hand_over(api: &Api, episode: &Value) -> Result<String, NetError> {
     // 編號會放進網址，只收單純的字元
     let id = said.get("id").and_then(|v| v.as_str()).filter(|s| (8..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'));
     let id = id.ok_or_else(|| NetError::Refused("工作台回的內容不對".into()))?;
+    api.awake.notify_one();
     let mut url = api.base.clone();
     url.set_query(Some(&format!("from={id}")));
     Ok(url.into())
@@ -437,6 +459,17 @@ pub struct View {
     pub problem: Option<Problem>,
     /// 正在做的工作種類。
     pub working: Vec<String>,
+    /// 這台電腦自己有沒有工作台；沒有是 null。
+    pub here: Option<Here>,
+}
+
+#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Here {
+    /// 按「上架」就會連。
+    Auto,
+    /// 要使用者在設定裡按一下：他中斷過，或上次連的是別的網站。
+    Ask,
 }
 
 /// 這台電腦能提供的事。抽出來，測試才不用真的 AI。
@@ -445,8 +478,8 @@ trait Desk: Send + Sync + 'static {
     fn busy(&self) -> bool;
     fn health(&self) -> impl Future<Output = Health> + Send;
     fn quotas(&self) -> Vec<Quota>;
-    /// 對話能用哪些 AI。
-    fn menu(&self) -> impl Future<Output = ChatMenu> + Send;
+    /// 對話能用哪些 AI。`quick`＝要上網問的先不等，沒問過的給預設值。
+    fn menu(&self, quick: bool) -> impl Future<Output = ChatMenu> + Send;
     /// 寫到一半的從 `tell` 說。
     fn answer(&self, task: Task, tell: Tell) -> impl Future<Output = Result<Answer, Fail>> + Send;
 }
@@ -466,8 +499,10 @@ async fn serve<D: Desk>(api: Arc<Api>, desk: Arc<D>, view: Arc<Mutex<View>>, bre
     let freed = Arc::new(Notify::new());
     let mut jobs = JoinSet::new();
     let mut taken: VecDeque<(Instant, bool)> = VecDeque::new();
-    let mut wait = Duration::from_secs(2);
-    // 第一次只報到、不領工作：工作台會馬上回，畫面不用等到它的長等待結束才顯示「已連接」
+    let first_wait = breather / 5;
+    let mut wait = first_wait;
+    // 第一次只報到、不領工作：工作台會馬上回，畫面不用等到它的長等待結束才顯示「已連接」。
+    // Gemini 的模型清單要上網問，也等第二次再帶
     let mut hello = true;
     loop {
         let round = Instant::now();
@@ -475,8 +510,9 @@ async fn serve<D: Desk>(api: Arc<Api>, desk: Arc<D>, view: Arc<Mutex<View>>, bre
         while taken.front().is_some_and(|(t, _)| t.elapsed() > Duration::from_secs(86_400)) {
             taken.pop_front();
         }
+        // 選單會同時問每一家，接著問 `health` 就有現成的
+        let menu = desk.menu(hello).await;
         let mut health = desk.health().await;
-        let menu = desk.menu().await;
         let chats = taken.iter().filter(|(_, chat)| *chat).count();
         let hold = |used: usize, cap: usize| if desk.busy() { Some(Problem::Busy) } else { (used >= cap).then_some(Problem::Cap) };
         health.problem = health.problem.or_else(|| hold(taken.len() - chats, DAILY_CAP));
@@ -498,7 +534,7 @@ async fn serve<D: Desk>(api: Arc<Api>, desk: Arc<D>, view: Arc<Mutex<View>>, bre
         });
         match api.post("poll", &body).await {
             Ok(v) => {
-                wait = Duration::from_secs(2);
+                wait = first_wait;
                 view.lock().phase = Phase::Online;
                 let mut took = false;
                 for key in v.get("stop").and_then(|t| t.as_array()).into_iter().flatten().take(MAX_TASKS).filter_map(|k| k.as_str()) {
@@ -538,8 +574,10 @@ async fn serve<D: Desk>(api: Arc<Api>, desk: Arc<D>, view: Arc<Mutex<View>>, bre
             }
             Err(_) => {
                 view.lock().phase = Phase::Offline;
-                tokio::time::sleep(wait).await;
-                wait = (wait * 2).min(Duration::from_secs(60));
+                wait = tokio::select! {
+                    _ = tokio::time::sleep(wait) => (wait * 2).min(breather * 6),
+                    _ = api.awake.notified() => first_wait,
+                };
             }
         }
     }
@@ -547,17 +585,17 @@ async fn serve<D: Desk>(api: Arc<Api>, desk: Arc<D>, view: Arc<Mutex<View>>, bre
 
 async fn work<D: Desk>(api: Arc<Api>, desk: Arc<D>, view: Arc<Mutex<View>>, running: Hands, freed: Arc<Notify>, task: Task) {
     let (lane, purpose, key) = (task.lane, task.purpose.clone(), task.key.clone());
-    if lane == Lane::Write {
-        let since = Instant::now();
-        while desk.busy() && since.elapsed() < HOLD {
-            tokio::time::sleep(Duration::from_secs(2)).await;
-        }
-    }
     let stop = running.lock().get(&key).map(|h| h.stop.clone()).unwrap_or_default();
     let (tell, heard) = watch::channel(Partial::default());
-    // 按了停止就丟掉那個 future，AI 程式跟著結束；網頁已經不等了，也不用回報
+    // 按了停止就丟掉那個 future（還在等剪輯台忙完的也是），AI 程式跟著結束；網頁已經不等了，也不用回報
     let body = tokio::select! {
         r = async {
+            if lane == Lane::Write {
+                let since = Instant::now();
+                while desk.busy() && since.elapsed() < HOLD {
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                }
+            }
             // 報到要等很久，等的時候可能已經開始輸出了。人在畫面上等的不排隊，直接說在忙
             if lane != Lane::Write && desk.busy() { Err(Fail::busy()) } else { desk.answer(task, tell).await }
         } => Some(match r {
@@ -1309,11 +1347,12 @@ impl ThisMac {
         h
     }
 
-    async fn gemini_models(&self) -> Vec<Model> {
+    async fn gemini_models(&self, quick: bool) -> Vec<Model> {
         if let Some((_, m)) = self.gemini.lock().as_ref().filter(|(at, _)| at.elapsed() < Duration::from_secs(900)) {
             return m.clone();
         }
-        let live: Vec<Model> = agy::models().await.models.into_iter().map(|m| Model { id: m.id, name: m.name, efforts: m.efforts, default_effort: m.default_effort }).collect();
+        let live = if quick { Vec::new() } else { agy::models().await.models };
+        let live: Vec<Model> = live.into_iter().map(|m| Model { id: m.id, name: m.name, efforts: m.efforts, default_effort: m.default_effort }).collect();
         if live.is_empty() {
             // 這次沒問到：先給預設的那個，下次再問
             let (id, effort) = gemini_id("");
@@ -1353,11 +1392,11 @@ impl Desk for ThisMac {
         }
     }
 
-    async fn menu(&self) -> ChatMenu {
+    async fn menu(&self, quick: bool) -> ChatMenu {
         let (backend, model, effort) = self.choice();
         let (claude, chatgpt, gemini, live) = tokio::join!(self.check("claude", backend != "claude"), self.check("codex", backend != "codex"), self.check("antigravity", backend != "antigravity"), codex::models());
         // 沒裝、沒登入也列出來，網頁才能說明原因
-        let gems = if gemini.problem.is_none() { self.gemini_models().await } else { Vec::new() };
+        let gems = if gemini.problem.is_none() { self.gemini_models(quick).await } else { Vec::new() };
         let mut models: Vec<Model> = live.models.into_iter().map(|m| Model { id: m.id, name: m.name, efforts: m.efforts, default_effort: m.default_effort }).collect();
         if models.is_empty() {
             // 還沒列出清單：只能用它自己設定的那一個
@@ -1382,7 +1421,7 @@ impl Desk for ThisMac {
 
     async fn answer(&self, task: Task, tell: Tell) -> Result<Answer, Fail> {
         let (backend, model, effort) = match &task.pick {
-            Some(p) if self.menu().await.allows(p) => (p.engine.clone(), p.model.clone(), p.effort.clone()),
+            Some(p) if self.menu(false).await.allows(p) => (p.engine.clone(), p.model.clone(), p.effort.clone()),
             Some(_) => return Err(Fail::new(FailKind::Failed, "這台電腦現在不能用這個模型，換一個再試")),
             None => self.choice(),
         };
@@ -1432,7 +1471,7 @@ impl Drop for Scratch {
 
 // ------------------------------------------------------------------ 開、關、看
 
-/// 存在設定資料夾的部分。憑證不在這裡，在鑰匙圈。
+/// 存在設定資料夾的部分。憑證不在這裡。
 #[derive(Serialize, Deserialize, Default, Clone)]
 struct Saved {
     #[serde(default)]
@@ -1440,6 +1479,27 @@ struct Saved {
     /// 鑰匙圈裡的名字：試用版和平常用的各有一份，不會互相蓋掉。
     #[serde(default)]
     id: String,
+    /// 使用者按過「中斷」：不要自己連回去。
+    #[serde(default)]
+    off: bool,
+}
+
+impl Saved {
+    fn base(&self) -> Option<Url> {
+        Url::parse(&self.url).ok().and_then(|u| origin(&u))
+    }
+
+    /// 可不可以不問就連這台電腦的工作台。
+    fn here(&self) -> Here {
+        if !self.off && (self.url.is_empty() || self.base().is_some_and(|b| on_this_mac(&b))) { Here::Auto } else { Here::Ask }
+    }
+}
+
+/// 這台電腦的工作台：資料夾、網址、連接碼。連接碼不是連到這台電腦的不算。
+fn studio_here() -> Option<(std::path::PathBuf, Url, String)> {
+    let dir = studio_local::dir()?;
+    let (base, code) = parse_link(&studio_local::link(&dir)?)?;
+    on_this_mac(&base).then_some((dir, base, code))
 }
 
 fn account(id: &str) -> String {
@@ -1480,6 +1540,8 @@ pub struct Link {
     now: Mutex<Running>,
     /// 設定檔和鑰匙圈要一起改，一次只能有一個人在改。
     saving: tokio::sync::Mutex<()>,
+    /// 連按兩下「上架」：第二下等第一下連好，用同一條。
+    joining: tokio::sync::Mutex<()>,
 }
 
 impl Link {
@@ -1546,15 +1608,36 @@ fn run_link(app: &AppHandle, turn: u64) -> impl FnOnce(Arc<Api>, Arc<Mutex<View>
                 let _one = link.saving.lock().await;
                 if link.turn() == turn {
                     let saved: Saved = store::read_json(&app, CONFIG_FILE).await.unwrap_or_default();
-                    let _ = forget(saved.id).await;
+                    let _ = forget(&app, &saved).await;
                 }
             });
         })
     }
 }
 
-/// 把憑證從鑰匙圈拿掉，回傳原本的。
-async fn forget(id: String) -> AppResult<Option<String>> {
+fn token_file(app: &AppHandle) -> AppResult<std::path::PathBuf> {
+    Ok(store::app_config_dir(app)?.join(TOKEN_FILE))
+}
+
+async fn token_of(app: &AppHandle, saved: &Saved) -> Option<String> {
+    if on_this_mac(&saved.base()?) {
+        let path = token_file(app).ok()?;
+        return std::fs::read_to_string(path).ok().filter(|t| t.starts_with("ec_") && t.len() <= 200);
+    }
+    let id = saved.id.clone();
+    keychain(move || store::kc_get(&account(&id))).await.ok().flatten()
+}
+
+/// 把憑證丟掉，回傳原本的。
+async fn forget(app: &AppHandle, saved: &Saved) -> AppResult<Option<String>> {
+    if saved.base().is_some_and(|b| on_this_mac(&b)) {
+        let old = token_of(app, saved).await;
+        return match std::fs::remove_file(token_file(app)?) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(AppError::Storage(e.to_string())),
+            _ => Ok(old),
+        };
+    }
+    let id = saved.id.clone();
     if id.is_empty() {
         return Ok(None);
     }
@@ -1579,36 +1662,85 @@ pub fn start(app: &AppHandle) {
     let turn = app.state::<Link>().turn();
     tauri::async_runtime::spawn(async move {
         let saved: Saved = store::read_json(&app, CONFIG_FILE).await.unwrap_or_default();
-        let Some(base) = Url::parse(&saved.url).ok().and_then(|u| origin(&u)) else { return };
+        let Some(base) = saved.base() else { return };
         let link = app.state::<Link>();
         // 鑰匙圈可能要等一下；畫面先知道有連接，按「上架」才不會開錯地方
         if !link.show_if(turn, View::connecting(&base)) {
             return;
         }
-        let id = saved.id.clone();
-        let token = keychain(move || store::kc_get(&account(&id))).await.ok().flatten();
+        let token = token_of(&app, &saved).await;
         match token.and_then(|t| Api::new(base.clone(), t).ok()) {
-            Some(api) => link.begin(turn, Arc::new(api), run_link(&app, turn)),
+            Some(api) => {
+                let api = Arc::new(api);
+                let on = link.begin(turn, api.clone(), run_link(&app, turn));
+                // 連著的就是這台電腦的：順便叫起來，網頁開著就能用。叫不起來也沒關係，按「上架」時會再試
+                if let Some((dir, ..)) = studio_here().filter(|(_, b, _)| on && *b == base) {
+                    match studio_local::wake(&dir).await {
+                        Ok(()) => api.awake.notify_one(),
+                        Err(why) => eprintln!("[studio-link] {why}"),
+                    }
+                }
+                on
+            }
             None => link.show_if(turn, View { phase: Phase::Revoked, ..View::connecting(&base) }),
         };
     });
 }
 
+async fn look(app: &AppHandle, link: &Link) -> View {
+    let mut view = link.view();
+    if studio_here().is_some() {
+        view.here = Some(store::read_json::<Saved>(app, CONFIG_FILE).await.unwrap_or_default().here());
+    }
+    view
+}
+
 #[tauri::command]
-pub fn studio_link_status(link: State<'_, Link>) -> View {
-    link.view()
+pub async fn studio_link_status(app: AppHandle, link: State<'_, Link>) -> AppResult<View> {
+    Ok(look(&app, &link).await)
 }
 
 /// 貼上工作台給的連接碼。同一個人只留一台電腦：新的連上，舊的那台就失效。
 #[tauri::command]
 pub async fn studio_link_connect(app: AppHandle, link: State<'_, Link>, code: String) -> AppResult<View> {
     let (base, code) = parse_link(&code).ok_or_else(|| AppError::Invalid("這不是工作台的連接碼".into()))?;
+    connect(&app, &link, link.turn(), base, code).await?;
+    Ok(look(&app, &link).await)
+}
+
+/// 設定裡的「連接這台電腦的工作台」。
+#[tauri::command]
+pub async fn studio_link_local(app: AppHandle, link: State<'_, Link>) -> AppResult<View> {
+    join_here(&app, &link, true, None).await?;
+    Ok(look(&app, &link).await)
+}
+
+/// 連這台電腦自己的工作台：沒開就先叫起來。`asked`＝使用者在設定裡自己按的；
+/// 不是的話（按「上架」順便連），他中斷過就不連。`dead`＝剛剛被工作台拒絕的那一條，不能再用。
+async fn join_here(app: &AppHandle, link: &Link, asked: bool, dead: Option<&Arc<Api>>) -> AppResult<Arc<Api>> {
+    let none = || AppError::Invalid("還沒連接工作台".into());
+    let _one = link.joining.lock().await;
+    // 編號先記好：叫起來要等一下，這中間使用者按了中斷，就不能再連
     let turn = link.turn();
+    let (dir, base, code) = studio_here().ok_or_else(none)?;
+    if let Some(api) = link.api().filter(|a| a.base == base && link.view().phase != Phase::Revoked && !dead.is_some_and(|d| Arc::ptr_eq(d, a))) {
+        return Ok(api);
+    }
+    let saved: Saved = store::read_json(app, CONFIG_FILE).await.unwrap_or_default();
+    if !asked && saved.here() == Here::Ask {
+        return Err(none());
+    }
+    studio_local::wake(&dir).await.map_err(AppError::Agent)?;
+    connect(app, link, turn, base, code).await?;
+    link.api().ok_or_else(none)
+}
+
+async fn connect(app: &AppHandle, link: &Link, turn: u64, base: Url, code: String) -> AppResult<()> {
     let api = Api::new(base.clone(), String::new())?;
     let name = proc::probe(proc::cmd("hostname")).await.map(|(_, n)| n).unwrap_or_default();
     let name: String = name.trim().trim_end_matches(".local").chars().filter(|c| !c.is_control()).take(60).collect();
     let said = api.post("pair", &json!({ "code": code, "name": name })).await.map_err(|e| match e {
-        NetError::Offline => AppError::Agent("連不上工作台，檢查一下網路".into()),
+        NetError::Offline => unreachable(&base),
         _ => AppError::Agent("連接碼不對或過期了，到網頁重新產生".into()),
     })?;
     let token = said.get("token").and_then(|t| t.as_str()).filter(|t| t.starts_with("ec_") && t.len() <= 200).map(String::from);
@@ -1625,41 +1757,72 @@ pub async fn studio_link_connect(app: AppHandle, link: State<'_, Link>, code: St
         say_goodbye(base, token).await;
         return Err(gone());
     }
-    if let Err(e) = remember(&app, &base, &token).await {
+    if let Err(e) = remember(app, &base, &token).await {
         link.stop_if(turn, View::default());
         say_goodbye(base, token).await;
         return Err(e);
     }
     let api = Arc::new(Api::new(base.clone(), token.clone())?);
-    if !link.begin(turn, api, run_link(&app, turn)) {
+    if !link.begin(turn, api, run_link(app, turn)) {
         // 剛存好就被中斷：排在後面的中斷會把存的東西清掉
         return Err(gone());
     }
-    Ok(link.view())
+    Ok(())
 }
 
 async fn remember(app: &AppHandle, base: &Url, token: &str) -> AppResult<()> {
     let old: Saved = store::read_json(app, CONFIG_FILE).await.unwrap_or_default();
-    let id = if old.id.is_empty() { uuid::Uuid::new_v4().to_string() } else { old.id };
-    let (acct, secret) = (account(&id), token.to_string());
-    keychain(move || store::kc_set(&acct, &secret)).await??;
-    let saved = store::write_json(app, CONFIG_FILE, &Saved { url: base.to_string(), id: id.clone() }).await;
+    let id = if old.id.is_empty() { uuid::Uuid::new_v4().to_string() } else { old.id.clone() };
+    let now = Saved { url: base.to_string(), id, off: false };
+    if on_this_mac(base) {
+        let path = token_file(app)?;
+        store::ensure_dir_at(path.parent().unwrap_or(Path::new("/"))).await?;
+        store::write_private(&path, token)?;
+    } else {
+        let (acct, secret) = (account(&now.id), token.to_string());
+        keychain(move || store::kc_set(&acct, &secret)).await??;
+    }
+    let saved = store::write_json(app, CONFIG_FILE, &now).await;
     if saved.is_err() {
-        let _ = forget(id).await;
+        let _ = forget(app, &now).await;
+    } else if old.base().is_some_and(|b| on_this_mac(&b) != on_this_mac(base)) {
+        // 換了放憑證的地方：舊的那一份不會被蓋掉，要自己丟
+        let _ = forget(app, &old).await;
     }
     saved
 }
 
 /// 只有使用者按「上架」才會呼叫。內容由畫面組好，這裡只送到連接著的那個網址。
 #[tauri::command]
-pub async fn studio_link_handoff(link: State<'_, Link>, episode: Value) -> AppResult<String> {
-    let api = link.api().ok_or_else(|| AppError::Invalid("還沒連接工作台".into()))?;
-    hand_over(&api, &episode).await.map_err(|e| {
-        AppError::Agent(match e {
-            NetError::Offline => "連不上工作台，檢查一下網路".into(),
-            NetError::Revoked => "工作台那邊解除了連接，到設定重新連接".into(),
-            NetError::Refused(said) => said,
-        })
+pub async fn studio_link_handoff(app: AppHandle, link: State<'_, Link>, episode: Value) -> AppResult<String> {
+    let (api, sent) = match link.api() {
+        Some(api) => {
+            let here = studio_here().filter(|(_, b, _)| *b == api.base);
+            if let Some((dir, ..)) = &here {
+                // 重開機之後第一次按：先把它叫起來
+                studio_local::wake(dir).await.map_err(AppError::Agent)?;
+                api.awake.notify_one();
+            }
+            match hand_over(&api, &episode).await {
+                // 工作台那邊解除過：使用者現在按了「上架」，重新連一次
+                Err(NetError::Revoked) if here.is_some() => {
+                    let api = join_here(&app, &link, false, Some(&api)).await?;
+                    let sent = hand_over(&api, &episode).await;
+                    (api, sent)
+                }
+                sent => (api, sent),
+            }
+        }
+        None => {
+            let api = join_here(&app, &link, false, None).await?;
+            let sent = hand_over(&api, &episode).await;
+            (api, sent)
+        }
+    };
+    sent.map_err(|e| match e {
+        NetError::Offline => unreachable(&api.base),
+        NetError::Revoked => AppError::Agent("工作台那邊解除了連接，到設定重新連接".into()),
+        NetError::Refused(said) => AppError::Agent(said),
     })
 }
 
@@ -1670,12 +1833,12 @@ pub async fn studio_link_disconnect(app: AppHandle, link: State<'_, Link>) -> Ap
     let _one = link.saving.lock().await;
     let saved: Saved = store::read_json(&app, CONFIG_FILE).await.unwrap_or_default();
     // 憑證先清：設定檔就算寫不進去，也不會留著能用的憑證
-    let token = forget(saved.id).await;
-    store::write_json(&app, CONFIG_FILE, &Saved::default()).await?;
-    if let (Some(token), Some(base)) = (token?, Url::parse(&saved.url).ok().and_then(|u| origin(&u))) {
+    let token = forget(&app, &saved).await;
+    store::write_json(&app, CONFIG_FILE, &Saved { off: true, ..Default::default() }).await?;
+    if let (Some(token), Some(base)) = (token?, saved.base()) {
         say_goodbye(base, token).await;
     }
-    Ok(link.view())
+    Ok(look(&app, &link).await)
 }
 
 #[cfg(test)]

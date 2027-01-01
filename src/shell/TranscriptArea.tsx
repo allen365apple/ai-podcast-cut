@@ -1,20 +1,21 @@
-// 最後更新：2026-12-31 06:06（台北時間）
+// 最後更新：2027-01-02 05:41（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：沒有先框字就按右鍵：以整句為對象；「搬到…」那一條蓋在標題上，不推內容
+// 修改摘要：辨識沒成功時提示條換字，看得出可以再試
 import { useCallback, useMemo, useRef, useState } from "react";
-import { ArchiveRestore, Copy, Pencil, Scissors } from "lucide-react";
+import { ArchiveRestore, Copy, Pencil, ScanText, Scissors } from "lucide-react";
 import { coverage } from "../analysis/cuts";
 import { blocksOf, COPY_AT, originOf, pickBetween, shownOf } from "../transcript/copies";
 import { correctAll, correctWord, occurrences } from "../analysis/correct";
 import { addHotword, parseHotwords, serializeHotwords } from "../analysis/hotwords";
 import type { TextHit } from "../analysis/textSearch";
-import { analyzeWithPreflight, importTranscript } from "../commands/appActions";
+import { analyzeWithPreflight, importTranscript, recognizeRest } from "../commands/appActions";
 import { formatShortcut } from "../commands/shortcut";
 import { seek, seekSrc } from "../engine/player";
 import { useT } from "../i18n";
 import { askAi } from "../assistant/ask";
 import { quoteOf } from "../assistant/quote";
 import { usePlayback } from "../store/playback";
+import { useJobs } from "../store/jobs";
 import { selectActiveMedia, useProject } from "../store/project";
 import { useSettings } from "../store/settings";
 import { useEdits } from "../store/edits";
@@ -36,6 +37,7 @@ import TranscriptEditor from "../transcript/TranscriptEditor";
 import TranscriptPlaceholder from "../transcript/TranscriptPlaceholder";
 import TranscriptSearch from "../transcript/TranscriptSearch";
 import { toast, uiPrompt } from "../ui";
+import Icon from "../ui/Icon";
 import { withOrigin } from "../journal/store";
 
 /** 播放線移到逐字稿的某個時間。 */
@@ -61,6 +63,9 @@ export default function TranscriptArea() {
   const active = useProject(selectActiveMedia);
   const mediaId = active?.id ?? null;
   const transcript = useTranscript((s) => (mediaId ? s.byMedia[mediaId] ?? null : null));
+  const pending = useProject((s) => !!mediaId && !!(s.analysis[mediaId]?.pending as unknown[] | undefined)?.length);
+  /** 上一次辨識沒成：提示條要換字，不然看起來像按了沒反應。 */
+  const failed = useJobs((s) => s.jobs.filter((j) => j.kind === "analyze" && j.mediaId === mediaId).pop()?.status === "error");
   const d = useDerived(mediaId);
   const words = useTimeline((s) => s.words);
   const clips = useTimeline((s) => s.clips);
@@ -228,6 +233,12 @@ export default function TranscriptArea() {
         <TextViewBar bare={!transcript} />
         {transcript && moving && <MoveBar />}
       </div>
+      {transcript && pending && active?.analysis !== "analyzing" && (
+        <button type="button" data-testid="transcribe-rest" onClick={() => void recognizeRest()} className="flex h-8 w-full shrink-0 items-center justify-center gap-1.5 border-b border-fg/10 bg-fg/5 text-xs text-fg/75 hover:bg-fg/10 hover:text-fg">
+          <Icon icon={ScanText} size={14} />
+          {t(failed ? "剛剛沒有辨識成功，按這裡再試一次" : "接上的那一段還沒有逐字稿，按這裡辨識")}
+        </button>
+      )}
       {transcript && searchOpen && mediaId && (
         <TranscriptSearch mediaId={mediaId} transcript={transcript} onHits={onSearchHits} onClose={() => setSearchOpen(false)} />
       )}

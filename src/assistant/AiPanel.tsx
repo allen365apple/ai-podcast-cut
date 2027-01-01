@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 05:19（台北時間）
+// 最後更新：2027-01-02 04:51（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：再點別的常用指令會換掉前一個，自己打的字留著；提示字窄的時候換短的；精華那一條講短的節目可以少挑
+// 修改摘要：還沒開錄音也先問要不要接上 AI，不用等放了錄音才看得到
 // AI 對話窗格：跟自己接的 AI（Claude、ChatGPT、Gemini、API 金鑰）聊這一集，也能請它動手剪。
 // 預設開在最右邊，跟其他面板一樣可以拖走或浮著。右上角的機器人就是它的開關。
 //
@@ -12,7 +12,7 @@ import { ArrowDown, ArrowRight, ArrowUp, Bot, Bug, ChevronDown, Ear, Lock, LockO
 import AiBackendSettings from "../dialogs/AiBackendSettings";
 import { useT } from "../i18n";
 import { aiLabel, choiceOf, EFFORT_LABEL } from "../llm/models";
-import { DockFrame, DockHeader } from "../shell/DockPanel";
+import { DockFrame, DockHeader, PinButton } from "../shell/DockPanel";
 import { byRounds, useChat, who } from "../store/chat";
 import { useHear } from "../store/hear";
 import { selectActiveMedia, useProject } from "../store/project";
@@ -193,18 +193,19 @@ export default function AiPanel() {
     <DockFrame {...frame}>
       <DockHeader id="ai" icon={Bot} title={t("AI 助手")} onClose={close} closeLabel={t("收起\n對話和打到一半的字都會留著")}>
         {mediaId && messages.length > 0 && <IconButton icon={SquarePen} label={t("新對話\n清掉這一串，從頭開始")} iconSize={15} onClick={() => useChat.getState().clear(mediaId)} data-testid="ai-new" />}
+        <PinButton id="ai" />
       </DockHeader>
       <div className="relative flex min-h-0 flex-1 flex-col">
         <div ref={list} onScroll={onScroll} role="log" aria-label={t("對話")} className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3.5" data-testid="ai-list">
-          {!mediaId ? (
-            <p className="px-1 pt-6 text-center text-[13px] leading-relaxed text-fg/65">{t("先開一個錄音，就能跟 AI 聊這一集、請它動手剪。")}</p>
-          ) : !ready ? (
+          {!ready ? (
             <div className="px-1 pt-6 text-center">
               <p className="text-[13px] leading-relaxed text-fg/65">{t("還沒接上 AI。接上你自己的 Claude、ChatGPT 或 Gemini 就能開始。")}</p>
               <Button variant="accent" className="mt-3" onClick={() => useUi.getState().setAiMenu(true)} data-testid="ai-connect">
                 {t("接上 AI")}
               </Button>
             </div>
+          ) : !mediaId ? (
+            <p className="px-1 pt-6 text-center text-[13px] leading-relaxed text-fg/65">{t("先開一個錄音，就能跟 AI 聊這一集、請它動手剪。")}</p>
           ) : !messages.length ? (
             <p className="mx-auto mt-auto max-w-[19rem] px-1 pb-2 text-center text-[12.5px] leading-relaxed text-fg/65" data-testid="ai-empty">
               {hasText ? t("它看得到逐字稿和章節。它做的每個修改都能復原。") : t("這個錄音還沒有逐字稿，AI 看不到內容；先轉出逐字稿。")}
@@ -247,7 +248,7 @@ export default function AiPanel() {
           <div className="ai-ask">
             <div className="flex items-end gap-1.5">
               <Commands disabled={!ready} onPick={fill} />
-              <div data-ai-box className="min-w-0 flex-1 rounded-[calc((var(--u)+9px)/2)] border border-ai/50 bg-fg/[0.03] p-[3.5px] transition-colors focus-within:border-ai">
+              <div data-ai-box className="min-w-0 flex-1 rounded-[calc((var(--u)+9px)/2)] border border-fg/25 p-[3.5px] transition-colors focus-within:border-fg/50">
                 {quotes.length > 0 && (
                   <ul className="mx-2.5 mb-0.5 mt-1.5 space-y-1" data-testid="ai-quotes">
                     {quotes.map((q, i) => (
@@ -342,7 +343,7 @@ function Commands({ disabled, onPick }: { disabled: boolean; onPick: (say: strin
         label={t("常用指令")}
         iconSize={17}
         box="h-[var(--u)] w-[var(--u)]"
-        className={`mb-[4.5px] !rounded-full ${at ? "ring-[1.5px] ring-ai/70" : "bg-ai/15"}`}
+        className={`mb-[4.5px] !rounded-full ${at ? "ring-[1.5px] ring-fg/60" : "bg-fg/10"}`}
         active={!!at}
         disabled={disabled}
         aria-haspopup="menu"
@@ -485,7 +486,6 @@ function AiPicker() {
         {/* 提醒疊在標誌的角落，不佔寬度 */}
         <span className="relative grid shrink-0 place-items-center">
           <span className={state === "ready" || state === "checking" ? "" : "opacity-40"}>{brandOf(backend) ? <BrandIcon id={brandOf(backend)!} size={18} tint /> : <Icon icon={Bot} size={18} />}</span>
-          {wide && backend === "claude" && <Icon icon={LockOpen} size={11} className="ai-pane absolute -bottom-1 -right-1 rounded-full text-warning" />}
           {state !== "ready" && state !== "checking" && <span className="absolute -right-1 -top-1 h-1.5 w-1.5 rounded-full bg-warning" aria-hidden />}
         </span>
         <Icon icon={ChevronDown} size={11} className="shrink-0 text-fg/70" />

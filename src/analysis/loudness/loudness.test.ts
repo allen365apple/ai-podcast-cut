@@ -1,6 +1,6 @@
-// 最後更新：2026-12-26 07:54（台北時間）
+// 最後更新：2026-12-31 14:25（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：跟著逐段平衡的新做法改
+// 修改摘要：音量曲線改吃整份計畫
 import { describe, expect, it } from "vitest";
 import type { Keep } from "../../tracks/derive";
 import { integratedFromBlocks, integratedLufs } from "./gating";
@@ -66,7 +66,7 @@ it("補的量變成整集的音量曲線：照成品時間排，兩段之間 20 
   const keep = (id: number, src: number, out: number, len: number): Keep => ({ id, clipId: `c${id}`, srcStartMs: src, srcEndMs: src + len, outStartMs: out, outEndMs: out + len });
   const gain = (id: number, keepId: number, startMs: number, gainDb: number) => ({ id, keepId, startMs, endMs: startMs + 1000, gainDb });
   // 第二段在錄音裡比較前面
-  const curve = levelCurve([gain(0, 0, 5000, 2), gain(1, 0, 8000, -1), gain(2, 1, 1000, -1), gain(3, 1, 2000, 4)], [keep(0, 5000, 0, 4000), keep(1, 1000, 4000, 2000)]);
+  const curve = levelCurve({ gains: [gain(0, 0, 5000, 2), gain(1, 0, 8000, -1), gain(2, 1, 1000, -1), gain(3, 1, 2000, 4)], ride: null }, [keep(0, 5000, 0, 4000), keep(1, 1000, 4000, 2000)]);
   expect(curve).toEqual([{ ms: 0, db: 2 }, { ms: 2990, db: 2 }, { ms: 3010, db: -1 }, { ms: 4990, db: -1 }, { ms: 5010, db: 4 }]);
-  expect(levelCurve([], [])).toEqual([]);
+  expect(levelCurve({ gains: [], ride: null }, [])).toEqual([]);
 });

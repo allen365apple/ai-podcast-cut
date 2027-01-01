@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:10（台北時間）
+// 最後更新：2027-01-02 04:46（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：復原紀錄存起來，重新整理之後還退得回去
+// 修改摘要：掛上新手教學；第一次打開時跳出歡迎畫面
 import { lookAtLink } from "./web/studioLink";
 import { useEffect } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -34,6 +34,8 @@ import { installPlace, restorePlayhead, settled } from "./web/window";
 import AutoSteps from "./sound/panel/AutoSteps";
 import { loadGuide } from "./journal/guide";
 import WebStatus from "./web/WebStatus";
+import Guide from "./guide/Guide";
+import { welcomeFirstTime } from "./guide/run";
 
 let webSessionResumed = false;
 
@@ -71,8 +73,16 @@ function Editor() {
         await A.loadProject(last).catch((e) => toast.error(errMessage(e)));
         restorePlayhead(last);
       }
+      void welcomeFirstTime(last).catch(() => {});
     });
     hideBootSplash();
+  }, []);
+
+  // 工作台可能是在別的地方裝好或解除的：切回來時再看一次
+  useEffect(() => {
+    const back = () => void (document.visibilityState === "visible" && lookAtLink());
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
   }, []);
 
   // 自動儲存：專案已有路徑且 dirty → 2 秒後靜默存檔（含逐字稿 / 決策）。
@@ -120,6 +130,7 @@ function Editor() {
       <UiHost />
       <TooltipHost />
       <WebStatus />
+      <Guide />
     </div>
   );
 }

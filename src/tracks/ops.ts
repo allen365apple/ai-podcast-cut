@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:32（台北時間）
+// 最後更新：2027-01-02 04:57（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：搬動之後章節、選取、效果、配樂的位置都對
+// 修改摘要：開頭配樂要讓出的空白，自動接合時也會留著
 // 時間軸能做的事，一律是「舊的進、新的出」：不碰 store、不改原本的物件，沒有變化就回同一個物件。
 // 鎖住的軌道在這一層就動不了，介面只負責講原因。
 import type { CutRange } from "../analysis/cuts";
@@ -10,11 +10,21 @@ import { audioFrom, dress, welcome, zoneOf, type Zone } from "./zones";
 
 const byStart = (a: Clip, b: Clip) => a.startMs - b.startMs || a.inMs - b.inMs;
 
+/** 主軌哪一段前面要替開頭配樂留空白。 */
+interface Pad {
+  id: string;
+  ms: number;
+}
+function padOf(tl: Timeline): Pad | undefined {
+  for (const t of tl.tracks.slice(1)) for (const { cue } of t.clips) if (cue?.next && cue.gapMs) return { id: cue.next, ms: cue.gapMs };
+  return undefined;
+}
+
 /**
  * 從頭排一次：同一時間最多兩段，重疊不會超過任何一段的長度（超過的往後讓，不剪掉聲音）。
- * join：前後靠攏，沒有空白；原本就重疊的留著重疊的長度。
+ * join：前後靠攏，沒有空白（只有開頭配樂要的那一塊留著）；原本就重疊的留著重疊的長度。
  */
-function layout(clips: Clip[], join: boolean): Clip[] {
+function layout(clips: Clip[], join: boolean, pad?: Pad): Clip[] {
   const out: Clip[] = [];
   let lapBefore = 0;
   clips.forEach((c, i) => {
@@ -25,6 +35,10 @@ function layout(clips: Clip[], join: boolean): Clip[] {
       const lap = Math.min(want, lenOf(p) - lapBefore, lenOf(c));
       startMs = join ? endOf(p) - lap : Math.max(c.startMs, endOf(p) - lap);
       lapBefore = Math.max(0, endOf(p) - startMs);
+    }
+    if (join && pad?.id === c.id) {
+      startMs = (i ? endOf(out[i - 1]) : 0) + pad.ms;
+      lapBefore = 0;
     }
     out.push(startMs === c.startMs ? c : { ...c, startMs });
   });
@@ -40,16 +54,17 @@ function clampFades(c: Clip): Clip {
   return { ...c, fadeInMs: Math.floor(a * k), fadeOutMs: Math.floor(b * k) };
 }
 
-function tidyTrack(t: Track, join: boolean): Track {
+function tidyTrack(t: Track, join: boolean, pad?: Pad): Track {
   let clips = t.clips.filter((c) => lenOf(c) >= Math.min(MIN_CLIP_MS, 10)).map(clampFades);
   if (clips.some((c, i) => i > 0 && byStart(clips[i - 1], c) > 0)) clips.sort(byStart);
-  clips = layout(clips, join);
+  clips = layout(clips, join, pad);
   return clips.length === t.clips.length && clips.every((c, i) => c === t.clips[i]) ? t : { ...t, clips };
 }
 
 /** 每次改完都過一次：順序、最短長度、重疊、淡化、主軌相連。 */
 export function tidy(tl: Timeline): Timeline {
-  const tracks = tl.tracks.map((t) => tidyTrack(t, tl.autoJoin && t.kind === "main"));
+  const pad = padOf(tl);
+  const tracks = tl.tracks.map((t) => tidyTrack(t, tl.autoJoin && t.kind === "main", pad));
   return tracks.every((t, i) => t === tl.tracks[i]) ? tl : { ...tl, tracks };
 }
 
@@ -313,7 +328,16 @@ export function cutOnTrack(tl: Timeline, track: string, fromMs: number, toMs: nu
 
 /** 收掉一段空白：後面的往前補上。 */
 export function closeGap(tl: Timeline, track: string, gap: CutRange): Timeline {
-  const next = mapTracks(tl, (t) => (t.id === track ? shiftFrom(t.clips, gap.endMs, gap.startMs - gap.endMs) : t.clips));
+  const main = track === tl.tracks[0].id;
+  const after = main ? tl.tracks[0].clips.find((c) => c.startMs === gap.endMs)?.id : undefined;
+  const next = mapTracks(tl, (t) =>
+    t.id === track
+      ? shiftFrom(t.clips, gap.endMs, gap.startMs - gap.endMs)
+      : // 收掉的是開頭配樂要的那一塊：配樂留在原地，變成墊在講話下面
+        after && t.clips.some((c) => c.cue?.gapMs && c.cue.next === after)
+        ? t.clips.map((c) => (c.cue?.gapMs && c.cue.next === after ? { ...c, cue: { ...c.cue, gapMs: 0, leadMs: c.cue.leadMs - (gap.endMs - gap.startMs) } } : c))
+        : t.clips,
+  );
   return track === tl.tracks[0].id ? rippled(tl, next) : next;
 }
 
@@ -846,7 +870,9 @@ export const hasGaps = (t: Track): boolean => t.clips.some((c, i, a) => c.startM
 /** 收掉主軌所有空白。自動接合關著也一樣，之後還是關著。 */
 export function closeAllGaps(tl: Timeline): Timeline {
   if (tl.tracks[0].locked || !hasGaps(tl.tracks[0])) return tl;
-  return { ...setAutoJoin(tl, true), autoJoin: tl.autoJoin };
+  const next = setAutoJoin(tl.autoJoin ? { ...tl, autoJoin: false } : tl, true);
+  // 剩下的是開頭配樂要的那一塊，不算空白
+  return next.tracks.every((x, i) => x === tl.tracks[i]) ? tl : { ...next, autoJoin: tl.autoJoin };
 }
 
 /** 把軌道移到第 to 個位置，只在自己那一區裡動。主軌固定在最上面。 */

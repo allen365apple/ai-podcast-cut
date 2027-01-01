@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:04（台北時間）
+// 最後更新：2026-12-31 08:28（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新檔：AI 講的「第幾章」跟清單、面板是同一個順序；被隔開的章節講得出在哪幾處
+// 修改摘要：整份清單（含另外取名的段落）也拿得到：AI 搬章節要知道放在第幾格
 // 給 AI 看的章節清單。「第幾章」一律是這份清單的順序（照成品聽到的先後），每個工具都從這裡換算。
 import { applySections, type ShownPart } from "../analysis/outline";
 import type { CutRange } from "../analysis/cuts";
@@ -21,6 +21,12 @@ export function chaptersOf(mediaId: string, t: Transcript): ShownPart[] {
   return shownChapters(main, freeOutlineOf(mediaId), sections, "color", applySections(main, sections, t)).parts;
 }
 
+/** 章節面板上的那一份清單，一段一行。 */
+export function rowsNow(mediaId: string, d: Derived): ChapterRow[] {
+  const t = useTranscript.getState().byMedia[mediaId];
+  return t ? chapterRows(chaptersOf(mediaId, t), d, t, useEdits.getState().sections[mediaId]) : [];
+}
+
 export interface Listed {
   part: ShownPart;
   /** 在成品的哪幾處；整章剪掉了是空的。 */
@@ -28,10 +34,8 @@ export interface Listed {
 }
 
 export function listedChapters(mediaId: string, d: Derived): Listed[] {
-  const t = useTranscript.getState().byMedia[mediaId];
-  if (!t) return [];
   const out: Listed[] = [];
-  for (const r of chapterRows(chaptersOf(mediaId, t), d, t, useEdits.getState().sections[mediaId])) {
+  for (const r of rowsNow(mediaId, d)) {
     if (!r.part) continue;
     let one = out.find((x) => x.part === r.part);
     if (!one) out.push((one = { part: r.part, rows: [] }));

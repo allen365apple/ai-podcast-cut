@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 05:08（台北時間）
+// 最後更新：2027-01-02 05:41（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：檢查過沒問題也寫出來
+// 修改摘要：還沒逐字稿的那一段可以從輸出視窗去辨識
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Folder, FolderOpen, TriangleAlert, Volume1, Volume2 } from "lucide-react";
 import { api, errMessage, type RenderProgress } from "../api";
@@ -21,8 +21,8 @@ import { effectiveBitDepth } from "../analysis/convertPlan";
 import { FORMATS, hasRates, rateKbps, RATES, RENDER_FORMATS, type BitDepth, type Rate } from "../analysis/formats";
 import { alreadyRepaired, repairsForQc, type RepairPlan } from "../analysis/fx/repairs";
 import { loudnessNote, lufsText, TRUE_PEAK_DBTP, type LoudnessNote } from "../analysis/loudness/compliance";
-import { hasBlocker, preflight, type PreflightFinding } from "../analysis/preflight";
-import { openPublish } from "../commands/appActions";
+import { hasBlocker, loudTracks, preflight, type PreflightFinding } from "../analysis/preflight";
+import { openPublish, recognizeRest } from "../commands/appActions";
 import { withUndoToast } from "../commands/undoToast";
 import { pause } from "../engine/player";
 import { useT } from "../i18n";
@@ -36,6 +36,7 @@ import { readSrt, rememberSrt, saveSrt, srtOf } from "../pipeline/subtitles";
 import { renderStems, stemsOf, type StemProgress } from "../pipeline/stems";
 import { fileSafe } from "../project/format";
 import { missesTarget, outlook, START } from "../sound/spec";
+import type { Pending } from "../takes/join";
 import { useEdits } from "../store/edits";
 import { useJobs } from "../store/jobs";
 import { useProject } from "../store/project";
@@ -46,7 +47,8 @@ import { useSoundPanel } from "../store/soundPanel";
 import { useTranscript } from "../store/transcript";
 import { formatMs } from "../time";
 import { setTrack } from "../timeline/actions";
-import { useDerived } from "../tracks/current";
+import { editTimeline, useDerived } from "../tracks/current";
+import * as ops from "../tracks/ops";
 import { pickSaveFile, toast, uiPrompt } from "../ui";
 import { ExportIcon, PublishIcon } from "../ui/actionIcons";
 import { Button, Field, FormGrid, Icon, Input, Modal, Segmented, Select } from "../ui/index";
@@ -54,6 +56,8 @@ import { isWeb } from "../web/env";
 import RenderChecks from "./RenderChecks";
 import RenderResult from "./RenderResult";
 import { estimateBytes, failHelp, QUALITIES, sizeText, splitPath } from "./renderText";
+
+const NONE: Pending[] = [];
 
 /** 輸出什麼：聲音加字幕、只有聲音、只有字幕。 */
 type Want = "both" | "audio" | "srt";
@@ -142,6 +146,9 @@ export default function RenderDialog({
   // 輸出什麼。沒有逐字稿就只有聲音
   const hasWords = useTranscript((s) => (s.byMedia[mediaId]?.sentences.length ?? 0) > 0);
   const [want, setWant] = useState<Want>(() => draft?.what ?? (readSrt() ? "both" : "audio"));
+  /** 接上之後還沒辨識的那幾段。 */
+  const pending = useProject((s) => s.analysis[mediaId]?.pending as Pending[] | undefined) ?? NONE;
+  const filling = useProject((s) => s.media.find((m) => m.id === mediaId)?.analysis === "analyzing");
   const what: Want = hasWords ? want : "audio";
   const onlySrt = what === "srt";
   const ext = onlySrt ? "srt" : format;
@@ -195,7 +202,7 @@ export default function RenderDialog({
   // 點了聽到的就是輸出的聲音
   useEffect(() => useSound.setState({ asExport: { leveling } }), [leveling]);
   useEffect(() => () => useSound.setState({ asExport: null }), []);
-  const findings = useMemo(() => preflight(d, qc?.all ?? null, range), [d, qc, range]);
+  const findings = useMemo(() => preflight(d, qc?.all ?? null, range, what === "audio" ? [] : pending), [d, qc, range, what, pending]);
   const blocked = hasBlocker(findings);
   // 聲音體檢的一鍵修：削波 → 去削波效果、DC → 整檔 DC 修正（輸出時才套，可 undo）
   const repairPlans = useMemo(() => (qc ? repairsForQc(qc.all, media?.probe?.duration_ms ?? 0) : []), [qc, media]);
@@ -206,7 +213,22 @@ export default function RenderDialog({
   const jumpsNow = findings.find((f) => f.id === "qc-jump")?.spots.length ?? 0;
   const jumpsLeveled = useMemo(() => (jumpsNow && !leveling ? jumps({ leveling: true }) : null), [jumpsNow, leveling, qc]); // eslint-disable-line react-hooks/exhaustive-deps
   const fixOf = (id: PreflightFinding["id"]) => {
+    if (id === "no-words")
+      return {
+        done: filling,
+        label: t(filling ? "辨識中…" : "去辨識"),
+        run: () => {
+          onClose();
+          void recognizeRest();
+        },
+      };
     if (id === "muted") return { done: false, label: t("取消靜音"), run: () => void withUndoToast(t("主要錄音有聲音了"), () => setTrack(d.tl.tracks[0].id, { muted: false }, "靜音音軌")) };
+    if (id === "duck")
+      return {
+        done: false,
+        label: t("幫我調好"),
+        run: () => void withUndoToast(t("有人說話時，配樂會自動變小聲"), () => void editTimeline(mediaId, "自動變小聲", (tl) => loudTracks(d).reduce((x, k) => ops.setTrack(x, k, { duck: true }), tl))),
+      };
     if (id === "qc-jump") {
       if (jumpsLeveled !== null && jumpsLeveled < jumps({ leveling: false }))
         return {
@@ -406,7 +428,7 @@ export default function RenderDialog({
         options={WANTS.map(([value, label]) => ({ value, label: t(label), disabled: value !== "audio" && !hasWords, title: value === "audio" ? undefined : t(hasWords ? "字幕存成 .srt，時間照剪完的算，剪掉的話不會出現\n上架時可以給 AI 看，也能傳到 YouTube" : "還沒有逐字稿") }))}
       />
       {summary}
-      {!onlySrt && <RenderChecks findings={findings} checked={!!qc} clips={qc?.clips ?? "ok"} outMs={d.outMs} fix={fixOf} onClose={onClose} />}
+      <RenderChecks sound={!onlySrt} findings={onlySrt ? findings.filter((f) => f.id === "no-words" || f.blocker) : findings} checked={!!qc} clips={qc?.clips ?? "ok"} outMs={d.outMs} fix={fixOf} onClose={onClose} />
       {/* 目標響度收在「進階」，總音量是手動的時候它不管用：會差多少要在外面看得到 */}
       {!onlySrt && miss && (
         <div className="flex items-center gap-2 rounded-md border border-warning/40 py-1.5 pl-3 pr-1.5" data-testid="render-off-target">

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 17:04（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
-// 修改摘要：測試版的憑證放測試資料夾，不碰使用者的鑰匙圈
+// 最後更新：2027-01-02 04:15（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：多一個「只有自己讀得到」的寫檔
 //! App 設定持久化 + OS keychain。
 //!
 //! - `settings.json` 放 `<app_config_dir>`（原子寫入：tmp + rename）。
@@ -282,6 +282,22 @@ pub async fn read_json<T: DeserializeOwned + Default>(app: &AppHandle, file: &st
 
 pub async fn write_json<T: Serialize>(app: &AppHandle, file: &str, value: &T) -> AppResult<()> {
     write_json_in(&app_config_dir(app)?, file, value).await
+}
+
+/// 寫一個只有自己讀得到的檔（權限 600）。
+pub fn write_private(path: &Path, text: &str) -> AppResult<()> {
+    use std::io::Write;
+    let run = || -> std::io::Result<()> {
+        let tmp = path.with_extension("tmp");
+        let _ = std::fs::remove_file(&tmp);
+        let mut o = std::fs::OpenOptions::new();
+        o.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+        o.open(&tmp)?.write_all(text.as_bytes())?;
+        std::fs::rename(&tmp, path)
+    };
+    run().map_err(|e| AppError::Storage(format!("寫入失敗：{e}")))
 }
 
 // ---- keychain ----

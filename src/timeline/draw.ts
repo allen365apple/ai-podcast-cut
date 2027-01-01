@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:16（台北時間）
+// 最後更新：2027-01-02 05:25（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：很短的一段效果也看得到：底下一條實線加名字
+// 修改摘要：拖著交叉淡化的圖示時，放得上去的接點都標出來
 // 時間軸的畫面：時間尺、字幕、每條軌的片段與波形、接點、選取。只負責畫，不碰 store。
 import type { CutRange } from "../analysis/cuts";
 import { effectLabel, type AudioEffect } from "../analysis/effects";
@@ -98,6 +98,8 @@ export interface Scene {
   seamHot: { right: string; edge: "l" | "r" | null } | null;
   /** 正拖著交叉淡化要放上去的接點（接點後面那一段的 id）；每條軌同一個位置的會一起加，所以可能不只一個。 */
   seamDrop: ReadonlySet<string> | null;
+  /** 正拖著交叉淡化的圖示：放得上去的接點都標出來。 */
+  seamOpen: boolean;
   range: CutRange | null;
   inMs: number | null;
   outMs: number | null;
@@ -424,7 +426,7 @@ function drawClip(g: CanvasRenderingContext2D, s: Scene, t: Track, c: Clip, top:
     g.font = SANS;
     g.textAlign = "left";
     g.textBaseline = "middle";
-    g.fillText(s.nameOf(c.mediaId), Math.max(l, 0) + 6 + clear, y + NAME_H / 2 + 0.5);
+    g.fillText((c.cue && c.name) || s.nameOf(c.mediaId), Math.max(l, 0) + 6 + clear, y + NAME_H / 2 + 0.5);
   }
   if (c.gainDb && r - l > 62) bubble(g, `${c.gainDb > 0 ? "+" : ""}${c.gainDb} dB`, Math.max(l, 0) + 4 + (named ? 0 : clear), y + head + 4, w);
   if (t.locked) hatch(g, l, y, r - l, h);
@@ -496,7 +498,9 @@ function seam(g: CanvasRenderingContext2D, s: Scene, a: Clip, b: Clip, top: numb
       // 正拖著交叉淡化要放上來：直接畫出放下去的樣子
       const to = seamSpan(b.startMs, xfadeFit(a, b, s.lengthOf)?.ms ?? 0, s.pxPerMs);
       xfadeMark(g, to.l - s.scroll, to.r - s.scroll, y, h, "drop", null);
-    } else if (s.seam === b.id) plainJoin(g, x(b.startMs), top, rowH);
+    } else if (s.seam === b.id) plainJoin(g, x(b.startMs), top, rowH, ink("--c-accent"));
+    // 剪了幾百刀、縮到看全部的時候接點擠在一起：太擠的不標，不然一片白線
+    else if (s.seamOpen && Math.abs(endOf(a) - b.startMs) < 1 && Math.min(lenOf(a), lenOf(b)) * s.pxPerMs > 10 && xfadeFit(a, b, s.lengthOf)) plainJoin(g, x(b.startMs), top, rowH, "rgb(255 255 255 / 0.9)");
     return;
   }
   const [l, r] = [box.l - s.scroll, box.r - s.scroll];
@@ -547,10 +551,10 @@ function xfadeMark(
   }
 }
 
-/** 選著的接點（還沒有交叉淡化）：一條直線加中間一顆菱形。 */
-function plainJoin(g: CanvasRenderingContext2D, at: number, top: number, rowH: number) {
+/** 還沒有交叉淡化的接點：一條直線加中間一顆菱形。選著的是粉紅，正拖著圖示、可以放的是白色。 */
+function plainJoin(g: CanvasRenderingContext2D, at: number, top: number, rowH: number, color: string) {
   const mid = Math.round(at);
-  g.fillStyle = ink("--c-accent");
+  g.fillStyle = color;
   g.fillRect(mid - PICK_PX / 2, top + 1, PICK_PX, rowH - 3);
   const cy = top + rowH / 2;
   g.beginPath();

@@ -1,12 +1,12 @@
-// 最後更新：2026-12-31 02:33（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
-// 修改摘要：Gemini 停止測試：有沒有在跑改成停止之前看
+// 最後更新：2027-01-02 04:28（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：加：離線時被叫醒就馬上重試、等待歸零；第一次報到不等模型清單
 use super::*;
 use axum::extract::State as Ax;
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post;
 use axum::{Json, Router};
-use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 
 const KEY: &str = "0123456789abcdef";
 
@@ -35,6 +35,56 @@ fn link_must_be_https_with_a_code() {
     for bad in ["http://studio.example.com/#abcdefgh1", "https://studio.example.com/", "https://studio.example.com/#短", "https://a:b@studio.example.com/#abcdefgh1", "file:///etc/hosts#abcdefgh1", "abcdefgh1", ""] {
         assert!(parse_link(bad).is_none(), "{bad}");
     }
+}
+
+#[test]
+fn plain_http_is_only_for_this_mac() {
+    for (link, to) in [
+        ("http://127.0.0.1:8800/connect#abc_DEF-123", "http://127.0.0.1:8800/"),
+        ("http://localhost:8800/connect?x=1#abc_DEF-123", "http://localhost:8800/"),
+        ("http://LOCALHOST/#abc_DEF-123", "http://localhost/"),
+    ] {
+        assert_eq!(parse_link(link).unwrap().0.as_str(), to, "{link}");
+    }
+    for bad in [
+        "http://127.0.0.1.evil.example/#abcdefgh1",
+        "http://localhost.evil.example/#abcdefgh1",
+        "http://evil.example/127.0.0.1#abcdefgh1",
+        "http://127.0.0.1@evil.example/#abcdefgh1",
+        "http://me:pw@127.0.0.1:8800/#abcdefgh1",
+        "http://192.168.1.5:8800/#abcdefgh1",
+        "http://0.0.0.0:8800/#abcdefgh1",
+        "http://127.0.0.2:8800/#abcdefgh1",
+        "http://my-mac.local:8800/#abcdefgh1",
+        "ftp://127.0.0.1/#abcdefgh1",
+        "ws://localhost:8800/#abcdefgh1",
+        "http://127.0.0.1:8800/",
+        "http://127.0.0.1:8800/#短",
+    ] {
+        assert!(parse_link(bad).is_none(), "{bad}");
+    }
+}
+
+#[test]
+fn joins_this_mac_by_itself_only_when_that_is_what_was_used() {
+    let at = |url: &str, off| Saved { url: url.into(), id: String::new(), off }.here();
+    assert_eq!(at("", false), Here::Auto);
+    assert_eq!(at("http://127.0.0.1:5580/", false), Here::Auto);
+    // 中斷過、或上次用的是別的網站：要他自己按
+    assert_eq!(at("", true), Here::Ask);
+    assert_eq!(at("https://studio.example.com/", false), Here::Ask);
+    // 舊版存的設定沒有 off
+    assert_eq!(serde_json::from_value::<Saved>(json!({ "url": "", "id": "" })).unwrap().here(), Here::Auto);
+}
+
+#[tokio::test]
+async fn this_mac_by_name_works_too_and_says_when_it_is_closed() {
+    let (base, seen) = site_that_says(StatusCode::OK, json!({ "id": "abc_DEF-123" })).await;
+    let by_name = Url::parse(&format!("http://localhost:{}/", base.port().unwrap())).unwrap();
+    assert_eq!(hand_over(&Api::new(by_name.clone(), "ec_x".into()).unwrap(), &json!({})).await, Ok(format!("{by_name}?from=abc_DEF-123")));
+    assert_eq!(seen.lock().len(), 1);
+    assert!(unreachable(&by_name).to_string().contains("沒有打開"));
+    assert!(unreachable(&Url::parse("https://studio.example.com/").unwrap()).to_string().contains("網路"));
 }
 
 #[test]
@@ -321,6 +371,8 @@ async fn result(Ax(s): Ax<Arc<Site>>, Json(b): Json<Value>) -> (StatusCode, Json
 struct Fake {
     busy: AtomicBool,
     slow: AtomicBool,
+    /// 完整的選單一直問不到。
+    no_menu: AtomicBool,
     dropped: Arc<AtomicBool>,
     /// 真的開程式來做（外面一層、裡面一層），兩個的編號寫在這個資料夾。
     #[cfg(unix)]
@@ -344,7 +396,10 @@ impl Desk for Fake {
     fn quotas(&self) -> Vec<Quota> {
         Vec::new()
     }
-    async fn menu(&self) -> ChatMenu {
+    async fn menu(&self, quick: bool) -> ChatMenu {
+        if !quick && self.no_menu.load(SeqCst) {
+            std::future::pending::<()>().await;
+        }
         let models = vec![Model { id: "m1".into(), name: "假".into(), efforts: vec!["low".into()], default_effort: None }];
         ChatMenu { engines: vec![Engine { id: "claude", name: "假", problem: None, limits: Vec::new(), models }], now: Pick::default() }
     }
@@ -366,6 +421,7 @@ struct Rig {
     site: Arc<Site>,
     desk: Arc<Fake>,
     view: Arc<Mutex<View>>,
+    base: Url,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -376,9 +432,9 @@ async fn rig(tasks: Vec<Value>, desk: Fake) -> Rig {
     let base = Url::parse(&format!("http://{}/", l.local_addr().unwrap())).unwrap();
     tokio::spawn(async move { axum::serve(l, app).await });
     let (desk, view) = (Arc::new(desk), Arc::new(Mutex::new(View::default())));
-    let api = Arc::new(Api::new(base, "ec_test".into()).unwrap());
+    let api = Arc::new(Api::new(base.clone(), "ec_test".into()).unwrap());
     let task = tokio::spawn(serve(api, desk.clone(), view.clone(), Duration::from_millis(20)));
-    Rig { site, desk, view, task }
+    Rig { site, desk, view, base, task }
 }
 
 async fn until(what: &str, f: impl Fn() -> bool) {
@@ -389,6 +445,37 @@ async fn until(what: &str, f: impl Fn() -> bool) {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     panic!("等不到：{what}");
+}
+
+#[tokio::test]
+async fn checks_in_before_the_model_list_is_ready() {
+    let r = rig(Vec::new(), Fake { no_menu: AtomicBool::new(true), ..Default::default() }).await;
+    until("已連接", || r.view.lock().phase == Phase::Online).await;
+}
+
+#[tokio::test]
+async fn tries_again_at_once_when_the_site_is_known_to_be_awake() {
+    // 接了就掛斷：每一次都算離線，數得到試了幾次
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = Url::parse(&format!("http://{}/", l.local_addr().unwrap())).unwrap();
+    let tries = Arc::new(AtomicUsize::new(0));
+    let n = tries.clone();
+    tokio::spawn(async move {
+        while let Ok((s, _)) = l.accept().await {
+            n.fetch_add(1, SeqCst);
+            drop(s);
+        }
+    });
+    let api = Arc::new(Api::new(base, "ec_test".into()).unwrap());
+    // 等待是 0.2、0.4、0.8、1.6 秒…
+    let task = tokio::spawn(serve(api.clone(), Arc::new(Fake::default()), Arc::default(), Duration::from_secs(1)));
+    until("第四次", || tries.load(SeqCst) >= 4).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let (at, before) = (Instant::now(), tries.load(SeqCst));
+    api.awake.notify_one();
+    until("馬上重試，再來也只等 0.2 秒", || tries.load(SeqCst) >= before + 2).await;
+    assert!(at.elapsed() < Duration::from_millis(1000), "{:?}", at.elapsed());
+    task.abort();
 }
 
 #[tokio::test]
@@ -472,6 +559,29 @@ async fn stop_on_the_page_stops_the_ai() {
         assert!(r.site.results.lock().is_empty());
         r.task.abort();
     }
+}
+
+/// 寫文案的工作領到了，剪輯台剛好開始忙：還在等的時候按停止，要馬上放掉，不能等到忙完。
+#[tokio::test]
+async fn stop_works_while_it_waits_for_the_editor() {
+    let r = rig(vec![], Fake::default()).await;
+    let running: Hands = Arc::default();
+    let stop: Arc<Notify> = Arc::default();
+    running.lock().insert(KEY.into(), Held { lane: Lane::Write, stop: stop.clone() });
+    r.view.lock().working.push("generate".into());
+    r.desk.busy.store(true, SeqCst);
+    let api = Arc::new(Api::new(r.base.clone(), "ec_test".into()).unwrap());
+    let t: Task = serde_json::from_value(task("generate", "write")).unwrap();
+    let job = tokio::spawn(work(api, r.desk.clone(), r.view.clone(), running.clone(), Arc::default(), t));
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(!job.is_finished(), "剪輯台在忙，應該還在等");
+    stop.notify_one();
+    until("放掉了", || running.lock().is_empty() && r.view.lock().working.is_empty()).await;
+    // 之後不忙了也不會再去做、不會送答案
+    r.desk.busy.store(false, SeqCst);
+    until("結束了", || job.is_finished()).await;
+    assert!(r.site.results.lock().is_empty() && !r.desk.dropped.load(SeqCst));
+    r.task.abort();
 }
 
 #[tokio::test]

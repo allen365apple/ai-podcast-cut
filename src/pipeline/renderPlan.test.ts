@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 16:05（台北時間）
+// 最後更新：2026-12-31 14:31（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：另外加的錄音也走人聲處理，降噪取樣還是主錄音
+// 修改摘要：測試：小聲拉大到底時輸出和播放用同一條音量曲線
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../api", () => ({ api: {}, errMessage: String }));
@@ -9,7 +9,8 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
 vi.mock("../engine/player", () => ({ heardMs: () => 0, seek: vi.fn(), seekSrc: vi.fn() }));
 
 import type { Transcript } from "../analysis/types";
-import { START } from "../sound/spec";
+import { levelOf } from "../sound/live";
+import { START, withRange } from "../sound/spec";
 import { useEdits } from "../store/edits";
 import { useProject } from "../store/project";
 import { useTranscript } from "../store/transcript";
@@ -102,6 +103,23 @@ describe("輸出的混音清單", () => {
     add(0);
     expect(list()).toEqual([["/m1.wav", 0, false], ["/bgm.wav", 5000, false], ["/m1.wav", 20_000, false]]);
     expect(planOf().plan.out_ms).toBe(30_000);
+  });
+
+  it("小聲拉大到底：輸出用的音量曲線跟播放的是同一條；只輸出一段就搬到從 0 開始", () => {
+    const nBuckets = 12_000;
+    // 一秒大聲一秒小聲
+    const db = (i: number) => (Math.floor(i / 200) % 2 ? -36 : -20);
+    const peak = Int8Array.from({ length: nBuckets }, (_, i) => Math.round(127 * 10 ** ((db(i) + 6) / 20)));
+    const win = Float32Array.from({ length: 1800 }, () => -23);
+    const a = { version: 3, pps: 200, hopMs: 100, sampleRate: 48_000, nBuckets, nWin: 600, totalSamples: 2_880_000, durationMs: 60_000, mins: peak.map((v) => -v), maxs: peak, rmsU8: Uint8Array.from({ length: nBuckets }, (_, i) => Math.round(((db(i) + 60) / 60) * 255)), win, zx: new Uint8Array(nBuckets).fill(72) };
+    useTranscript.setState({ local: { [M]: a } });
+    useEdits.setState({ sounds: { [M]: withRange(START, 3, 20) } });
+    const line = buildRenderPlan(M, { ...OPTS, leveling: true })!.plan.sound!.level;
+    expect(line.length).toBeGreaterThan(20);
+    expect(line).toEqual(levelOf(M));
+    const part = buildRenderPlan(M, { ...OPTS, leveling: true, rangeMs: { startMs: 5000, endMs: 9000 } })!.plan.sound!.level;
+    expect(part).toEqual(line.map((p) => ({ ms: p.ms - 5000, db: p.db })));
+    expect(buildRenderPlan(M, OPTS)!.plan.sound!.level).toEqual([]);
   });
 
   it("範圍效果跟著剪完的位置走；太短的列出來", () => {

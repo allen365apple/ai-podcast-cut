@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 14:09（台北時間）
+// 最後更新：2027-01-02 05:37（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：成品記得是輸出哪一段，上架台只看那一段
+// 修改摘要：描述欄的章節和左邊那一份一定同一套：段數、時間照剪輯台，名字用 AI 修順的
 // 上架台：剪完、輸出完之後，把這一集寫成可以直接貼上平台的文案（標題、簡介、章節、社群貼文、封面文字）。
 //
 // 這裡只有「怎麼做」，沒有任何一個節目自己的東西：寫作規則、固定要接在後面的段落、一定要有的 hashtag
@@ -326,6 +326,25 @@ export function titledHints(hints: readonly ChapterHint[], titles: Readonly<Reco
   return hints.map((h) => ({ ...h, title: (titles[h.id] ?? "").trim() || h.title }));
 }
 
+/** 兩個章節時間差這麼多秒以內算同一段（AI 抄時間偶爾會抄到隔壁一行）。 */
+const SAME_SEC = 3;
+const nearest = (ai: readonly { time: string; title: string }[], time: string): string => {
+  const at = parseTime(time) ?? 0;
+  const near = ai.map((c) => ({ c, d: Math.abs((parseTime(c.time) ?? Infinity) - at) })).filter((x) => x.d <= SAME_SEC && x.c.title.trim());
+  return near.sort((a, b) => a.d - b.d)[0]?.c.title.trim() ?? "";
+};
+
+/**
+ * 章節時間軸用 AI 修順過的名字；使用者自己改過的（`titles`）不動，AI 沒寫到的那一段留原本的段名。
+ * 描述欄和左邊那一份都經過這裡，所以段數、時間、名字一定一樣。
+ */
+export function polishedLines(lines: readonly ChapterLine[], ai: readonly { time: string; title: string }[], titles: Readonly<Record<string, string>>): ChapterLine[] {
+  return lines.map((l) => ({ ...l, title: (titles[l.id] ?? "").trim() || nearest(ai, l.time) || l.title }));
+}
+
+/** 剪輯時分好的章節在這個數以內，描述欄就一段對一條；更多才請 AI 合併（平台上一長串沒有人看）。 */
+export const CHAPTERS_AS_IS = 12;
+
 export const chapterText = (lines: readonly ChapterLine[]): string => lines.map((l) => `${l.time} ${l.title}`.trim()).join("\n");
 
 const TEASER_MAX = 600;
@@ -519,8 +538,15 @@ export function shownotesPrompt({ pack, meta, timed, feedback = "", languageLine
     out.push(
       "",
       "## 剪輯時分好的章節（時間已經是成品時間）",
-      "這一份是參考，不是規定：要合併、刪掉哪幾段，或另外加一條，由你判斷。剪輯時通常分得比較細，成品的章節以 8 條左右為準（寫作規則有給條數範圍的話，在範圍裡取接近 8 的），同一個話題、相鄰的請併成一條。",
-      "time 優先從下面的時間裡挑（照抄方括號裡的寫法），也可以用小重點的時間；要用這裡沒有的時間，就從逐字稿每行開頭的時間裡挑。title 照寫作規則重寫，不要照抄段名。",
+      ...(hints.length <= CHAPTERS_AS_IS
+        ? [
+            "chapters 照這一份：一段對一條，不多不少，順序一樣，time 照抄方括號裡的寫法（小重點不用列）。第一段不是從 00:00 開始時，前面補一條 00:00。",
+            "title 以這裡的段名為底，照寫作規則修順就好，要看得出是同一段。",
+          ]
+        : [
+            "這一份是參考，不是規定：要合併、刪掉哪幾段，或另外加一條，由你判斷。剪輯時分得比較細，成品的章節以 8 條左右為準（寫作規則有給條數範圍的話，在範圍裡取接近 8 的），同一個話題、相鄰的請併成一條。",
+            "time 優先從下面的時間裡挑（照抄方括號裡的寫法），也可以用小重點的時間；要用這裡沒有的時間，就從逐字稿每行開頭的時間裡挑。title 照寫作規則重寫，不要照抄段名。",
+          ]),
     );
     for (const h of hints) {
       out.push(`- [${markerTime(h.ms / 1000)}] ${h.title}${h.summary ? `：${h.summary}` : ""}`);

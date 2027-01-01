@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 06:04（台北時間）
+// 最後更新：2026-12-31 08:04（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：章節按右鍵有選單：從這裡播放、整章搬到…、剪掉、改名字換顏色；很短的章節長度寫到小數
+// 修改摘要：章節可以按住上下拖，放開就搬到那裡，跟「搬到…」同一段程式
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, Bot, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ListOrdered, MessagesSquare, Paintbrush, Pencil, Play, RefreshCw, Scissors, WandSparkles } from "lucide-react";
 import { coverage, type Cut, type CutRange } from "../analysis/cuts";
@@ -25,6 +25,9 @@ import { useTimeline } from "../store/timeline";
 import { useUi } from "../store/ui";
 import { formatDuration, formatLen } from "../time";
 import { cutOut, cutRanges, restoreRange, revertJoin } from "../timeline/actions";
+import ChapterChip from "../timeline/ChapterChip";
+import { canDrop, canLift, dropChapter, slotAt, slotName } from "../timeline/chapterDrop";
+import { edgePull, hold, type Point } from "../timeline/hold";
 import WaveContextMenu, { type MenuItem } from "../timeline/WaveContextMenu";
 import { colorOf } from "../tracks/colors";
 import { derivedOf, useDerived } from "../tracks/current";
@@ -48,6 +51,76 @@ const playFrom = (ms: number) => {
   seek(ms);
   togglePlayback();
 };
+
+/** 滑鼠離清單左右這麼遠就不算要放在這裡。 */
+const AWAY_PX = 48;
+
+/** 正在拖第幾列、放開會放到第幾格（null：放在這裡沒有差）。 */
+interface Lifted {
+  who: number;
+  g: number | null;
+  at: Point;
+}
+
+/** 按住一章上下拖。只負責畫面上的位置，搬動交給 chapterDrop。 */
+function useChapterDrag(mediaId: string | null, rows: readonly ChapterRow[]) {
+  const box = useRef<HTMLDivElement>(null);
+  const [lifted, setLifted] = useState<Lifted | null>(null);
+  const latest = useRef(rows);
+  latest.current = rows;
+  const stop = useRef<(() => void) | null>(null);
+  useEffect(() => () => stop.current?.(), []);
+  const press = (e: React.PointerEvent, who: number) => {
+    // Mac 的 Ctrl＋點是右鍵；旁邊的展開、改名、剪刀照舊
+    if (!mediaId || e.button !== 0 || e.ctrlKey || (e.target as Element).closest("button:not([data-grab])")) return;
+    // 拖到一半清單變了（AI 剛好剪了別的）：第幾列已經不是同一章，這次不搬
+    let base = latest.current;
+    const slot = (p: Point): number | null => {
+      if (latest.current !== base) return null;
+      const el = box.current;
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      if (p.clientX < r.left - AWAY_PX || p.clientX > r.right + AWAY_PX) return null;
+      const mids = [...el.querySelectorAll("[data-slot]")].map((x) => {
+        const s = x.getBoundingClientRect();
+        return (s.top + s.bottom) / 2;
+      });
+      const g = slotAt(mids, Math.max(r.top, Math.min(r.bottom, p.clientY)));
+      return canDrop(latest.current, who, g) ? g : null;
+    };
+    stop.current = hold(e, {
+      start: () => {
+        base = latest.current;
+        return canLift(mediaId, base[who]);
+      },
+      move: (at) => {
+        const g = slot(at);
+        setLifted((was) => (was && was.g === g ? was : { who, g, at: was?.at ?? at }));
+      },
+      scroll: (p) => {
+        const el = box.current;
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        const was = el.scrollTop;
+        el.scrollTop += edgePull(p.clientY, r.top, r.bottom);
+        return el.scrollTop !== was;
+      },
+      end: (ok, p) => {
+        const g = ok ? slot(p) : null;
+        setLifted(null);
+        if (g !== null) withOrigin("chapter", () => dropChapter(mediaId, latest.current, who, g));
+      },
+    });
+  };
+  return { box, lifted, press };
+}
+
+/** 放開會放在這裡。不佔高度，清單不會跟著跳。 */
+const DropLine = () => (
+  <div className="relative z-20 h-0" data-testid="chapter-drop">
+    <div className="absolute inset-x-2 -top-px h-[3px] rounded-full bg-accent" />
+  </div>
+);
 
 /** 在哪裡按了右鍵、那一列有什麼。items 是打開的時候才算的。 */
 type OpenMenu = (e: React.MouseEvent, items: () => MenuItem[]) => void;
@@ -106,6 +179,8 @@ export default function ChaptersPanel() {
   // 塗的範圍跟上次分析時不一樣了
   const stale = useMemo(() => view === "color" && !!transcript && sections.length > 0 && basisOf(sections, transcript) !== outline?.basis, [view, transcript, sections, outline]);
   const rows = useMemo(() => (transcript ? chapterRows(parts, d, transcript, view === "color" ? sections : []) : []), [parts, d, transcript, view, sections]);
+  const { box, lifted, press } = useChapterDrag(mediaId, rows);
+  const isLifted = (r: ChapterRow) => !!lifted && (rows[lifted.who]?.part ?? rows[lifted.who]?.named) === (r.part ?? r.named);
   // 預設全部收著：一集十幾段全展開太長，先看大段再點開要看的
   const opened = useChapterFold((s) => openChapters(s, mediaId));
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
@@ -143,15 +218,18 @@ export default function ChaptersPanel() {
     seek(p.startMs);
     useTimeline.getState().setRange({ startMs: p.startMs, endMs: p.endMs });
   };
-  const named = (p: NamedPart) => {
+  const named = (p: NamedPart, slot?: number) => {
     const from = originsOf(d, p, chapters).map((o) => [o.atMs === null ? "" : formatDuration(o.atMs), o.title].filter(Boolean).join(" ")).filter(Boolean).join("、");
     return (
     <button
       key={p.ids[0]}
       type="button"
       data-named={p.ids[0]}
-      title={from ? t("複製自 {from}", { from }) : undefined}
-      className="flex w-full items-baseline gap-2 py-1.5 pl-[29px] pr-[34px] text-left hover:bg-fg/5 focus-visible:outline-2 focus-visible:outline-accent/60"
+      data-slot={slot}
+      data-grab
+      title={[from ? t("複製自 {from}", { from }) : "", slot === undefined ? "" : t("按住拖可以搬到別處")].filter(Boolean).join("\n") || undefined}
+      className={`flex w-full items-baseline gap-2 py-1.5 pl-[29px] pr-[34px] text-left hover:bg-fg/5 focus-visible:outline-2 focus-visible:outline-accent/60 ${slot !== undefined && lifted?.who === slot ? "opacity-40" : ""}`}
+      onPointerDown={slot === undefined ? undefined : (e) => press(e, slot)}
       onClick={() => pickNamed(p)}
       onContextMenu={(e) => {
         pickNamed(p);
@@ -215,7 +293,7 @@ export default function ChaptersPanel() {
         </div>
       )}
       {parts.length ? (
-        <div className="min-h-0 flex-1 overflow-y-auto pb-4">
+        <div ref={box} className={`min-h-0 flex-1 overflow-y-auto pb-4 ${lifted ? "cursor-grabbing select-none [&_*]:cursor-grabbing" : ""}`}>
           {stale && !busy && (
             <div className="px-3 pb-1 pt-2">
               <Button variant="accent" className="w-full" onClick={noAi ? () => setTimeout(() => useUi.getState().setAiMenu(true)) : run}>
@@ -225,17 +303,21 @@ export default function ChaptersPanel() {
             </div>
           )}
           {/* 開頭精華這類另外取過名字的段落，跟正片的章節是同一段錄音，所以自己一行 */}
-          {rows.map((r) =>
-            r.part ? (
-              <Part key={`${r.part.id}:${r.nth}`} part={r.part} row={r} mediaId={mediaId} transcript={transcript} d={d} joins={joins} open={opened.has(r.part.id)} onMenu={openMenu} onToggle={() => useChapterFold.getState().toggle(mediaId, r.part!.id)} />
+          {rows.map((r, i) => (
+            <Fragment key={r.part ? `${r.part.id}:${r.nth}` : r.named!.ids[0]}>
+            {lifted?.g === i && <DropLine />}
+            {r.part ? (
+              <Part slot={i} lifted={isLifted(r)} onPress={press} part={r.part} row={r} mediaId={mediaId} transcript={transcript} d={d} joins={joins} open={opened.has(r.part.id)} onMenu={openMenu} onToggle={() => useChapterFold.getState().toggle(mediaId, r.part!.id)} />
             ) : (
-              named(r.named!)
-            ),
-          )}
+              named(r.named!, i)
+            )}
+            </Fragment>
+          ))}
+          {lifted?.g === rows.length && <DropLine />}
         </div>
       ) : (
         <>
-          {namedParts(d.tl).map(named)}
+          {namedParts(d.tl).map((p) => named(p))}
           <EmptyState
             compact
             className="flex-1"
@@ -259,6 +341,14 @@ export default function ChaptersPanel() {
             }
           />
         </>
+      )}
+      {lifted && rows[lifted.who] && (
+        <ChapterChip
+          at={lifted.at}
+          color={rows[lifted.who].part?.section?.color ?? rows[lifted.who].named?.color}
+          title={(rows[lifted.who].named?.name ?? rows[lifted.who].part?.title) || t("未命名")}
+          to={lifted.g === null ? "" : slotName(rows, lifted.g)}
+        />
       )}
       {menu && <WaveContextMenu {...menu} onClose={() => setMenu(null)} />}
     </DockFrame>
@@ -296,6 +386,9 @@ function pointsAt(part: ShownPart, row: ChapterRow, t: Transcript, d: Derived): 
 }
 
 function Part({
+  slot,
+  lifted,
+  onPress,
   part,
   row,
   mediaId,
@@ -306,6 +399,11 @@ function Part({
   onMenu,
   onToggle,
 }: {
+  /** 清單的第幾列。 */
+  slot: number;
+  /** 正在拖它。 */
+  lifted: boolean;
+  onPress: (e: React.PointerEvent, slot: number) => void;
   part: ShownPart;
   row: ChapterRow;
   mediaId: string;
@@ -325,8 +423,8 @@ function Part({
   const { section } = part;
   const points = pointsAt(part, row, transcript, d);
   return (
-    <section>
-      <Row block={part} range={section} row={row} title={part.title || t("未命名")} tip={part.summary} gone={gone} mediaId={mediaId} transcript={transcript} d={d} head folded={!open} onMenu={onMenu}>
+    <section data-slot={slot} className={lifted ? "opacity-40" : undefined}>
+      <Row onPress={row.at ? (e) => onPress(e, slot) : undefined} block={part} range={section} row={row} title={part.title || t("未命名")} tip={part.summary} gone={gone} mediaId={mediaId} transcript={transcript} d={d} head folded={!open} onMenu={onMenu}>
         {points.length ? <IconButton icon={open ? ChevronDown : ChevronRight} label={open ? t("收合") : t("展開")} iconSize={14} box="h-6 w-6" onClick={onToggle} /> : <span className="w-6 shrink-0" />}
         {section && (
           <button
@@ -371,6 +469,7 @@ function Row({
   transcript,
   d,
   onMenu,
+  onPress,
   children,
 }: {
   block: Block;
@@ -389,6 +488,8 @@ function Row({
   transcript: Transcript;
   d: Derived;
   onMenu: OpenMenu;
+  /** 大段：按住可以拖。 */
+  onPress?: (e: React.PointerEvent) => void;
   children?: React.ReactNode;
 }) {
   const t = useT();
@@ -418,6 +519,7 @@ function Row({
       data-gone={gone || undefined}
       className={`group flex items-start gap-1 pr-1.5 ${head ? "sticky top-0 z-10 mt-1 border-t border-fg/8 bg-panel pl-1 pt-1" : "pl-8"} ${now ? (head ? "before:pointer-events-none before:absolute before:inset-0 before:bg-accent/10" : "bg-accent/10") : "hover:bg-fg/5"}`}
       data-now={now || undefined}
+      onPointerDown={onPress}
       onContextMenu={(e) => {
         // 選起整章（分成好幾段的也是全部）：看得到「搬到…」會搬哪些
         act.pick();
@@ -425,7 +527,7 @@ function Row({
       }}
     >
       {children}
-      <button type="button" onClick={act.go} title={tip || undefined} className="flex min-w-0 flex-1 items-baseline gap-2 py-1 text-left focus-visible:outline-2 focus-visible:outline-accent/60">
+      <button type="button" data-grab={onPress ? "" : undefined} onClick={act.go} title={[tip, onPress ? t("按住拖可以搬到別處") : ""].filter(Boolean).join("\n") || undefined} className="flex min-w-0 flex-1 items-baseline gap-2 py-1 text-left focus-visible:outline-2 focus-visible:outline-accent/60">
         <span className="mono w-[46px] shrink-0 text-right text-[11px] text-fg/40">{formatDuration(at)}</span>
         <span className={`min-w-0 flex-1 text-[13px] leading-snug ${head ? "font-medium" : ""} ${gone ? "text-fg/35 line-through" : head ? "text-fg" : "text-fg/75"}`}>
           {title}

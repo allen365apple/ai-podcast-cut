@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 05:10（台北時間）
+// 最後更新：2026-12-31 14:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：切出一段的做法跟手動搬移共用
+// 修改摘要：小聲拉大最多到 12，說明和回報一起改
 // 聲音做得到的事，做成 AI 能用的工具。數字的範圍跟面板上的拉桿同一張表，超過就夾住並照實講。
 import { EFFECT_LABEL } from "../analysis/effects";
 import { spotMs } from "../analysis/preflight";
@@ -10,8 +10,8 @@ import { t as tr } from "../i18n";
 import { PAUSE_OVER_MS } from "../analysis/pauses";
 import { qcFor } from "../pipeline/audioQc";
 import { readClips, type ClipState } from "../pipeline/clips";
-import { aimFor, evened, restSpread, spreadOf, targetOf, type Evened } from "../sound/live";
-import { EQ_PRESETS, eqPresetOf, liftMax, liftOf, LIMITS, outlook, ownComp, rangeOfLift, readSound, START, withAim, withRange, type SoundSpec } from "../sound/spec";
+import { aimFor, evened, liftBase, spreadOf, targetOf, type Evened } from "../sound/live";
+import { EQ_PRESETS, eqPresetOf, levelsOfLift, LIFT_RANGE, liftOf, LIMITS, outlook, ownComp, readSound, START, withAim, withRange, type SoundSpec } from "../sound/spec";
 import { autoSound, clearSound, regrab, stopAuto, tune } from "../sound/tune";
 import { dropEmptyLanes, listening, removeLanes } from "../stems/actions";
 import { timelineOf } from "../tracks/current";
@@ -140,8 +140,8 @@ function spreadText(mediaId: string): string {
   const { leveling } = useProject.getState();
   const s = specNow(mediaId);
   const state = evened(spread);
-  const rest = restSpread(mediaId) ?? 0;
-  const [lift, most] = [liftOf(s.rangeDb, rest), liftMax(rest)];
+  const base = liftBase(mediaId);
+  const [lift, most] = [base ? liftOf(s, base) : 0, LIFT_RANGE[1]];
   const next = state === "even" ? "" : !leveling ? "還沒開逐段平衡（leveling），先開它。" : lift < most ? `還想更平，用 lift_quiet_db 拉大（現在 ${lift}，最多 ${most}）。` : "能拉的都拉了；剩下的差距多半是同一段話裡忽大忽小，要一段一段調音量。";
   return `說話大小聲：${EVENED[state]}。最小聲和最大聲原本差 ${spread.before.toFixed(1)} dB，照現在的設定約 ${spread.after.toFixed(1)} dB（越小越平均）。${next}跟使用者先說有沒有變好，再說數字。`;
 }
@@ -151,7 +151,7 @@ function soundText(mediaId: string): string {
   const { leveling } = useProject.getState();
   const { denoise: d, comp: c, eq } = s;
   const on = (v: boolean) => (v ? "開" : "關");
-  const rest = restSpread(mediaId);
+  const base = liftBase(mediaId);
   const fit = useSound.getState().fits[mediaId];
   const now = outlook(s.gainDb, fit, targetOf());
   const preset = eqPresetOf(eq.bands);
@@ -160,7 +160,7 @@ function soundText(mediaId: string): string {
     `壓縮器 ${on(c.on)}：臨界值 ${c.threshold} dB、${c.ratio}:1、起動 ${c.attackMs} ms、釋放 ${c.releaseMs} ms`,
     `EQ ${on(eq.on)}：${eq.bands.map((b) => `${b.hz} Hz ${signed(b.db)}（q ${b.q}）`).join("、")}${preset ? `（現成設定 ${preset}）` : ""}`,
     `總音量：${s.gainDb === null ? "自動對齊目標" : signed(s.gainDb)}${fit ? `，現在推 ${signed(now.gain)}，整集約 ${now.lufs.toFixed(1)} LUFS` : ""}；上限 ${s.ceilingDb} dBTP；目標響度 ${targetOf()} LUFS`,
-    `逐段平衡 ${on(leveling)}；小聲拉大 ${rest === null ? "（還沒分析完）" : `${liftOf(s.rangeDb, rest)} dB（最多 ${liftMax(rest)}）`}`,
+    `逐段平衡 ${on(leveling)}；小聲拉大 ${base === null ? "（還沒分析完）" : `${liftOf(s, base)} dB（最多 ${LIFT_RANGE[1]}）`}`,
     spreadText(mediaId),
   ]
     .filter(Boolean)
@@ -211,10 +211,11 @@ function setSound(mediaId: string, args: Args): ToolOut {
   }
   const lift = num(args.lift_quiet_db, "lift_quiet_db");
   if (lift !== undefined) {
-    const rest = restSpread(mediaId, next);
-    if (rest === null) throw new ToolError("這個錄音還沒分析完，現在不能設小聲拉大。");
+    const base = liftBase(mediaId, next);
+    if (base === null) throw new ToolError("這個錄音還沒分析完，現在不能設小聲拉大。");
     if (lift > 0 && !(bool(args.leveling) ?? useProject.getState().leveling)) throw new ToolError("小聲拉大要先打開逐段平衡（leveling: true）。");
-    next = withRange(next, rangeOfLift(clampTo(lift, [0, liftMax(rest), 1]), rest));
+    const to = levelsOfLift(lift, base);
+    next = withRange(next, to.rangeDb, to.rideDb);
     // 他自己指定了壓縮器就不要再替他改
     next = own ? { ...next, compWas: null } : withAim(next, aimFor(mediaId, next));
   }
@@ -263,10 +264,11 @@ function setSound(mediaId: string, args: Args): ToolOut {
   // 小聲拉大說的是滑桿現在的數字，不是要求的數字
   let short = "";
   if (lift !== undefined) {
-    const rest = restSpread(mediaId) ?? 0;
-    const now = liftOf(specNow(mediaId).rangeDb, rest);
-    if (specNow(mediaId).rangeDb !== was.rangeDb) what.push(`小聲拉大 ${now} dB`);
-    if (now < Math.round(lift)) short = `小聲拉大要了 ${lift} dB，最多只能到 ${liftMax(rest)} dB，現在是 ${now} dB。`;
+    const base = liftBase(mediaId);
+    const s = specNow(mediaId);
+    const now = base ? liftOf(s, base) : 0;
+    if (s.rangeDb !== was.rangeDb || s.rideDb !== was.rideDb) what.push(`小聲拉大 ${now} dB`);
+    if (now < Math.round(lift)) short = `小聲拉大要了 ${lift} dB，最多只能到 ${LIFT_RANGE[1]} dB，現在是 ${now} dB。`;
   }
   const names = [...(changed ? what : []), ...side].join("、") || "聲音";
   return { edit: true, label: tr("整集的聲音：{what}", { what: names }), text: `改好了：${names}。${short}現在是：\n${soundText(mediaId)}` };
@@ -431,12 +433,12 @@ export const SOUND_TOOLS: ToolSpec[] = [
   {
     name: "set_sound",
     description:
-      "改整集的聲音，只給要改的。denoise 降噪（db 減多少、rumble_hz 低頻切到哪、deess 齒音 0–1）；compressor 壓縮器；eq（preset：voice 更清楚、muddy 太悶調亮、harsh 太尖調柔、thin 太薄補厚、phone 電話聲修自然、flat 不調；或自己給 low、low_mid、high_mid、high）；lift_quiet_db 把小聲的拉大幾 dB；leveling 逐段平衡；master_gain_db 總音量（\"auto\" 是自動對齊目標）；ceiling_db 上限；target_lufs 目標響度；reset 全部拿掉。每一塊給 on: false 是關掉。",
+      "改整集的聲音，只給要改的。denoise 降噪（db 減多少、rumble_hz 低頻切到哪、deess 齒音 0–1）；compressor 壓縮器；eq（preset：voice 更清楚、muddy 太悶調亮、harsh 太尖調柔、thin 太薄補厚、phone 電話聲修自然、flat 不調；或自己給 low、low_mid、high_mid、high）；lift_quiet_db 把說話小聲的地方拉大幾 dB（0 到 12，每一集都一樣；越大越平均，換氣和底噪不會跟著一直變大。整集響度不變，所以大聲的會跟著小一點）；leveling 逐段平衡；master_gain_db 總音量（\"auto\" 是自動對齊目標）；ceiling_db 上限；target_lufs 目標響度；reset 全部拿掉。每一塊給 on: false 是關掉。",
     inputSchema: S({
       denoise: S({ on: FLAG, db: lim(LIMITS.denoise), rumble_hz: lim(LIMITS.rumble), deess: lim(LIMITS.deess) }),
       compressor: S({ on: FLAG, threshold: lim(LIMITS.threshold), ratio: lim(LIMITS.ratio), attack_ms: lim(LIMITS.attack), release_ms: lim(LIMITS.release) }),
       eq: S({ on: FLAG, preset: { type: "string", enum: EQ_PRESETS.map((p) => p.id) }, low: BAND_SCHEMA, low_mid: BAND_SCHEMA, high_mid: BAND_SCHEMA, high: BAND_SCHEMA }),
-      lift_quiet_db: { type: "number", minimum: 0 },
+      lift_quiet_db: lim(LIFT_RANGE),
       leveling: FLAG,
       master_gain_db: { type: ["number", "string"] },
       ceiling_db: lim(LIMITS.ceiling),

@@ -1,8 +1,9 @@
-// 最後更新：2026-12-30 14:44（台北時間）
+// 最後更新：2026-12-31 14:25（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：測手動總音量偏離目標的提醒
+// 修改摘要：小聲拉大固定 0 到 12、後半段往上補的換算
 import { describe, expect, it } from "vitest";
-import { EQ_PRESETS, eqPresetOf, FLATTEST_DB, liftMax, liftOf, LIMITS, missesTarget, outlook, ownComp, packSound, PARAM_LEN, rangeOfLift, readSound, sameBands, savedSound, START, suggest, TONE_MAX_DB, TONE_NORMAL, toneAdvice, toneOff, withAim, withRange } from "./spec";
+import { RIDE_FROM_DB, RIDE_FULL_DB } from "../analysis/loudness/ride";
+import { EQ_PRESETS, eqPresetOf, FLATTEST_DB, levelsOfLift, LIFT_RANGE, liftOf, LIMITS, missesTarget, outlook, ownComp, packSound, PARAM_LEN, readSound, sameBands, savedSound, START, suggest, TONE_MAX_DB, TONE_NORMAL, toneAdvice, toneOff, withAim, withRange } from "./spec";
 
 it("手動的總音量偏離目標才提醒；還沒量到就只說不會自動調", () => {
   const last = { gain_db: 6, lufs: -17, target: -14, auto: false };
@@ -78,31 +79,57 @@ describe("聲音設定", () => {
   });
 });
 
-describe("小聲拉大（畫面上的講法）跟存著的大小聲差距", () => {
-  it("不另外拉時差 8.4：拉 2 就是存 6，反過來也一樣", () => {
-    expect(rangeOfLift(2, 8.4)).toBe(6);
-    expect(liftOf(6, 8.4)).toBe(2);
+describe("小聲拉大（畫面上的講法）跟存著的數字", () => {
+  const talk = { restDb: 9.7, flatDb: 3.6 };
+  const all = Array.from({ length: LIFT_RANGE[1] + 1 }, (_, i) => i);
+
+  it("前幾格是收緊大小聲差距，每格 1 dB；存著的數字跟以前一樣", () => {
+    expect(levelsOfLift(2, { restDb: 8.4, flatDb: 3 })).toEqual({ rangeDb: 6, rideDb: 0 });
+    expect(all.slice(1, 8).map((v) => levelsOfLift(v, talk))).toEqual([9, 8, 7, 6, 5, 4, 3].map((rangeDb) => ({ rangeDb, rideDb: 0 })));
   });
 
   it("0 就是不指定", () => {
-    expect(rangeOfLift(0, 8.4)).toBe(0);
-    expect(liftOf(0, 8.4)).toBe(0);
+    expect(levelsOfLift(0, talk)).toEqual({ rangeDb: 0, rideDb: 0 });
+    expect(liftOf({ rangeDb: 0, rideDb: 0 }, talk)).toBe(0);
   });
 
-  it("最多拉到只差 3 dB，再拉也停在那", () => {
-    expect(FLATTEST_DB).toBe(3);
-    expect(liftMax(8.4)).toBe(5);
-    expect(rangeOfLift(99, 8.4)).toBe(3);
-    expect(liftOf(1, 8.4)).toBe(5);
+  it("收到底之後往上補，一格比一格多，最後一格補滿", () => {
+    const up = all.slice(8).map((v) => levelsOfLift(v, talk));
+    expect(up.every((x) => x.rangeDb === FLATTEST_DB)).toBe(true);
+    expect(up.map((x) => x.rideDb)).toEqual([8.8, 11.6, 14.4, 17.2, RIDE_FULL_DB]);
+    expect(levelsOfLift(99, talk)).toEqual(up[up.length - 1]);
   });
 
-  it("本來就很平：沒得拉", () => {
-    expect(liftMax(2.2)).toBe(0);
-    expect(liftOf(6, 2.2)).toBe(0);
+  it("每一集都是 0 到 12，每一格存的都不一樣，讀回來是同一格", () => {
+    for (const base of [talk, { restDb: 14.5, flatDb: 5.3 }, { restDb: 13.3, flatDb: 5.0 }, { restDb: 2.2, flatDb: 1.5 }, { restDb: 25, flatDb: 3 }]) {
+      const saved = all.map((v) => levelsOfLift(v, base));
+      expect(new Set(saved.map((x) => JSON.stringify(x))).size).toBe(all.length);
+      expect(saved.map((x) => liftOf(x, base))).toEqual(all);
+    }
+  });
+
+  it("壓縮器最平只收得到 5：到那裡就換成往上補，不留拉了沒變化的格子", () => {
+    const base = { restDb: 13.3, flatDb: 5.2 };
+    expect(levelsOfLift(8, base)).toEqual({ rangeDb: 5, rideDb: 0 });
+    expect(levelsOfLift(9, base).rideDb).toBeGreaterThan(RIDE_FROM_DB);
+    // 以前存過更平的：聲音照舊，畫面上停在收到底那一格
+    expect(liftOf({ rangeDb: 3, rideDb: 0 }, base)).toBe(8);
   });
 
   it("舊草稿設得比不另外拉時還寬：畫面上是 0", () => {
-    expect(liftOf(12, 8.4)).toBe(0);
+    expect(liftOf({ rangeDb: 12, rideDb: 0 }, talk)).toBe(0);
+  });
+
+  it("沒存過往上補的舊專案讀進來是 0；離譜的夾回範圍", () => {
+    expect(readSound({ rangeDb: 7 })).toMatchObject({ rangeDb: 7, rideDb: 0 });
+    expect(readSound({ rangeDb: 3, rideDb: 99 })?.rideDb).toBe(RIDE_FULL_DB);
+  });
+
+  it("往上補跟著差距一起設；差距回到不指定就一起歸零", () => {
+    const s = withRange(START, 3, 14.4);
+    expect([s.rangeDb, s.rideDb]).toEqual([3, 14.4]);
+    expect(withRange(s, 6).rideDb).toBe(0);
+    expect(withRange(s, 0, 14.4).rideDb).toBe(0);
   });
 });
 

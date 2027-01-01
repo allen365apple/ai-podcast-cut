@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 14:10（台北時間）
+// 最後更新：2027-01-02 04:50（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：指著那一區空的一格就是多開一軌
+// 修改摘要：主要錄音可以放回主軌
 // 純函式：只算出放下去之後的時間軸，不碰 store。拖曳預覽畫的、放開之後存的是同一個結果，才不會看到的跟放的不一樣。
 import { clipId, endOf, findClip, lenOf, trackId, type Clip, type Timeline, type Track } from "../tracks/model";
 import * as ops from "../tracks/ops";
@@ -77,8 +77,13 @@ export function planMedia(tl: Timeline, item: { id: string; ms: number }, atMs: 
   return { tl: to === NEW_TRACK ? putOnNew(tl, c, track, fresh ?? trackId()) : planAudio(tl, c, track, fresh), clip: c.id };
 }
 
+/** 主要錄音自己放回主軌（整段剪掉之後又要用）：主軌空的就從頭開始，還有別的東西就放在 atMs。主軌鎖住回 null。 */
+export const planBack = (tl: Timeline, item: { id: string; ms: number }, atMs = 0): Placed | null => planMedia(tl, item, tl.tracks[0].clips.length ? atMs : 0, tl.tracks[0].id);
+
 export interface MediaAim {
   tl: Timeline;
+  /** 拖的就是主要錄音：不管指著哪一軌，都回主軌。 */
+  main?: boolean;
   /** 現在的軌道各在哪裡（不含為了預覽多長出來的那一列）。 */
   rows: readonly Row[];
   slots?: Layout["slots"];
@@ -106,16 +111,16 @@ export interface MediaAimed {
 }
 
 /** 滑鼠在這裡，放開會放到哪。拖著走和放開都問它。 */
-export function aimMedia({ tl, rows, slots, item, out, rowY, snaps, tolMs, fresh }: MediaAim): MediaAimed {
+export function aimMedia({ tl, rows, slots, item, out, rowY, snaps, tolMs, fresh, main }: MediaAim): MediaAimed {
   const s = slots?.voice;
   const voice = !!s && rowY !== null && rowY >= s.top && rowY < s.top + s.h;
-  const pointed = rowY === null || voice ? -1 : rowAt(rows, rowY);
-  const to = voice ? NEW_VOICE : pointed >= tl.tracks.length ? NEW_TRACK : (tl.tracks[pointed]?.id ?? null);
+  const pointed = main ? 0 : rowY === null || voice ? -1 : rowAt(rows, rowY);
+  const to = main ? tl.tracks[0].id : voice ? NEW_VOICE : pointed >= tl.tracks.length ? NEW_TRACK : (tl.tracks[pointed]?.id ?? null);
   const len = Math.max(0, Math.round(item.ms));
   // 插進自動接合的主軌，結尾後面的都會讓開，只有開頭對齊才有意義
   const near = snapBy(snaps, pointed === 0 && tl.autoJoin ? [out] : [out, out + len], tolMs);
   const at = Math.max(0, Math.round(out + (near?.by ?? 0)));
-  const placed = planMedia(tl, item, at, to, fresh);
+  const placed = main ? planBack(tl, item, at) : planMedia(tl, item, at, to, fresh);
   const f = placed && findClip(placed.tl, placed.clip);
   if (!f) return { placed: null, pointed, row: Math.max(0, pointed), startMs: at, lenMs: len, snapMs: null };
   const { clip, trackIndex } = f;

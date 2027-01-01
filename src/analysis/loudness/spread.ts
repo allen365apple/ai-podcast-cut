@@ -1,10 +1,11 @@
-// 最後更新：2026-12-31 02:04（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：壓縮器反應的音量那個數給 heard.ts 一起用
+// 最後更新：2026-12-31 14:24（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：估壓縮器時把往上補的量也算進去；壓縮器轉到底能收到多平
 // 大小聲差距：每一秒看一次「最近 3 秒多大聲」，只看有人說話的地方，取最大聲減最小聲。
 // 逐段平衡是一段一段（最長 15 秒）補的，拿它自己的那幾段來量會以為都拉齊了；
 // 這把尺比較細，一段裡面的忽大忽小也看得到 —— 那一部分要靠壓縮器。
 import type { LocalAnalysis } from "../peaks";
+import { RIDE_FROM_DB, RIDE_FULL_DB, type Ride } from "./ride";
 import type { Unit } from "./units";
 
 const pick = (sorted: readonly number[], p: number) => sorted[Math.round((sorted.length - 1) * p)];
@@ -79,27 +80,29 @@ const PER_DB = Math.LN10 / 10;
  */
 export const SEEN_BELOW_PEAK_DB = 5;
 
-/** 一格一格跑過留下來的小段：每一秒壓縮器看到最大多少、原本的能量、壓過之後的能量。 */
-function scan(units: readonly Unit[], gains: readonly number[], a: LocalAnalysis, c: Squeeze | null) {
+/** 一格一格跑過留下來的小段：每一秒壓縮器看到最大多少、原本的能量、往上補再壓過之後的能量。 */
+function scan(units: readonly Unit[], gains: readonly number[], a: LocalAnalysis, c: Squeeze | null, ride: Ride | null = null) {
   const secs = Math.ceil(a.nBuckets / a.pps) + 4;
   const [top, was, now] = [new Float64Array(secs).fill(-120), new Float64Array(secs), new Float64Array(secs)];
   const step = 1000 / a.pps;
   const [attack, release] = c ? [Math.exp(-step / c.attackMs), Math.exp(-step / c.releaseMs)] : [0, 0];
   let gr = 0;
+  const perCell = ride ? (ride.cellMs * a.pps) / 1000 : 1;
   units.forEach((u, k) => {
     const lo = Math.max(0, Math.floor((u.startMs / 1000) * a.pps));
     const hi = Math.min(a.nBuckets, Math.ceil((u.endMs / 1000) * a.pps));
     for (let i = lo; i < hi; i++) {
-      const level = PEAK_DB[Math.max(Math.abs(a.mins[i]), Math.abs(a.maxs[i]))] - SEEN_BELOW_PEAK_DB + gains[k];
+      const up = ride ? ride.db[Math.min(ride.db.length - 1, Math.floor(i / perCell))] : 0;
+      const level = PEAK_DB[Math.max(Math.abs(a.mins[i]), Math.abs(a.maxs[i]))] - SEEN_BELOW_PEAK_DB + gains[k] + up;
       const s = Math.floor(i / a.pps);
       if (level > top[s]) top[s] = level;
-      if (!c) continue;
+      if (!c && !ride) continue;
       // 跟運算核心一樣：該壓多少 → 要壓更多用啟動的速度、要放開用釋放的速度
-      const want = squeezeDb(level, c.threshold, c.ratio);
+      const want = c ? squeezeDb(level, c.threshold, c.ratio) : 0;
       gr = want + (gr - want) * (want < gr ? attack : release);
       const p = POWER[a.rmsU8[i]];
       was[s] += p;
-      now[s] += p * Math.exp(gr * PER_DB);
+      now[s] += p * Math.exp((gr + up) * PER_DB);
     }
   });
   return { top, was, now };
@@ -107,12 +110,13 @@ function scan(units: readonly Unit[], gains: readonly number[], a: LocalAnalysis
 
 /**
  * 壓縮器會讓尺上每一點小聲多少（dB，0 或負值）。gains 是每一小段逐段平衡補的量。
+ * 給了 ride 就連往上補的一起算（可能是正的）；c = null 是壓縮器沒開。
  *
  * 照運算核心的做法在 5 毫秒一格的峰值上跑一遍，再照每一格的能量平均回 3 秒。
  * 是估的：降噪、齒音、EQ 沒算進去，一格裡面波形的起伏用 SEEN_BELOW_PEAK_DB 概括。
  */
-export function squeezed(units: readonly Unit[], gains: readonly number[], a: LocalAnalysis, c: Squeeze, points: readonly Point[]): number[] {
-  const { was, now } = scan(units, gains, a, c);
+export function squeezed(units: readonly Unit[], gains: readonly number[], a: LocalAnalysis, c: Squeeze | null, points: readonly Point[], ride: Ride | null = null): number[] {
+  const { was, now } = scan(units, gains, a, c, ride);
   return points.map(({ sec }) => {
     let [b, q] = [0, 0];
     for (let s = Math.max(0, sec - 3); s < sec; s++) [b, q] = [b + was[s], q + now[s]];
@@ -150,6 +154,23 @@ export function comfyRange(nowDb: number, ratioFor: (wantDb: number) => number |
   return LOOSEST_DB;
 }
 
+/** 小聲那一頭在壓縮器看來多大聲：臨界值從這裡開始找。level 是尺上每一點補完之後的響度。 */
+function quietEnd(units: readonly Unit[], gains: readonly number[], a: LocalAnalysis, points: readonly Point[], level: readonly number[]): number {
+  // 壓縮器看的不是響度：整集「它看到的比響度高多少」的中間值，加到小聲那一頭的響度上
+  const { top } = scan(units, gains, a, null);
+  const above = points.map((p, i) => (top[Math.max(0, p.sec - 3)] + top[Math.max(0, p.sec - 2)] + top[Math.max(0, p.sec - 1)]) / 3 - level[i]).sort((x, y) => x - y);
+  return pick([...level].sort((x, y) => x - y), 0.05) + pick(above, 0.5);
+}
+
+/** 壓縮器轉到底，大小聲最平能收到差幾 dB：aimSqueeze 找不到更平的了。 */
+export function flattestDb(units: readonly Unit[], gains: readonly number[], a: LocalAnalysis, points: readonly Point[], c: Pick<Squeeze, "attackMs" | "releaseMs">, limits: { threshold: Range; ratio: Range }): number {
+  const level = points.map((p) => p.lufs + gains[p.unit]);
+  if (level.length < 2) return 0;
+  const threshold = Math.max(limits.threshold[0], Math.min(limits.threshold[1], quietEnd(units, gains, a, points, level) - LOWER_TIMES * LOWER_DB));
+  const cut = squeezed(units, gains, a, { ...c, threshold, ratio: limits.ratio[1] }, points);
+  return spreadDb(level.map((v, i) => v + cut[i]));
+}
+
 /**
  * 壓縮器要多用力，說話的大小聲才會只差 wantDb。逐段平衡自己就到了回 null。
  *
@@ -167,10 +188,7 @@ export function aimSqueeze(
   const points = voiced(units, a);
   const level = points.map((p) => p.lufs + gains[p.unit]);
   if (points.length < 2 || spreadDb(level) <= wantDb + CLOSE_DB) return null;
-  // 壓縮器看的不是響度：整集「它看到的比響度高多少」的中間值，加到小聲那一頭的響度上
-  const { top } = scan(units, gains, a, null);
-  const above = points.map((p, i) => (top[Math.max(0, p.sec - 3)] + top[Math.max(0, p.sec - 2)] + top[Math.max(0, p.sec - 1)]) / 3 - level[i]).sort((x, y) => x - y);
-  const quiet = pick([...level].sort((x, y) => x - y), 0.05) + pick(above, 0.5);
+  const quiet = quietEnd(units, gains, a, points, level);
   const [tLo, tHi, tStep] = limits.threshold;
   const [rLo, rHi, rStep] = limits.ratio;
   const last = Math.round((rHi - rLo) / rStep);
@@ -195,4 +213,19 @@ export function aimSqueeze(
     if (ratio <= GENTLE_RATIO) break;
   }
   return best && { threshold: best.threshold, ratio: best.ratio };
+}
+
+/** 小聲的地方補到底時，壓縮比放輕到這裡。 */
+const EASED_RATIO = 3;
+
+/**
+ * 小聲的地方已經一個字一個字補上來了，壓縮器就不用再壓那麼兇：臨界值跟著往上、壓縮比慢慢放輕。
+ * 換氣聲和底噪是被它推上來的，放輕之後就退回去。hard 是不補的時候該用的力，rideDb 是最多補幾 dB。
+ */
+export function easeOff(hard: Pick<Squeeze, "threshold" | "ratio">, rideDb: number, limits: { threshold: Range; ratio: Range }): Pick<Squeeze, "threshold" | "ratio"> {
+  const part = Math.max(0, Math.min(1, (rideDb - RIDE_FROM_DB) / (RIDE_FULL_DB - RIDE_FROM_DB)));
+  const snap = (v: number, [lo, hi, step]: Range) => Math.max(lo, Math.min(hi, Math.round(v / step) * step));
+  const slope = (r: number) => 1 - 1 / r;
+  const ratio = hard.ratio <= EASED_RATIO ? hard.ratio : 1 / (1 - (slope(hard.ratio) * (1 - part) + slope(EASED_RATIO) * part));
+  return { threshold: snap(hard.threshold + rideDb / 2, limits.threshold), ratio: snap(ratio, limits.ratio) };
 }

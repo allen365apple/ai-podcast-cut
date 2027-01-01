@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:13（台北時間）
+// 最後更新：2027-01-02 05:25（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：左右兩區擠的時候先讓到各自的下限，聲音面板不再被壓到看不到字
+// 修改摘要：面板放到別塊的標題上一定疊成分頁，不會因為偏左偏右變成並排
 // 版面：媒體、逐字稿、章節、聲音、效果、時間軸、AI 對話七塊各放在哪裡、多寬。個人習慣，存在 localStorage，不進專案檔。
 //
 // 畫面分成四區加上浮動：最左、最右兩區從上到下佔滿；中間分上排、下排。每一區裡的面板由左到右排。
@@ -88,7 +88,8 @@ export const START: Layout = {
     tools: { x: 280, y: 60, w: 320, h: 620 },
     effects: { x: 300, y: 80, w: 320, h: 620 },
     timeline: { x: 120, y: 160, w: 1000, h: 440 },
-    ai: { x: 340, y: 60, w: 400, h: 620 },
+    // −1＝還沒擺過，看當時的畫面放（見 settled）
+    ai: { x: -1, y: -1, w: 400, h: 560 },
   },
 };
 
@@ -229,6 +230,40 @@ const MIN_TOP = 120;
 const FLOAT_HEAD = 44;
 const MIN_BOTTOM = 200;
 
+/** 浮動的 AI 助手還沒擺過的時候，離旁邊留多少。 */
+const AIR = 12;
+
+/**
+ * 浮動的 AI 助手第一次出現在哪：蓋在逐字稿右半邊（字從左邊開始，右邊多半是空的），不擋到章節、播放鍵和時間軸。
+ * 還沒被拖過、拉過之前每次都照當時的畫面重算（章節晚一點才出現、視窗變大變小都會讓開）；擺過就不動。
+ */
+export function settled(l: Layout, W: number, H: number, shown: ReadonlySet<PanelId>): Layout {
+  if (l.box.ai.x >= 0 || !l.floating.includes("ai") || !shown.has("ai") || !W || !H) return l;
+  const a = arrange({ ...l, floating: l.floating.filter((p) => p !== "ai") }, W, H, shown);
+  const on = a.place.transcript === "top" ? a.rects.transcript : undefined;
+  // 讓開逐字稿最上面那一列按鈕
+  const top = on && on.width >= W_LIMIT.ai[0] + 2 * AIR ? { ...on, top: on.top + 28, height: on.height - 28 } : { left: 0, top: 0, width: W, height: a.place.timeline === "bottom" ? a.rects.timeline!.top : H };
+  const w = Math.min(START.box.ai.w, top.width - 2 * AIR);
+  // 太矮的畫面就不躲時間軸了，不然連對話都看不到
+  const h = Math.min(START.box.ai.h, Math.max(top.height - 2 * AIR, Math.min(300, H - 2 * AIR)));
+  return { ...l, box: { ...l.box, ai: { x: Math.round(Math.max(0, top.left + top.width - w - AIR)), y: top.top + AIR, w: Math.round(w), h: Math.round(h) } } };
+}
+
+/**
+ * AI 助手從「一打開就佔右邊一整欄」改成先浮著。自己搬過的人（不在右邊，或跟別塊疊成分頁）不動；
+ * 改版之後選過的（`aiPop`）也不動。
+ */
+export function popped(l: Layout, raw: string | null): Layout {
+  try {
+    if (raw && (JSON.parse(raw) as { aiPop?: boolean } | null)?.aiPop) return l;
+  } catch {
+    /* 壞掉就當沒存過 */
+  }
+  if (l.floating.includes("ai")) return l;
+  if (!l.areas.right.includes("ai") || groupOf(l, "ai").length > 1) return l;
+  return floated({ ...l, box: { ...l.box, ai: START.box.ai } }, "ai");
+}
+
 /** 可以拉的把手。panel 是拉它會改到誰的寬度；null 是上下兩排中間那一條（改下排的高度）。 */
 export interface Bar {
   key: string;
@@ -269,7 +304,8 @@ function squeeze(list: readonly PanelId[], w: Layout["w"], room: number): (id: P
 }
 
 /** 每一塊看得到的面板放在哪、多大；`shown` 是現在開著的。座標相對於工具列下面那一整塊。 */
-export function arrange(l: Layout, W: number, H: number, shown: ReadonlySet<PanelId>): Arranged {
+export function arrange(saved: Layout, W: number, H: number, shown: ReadonlySet<PanelId>): Arranged {
+  const l = settled(saved, W, H, shown);
   // 疊在一起的算一格，位置用每格第一塊去算，最後再讓同一格的都拿到同一個位置
   const slots: PanelId[][] = [];
   const vis = (a: Area) => {
@@ -355,7 +391,8 @@ export function arrange(l: Layout, W: number, H: number, shown: ReadonlySet<Pane
     const width = Math.min(b.w, W);
     const left = Math.round(fit(b.x, 0, Math.max(0, W - width)));
     // 可以有一部分掉到畫面下面（大小不會被擠扁），但標題那一列要留在畫面裡才抓得回來
-    const top = Math.round(fit(b.y, 0, Math.max(0, H - FLOAT_HEAD)));
+    // AI 助手的打字框在最下面，所以整塊都留在畫面裡
+    const top = Math.round(fit(b.y, 0, Math.max(0, H - (id === "ai" ? Math.min(b.h, H) : FLOAT_HEAD))));
     rects[id] = { left, top, width, height: Math.min(b.h, H) };
     place[id] = "float";
   }
@@ -380,6 +417,8 @@ export function arrange(l: Layout, W: number, H: number, shown: ReadonlySet<Pane
 export const EDGE = 28;
 /** 拖到別的面板左右邊這麼近（最多佔它三成寬），就插在它旁邊。 */
 export const SNAP = 140;
+/** 每一塊最上面標題那一列多高（DockHeader 的 h-9）。 */
+const HEADER_H = 36;
 /** 上排或下排是空的時候，拖到中間那塊的最上面／最下面這麼高，就停成那一排。 */
 export const BAND = 90;
 
@@ -415,13 +454,15 @@ export function targetAt(x: number, y: number, a: Arranged, l: Layout, shown: Re
       i += slot.length;
       if (!r || x < r.left || x > r.left + r.width || y < r.top || y > r.top + r.height) continue;
       if (!can(area)) return null;
+      // 兩邊都是能疊的就疊成分頁；本來就疊在這一格的不用動
+      const tab = TABBED.has(id) && TABBED.has(slot[0]) && !groupOf(l, id).includes(slot[0]) ? { area, index: at + slot.length, rect: r, tab: slot[0] } : null;
+      // 放在標題那一列上，不管偏左偏右都是要疊：名字在最左邊，照著名字放的時候不能變成並排
+      if (tab && y < r.top + HEADER_H) return tab;
       const snap = Math.min(SNAP, r.width * 0.3);
       const pw = Math.min(w, Math.round(r.width / 2));
       if (x < r.left + snap) return { area, index: at, rect: { left: r.left, top: r.top, width: pw, height: r.height } };
       if (x > r.left + r.width - snap) return { area, index: at + slot.length, rect: { left: r.left + r.width - pw, top: r.top, width: pw, height: r.height } };
-      // 拖到中間：兩邊都是能疊的就疊成分頁；本來就疊在這一格的不用動
-      if (TABBED.has(id) && TABBED.has(slot[0]) && !groupOf(l, id).includes(slot[0])) return { area, index: at + slot.length, rect: r, tab: slot[0] };
-      return null;
+      return tab;
     }
   }
   return null;
@@ -541,7 +582,8 @@ export function resized(l: Layout, id: PanelId, how: Size, W: number, H: number,
     }
   } else if (place === "float") {
     const min = id === "timeline" ? { w: 420, h: TIMELINE_MIN } : { w: 240, h: 160 };
-    next = { ...l, box: { ...l.box, [id]: { ...l.box[id], ...(tall ? { h: Math.round(fit(r.height * k, min.h, H)) } : { w: Math.round(fit(r.width * k, min.w, W)) }) } } };
+    const at = settled(l, W, H, shown).box;
+    next = { ...l, box: { ...at, [id]: { ...at[id], ...(tall ? { h: Math.round(fit(r.height * k, min.h, H)) } : { w: Math.round(fit(r.width * k, min.w, W)) }) } } };
   } else if (tall) {
     if (!both || place === "left" || place === "right") return "full";
     const bottom = a.bars.find((b) => b.key === "bands")!.rect.top;
@@ -570,6 +612,8 @@ interface DockStore {
   setDrag: (d: DragState | null) => void;
   /** 浮著的停回去，停著的浮起來。 */
   flip: (id: PanelId) => void;
+  /** AI 助手標題列那一顆：浮著的固定到最右邊，固定著的變回浮動（回到上次浮著的地方）。 */
+  pin: (id: PanelId, shown: ReadonlySet<PanelId>) => void;
   /** 版面回到預設。 */
   reset: () => void;
   /** 記住現在的版面。 */
@@ -594,7 +638,7 @@ const stored = (key: string) => {
 };
 
 export const useDock = create<DockStore>((set, get) => ({
-  layout: readLayout(stored(KEY), { sound: stored("aicut:soundPanel"), sidebarW: stored("aicut:sidebarW"), chaptersW: stored("aicut:chaptersW"), soundW: stored("aicut:soundW"), timelineH: stored("aicut:timelineProH") }),
+  layout: popped(readLayout(stored(KEY), { sound: stored("aicut:soundPanel"), sidebarW: stored("aicut:sidebarW"), chaptersW: stored("aicut:chaptersW"), soundW: stored("aicut:soundW"), timelineH: stored("aicut:timelineProH") }), stored(KEY)),
   drag: null,
   tabs: {},
   back: [],
@@ -612,13 +656,17 @@ export const useDock = create<DockStore>((set, get) => ({
     set((s) => ({ layout: s.layout.floating.includes(id) ? homed(s.layout, id) : floated(s.layout, id) }));
     get().keep();
   },
+  pin: (id, shown) => {
+    set((s) => ({ layout: s.layout.floating.includes(id) ? docked(s.layout, id, "right", Infinity, shown) : floated(s.layout, id) }));
+    get().keep();
+  },
   reset: () => {
-    set({ layout: readLayout(null) });
+    set({ layout: popped(readLayout(null), null) });
     get().keep();
   },
   keep: () => {
     try {
-      localStorage.setItem(KEY, JSON.stringify(get().layout));
+      localStorage.setItem(KEY, JSON.stringify({ ...get().layout, aiPop: true }));
     } catch {
       /* 存不了就算了 */
     }

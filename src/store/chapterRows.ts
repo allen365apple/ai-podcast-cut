@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:04（台北時間）
+// 最後更新：2026-12-31 08:07（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新檔：章節清單照成品排，一章被隔成幾段就列幾行，加起來剛好是整集
+// 修改摘要：一小段沒有字的不算「這一章的另一段」，不會多出假的 2/2
 // 章節面板、AI 看到的章節清單共用。章節記的是錄音的位置；片段搬動之後同一章會散在好幾處，
 // 所以這裡從成品的頭走到尾，一段一行，沒有哪一段時間是沒人管的。只算，不碰任何 store。
 import { coverage, type CutRange } from "../analysis/cuts";
@@ -42,6 +42,9 @@ function sourceOf(parts: readonly ShownPart[], t: Transcript, srcMs: number): Ma
   return out;
 }
 
+/** 一章散出去的一小段裡沒有字、又不到這麼久：只是停頓，不算另一段。 */
+const HUSH_MS = 5000;
+
 /** 塗了顏色、但裡面一句話都沒有的那幾段：清單上不列，時間算給隔壁。 */
 const QUIET = "quiet";
 
@@ -51,8 +54,9 @@ export function chapterRows(parts: readonly ShownPart[], d: Derived, t: Transcri
   const spans: [ShownPart | typeof QUIET, CutRange][] = [...src, ...quiet.map((s): [typeof QUIET, CutRange] => [QUIET, s])];
   const dead = new Set(parts.filter((p) => coverage(d.cuts, spanOf(t, p.from, p.to), true) >= GONE));
   const names = namedParts(d.tl);
-  type Piece = CutRange & { who: ShownPart | NamedPart | typeof QUIET | null };
+  type Piece = CutRange & { who: ShownPart | NamedPart | typeof QUIET | null; said?: boolean };
   const raw: Piece[] = names.map((n) => ({ who: n, startMs: n.startMs, endMs: n.endMs }));
+  const mids = t.words.map((w) => (w.startMs + w.endMs) / 2);
   let done = 0;
   for (const k of d.keeps) {
     if (k.outEndMs <= done || names.some((n) => n.ids.includes(k.clipId))) continue;
@@ -60,7 +64,8 @@ export function chapterRows(parts: readonly ShownPart[], d: Derived, t: Transcri
     const edges = spans.filter(([, r]) => r.startMs < k.srcEndMs && r.endMs > k.srcStartMs).sort((a, b) => a[1].startMs - b[1].startMs);
     let at = from;
     const add = (who: Piece["who"], to: number) => {
-      if (to > at) raw.push({ who, startMs: at, endMs: to });
+      const src = [at, to].map((ms) => k.srcStartMs + ms - k.outStartMs);
+      if (to > at) raw.push({ who, startMs: at, endMs: to, said: mids.some((ms) => ms >= src[0] && ms < src[1]) });
       at = Math.max(at, to);
     };
     for (const [p, r] of edges) {
@@ -78,10 +83,12 @@ export function chapterRows(parts: readonly ShownPart[], d: Derived, t: Transcri
   const runs: Piece[] = [];
   for (const x of raw) {
     const last = runs[runs.length - 1];
-    if (last?.who === x.who) last.endMs = Math.max(last.endMs, x.endMs);
-    else runs.push({ ...x });
+    if (last?.who === x.who) {
+      last.endMs = Math.max(last.endMs, x.endMs);
+      last.said ||= x.said;
+    } else runs.push({ ...x });
   }
-  const scrap = (x: Piece) => x.who === QUIET || dead.has(x.who as ShownPart) || (x.endMs - x.startMs < SLIVER_MS && (!x.who || total.get(x.who)! >= SLIVER_MS));
+  const scrap = (x: Piece) => x.who === QUIET || dead.has(x.who as ShownPart) || (x.said === false && x.endMs - x.startMs < HUSH_MS) || (x.endMs - x.startMs < SLIVER_MS && (!x.who || total.get(x.who)! >= SLIVER_MS));
   const real: Piece[] = [];
   for (const x of runs.filter((r) => !scrap(r))) {
     const last = real[real.length - 1];

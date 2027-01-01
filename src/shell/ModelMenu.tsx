@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 02:16（台北時間）
+// 最後更新：2026-12-31 13:49（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：只留機器人圖示，顏色跟旁邊幾顆不一樣
+// 修改摘要：AI 助手的機器人圖示改成玫瑰粉紅，開著關著都是
 // 工具列右上角的機器人：開關最右邊的 AI 對話窗格。小圓點是現在選的 AI 能不能用。
 // 選哪一家、哪個模型在窗格裡送出旁邊的標誌（assistant/AiPanel.tsx）。
 import { Bot } from "lucide-react";
@@ -11,7 +11,7 @@ import { useChat } from "../store/chat";
 import { flipPanel, useDock } from "../store/dock";
 import { useUi } from "../store/ui";
 import { Icon } from "../ui/index";
-import { PANEL_SWITCH } from "./toolbarStyle";
+import { PANEL_OFF, PANEL_ON, PANEL_SWITCH } from "./toolbarStyle";
 
 const DOT = { ready: "bg-success", login: "bg-warning", missing: "bg-danger", unset: "bg-danger", checking: "bg-fg/30" } as const;
 
@@ -35,10 +35,10 @@ export default function ModelMenu() {
       aria-pressed={open}
       aria-label={t("AI 助手")}
       title={`${t("AI 助手")}\n${t("跟你接的 AI 聊這一集，或請它動手剪")}\n${aiLabel(t(aiName(backend)), api ? null : model?.name, effort ? t(EFFORT_LABEL[effort] ?? effort) : null)}`}
-      className={`${PANEL_SWITCH} text-ai ${open ? "bg-ai/25 shadow-e1" : "hover:bg-ai/10 active:bg-ai/15"}`}
+      className={`${PANEL_SWITCH} ${open ? PANEL_ON : PANEL_OFF}`}
       data-testid="ai-toggle"
     >
-      <Icon icon={Bot} size={17} />
+      <Icon icon={Bot} size={17} className="text-ai" />
       <span className={`absolute right-1.5 top-1 h-1.5 w-1.5 rounded-full ${DOT[state]} ${busy ? "animate-pulse" : ""}`} aria-hidden />
     </button>
   );

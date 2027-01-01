@@ -1,8 +1,8 @@
-// 最後更新：2026-12-31 04:23（台北時間）
+// 最後更新：2027-01-02 05:25（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：左右兩區下限加起來超過六成時可以多給一點
+// 修改摘要：放在標題那一列就是疊成分頁的測試
 import { beforeEach, describe, expect, it } from "vitest";
-import { arrange, BAND, docked, EDGE, fillOf, floated, homed, raised, readLayout, SPLIT, START, targetAt, widened, TIMELINE_CHROME, TIMELINE_MIN, useDock, type Layout, type PanelId } from "./dock";
+import { arrange, BAND, docked, EDGE, fillOf, floated, homed, popped, raised, readLayout, settled, SPLIT, START, targetAt, widened, TIMELINE_CHROME, TIMELINE_MIN, useDock, type Layout, type PanelId } from "./dock";
 
 const ALL = new Set<PanelId>(["media", "transcript", "chapters", "tools", "timeline"]);
 const NO_TOOLS = new Set<PanelId>(["media", "transcript", "chapters", "timeline"]);
@@ -11,6 +11,54 @@ const box = (l: Layout, shown = ALL) => {
   const a = arrange(l, W, H, shown);
   return Object.fromEntries(Object.entries(a.rects).map(([k, r]) => [k, [r.left, r.top, r.width, r.height]]));
 };
+
+describe("AI 助手先浮著", () => {
+  const SEE = new Set<PanelId>([...NO_TOOLS, "ai"]);
+  it("沒存過、或一直放在預設的最右邊：改成浮著", () => {
+    for (const raw of [null, "{", JSON.stringify({ ...START, box: { ai: { x: 340, y: 60, w: 400, h: 620 } } })]) {
+      const l = popped(readLayout(raw), raw);
+      expect(l.floating).toEqual(["ai"]);
+      expect(l.box.ai.x).toBe(-1);
+    }
+  });
+  it("自己搬過、疊成分頁、改版後固定過的都不動", () => {
+    const left = docked(START, "ai", "left", 0, SEE);
+    const tab = docked(START, "ai", "right", 0, new Set<PanelId>([...ALL, "ai"]), "tools");
+    for (const l of [left, tab]) expect(popped(l, JSON.stringify(l))).toBe(l);
+    expect(popped(START, JSON.stringify({ ...START, aiPop: true }))).toBe(START);
+  });
+  it("第一次擺在逐字稿上面，不碰到章節和時間軸；擺過就不動", () => {
+    for (const [w, h] of [[1512, 786], [1440, 856], [1100, 780], [1920, 1000]]) {
+      const l = settled(popped(START, null), w, h, SEE);
+      const { ai, chapters, timeline } = arrange(l, w, h, SEE).rects;
+      expect(ai!.left + ai!.width).toBeLessThanOrEqual(chapters!.left);
+      expect(ai!.top + ai!.height).toBeLessThanOrEqual(timeline!.top);
+      expect(ai!.height).toBeGreaterThan(300);
+      expect(settled(l, 900, 600, SEE)).toBe(l);
+    }
+  });
+  it("太矮的筆電畫面：寧可蓋到一點時間軸，也要留得下對話", () => {
+    expect(arrange(settled(popped(START, null), 1100, 640, SEE), 1100, 640, SEE).rects.ai!.height).toBe(300);
+  });
+  it("很窄、很矮的畫面也整個看得到", () => {
+    const { ai } = arrange(settled(popped(START, null), 390, 560, SEE), 390, 560, SEE).rects;
+    expect(ai!.left).toBeGreaterThanOrEqual(0);
+    expect(ai!.left + ai!.width).toBeLessThanOrEqual(390);
+    expect(ai!.top + ai!.height).toBeLessThanOrEqual(560);
+  });
+  it("固定在右邊，再變回浮動：回到原本浮著的地方", () => {
+    const l = settled(popped(START, null), W, H, SEE);
+    // 還沒拖過的時候，章節晚一點才出現也會讓開
+    const late = arrange(popped(START, null), W, H, new Set<PanelId>(["media", "transcript", "timeline", "ai"])).rects.ai!;
+    expect(late.left).toBeGreaterThan(l.box.ai.x);
+    useDock.setState({ layout: l });
+    useDock.getState().pin("ai", SEE);
+    expect(useDock.getState().layout.areas.right).toEqual(["tools", "effects", "ai"]);
+    useDock.getState().pin("ai", SEE);
+    expect(useDock.getState().layout.box.ai).toEqual(l.box.ai);
+    expect(useDock.getState().layout.floating).toEqual(["ai"]);
+  });
+});
 
 describe("readLayout", () => {
   it("沒存過：跟改版前一樣", () => {
@@ -254,6 +302,14 @@ describe("疊在同一欄，用分頁切換", () => {
     expect(targetAt(c.left + c.width / 2, 200, a, START, FX, "tools", W, H)).toBeNull();
   });
 
+  it("放在別塊的標題那一列：偏左、偏右都是疊成分頁，不會變成並排", () => {
+    const a = arrange(START, W, H, FX);
+    const r = a.rects.tools!;
+    for (const x of [r.left + 30, r.left + r.width / 2, r.left + r.width - 60]) expect(targetAt(x, r.top + 18, a, START, FX, "chapters", W, H)).toMatchObject({ area: "right", tab: "tools", rect: r });
+    // 不能疊的照舊是插在旁邊
+    expect(targetAt(r.left + 30, r.top + 18, a, START, FX, "media", W, H)?.tab).toBeUndefined();
+  });
+
   it("拖到一組的邊邊是插在旁邊，不會把那一組拆開", () => {
     const a = arrange(START, W, H, FX);
     const r = a.rects.tools!;
@@ -376,6 +432,6 @@ describe("useDock", () => {
     expect(useDock.getState().layout.areas.top).toEqual(["media", "transcript", "chapters"]);
     d.set((l) => docked(l, "media", "right", 0, ALL));
     d.reset();
-    expect(useDock.getState().layout).toEqual(readLayout(null));
+    expect(useDock.getState().layout).toEqual(popped(readLayout(null), null));
   });
 });

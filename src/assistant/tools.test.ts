@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 06:06（台北時間）
+// 最後更新：2026-12-31 08:29（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：復原清單的名字帶那句話開頭的字；散開的一章整章一起搬
+// 修改摘要：AI 搬章節跟拖章節結果一樣；分界塗在句子中間，句子不會被切開
 import { beforeEach, describe, expect, it } from "vitest";
 import { normalizeOutline } from "../analysis/outline";
 import type { Transcript } from "../analysis/types";
@@ -11,6 +11,9 @@ import { freeOutlineOf, outlineOf, useOutline } from "../store/outline";
 import { useProject } from "../store/project";
 import { useTranscript } from "../store/transcript";
 import { derivedOf, timelineOf } from "../tracks/current";
+import { sectionRuns } from "../tracks/sections";
+import { dropChapter } from "../timeline/chapterDrop";
+import { rowsNow } from "./chapterList";
 import { outAfter, pickRows } from "./pick";
 import { nowLine, runTool, sentenceAt, ToolError, TOOLS } from "./tools";
 
@@ -50,6 +53,54 @@ describe("AI 的剪輯工具", () => {
     expect(run("edit_chapter", { chapter: 2, title: "收尾" }).edit).toBe(true);
     expect(useEdits.getState().sections[M].map((s) => s.title)).toEqual(["", "", "", "收尾"]);
     fails("copy_part", { chapter: 9, after_chapter: 1, move: true }, /1 到 4/);
+  });
+
+  it("分界塗在句子中間：AI 搬、拖、放到某一章某一句旁邊，結果都一樣，句子不會被切開", () => {
+    chapters([0, 3, 6, 8]);
+    // 第 4 句（3000–3800）、第 7 句（6000–6800）各塗在講到一半的地方
+    const off = useEdits.getState().sections[M].map((s) => ({ ...s }));
+    off[0].endMs = off[1].startMs = 3300;
+    off[1].endMs = off[2].startMs = 6300;
+    useEdits.setState({ sections: { [M]: off }, timelines: {} });
+    const snap = () => ({ clips: timelineOf(M).tracks[0].clips.map((c) => [c.startMs, c.inMs, c.outMs]), sections: useEdits.getState().sections[M] });
+    const halved = () => snap().clips.flatMap(([, a, b]) => [a, b]).filter((ms) => tr().words.some((w) => ms > w.startMs && ms < w.endMs));
+    const back = () => {
+      useEdits.getState().undo();
+      expect(useEdits.getState().sections[M]).toEqual(off);
+      expect(timelineOf(M).tracks[0].clips).toHaveLength(1);
+    };
+    // [AI 給的, 拖第幾列, 放到第幾格]
+    for (const [args, who, g] of [[{ chapter: 2, at: "start" }, 1, 0], [{ chapter: 2, at: "end" }, 1, 4], [{ chapter: 4, after_chapter: 1 }, 3, 1], [{ chapter: 1, before_chapter: 3 }, 0, 2], [{ chapter: 4, before_sentence: 7 }, 3, 2], [{ from: 9, to: 10, before_chapter: 2 }, 3, 1]] as const) {
+      const past = useEdits.getState().past.length;
+      run("copy_part", { ...args, move: true });
+      expect(useEdits.getState().past.length).toBe(past + 1);
+      expect(halved()).toEqual([]);
+      expect(derivedOf(M).outMs).toBe(10_000);
+      const ai = snap();
+      back();
+      expect(dropChapter(M, rowsNow(M, derivedOf(M)), who, g)).toBe(true);
+      expect(snap()).toEqual(ai);
+      back();
+    }
+    // 複製也不切開句子，名條不多一小截
+    run("copy_part", { chapter: 2, before_chapter: 4 });
+    expect(halved()).toEqual([]);
+    expect(sectionRuns(derivedOf(M), useEdits.getState().sections[M]).map((r) => r.id)).toEqual([off[0], off[1], off[2], off[1], off[3]].map((s) => s.id));
+    back();
+    fails("copy_part", { chapter: 2, after_chapter: 1, move: true }, /本來就在那裡/);
+    // 被隔成兩處的一章，放在自己另一段旁邊：接成一整章，跟拖的一樣
+    run("copy_part", { from: 10, to: 10, before_sentence: 5, move: true });
+    const apart = useEdits.getState().past.length;
+    run("copy_part", { chapter: 2, before_chapter: 3, move: true });
+    expect(names().find((x) => x.includes("第2段"))).not.toContain("隔成");
+    expect(halved()).toEqual([]);
+    const joined = snap();
+    useEdits.getState().undo();
+    expect(useEdits.getState().past.length).toBe(apart);
+    const rows = rowsNow(M, derivedOf(M));
+    expect(rows.map((r) => `${r.part!.title}${r.nth}/${r.of}`)).toEqual(["第1段1/1", "第2段1/2", "第4段1/2", "第2段2/2", "第3段1/1", "第4段2/2"]);
+    expect(dropChapter(M, rows, 1, 2)).toBe(true);
+    expect(snap()).toEqual(joined);
   });
 
   it("插進一章的中間：照做，但講清楚哪一章被切開、各在哪裡", () => {

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 16:26（台北時間）
+// 最後更新：2027-01-02 05:29（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：只輸出一段時，外面的片段不算剪掉也不算留下
+// 修改摘要：摘要不到一分鐘寫秒數，一刀都沒剪就不寫；拿掉留白幾毫秒那一行
 // 剪輯經驗檔。以「最後留在時間軸上的每一刀」為準（紀錄漏記也不會漏刀），再用剪輯紀錄補上是怎麼剪的。純函式。
 import { cutWordIds, type Cut, type CutRange } from "../analysis/cuts";
 import type { Word } from "../analysis/types";
@@ -418,15 +418,14 @@ export function stamp(d: Date): string {
 export function summaryLines(n: CutNotes): { key: string; vars: Record<string, string | number> }[] {
   const out: { key: string; vars: Record<string, string | number> }[] = [];
   const mins = (ms: number) => (ms / 60000).toFixed(1);
-  out.push({ key: "這一集剪了 {n} 刀，共 {m} 分鐘", vars: { n: n.episode.cutCount, m: mins(n.episode.cutMs) } });
+  const cut = n.episode.cutMs;
+  if (n.episode.cutCount) out.push(cut < 60_000 ? { key: "這一集剪了 {n} 刀，共 {s} 秒", vars: { n: n.episode.cutCount, s: cut < 10_000 ? (cut / 1000).toFixed(1) : Math.round(cut / 1000) } } : { key: "這一集剪了 {n} 刀，共 {m} 分鐘", vars: { n: n.episode.cutCount, m: mins(cut) } });
   const h = n.habits.byHow;
   const text = (h.words?.count ?? 0) + (h.search?.count ?? 0);
   const line = (h.timeline?.count ?? 0) + (h.trim?.count ?? 0);
   const ai = (h.ai?.count ?? 0) + (h.chapter?.count ?? 0);
   if (n.episode.recorded) out.push({ key: "逐字稿上剪 {a} 刀、時間軸上剪 {b} 刀、整塊章節或 AI 剪 {c} 刀", vars: { a: text, b: line, c: ai } });
   if (h.unknown?.count) out.push({ key: "開始記錄之前就剪好的有 {n} 刀，不知道是怎麼剪的", vars: { n: h.unknown.count } });
-  const lp = n.habits.wordCuts.leftPauseMs;
-  if (lp) out.push({ key: "接起來之後，中間通常留 {ms} 毫秒", vars: { ms: lp.median } });
   const j = n.habits.joins;
   if (j.asked) out.push({ key: "AI 接順 {n} 次，其中 {k} 次你又自己調過", vars: { n: j.asked, k: j.adjustedAfter } });
   if (n.habits.regrets.count) out.push({ key: "剪了又放回來 {n} 處", vars: { n: n.habits.regrets.count } });

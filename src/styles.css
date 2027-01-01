@@ -1,6 +1,6 @@
-/* 最後更新：2026-12-31 05:18（台北時間） */
+/* 最後更新：2027-01-02 05:42（台北時間） */
 /* 誰幫忙的：Claude Code（Claude Opus 5.6） */
-/* 修改摘要：「帶我去」亮的那一圈 */
+/* 修改摘要：教學卡片的按鈕不斷行 */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -54,11 +54,10 @@
   --c-kind-noise: 196 152 104;    /* 雜音：棕 */
   --c-kind-manual: 237 237 237;   /* 手動：白 */
 
-  /* ---- AI 助手自己的顏色：按鈕、窗格底色、標題列、泡泡都從這一個來；後面三個是各混多少 ---- */
-  --c-ai: 143 166 255;            /* 靛藍 */
-  --ai-pane: 10%;
-  --ai-head: 0.12;
-  --ai-bubble: 0.2;
+  /* ---- AI 的訊息：底色和裡面的字。窗格、按鈕都跟別的面板一樣，只有泡泡和機器人圖示有顏色 ---- */
+  --c-ai-bubble: 156 44 78;       /* 玫瑰紅 */
+  --c-on-ai: 255 246 248;
+  --c-ai: 240 118 150;            /* 機器人圖示：跟泡泡同一個玫瑰紅，調亮才看得清楚 */
   color-scheme: dark;
 }
 
@@ -92,10 +91,9 @@
   --c-kind-noise: 170 110 20;
   --c-kind-manual: 31 31 31;
 
-  --c-ai: 38 92 214;              /* 亮色的強調色是紫，這裡偏藍才分得開 */
-  --ai-pane: 9%;
-  --ai-head: 0.1;
-  --ai-bubble: 0.14;
+  --c-ai-bubble: 229 130 157;     /* 同一個玫瑰紅調亮、配深色字：自己的泡泡是深色，太深會分不開 */
+  --c-on-ai: 43 10 20;
+  --c-ai: 190 50 92;
   color-scheme: light;
 }
 
@@ -238,14 +236,6 @@ input[type="range"]:focus-visible {
   }
 }
 
-/* ---- AI 助手：自己一個淡色調，跟別的窗格分得開。混進面板色裡，每個主題都跟著走 ---- */
-.ai-pane {
-  background: color-mix(in srgb, rgb(var(--c-ai)) var(--ai-pane), rgb(var(--c-panel)));
-}
-.ai-head {
-  background: rgb(var(--c-ai) / var(--ai-head));
-  border-color: rgb(var(--c-ai) / 0.3);
-}
 /* 輸入那一列的大小都跟著 --u（按鈕的高）；窗格拉很窄就整列縮小，不折成兩行 */
 .ai-ask {
   --u: 37px;
@@ -256,8 +246,10 @@ input[type="range"]:focus-visible {
     --u: 30px;
   }
 }
+/* 換掉 --c-fg，裡面的字、連結、表格、程式碼、三個點就全部跟著 */
 .ai-bubble {
-  background: rgb(var(--c-ai) / var(--ai-bubble));
+  --c-fg: var(--c-on-ai);
+  background: rgb(var(--c-ai-bubble));
 }
 
 /* 「帶我去」：把那一顆亮給他看。滑鼠移上去才出現的，亮的時候也看得到 */
@@ -266,7 +258,7 @@ input[type="range"]:focus-visible {
   z-index: 200;
   pointer-events: none;
   border-radius: 10px;
-  box-shadow: 0 0 0 2.5px rgb(var(--c-ai)), 0 0 18px 4px rgb(var(--c-ai) / 0.55);
+  box-shadow: 0 0 0 2.5px rgb(var(--c-fg)), 0 0 18px 4px rgb(var(--c-fg) / 0.55);
   animation: point-ring 0.9s ease-in-out infinite alternate;
 }
 @keyframes point-ring {
@@ -454,3 +446,215 @@ svg.lucide {
   background-color: rgb(var(--c-warning) / 0.55);
   box-shadow: inset 0 -2px 0 rgb(var(--c-warning) / 0.95);
 }
+
+/* ---- 新手教學 ---- */
+.guide-hole {
+  position: fixed;
+  z-index: 90;
+  pointer-events: none;
+  border-radius: 10px;
+  box-shadow: 0 0 0 9999px rgb(0 0 0 / 0.3);
+}
+.guide-card,
+.guide-sheet,
+.guide-list {
+  background: rgb(var(--c-elevated));
+  color: rgb(var(--c-fg));
+  border: 1px solid rgb(var(--c-fg) / 0.14);
+  box-shadow: 0 18px 50px rgb(0 0 0 / 0.45), 0 2px 8px rgb(0 0 0 / 0.25);
+}
+.guide-card button {
+  white-space: nowrap;
+}
+.guide-card {
+  position: fixed;
+  z-index: 202;
+  width: 288px;
+  padding: 14px 16px 12px;
+  border-radius: 14px;
+}
+.guide-arrow {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  background: inherit;
+  border: inherit;
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+.guide-arrow[data-side="bottom"] { top: 0; clip-path: polygon(0 0, 100% 0, 0 100%); }
+.guide-arrow[data-side="top"] { top: 100%; clip-path: polygon(100% 0, 100% 100%, 0 100%); }
+.guide-arrow[data-side="left"] { left: 100%; clip-path: polygon(0 0, 100% 0, 100% 100%); }
+.guide-arrow[data-side="right"] { left: 0; clip-path: polygon(0 0, 0 100%, 100% 100%); }
+.guide-title {
+  display: flex;
+  gap: 8px;
+  padding-right: 24px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.guide-title > svg { flex: none; margin-top: 2px; }
+.guide-text {
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: rgb(var(--c-fg) / 0.74);
+  white-space: pre-line;
+}
+.guide kbd {
+  display: inline-block;
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: rgb(var(--c-fg) / 0.15);
+  color: rgb(var(--c-fg));
+  font: 500 0.88em / 1.5 inherit;
+  font-family: inherit;
+  text-align: center;
+}
+.guide-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 6px;
+  background: rgb(var(--c-fg) / 0.22);
+  transition: width 0.25s, background-color 0.25s;
+}
+.guide-dot.ok { background: rgb(var(--c-success)); }
+.guide-dot.now { width: 14px; background: rgb(var(--c-fg)); }
+.guide-dot.skip { background: none; box-shadow: inset 0 0 0 1px rgb(var(--c-fg) / 0.4); }
+/* 教學裡唯一要按的那顆：白底，粉紅留給輸出和自動調整 */
+.guide-go {
+  background: rgb(var(--c-fg) / 0.92) !important;
+  color: rgb(var(--c-app)) !important;
+  border-color: transparent !important;
+}
+.guide-go:hover { background: rgb(var(--c-fg)) !important; }
+.guide-pill {
+  position: fixed;
+  z-index: 201;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  height: 28px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgb(var(--c-elevated));
+  border: 1px solid rgb(var(--c-fg) / 0.16);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.25);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.guide-pill button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 12px;
+  color: rgb(var(--c-fg) / 0.9);
+}
+.guide-pill button:hover { background: rgb(var(--c-fg) / 0.08); }
+.guide-pill .guide-leave { border-left: 1px solid rgb(var(--c-fg) / 0.14); color: rgb(var(--c-fg) / 0.65); }
+.guide-list {
+  position: fixed;
+  z-index: 203;
+  top: 42px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 232px;
+  max-height: calc(100vh - 60px);
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: 14px;
+}
+.guide-list p { padding: 7px 9px 3px; font-size: 11px; color: rgb(var(--c-fg) / 0.5); }
+.guide-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  font-size: 13px;
+  text-align: left;
+  color: rgb(var(--c-fg) / 0.75);
+}
+.guide-item:hover { background: rgb(var(--c-fg) / 0.07); }
+.guide-item.now { background: rgb(var(--c-fg) / 0.12); color: rgb(var(--c-fg)); }
+.guide-end {
+  width: 100%;
+  margin-top: 5px;
+  padding: 8px 0 5px;
+  border-top: 1px solid rgb(var(--c-fg) / 0.1);
+  font-size: 12px;
+  color: rgb(var(--c-fg) / 0.55);
+}
+.guide-end:hover { color: rgb(var(--c-fg)); }
+.guide-back {
+  position: fixed;
+  inset: 0;
+  z-index: 204;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 0.45);
+}
+.guide-sheet {
+  width: min(600px, calc(100vw - 32px));
+  padding: 30px 30px 20px;
+  border-radius: 20px;
+  text-align: center;
+}
+.guide-sheet h2 { font-size: 22px; font-weight: 600; }
+.guide-sheet > button { display: flex; }
+.guide-way {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  padding: 18px;
+  border: 1px solid rgb(var(--c-fg) / 0.12);
+  border-radius: 14px;
+  background: rgb(var(--c-fg) / 0.05);
+  text-align: left;
+  transition: background-color 0.12s, border-color 0.12s;
+}
+.guide-way:hover { background: rgb(var(--c-fg) / 0.1); border-color: rgb(var(--c-fg) / 0.3); }
+.guide-way.main { background: rgb(var(--c-fg) / 0.12); border-color: rgb(var(--c-fg) / 0.32); }
+.guide-way.main:hover { background: rgb(var(--c-fg) / 0.17); border-color: rgb(var(--c-fg) / 0.5); }
+.guide-way b { font-size: 16px; font-weight: 600; }
+.guide-way span { font-size: 13px; line-height: 1.55; color: rgb(var(--c-fg) / 0.7); }
+.guide-way em { display: flex; gap: 9px; margin-top: auto; padding-top: 12px; color: rgb(var(--c-fg) / 0.55); }
+.guide-key {
+  position: fixed;
+  z-index: 205;
+  left: 50%;
+  top: 42%;
+  min-width: 92px;
+  padding: 0 24px;
+  border-radius: 18px;
+  background: rgb(var(--c-elevated));
+  border: 1px solid rgb(var(--c-fg) / 0.25);
+  box-shadow: 0 10px 0 rgb(0 0 0 / 0.35), 0 24px 50px rgb(0 0 0 / 0.4);
+  color: rgb(var(--c-fg));
+  font-size: 34px;
+  font-weight: 600;
+  line-height: 92px;
+  text-align: center;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  transition: transform 0.12s, box-shadow 0.12s, opacity 0.3s 0.2s;
+}
+.guide-key.down { transform: translate(-50%, calc(-50% + 8px)); box-shadow: 0 2px 0 rgb(0 0 0 / 0.35), 0 10px 24px rgb(0 0 0 / 0.4); opacity: 0; }
+.guide-hand {
+  position: fixed;
+  z-index: 205;
+  width: 30px;
+  height: 30px;
+  margin: -15px 0 0 -15px;
+  border-radius: 50%;
+  border: 2.5px solid rgb(var(--c-fg));
+  background: rgb(var(--c-fg) / 0.18);
+  box-shadow: 0 0 18px rgb(var(--c-fg) / 0.5);
+  pointer-events: none;
+  transition: transform 0.85s cubic-bezier(0.4, 0, 0.2, 1), background-color 0.2s, opacity 0.3s;
+}
+.guide-hand.down { background: rgb(var(--c-fg) / 0.6); }

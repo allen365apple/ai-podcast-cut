@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:28（台北時間）
+// 最後更新：2026-12-31 14:24（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：目標選單變窄時跟著縮，不超出面板
+// 修改摘要：小聲拉大每一集都能拉到 12
 import { useRef } from "react";
 import { LOUDNESS_TARGETS } from "../../analysis/exportPresets";
 import { SILENCE_LUFS } from "../../analysis/meter";
@@ -11,9 +11,9 @@ import { useProject } from "../../store/project";
 import { useSound } from "../../store/sound";
 import { useTranscript } from "../../store/transcript";
 import { Select, Slider, Spinner, Switch } from "../../ui/index";
-import { evened, restSpread, spreadOf, targetOf, type Evened } from "../live";
-import { liftMax, liftOf, outlook, rangeOfLift, START } from "../spec";
-import { regrab, setRange } from "../tune";
+import { evened, liftBase, spreadOf, targetOf, type Evened } from "../live";
+import { levelsOfLift, LIFT_RANGE, liftOf, outlook, START } from "../spec";
+import { regrab, setLift } from "../tune";
 import { NumberBox, signed, useFrame } from "./controls";
 
 const EVENED: Record<Evened, [say: string, tone: string]> = {
@@ -136,41 +136,38 @@ export default function Loudness({ mediaId }: { mediaId: string }) {
 }
 
 /**
- * 小聲拉大：把說話小聲的地方再拉大幾 dB。先靠逐段平衡，不夠的由壓縮器補（會改壓縮器的設定）。
- * 存的還是「大小聲差距」（調完最多差幾 dB，0 = 不指定）；畫面上換成「比不另外拉時再收緊幾 dB」，
- * 這樣往右就是拉越多，跟別的拉桿同一個方向。最多拉到只差 FLATTEST_DB。
+ * 小聲拉大：把說話小聲的地方再拉大幾 dB，每一集都是 0 到 12。前幾格收緊大小聲差距（先靠逐段平衡，
+ * 不夠的由壓縮器補，會改壓縮器的設定）；收不動之後，再往右是一個字一個字往上補（ride.ts）。
+ * 存的是「大小聲差距」和「再往上補多少」，跟畫面上的數字怎麼換見 spec.ts 的 liftOf、levelsOfLift。
  * 下面那行是量到的：原本差多少、照現在的設定調完大概差多少。逐段平衡關著時只是看，不能調。
  */
 function LevelRange({ mediaId }: { mediaId: string }) {
   const t = useT();
   const on = useProject((s) => s.leveling);
-  const range = useEdits((s) => s.sounds[mediaId]?.rangeDb ?? 0);
   // 剪了東西、分析好了、動了壓縮器，量到的數字就不一樣
   useEdits((s) => s.timelines[mediaId]);
-  useEdits((s) => s.sounds[mediaId]);
+  const spec = useEdits((s) => s.sounds[mediaId] ?? START);
   useTranscript((s) => s.local[mediaId]);
   useSound((s) => s.twins);
   const spread = spreadOf(mediaId);
-  const base = restSpread(mediaId) ?? 0;
-  const max = liftMax(base);
-  const lift = liftOf(range, base);
-  const can = on && max > 0;
-  const setLift = (v: number) => setRange(rangeOfLift(v, base));
-  const span = [0, Math.max(1, max), 1] as const;
+  const base = liftBase(mediaId);
+  const lift = base ? liftOf(spec, base) : 0;
+  const can = on && base !== null;
+  const pull = (v: number) => base && setLift(levelsOfLift(v, base));
   return (
     <div
       data-testid="sound-range"
-      title={t("小聲拉大\n往右：說話小聲的地方拉得越大\n0＝不另外拉，只做逐段平衡\n實際拉了多少看下面那行（原本差多少、調完約差多少）\n先靠逐段平衡，不夠的由壓縮器補上（會改壓縮器的設定）\n拉太多，換氣聲和底噪也會跟著變大")}
+      title={t("小聲拉大\n往右：說話小聲的地方拉得越大\n0＝不另外拉，只做逐段平衡\n前幾格一段一段拉齊，不夠的由壓縮器補上（會改壓縮器的設定）\n再往右，只補說話小聲的那幾個字，換氣聲和底噪不跟著拉\n實際拉了多少看下面那行（原本差多少、調完約差多少）")}
     >
       {/* 每抓一次滑桿是一筆復原 */}
       <div onPointerDownCapture={regrab} className={`grid h-7 grid-cols-[5.5rem_minmax(0,1fr)_3.75rem] items-center gap-2 transition-opacity ${can ? "" : "pointer-events-none opacity-45"}`}>
-        <span className="cursor-default select-none truncate text-xs text-fg/65" onDoubleClick={() => setRange(0)}>
+        <span className="cursor-default select-none truncate text-xs text-fg/65" onDoubleClick={() => pull(0)}>
           {t("小聲拉大")}
         </span>
         <span className="flex [&>span]:w-full">
-          <Slider label={t("小聲拉大")} value={lift} min={span[0]} max={span[1]} step={span[2]} disabled={!can} onChange={setLift} className="w-full" />
+          <Slider label={t("小聲拉大")} value={lift} min={LIFT_RANGE[0]} max={LIFT_RANGE[1]} step={LIFT_RANGE[2]} disabled={!can} onChange={pull} className="w-full" />
         </span>
-        <NumberBox label={t("小聲拉大")} value={lift} range={span} unit="dB" onChange={setLift} />
+        <NumberBox label={t("小聲拉大")} value={lift} range={LIFT_RANGE} unit="dB" onChange={pull} />
       </div>
       {spread && (
         <div data-testid="sound-spread" className="-mt-0.5 flex flex-wrap justify-end gap-x-2 text-[11px] leading-4 tabular-nums text-fg/55">

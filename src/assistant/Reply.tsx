@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 06:04（台北時間）
+// 最後更新：2026-12-31 12:55（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：收起來的步驟看得出來可以展開；不能復原的卡片寫出怎麼退
+// 修改摘要：復原過的那幾行、「不能復原了」的字調清楚；箭頭改中性灰
 // 怎麼拆在 bubbles.ts。回到一半時一則一則出現，中間是「正在輸入」；打開舊對話、窗格收起來再打開，直接全部顯示。
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, Check, ChevronDown, ChevronRight, Copy, Ear, Reply as ReplyIcon, RotateCcw, Terminal, X } from "lucide-react";
@@ -202,7 +202,7 @@ function Changes({ edits, live, mediaId, msgId, fresh }: { edits: readonly Step[
       </div>
       <ul className="text-[12.5px] text-fg/70">
         {list.map((s, i) => (
-          <li key={i} className={`break-words ${s.undone ? "text-fg/45 line-through decoration-fg/40" : ""}`} data-testid="ai-edit">
+          <li key={i} className={`break-words ${s.undone ? "line-through decoration-fg/40" : ""}`} data-testid="ai-edit">
             {s.label}
           </li>
         ))}
@@ -225,7 +225,7 @@ function Spots({ spots, fresh }: { spots: readonly Extract<Part, { kind: "spot" 
       {spots.map((s) => (
         <li key={s.key}>
           <button type="button" className={`${CARD} flex w-full items-start gap-2 px-[13px] py-[9px] text-left text-[13px] leading-[1.5] transition-colors hover:bg-fg/[0.07]`} onClick={() => void go(s)} data-testid="ai-spot">
-            <Icon icon={ArrowRight} size={14} className="mt-[3px] shrink-0 text-ai" />
+            <Icon icon={ArrowRight} size={14} className="mt-[3px] shrink-0 text-fg/70" />
             <span className="min-w-0 break-words">
               <b className="font-semibold text-fg">{t("帶我去：{name}", { name: s.name })}</b>
               <span className="block text-[12px] text-fg/60">{s.where}</span>
@@ -242,7 +242,7 @@ function Stuck({ why }: { why: "later" | "gone" }) {
   const t = useT();
   return (
     <span
-      className="px-1.5 text-[12px] text-fg/45"
+      className="px-1.5 text-[12px] text-fg/70"
       title={why === "later" ? t("這之後還改過別的，要先復原後面的，才退得到這裡\n按 ⌘Z 會從最新的一步一步退") : t("太久以前，或換過瀏覽器，復原紀錄裡沒有這幾步了\n要回到更早的樣子，用選單「檔案」的「回到舊版本」")}
       data-testid="ai-stuck"
     >
@@ -275,7 +275,7 @@ function UndoAll({ part, live, mediaId, msgId, fresh }: { part: Extract<Part, { 
       </div>
       <ul className="text-[12.5px] text-fg/70">
         {list.map((s, i) => (
-          <li key={i} className={`break-words ${done ? "text-fg/45 line-through decoration-fg/40" : ""}`}>
+          <li key={i} className={`break-words ${done ? "line-through decoration-fg/40" : ""}`}>
             {s.yours && <span className="mr-1 rounded-xs bg-warning/15 px-1 text-[11px] text-warning">{t("你改的")}</span>}
             {s.label}
           </li>

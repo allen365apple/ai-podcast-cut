@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:19（台北時間）
+// 最後更新：2026-12-31 08:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：破音看真的聲音，修過的照修過之後算
+// 修改摘要：破音只剪掉開頭、後半還在的也算
 // 把聲音體檢接到 App 的狀態上：拿本機分析、目前的剪輯和聲音設定，回一份清單給輸出視窗和 AI 用。
 //
 // 掃描本身是純函式（analysis/audioQc.ts、analysis/loudness/heard.ts）。這裡只負責「找到資料」與「快取結果」——
@@ -94,7 +94,7 @@ export function qcFor(mediaId: string | null | undefined, output: QcOutput = {})
   const scan = scans([local, d], () => scanAudio(local, d.keeps.map((k) => ({ startMs: k.srcStartMs, endMs: k.srcEndMs })), all));
   const found = jumpsOf(mediaId, output);
   const { raw, wet } = useClips.getState();
-  const inKeeps = (ms: number) => d.keeps.some((k) => ms >= k.srcStartMs && ms < k.srcEndMs);
+  const inKeeps = (startMs: number, endMs: number) => d.keeps.some((k) => endMs > k.srcStartMs && startMs < k.srcEndMs);
   const clips = clipped([mediaId, d, raw, wet, useEdits.getState().effects[mediaId], useProject.getState().media], () => clipsOf(mediaId, inKeeps));
   return results([scan, found, clips], () => {
     const list = [...clips.findings, ...scan, ...(found ?? [])];

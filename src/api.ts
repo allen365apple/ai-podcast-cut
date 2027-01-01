@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:18（台北時間）
+// 最後更新：2027-01-02 05:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：查破音的指令
+// 修改摘要：拆聲道可以接著之前拆好的那一份往後寫；內建配樂的指令
 import { invoke } from "@tauri-apps/api/core";
 import type { Heard as HeardTone } from "./sound/spec";
 import type { RenderFxRegion, RenderRangeFx } from "./analysis/fx/regions";
@@ -135,6 +135,11 @@ export interface MediaProbe {
   audio: AudioStreamInfo | null;
   video: { codec: string; width: number; height: number } | null;
   fingerprint: string;
+  /** 錄音機寫在檔頭的錄音日期（WAV 的 ICRD）；舊的主程式不給這三個。 */
+  recorded?: string | null;
+  /** 檔案什麼時候建立、最後寫完（Unix 毫秒）。 */
+  born_ms?: number | null;
+  saved_ms?: number | null;
 }
 
 export interface TtlsHealth {
@@ -194,6 +199,8 @@ export interface StemScan {
 export interface StemPick {
   channels: number[];
   out: string;
+  /** 前面那幾個檔之前拆好的那一份：從它後面接著寫，不用重拆。對不起來後端會自己從頭拆。 */
+  base?: string;
 }
 
 /** `stems-progress` 事件 payload。 */
@@ -537,6 +544,8 @@ export interface StudioLink {
   problem: "login" | "engine" | "busy" | "cap" | "old" | null;
   /** 正在做的工作種類。 */
   working: string[];
+  /** 這台電腦自己有工作台：auto = 按「上架」就會連；ask = 中斷過，要在設定按一下。舊的主程式沒有這一項。 */
+  here?: "auto" | "ask" | null;
 }
 
 export const api = {
@@ -565,6 +574,8 @@ export const api = {
     invoke<string>("media_combine", { srcs, delaysMs, outPath, gates: gates ?? null }),
   mediaClip: (path: string, fingerprint: string, startMs: number, endMs: number) =>
     invoke<string>("media_clip", { path, fingerprint, startMs, endMs }),
+  /** 新手教學練習場的內建示範錄音：放到暫存資料夾，回路徑。 */
+  practiceAudio: () => invoke<string>("practice_audio"),
   mediaCacheWriteTranscript: (fingerprint: string, doc: unknown) => invoke<void>("media_cache_write_transcript", { fingerprint, doc }),
   mediaCacheReadTranscript: (fingerprint: string) => invoke<unknown | null>("media_cache_read_transcript", { fingerprint }),
   mediaCacheClear: (fingerprint?: string) => invoke<void>("media_cache_clear", { fingerprint: fingerprint ?? null }),
@@ -618,6 +629,8 @@ export const api = {
   timelineFileRead: (path: string) => invoke<{ name: string; text: string }[]>("timeline_file_read", { path }),
   /** 一批路徑存不存在（轉檔輸出 / 錄音 take 撞名用）。後端指令 paths_exist；還沒有時呼叫端要自己退回。 */
   pathsExist: (paths: string[]) => invoke<boolean[]>("paths_exist", { paths }),
+  /** 內建的開頭、中場配樂在這台電腦的哪裡。舊的主程式沒有這個指令，呼叫端要自己退回。 */
+  showMusic: (kind: "opening" | "break") => invoke<string>("show_music", { kind }),
   /** 團隊共用的詞表與上架規則包：手上現有的那一份（不連網路）。舊的主程式沒有這個指令，呼叫端要自己退回。 */
   teamRead: () => invoke<{ glossary: string | null; pack: string | null }>("team_read"),
   /** 去 GitHub 抓最新的共用詞表與規則包；updated = 換了新的一份。 */
@@ -637,6 +650,7 @@ export const api = {
   updateApply: () => invoke<void>("update_apply"),
   /** 連著哪個上架工作台。舊的主程式沒有這個指令，會丟錯。 */
   studioLinkStatus: () => invoke<StudioLink>("studio_link_status"),
+  studioLinkLocal: () => invoke<StudioLink>("studio_link_local"),
   studioLinkConnect: (code: string) => invoke<StudioLink>("studio_link_connect", { code }),
   /** 按「上架」：把這一集帶過去，回傳要打開的網址。 */
   studioLinkHandoff: (episode: StudioEpisode) => invoke<string>("studio_link_handoff", { episode }),

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:53（台北時間）
+// 最後更新：2027-01-02 04:46（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：離開頁面時還有沒存的，當場先存
+// 修改摘要：在練習場的時候不存檔、不記錄
 
 // 瀏覽器的分頁隨時可能被重新整理或關掉，所以瀏覽器版不等使用者按存檔：
 // 一開檔就在設定資料夾建一份暫存專案，之後走原本的自動儲存。使用者按 Ctrl+S 才問要存成哪個檔。
@@ -8,6 +8,7 @@ import { api } from "../api";
 import { enrichAnalysis } from "../pipeline/persist";
 import { useJobs } from "../store/jobs";
 import { isSaving, useProject } from "../store/project";
+import { practicing } from "../guide/flag";
 import { isWeb, useWebLink } from "./env";
 
 const LAST_KEY = "aicut:web:last";
@@ -84,6 +85,7 @@ async function createDraft(): Promise<void> {
 export function installWebSession(): () => void {
   if (!isWeb()) return () => {};
   const un = useProject.subscribe((s, prev) => {
+    if (practicing()) return; // 練習的內容不留；上次剪到哪裡也不要被它蓋掉
     if (s.path !== prev.path || s.media[0]?.id !== prev.media[0]?.id) {
       if (s.path || !s.media.length) remember(s.path, s.media[0]?.id);
     }
@@ -91,6 +93,7 @@ export function installWebSession(): () => void {
   });
   const onLeave = (e: BeforeUnloadEvent) => {
     if (useWebLink.getState().state === "replaced") return; // 後端已經不收這一頁的東西
+    if (practicing()) return;
     const busy = useJobs.getState().jobs.some((j) => j.status === "running" || j.status === "queued");
     const { dirty, path, saveTo } = useProject.getState();
     if (dirty || isSaving() || busy) e.preventDefault();
