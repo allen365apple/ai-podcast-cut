@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 08:19（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
-// 修改摘要：剪輯台在忙、寫文案的工作還在等的時候按停止：馬上放掉
+// 最後更新：2027-01-02 04:15（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：這台電腦自己的工作台：按「上架」就自動叫起來、連上，不用貼連接碼
 use super::*;
 use axum::extract::State as Ax;
 use axum::http::{HeaderMap, StatusCode};
@@ -35,6 +35,56 @@ fn link_must_be_https_with_a_code() {
     for bad in ["http://studio.example.com/#abcdefgh1", "https://studio.example.com/", "https://studio.example.com/#短", "https://a:b@studio.example.com/#abcdefgh1", "file:///etc/hosts#abcdefgh1", "abcdefgh1", ""] {
         assert!(parse_link(bad).is_none(), "{bad}");
     }
+}
+
+#[test]
+fn plain_http_is_only_for_this_mac() {
+    for (link, to) in [
+        ("http://127.0.0.1:8800/connect#abc_DEF-123", "http://127.0.0.1:8800/"),
+        ("http://localhost:8800/connect?x=1#abc_DEF-123", "http://localhost:8800/"),
+        ("http://LOCALHOST/#abc_DEF-123", "http://localhost/"),
+    ] {
+        assert_eq!(parse_link(link).unwrap().0.as_str(), to, "{link}");
+    }
+    for bad in [
+        "http://127.0.0.1.evil.example/#abcdefgh1",
+        "http://localhost.evil.example/#abcdefgh1",
+        "http://evil.example/127.0.0.1#abcdefgh1",
+        "http://127.0.0.1@evil.example/#abcdefgh1",
+        "http://me:pw@127.0.0.1:8800/#abcdefgh1",
+        "http://192.168.1.5:8800/#abcdefgh1",
+        "http://0.0.0.0:8800/#abcdefgh1",
+        "http://127.0.0.2:8800/#abcdefgh1",
+        "http://my-mac.local:8800/#abcdefgh1",
+        "ftp://127.0.0.1/#abcdefgh1",
+        "ws://localhost:8800/#abcdefgh1",
+        "http://127.0.0.1:8800/",
+        "http://127.0.0.1:8800/#短",
+    ] {
+        assert!(parse_link(bad).is_none(), "{bad}");
+    }
+}
+
+#[test]
+fn joins_this_mac_by_itself_only_when_that_is_what_was_used() {
+    let at = |url: &str, off| Saved { url: url.into(), id: String::new(), off }.here();
+    assert_eq!(at("", false), Here::Auto);
+    assert_eq!(at("http://127.0.0.1:5580/", false), Here::Auto);
+    // 中斷過、或上次用的是別的網站：要他自己按
+    assert_eq!(at("", true), Here::Ask);
+    assert_eq!(at("https://studio.example.com/", false), Here::Ask);
+    // 舊版存的設定沒有 off
+    assert_eq!(serde_json::from_value::<Saved>(json!({ "url": "", "id": "" })).unwrap().here(), Here::Auto);
+}
+
+#[tokio::test]
+async fn this_mac_by_name_works_too_and_says_when_it_is_closed() {
+    let (base, seen) = site_that_says(StatusCode::OK, json!({ "id": "abc_DEF-123" })).await;
+    let by_name = Url::parse(&format!("http://localhost:{}/", base.port().unwrap())).unwrap();
+    assert_eq!(hand_over(&Api::new(by_name.clone(), "ec_x".into()).unwrap(), &json!({})).await, Ok(format!("{by_name}?from=abc_DEF-123")));
+    assert_eq!(seen.lock().len(), 1);
+    assert!(unreachable(&by_name).to_string().contains("沒有打開"));
+    assert!(unreachable(&Url::parse("https://studio.example.com/").unwrap()).to_string().contains("網路"));
 }
 
 #[test]

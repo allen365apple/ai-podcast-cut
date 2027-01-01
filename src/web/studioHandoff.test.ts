@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 16:55（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
-// 修改摘要：新建。按「上架」帶過去的內容，以及連不上時退回剪輯台自己的上架台
+// 最後更新：2027-01-02 04:15（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：這台電腦自己的工作台：沒連過也直接帶過去，等的時候有一行字
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
@@ -18,12 +18,13 @@ vi.mock("../store/shownotes", () => ({
 }));
 vi.mock("../ui", () => ({ toast: { error: h.error } }));
 vi.mock("./env", () => ({ isWeb: () => true }));
-vi.mock("../api", () => ({ api: { studioLinkHandoff: h.send, studioLinkStatus: vi.fn() }, errMessage: (e: Error) => e.message }));
+vi.mock("../api", () => ({ api: { studioLinkHandoff: h.send, studioLinkStatus: () => Promise.reject(new Error("不看")) }, errMessage: (e: Error) => e.message }));
 
 import { sendToStudio, studioEpisode } from "./studioHandoff";
 import { noteLink } from "./studioLink";
 
-const tab = { opener: {} as unknown, location: { href: "about:blank" }, focus: vi.fn() };
+const page = () => ({ title: "", body: { textContent: "", style: {} } });
+const tab = { opener: {} as unknown, location: { href: "about:blank" }, document: page(), focus: vi.fn() };
 const open = vi.fn((): unknown => tab);
 
 beforeEach(() => {
@@ -31,7 +32,10 @@ beforeEach(() => {
   tab.opener = {};
   tab.location.href = "about:blank";
   h.srt = "1\n00:00:00,000 --> 00:00:01,000\n測試\n";
+  tab.document = page();
   vi.stubGlobal("window", { open });
+  vi.stubGlobal("document", { body: {} });
+  vi.stubGlobal("getComputedStyle", () => ({ fontFamily: "sans-serif", color: "white", backgroundColor: "black" }));
   noteLink({ host: "studio.example.com", phase: "online", problem: null, working: [] });
 });
 
@@ -61,6 +65,29 @@ describe("按「上架」", () => {
     expect(await sendToStudio("m")).toEqual({ done: false });
     expect(open).not.toHaveBeenCalled();
     expect(h.send).not.toHaveBeenCalled();
+  });
+
+  it("這台電腦自己有工作台：沒連過也帶過去，等的時候有一行字", async () => {
+    noteLink({ host: null, phase: "off", problem: null, working: [], here: "auto" });
+    h.send.mockImplementation(async () => {
+      expect(tab.document.body.textContent).toContain("正在打開");
+      return "http://127.0.0.1:5580/?from=abc";
+    });
+    expect(await sendToStudio("m")).toEqual({ done: true });
+    expect(tab.location.href).toBe("http://127.0.0.1:5580/?from=abc");
+  });
+
+  it("中斷過就不自己連回去", async () => {
+    noteLink({ host: null, phase: "off", problem: null, working: [], here: "ask" });
+    expect(await sendToStudio("m")).toEqual({ done: false });
+    expect(h.send).not.toHaveBeenCalled();
+  });
+
+  it("分頁裡本來就有東西：不蓋掉", async () => {
+    tab.location.href = "http://localhost:5480/?publish";
+    h.send.mockResolvedValue("https://studio.example.com/?from=abc");
+    await sendToStudio("m");
+    expect(tab.document.body.textContent).toBe("");
   });
 
   it("連不上：說一聲，把開好的分頁交給剪輯台自己的上架台", async () => {

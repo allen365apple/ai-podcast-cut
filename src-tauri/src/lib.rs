@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:18（台北時間）
+// 最後更新：2027-01-02 04:15（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：破音改成一個樣本一個樣本看
+// 修改摘要：這台電腦自己的工作台：按「上架」就自動叫起來、連上，不用貼連接碼
 mod agent;
 mod agy;
 mod ai_setup;
@@ -33,6 +33,7 @@ mod spectrum;
 mod stems;
 mod store;
 mod studio_link;
+mod studio_local;
 mod notes;
 mod team;
 mod update;
@@ -212,6 +213,7 @@ pub fn run() {
             mcp::mcp_info,
             studio_link::studio_link_status,
             studio_link::studio_link_connect,
+            studio_link::studio_link_local,
             studio_link::studio_link_disconnect,
             studio_link::studio_link_handoff,
         ])

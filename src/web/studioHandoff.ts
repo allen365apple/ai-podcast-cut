@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 16:55（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
-// 修改摘要：新建。連接了網頁版工作台時，按「上架」把這一集的字幕、章節、填過的資料帶過去
+// 最後更新：2027-01-02 04:15（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：等工作台打開的時候，新分頁顯示一行字，不要白畫面
 import { api, errMessage, type StudioEpisode } from "../api";
 import { titledHints, withEpisode } from "../analysis/shownotes";
 import { t } from "../i18n";
@@ -11,7 +11,7 @@ import { publishOf } from "../store/shownotes";
 import { toast } from "../ui";
 import { isWeb } from "./env";
 import { PUBLISH_TAB } from "./publish";
-import { isLinked } from "./studioLink";
+import { isLinked, lookAtLink } from "./studioLink";
 
 /** 工作台一次最多收這麼多章節、標題最長這麼長。 */
 const CHAPTERS_MAX = 60;
@@ -37,6 +37,20 @@ export function studioEpisode(mediaId: string): StudioEpisode | null {
   };
 }
 
+/** 工作台可能要等幾秒才打得開：空白分頁先寫一行字。已經有內容的分頁（上次的工作台、上架台）不動它。 */
+function waiting(tab: Window): void {
+  try {
+    if (tab.location.href !== "about:blank") return;
+    const d = tab.document;
+    const look = getComputedStyle(document.body);
+    d.title = t("上架工作台");
+    d.body.textContent = t("正在打開上架工作台…");
+    Object.assign(d.body.style, { margin: "0", height: "100vh", display: "grid", placeItems: "center", font: `15px ${look.fontFamily}`, color: look.color, background: look.backgroundColor });
+  } catch {
+    // 停在工作台的分頁碰不到，照舊就好
+  }
+}
+
 /**
  * 帶到網頁版的工作台。done = 已經在那邊打開；不然就照舊開剪輯台自己的上架台
  * （`tab` 是已經開好的空白分頁：瀏覽器只准在按下去的當下開）。
@@ -45,6 +59,7 @@ export async function sendToStudio(mediaId: string | null): Promise<{ done: bool
   if (!mediaId || !isLinked()) return { done: false };
   const tab = isWeb() ? window.open("", PUBLISH_TAB) : null;
   if (isWeb() && !tab) return { done: false };
+  if (tab) waiting(tab);
   try {
     const episode = studioEpisode(mediaId);
     if (!episode) return { done: false, tab: tab ?? undefined };
@@ -64,5 +79,7 @@ export async function sendToStudio(mediaId: string | null): Promise<{ done: bool
   } catch (e) {
     toast.error(t("沒有帶到工作台，先用剪輯台裡的上架台：{why}", { why: errMessage(e) }));
     return { done: false, tab: tab ?? undefined };
+  } finally {
+    void lookAtLink();
   }
 }

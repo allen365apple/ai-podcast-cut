@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:18（台北時間）
+// 最後更新：2027-01-02 04:15（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：查破音的指令
+// 修改摘要：這台電腦自己的工作台：按「上架」就連上，不用貼連接碼
 import { invoke } from "@tauri-apps/api/core";
 import type { Heard as HeardTone } from "./sound/spec";
 import type { RenderFxRegion, RenderRangeFx } from "./analysis/fx/regions";
@@ -537,6 +537,8 @@ export interface StudioLink {
   problem: "login" | "engine" | "busy" | "cap" | "old" | null;
   /** 正在做的工作種類。 */
   working: string[];
+  /** 這台電腦自己有工作台：auto = 按「上架」就會連；ask = 中斷過，要在設定按一下。舊的主程式沒有這一項。 */
+  here?: "auto" | "ask" | null;
 }
 
 export const api = {
@@ -637,6 +639,7 @@ export const api = {
   updateApply: () => invoke<void>("update_apply"),
   /** 連著哪個上架工作台。舊的主程式沒有這個指令，會丟錯。 */
   studioLinkStatus: () => invoke<StudioLink>("studio_link_status"),
+  studioLinkLocal: () => invoke<StudioLink>("studio_link_local"),
   studioLinkConnect: (code: string) => invoke<StudioLink>("studio_link_connect", { code }),
   /** 按「上架」：把這一集帶過去，回傳要打開的網址。 */
   studioLinkHandoff: (episode: StudioEpisode) => invoke<string>("studio_link_handoff", { episode }),

@@ -1,14 +1,14 @@
-// 最後更新：2026-12-30 17:27（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
-// 修改摘要：選 ChatGPT 時用一行淡字說明個人規則會一起送出去
+// 最後更新：2027-01-02 04:15（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：這台電腦自己有工作台的，多一顆按鈕直接連
 import { useCallback, useEffect, useState } from "react";
-import { Link2, Unlink } from "lucide-react";
+import { Laptop, Link2, Unlink } from "lucide-react";
 import { api, errMessage, type StudioLink } from "../api";
 import { Badge, Button, Field, Input, type BadgeTone } from "../ui/index";
 import { toast } from "../ui";
 import { useT } from "../i18n";
 import { useSettings } from "../store/settings";
-import { linkHost, linkNote, noteLink } from "../web/studioLink";
+import { linkHost, linkNote, noteLink, onThisMac } from "../web/studioLink";
 
 const PHASE: Record<Exclude<StudioLink["phase"], "off">, { text: string; tone: BadgeTone }> = {
   connecting: { text: "連線中", tone: "neutral" },
@@ -73,7 +73,7 @@ export default function StudioLinkSettings({ link, setLink }: { link: StudioLink
         <div className="flex items-center gap-2">
           <Badge tone={PHASE[link.phase].tone}>{t(PHASE[link.phase].text)}</Badge>
           <span className="min-w-0 flex-1 truncate text-[13px] text-fg/80" title={link.host ?? ""}>
-            {link.host}
+            {onThisMac(link.host) ? t("這台電腦") : link.host}
           </span>
           <Button variant="ghost" icon={Unlink} loading={busy} onClick={() => void run(api.studioLinkDisconnect)}>
             {t("中斷")}
@@ -82,6 +82,11 @@ export default function StudioLinkSettings({ link, setLink }: { link: StudioLink
       )}
       {note && <div className="text-[12px] text-fg/55">{t(note)}</div>}
       {chatgpt && <div className="text-[12px] text-fg/45">{t("你的 Codex 個人規則會一起送給 ChatGPT")}</div>}
+      {(link.phase === "off" || link.phase === "revoked") && link.here && (
+        <Button icon={Laptop} loading={busy} onClick={() => void run(api.studioLinkLocal)}>
+          {t("連接這台電腦的工作台")}
+        </Button>
+      )}
       {(link.phase === "off" || link.phase === "revoked") && (
         <Field
           label={t("連接碼")}

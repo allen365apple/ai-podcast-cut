@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:10（台北時間）
+// 最後更新：2027-01-02 04:15（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：復原紀錄存起來，重新整理之後還退得回去
+// 修改摘要：切回這一頁時再看一次工作台連著沒
 import { lookAtLink } from "./web/studioLink";
 import { useEffect } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -73,6 +73,13 @@ function Editor() {
       }
     });
     hideBootSplash();
+  }, []);
+
+  // 工作台可能是在別的地方裝好或解除的：切回來時再看一次
+  useEffect(() => {
+    const back = () => void (document.visibilityState === "visible" && lookAtLink());
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
   }, []);
 
   // 自動儲存：專案已有路徑且 dirty → 2 秒後靜默存檔（含逐字稿 / 決策）。

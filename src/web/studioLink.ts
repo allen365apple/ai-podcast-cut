@@ -1,13 +1,15 @@
-// 最後更新：2026-12-30 19:31（台北時間）
-// 誰幫忙的：Claude Code（Claude Opus 5.6；T3 Code）
-// 修改摘要：多一種「正在回覆網頁上的對話」
+// 最後更新：2027-01-02 04:15（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：這台電腦自己的工作台：按「上架」就連上，不用貼連接碼
 import { api, type StudioLink } from "../api";
 
 let linked = false;
-/** 有沒有連接工作台。按「上架」的當下就要知道（瀏覽器只准在那一刻開新分頁），所以先記著。 */
+/** 按「上架」是不是去工作台。按下去的當下就要知道（瀏覽器只准在那一刻開新分頁），所以先記著。 */
 export const isLinked = (): boolean => linked;
-export const noteLink = (s: StudioLink): void => void (linked = !!s.host && s.phase !== "revoked");
-/** 打開剪輯台時問一次。舊的主程式沒有這個功能，就當沒連接。 */
+export const noteLink = (s: StudioLink): void => void (linked = (!!s.host && s.phase !== "revoked") || s.here === "auto");
+/** 這台電腦自己的工作台不用念出埠號。回 null 就照原樣顯示網址。 */
+export const onThisMac = (host: string | null): boolean => /^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host ?? "");
+/** 打開剪輯台、切回這一頁時問一次。舊的主程式沒有這個功能，就當沒連接。 */
 export const lookAtLink = (): Promise<void> => api.studioLinkStatus().then(noteLink, () => {});
 
 /** 連接碼會連到哪個網站；不是連接碼回 null。真正的檢查在主程式（studio_link.rs）。 */
