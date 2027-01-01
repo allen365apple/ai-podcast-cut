@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 04:15（台北時間）
+// 最後更新：2027-01-02 04:37（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：這台電腦自己的工作台：按「上架」就自動叫起來、連上，不用貼連接碼
+// 修改摘要：測試時可以不在 Dock 出現（AICUT_NO_DOCK）
 mod agent;
 mod agy;
 mod ai_setup;
@@ -81,6 +81,11 @@ pub fn run() {
         .manage(studio_link::Link::default())
         .setup(move |app| {
             let handle = app.handle().clone();
+            // 測試時常常同時開好幾份，Dock 會排滿沒有名字的圖示；平常打開不會有這個變數
+            #[cfg(target_os = "macos")]
+            if std::env::var_os("AICUT_NO_DOCK").is_some() {
+                app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            }
             let loaded: store::AppSettings =
                 tauri::async_runtime::block_on(store::read_json(&handle, store::SETTINGS_FILE))
                     .unwrap_or_default();
