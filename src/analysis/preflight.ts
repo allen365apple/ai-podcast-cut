@@ -1,12 +1,13 @@
-// 最後更新：2027-01-02 05:26（台北時間）
+// 最後更新：2027-01-02 05:41（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：一鍵放的配樂不提醒「沒變小聲」：音量放的時候就照人聲算好了；說得出是哪幾軌，才能一鍵調
+// 修改摘要：接上的那一段還沒逐字稿，輸出前提醒字幕會少掉它
 // 輸出前的檢查：按下輸出之前就看得出來的事。只有整集是空的才擋，其他都是「可以先聽一下」，不處理也能輸出。
 import type { CutRange } from "./cuts";
 import type { QcFinding } from "./audioQc";
 import type { Params } from "../i18n";
-import { toOut, type Derived } from "../tracks/derive";
+import { outRuns, toOut, type Derived } from "../tracks/derive";
 import { endOf } from "../tracks/model";
+import { formatMs } from "../time";
 
 /** 可以點去聽的一處。 */
 export interface Spot {
@@ -20,10 +21,12 @@ export interface Spot {
 }
 
 export interface PreflightFinding {
-  id: "empty" | "muted" | "qc-clipping" | "qc-clip-left" | "qc-jump" | "qc-dead-air" | "duck" | "qc-dc";
+  id: "empty" | "muted" | "qc-clipping" | "qc-clip-left" | "qc-jump" | "qc-dead-air" | "duck" | "qc-dc" | "no-words";
   /** true = 不能輸出。 */
   blocker?: boolean;
   title: string;
+  /** 標題裡的數字。 */
+  vars?: Params;
   /** 為什麼會這樣、可以怎麼辦。 */
   detail: string;
   /** 全部的位置，依時間排。聽不出來的（直流偏移）是空的。 */
@@ -62,15 +65,36 @@ const TIP: Partial<Record<QcFinding["kind"], (v: number) => Pick<Spot, "tip" | "
   dead_air: (v) => ({ tip: "空白 {s} 秒", vars: { s: (v / 1000).toFixed(1) } }),
 };
 
+/** 接上之後還沒辨識的那幾段在成品的哪裡。剪掉的、range 外面的不算。 */
+function wordless(d: Derived, pending: readonly CutRange[], range: CutRange | null): CutRange[] {
+  const [from, to] = range ? [range.startMs, range.endMs] : [0, d.outMs];
+  return pending
+    .flatMap((p) => outRuns(d, p))
+    .map((r) => ({ startMs: Math.max(from, r.startMs), endMs: Math.min(to, r.endMs) }))
+    .filter((r) => r.endMs - r.startMs >= 1000)
+    .sort((a, b) => a.startMs - b.startMs);
+}
+
+/** 還沒有逐字稿的有多長、是不是就在最後。都有了是 null。字幕和上架的文案都是照逐字稿做的，會少掉這一段。 */
+export function missingWords(d: Derived, pending: readonly CutRange[], range: CutRange | null = null): { title: string; vars: Params; runs: CutRange[] } | null {
+  const runs = wordless(d, pending, range);
+  if (!runs.length) return null;
+  const len = formatMs(runs.reduce((n, r) => n + r.endMs - r.startMs, 0), { millis: false });
+  // 後面可能還有收尾的配樂：看的是錄音的最後，不是成品的最後
+  const end = Math.min(range?.endMs ?? Infinity, Math.max(...d.keeps.map((k) => k.outEndMs)));
+  return { title: runs.length === 1 && runs[0].endMs >= end - 500 ? "最後 {len} 還沒有逐字稿" : "有 {len} 還沒有逐字稿", vars: { len }, runs };
+}
+
 /** 體檢的一筆在成品的哪裡。 */
 export const spotMs = (d: Derived, f: QcFinding): number => (f.kind === "level_jump" ? f.startMs : toOut(d, f.startMs));
 
 /**
  * 跑一遍檢查，回傳的順序就是畫面上的順序。
  * qc 是聲音體檢的全部結果；還沒分析完是 null（「沒檢查」不等於「沒問題」，所以什麼都不說）。
+ * pending 是接上之後還沒辨識的那幾段（錄音上的時間）。
  * range 是只輸出的那一段（剪完之後的時間）：外面的事跟這次輸出無關，不列。
  */
-export function preflight(d: Derived, qc: readonly QcFinding[] | null, range: CutRange | null = null): PreflightFinding[] {
+export function preflight(d: Derived, qc: readonly QcFinding[] | null, range: CutRange | null = null, pending: readonly CutRange[] = []): PreflightFinding[] {
   if (d.outMs <= 0) return [{ id: "empty", blocker: true, title: "整集都剪掉了，沒有東西可以輸出", detail: "先把要留的地方放回來。", spots: [] }];
 
   const inside = (list: Spot[]) => list.filter((s) => !range || (s.ms >= range.startMs && s.ms < range.endMs)).sort((a, b) => a.ms - b.ms);
@@ -84,6 +108,8 @@ export function preflight(d: Derived, qc: readonly QcFinding[] | null, range: Cu
     { id: "duck", title: "說話時配樂沒變小聲", detail: "配樂會一直維持原本的大小。聽起來會蓋過說話的話，打開那一軌左邊的「有人說話時自動變小聲」。", spots: inside(loudMusic(d).map(({ ms, size }) => ({ ms, size }))) },
   ];
   const found = out.filter((f) => f.spots.length);
+  const bare = missingWords(d, pending, range);
+  if (bare) found.unshift({ id: "no-words", title: bare.title, vars: bare.vars, detail: "字幕不會有這段，上架的文案也不會寫到。", spots: bare.runs.map((r) => ({ ms: r.startMs, size: r.endMs - r.startMs })) });
   if (d.tl.tracks[0].muted) found.unshift({ id: "muted", title: "主要錄音現在是靜音的", detail: "輸出的聲音不會有人聲。不是故意的話，先按時間軸左邊的喇叭打開。", spots: [] });
   // 只有這一種聽不出來，所以沒有位置
   if (qc?.some((f) => f.kind === "dc_offset")) found.push({ id: "qc-dc", title: "波形偏一邊", detail: "錄音設備造成的，聽不出來，只是剪接的地方比較容易有「啪」一聲。修了比較保險。", spots: [] });

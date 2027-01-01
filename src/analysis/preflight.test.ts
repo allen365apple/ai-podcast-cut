@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 05:26（台北時間）
+// 最後更新：2027-01-02 05:41（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：一鍵放的配樂不提醒；要調的是哪幾軌
+// 修改摘要：加上還沒逐字稿的提醒：最後、前面、剪掉、只輸出一段
 import { describe, expect, it } from "vitest";
 import { derive } from "../tracks/derive";
 import type { Clip, Timeline, Track } from "../tracks/model";
@@ -84,5 +84,20 @@ describe("說話時配樂沒變小聲", () => {
     const guest = { id: "v2", kind: "voice" as never, clips: [clip("g", "guest", 0, 30_000, 60_000)] };
     expect(preflight(of(tl(guest)), null)).toEqual([]);
     expect(preflight(of(tl(guest, { clips: [clip("x", "bgm", 0, 15_000, 70_000)] })), null)[0]).toMatchObject({ id: "duck", spots: [{ ms: 70_000 }] });
+  });
+});
+
+describe("接上的那一段還沒辨識", () => {
+  const bare = (pending: { startMs: number; endMs: number }[], range: { startMs: number; endMs: number } | null = null) => preflight(of(), [], range, pending).map((f) => [f.id, f.title, f.vars, f.spots.map((s) => s.ms)]);
+  it("在最後：說最後多長，照剪完的算；不擋輸出", () => {
+    expect(bare([{ startMs: 44_000, endMs: 60_000 }])).toEqual([["no-words", "最後 {len} 還沒有逐字稿", { len: "0:16" }, [34_000]]]);
+    expect(hasBlocker(preflight(of(), [], null, [{ startMs: 44_000, endMs: 60_000 }]))).toBe(false);
+  });
+  it("接在前面：不說最後，扣掉剪掉的", () => {
+    expect(bare([{ startMs: 0, endMs: 25_000 }])).toEqual([["no-words", "有 {len} 還沒有逐字稿", { len: "0:20" }, [0]]]);
+  });
+  it("整段剪掉了、或不在要輸出的那一段裡：不提醒", () => {
+    expect(bare([{ startMs: 20_000, endMs: 30_000 }])).toEqual([]);
+    expect(bare([{ startMs: 44_000, endMs: 60_000 }], { startMs: 0, endMs: 30_000 })).toEqual([]);
   });
 });

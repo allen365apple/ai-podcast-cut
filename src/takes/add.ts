@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 04:50（台北時間）
+// 最後更新：2027-01-02 05:41（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新檔：新加的錄音怎麼放：確定是同一場就接，用猜的才問
+// 修改摘要：按「接下一段錄音」看不出來時，預設接在後面
 // 新加的錄音跟主要錄音是什麼關係：很確定就直接接，用猜的才問。檔案清單、拖進時間軸、右鍵都走這裡。
 import { ArrowLeftToLine, ArrowRightToLine, List, Mic, Rows3 } from "lucide-react";
 import { api, errMessage } from "../api";
@@ -27,6 +27,8 @@ export type Mode = "open" | "next" | "place";
 export type Added = "joined" | "linked" | "apart" | "none";
 
 function ask(name: string, g: Guess, mode: Mode): Promise<Where | null> {
+  // 按的就是「接下一段錄音」：看不出來也先當作接在後面
+  const best = mode === "next" && !g.hint && !g.inside && g.pick === "apart" && g.options.includes("after") ? "after" : g.pick;
   const all: Record<Where, Choice<Where>> = {
     after: { id: "after", label: t("接在後面"), hint: t("同一場的下一段錄音"), icon: ArrowRightToLine },
     before: { id: "before", label: t("接在前面"), hint: t("同一場的上一段錄音"), icon: ArrowLeftToLine },
@@ -40,7 +42,7 @@ function ask(name: string, g: Guess, mode: Mode): Promise<Where | null> {
       : g.hint
         ? { after: t("看起來是下一段錄音。"), before: t("看起來是上一段錄音。"), mic: t("看起來是同一場的另一支麥克風。"), apart: "" }[g.pick]
         : "";
-  return uiPick(t("「{name}」要怎麼放？", { name }), g.options.map((x) => all[x]), { best: g.pick, ...(why ? { message: why } : {}) });
+  return uiPick(t("「{name}」要怎麼放？", { name }), g.options.map((x) => all[x]), { best, ...(why ? { message: why } : {}) });
 }
 
 export const saySame = (n: number) => t("這 {n} 個是同一場錄音，已經接起來", { n });
