@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 06:05（台北時間）
+// 最後更新：2027-01-02 04:54（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：剪完那兩秒寫「暫存中」，真的沒存到才寫「未儲存」
+// 修改摘要：練習場裡不寫「未儲存」
 import { commandLabel } from "../commands/menuModel";
 import { command, runCommand, useCommandTick } from "../commands/registry";
 import { formatShortcut } from "../commands/shortcut";
@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
 import { NAME_MAX } from "../project/format";
 import { useEdits } from "../store/edits";
+import { usePractice } from "../guide/flag";
 import { useProject } from "../store/project";
 import Icon from "../ui/Icon";
 import { Input } from "../ui/Input";
@@ -32,7 +33,9 @@ export default function Toolbar() {
   const t = useT();
   useCommandTick();
   useProbeLoop();
-  const dirty = useProject((s) => s.dirty);
+  const practice = usePractice((s) => s.on);
+  // 練習場的片段不存檔，不用提醒
+  const dirty = useProject((s) => s.dirty) && !practice;
   const path = useProject((s) => s.path);
   // 改完 2 秒內會自己存（installAutosave），這時候不用提醒他；存失敗、還沒有地方存的才算沒存到
   const saving = useProject((s) => s.dirty && !!s.path && !s.saveFailed);

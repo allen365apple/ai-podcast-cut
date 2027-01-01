@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 04:15（台北時間）
+// 最後更新：2027-01-02 04:51（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：這台電腦自己的工作台：按「上架」就連上，不用貼連接碼
+// 修改摘要：新手教學的示範錄音：放到電腦上再打開
 import { invoke } from "@tauri-apps/api/core";
 import type { Heard as HeardTone } from "./sound/spec";
 import type { RenderFxRegion, RenderRangeFx } from "./analysis/fx/regions";
@@ -567,6 +567,8 @@ export const api = {
     invoke<string>("media_combine", { srcs, delaysMs, outPath, gates: gates ?? null }),
   mediaClip: (path: string, fingerprint: string, startMs: number, endMs: number) =>
     invoke<string>("media_clip", { path, fingerprint, startMs, endMs }),
+  /** 新手教學練習場的內建示範錄音：放到暫存資料夾，回路徑。 */
+  practiceAudio: () => invoke<string>("practice_audio"),
   mediaCacheWriteTranscript: (fingerprint: string, doc: unknown) => invoke<void>("media_cache_write_transcript", { fingerprint, doc }),
   mediaCacheReadTranscript: (fingerprint: string) => invoke<unknown | null>("media_cache_read_transcript", { fingerprint }),
   mediaCacheClear: (fingerprint?: string) => invoke<void>("media_cache_clear", { fingerprint: fingerprint ?? null }),

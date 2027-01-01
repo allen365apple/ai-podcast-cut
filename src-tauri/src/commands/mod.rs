@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:18（台北時間）
+// 最後更新：2027-01-02 04:47（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：查破音的指令
+// 修改摘要：放出新手教學的示範錄音
 //! Tauri command 薄層：`AppState` + 設定 / ffmpeg / 媒體 / 專案 / 開啟路徑。
 use std::path::PathBuf;
 use std::collections::HashMap;
@@ -289,6 +289,20 @@ fn tail4(k: &str) -> String {
 
 
 
+
+/// 新手教學練習場的示範錄音（編造的內容、合成的聲音，包在程式裡）。放到暫存資料夾，回路徑。
+#[tauri::command]
+pub fn practice_audio(app: AppHandle) -> AppResult<String> {
+    const MP3: &[u8] = include_bytes!("../../resources/practice/practice.mp3");
+    let dir = crate::store::app_cache_dir(&app)?.join("practice");
+    std::fs::create_dir_all(&dir)?;
+    let out = dir.join("practice.mp3");
+    // 一樣大就是同一份：不重寫，媒體的暫存才接得上
+    if std::fs::metadata(&out).map(|m| m.len()).ok() != Some(MP3.len() as u64) {
+        std::fs::write(&out, MP3)?;
+    }
+    Ok(out.to_string_lossy().into_owned())
+}
 
 /// 把選取的一段切成 wav（放媒體快取目錄），給曲風轉換上傳用。
 #[tauri::command]

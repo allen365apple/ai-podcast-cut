@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 04:15（台北時間）
+// 最後更新：2027-01-02 04:46（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：切回這一頁時再看一次工作台連著沒
+// 修改摘要：掛上新手教學；第一次打開時跳出歡迎畫面
 import { lookAtLink } from "./web/studioLink";
 import { useEffect } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -34,6 +34,8 @@ import { installPlace, restorePlayhead, settled } from "./web/window";
 import AutoSteps from "./sound/panel/AutoSteps";
 import { loadGuide } from "./journal/guide";
 import WebStatus from "./web/WebStatus";
+import Guide from "./guide/Guide";
+import { welcomeFirstTime } from "./guide/run";
 
 let webSessionResumed = false;
 
@@ -71,6 +73,7 @@ function Editor() {
         await A.loadProject(last).catch((e) => toast.error(errMessage(e)));
         restorePlayhead(last);
       }
+      void welcomeFirstTime(last).catch(() => {});
     });
     hideBootSplash();
   }, []);
@@ -127,6 +130,7 @@ function Editor() {
       <UiHost />
       <TooltipHost />
       <WebStatus />
+      <Guide />
     </div>
   );
 }

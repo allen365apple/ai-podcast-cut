@@ -1,0 +1,1327 @@
+{
+ "durationMs": 83545,
+ "sentences": [
+  {
+   "speaker": "小安",
+   "text": "喂喂，聽得到嗎？",
+   "startMs": 400,
+   "endMs": 1755,
+   "words": [
+    {
+     "text": "喂喂，",
+     "startMs": 430,
+     "endMs": 855
+    },
+    {
+     "text": "聽",
+     "startMs": 930,
+     "endMs": 1130
+    },
+    {
+     "text": "得到",
+     "startMs": 1155,
+     "endMs": 1505
+    },
+    {
+     "text": "嗎？",
+     "startMs": 1530,
+     "endMs": 1695
+    }
+   ]
+  },
+  {
+   "speaker": "阿哲",
+   "text": "有，我這邊有聲音，那我們開始囉。",
+   "startMs": 2255,
+   "endMs": 5175,
+   "words": [
+    {
+     "text": "有，",
+     "startMs": 2285,
+     "endMs": 2510
+    },
+    {
+     "text": "我",
+     "startMs": 2585,
+     "endMs": 2685
+    },
+    {
+     "text": "這邊",
+     "startMs": 2735,
+     "endMs": 3110
+    },
+    {
+     "text": "有",
+     "startMs": 3185,
+     "endMs": 3285
+    },
+    {
+     "text": "聲音，",
+     "startMs": 3335,
+     "endMs": 3700
+    },
+    {
+     "text": "那",
+     "startMs": 4030,
+     "endMs": 4185
+    },
+    {
+     "text": "我們",
+     "startMs": 4235,
+     "endMs": 4485
+    },
+    {
+     "text": "開始",
+     "startMs": 4535,
+     "endMs": 4935
+    },
+    {
+     "text": "囉。",
+     "startMs": 4960,
+     "endMs": 5115
+    }
+   ]
+  },
+  {
+   "speaker": "小安",
+   "text": "等一下，我先喝一口水。",
+   "startMs": 5625,
+   "endMs": 7570,
+   "words": [
+    {
+     "text": "等",
+     "startMs": 5655,
+     "endMs": 5830
+    },
+    {
+     "text": "一下，",
+     "startMs": 5880,
+     "endMs": 6230
+    },
+    {
+     "text": "我",
+     "startMs": 6305,
+     "endMs": 6405
+    },
+    {
+     "text": "先",
+     "startMs": 6455,
+     "endMs": 6655
+    },
+    {
+     "text": "喝",
+     "startMs": 6705,
+     "endMs": 6880
+    },
+    {
+     "text": "一口",
+     "startMs": 6930,
+     "endMs": 7305
+    },
+    {
+     "text": "水。",
+     "startMs": 7305,
+     "endMs": 7510
+    }
+   ]
+  },
+  {
+   "speaker": "阿哲",
+   "text": "好，你慢慢喝，不急。",
+   "startMs": 8170,
+   "endMs": 9920,
+   "words": [
+    {
+     "text": "好，",
+     "startMs": 8200,
+     "endMs": 8470
+    },
+    {
+     "text": "你",
+     "startMs": 8520,
+     "endMs": 8670
+    },
+    {
+     "text": "慢慢",
+     "startMs": 8720,
+     "endMs": 9120
+    },
+    {
+     "text": "喝，",
+     "startMs": 9170,
+     "endMs": 9390
+    },
+    {
+     "text": "不",
+     "startMs": 9450,
+     "endMs": 9645
+    },
+    {
+     "text": "急。",
+     "startMs": 9645,
+     "endMs": 9860
+    }
+   ]
+  },
+  {
+   "speaker": "小安",
+   "text": "可以了，開始吧。",
+   "startMs": 10370,
+   "endMs": 11695,
+   "words": [
+    {
+     "text": "可以",
+     "startMs": 10400,
+     "endMs": 10750
+    },
+    {
+     "text": "了，",
+     "startMs": 10775,
+     "endMs": 10900
+    },
+    {
+     "text": "開始",
+     "startMs": 10975,
+     "endMs": 11400
+    },
+    {
+     "text": "吧。",
+     "startMs": 11425,
+     "endMs": 11635
+    }
+   ]
+  },
+  {
+   "speaker": "小安",
+   "text": "大家好，歡迎收聽散步聊天室，我是小安。",
+   "startMs": 12695,
+   "endMs": 16285,
+   "words": [
+    {
+     "text": "大家",
+     "startMs": 12725,
+     "endMs": 13090
+    },
+    {
+     "text": "好，",
+     "startMs": 13140,
+     "endMs": 13390
+    },
+    {
+     "text": "歡迎",
+     "startMs": 13480,
+     "endMs": 13815
+    },
+    {
+     "text": "收聽",
+     "startMs": 13865,
+     "endMs": 14265
+    },
+    {
+     "text": "散步",
+     "startMs": 14315,
+     "endMs": 14615
+    },
+    {
+     "text": "聊天室，",
+     "startMs": 14640,
+     "endMs": 15275
+    },
+    {
+     "text": "我",
+     "startMs": 15560,
+     "endMs": 15665
+    },
+    {
+     "text": "是",
+     "startMs": 15715,
+     "endMs": 15815
+    },
+    {
+     "text": "小安。",
+     "startMs": 15865,
+     "endMs": 16225
+    }
+   ]
+  },
+  {
+   "speaker": "阿哲",
+   "text": "我是阿哲，很開心又在這裡跟大家見面。",
+   "startMs": 16635,
+   "endMs": 20170,
+   "words": [
+    {
+     "text": "我",
+     "startMs": 16665,
+     "endMs": 16765
+    },
+    {
+     "text": "是",
+     "startMs": 16815,
+     "endMs": 16940
+    },
+    {
+     "text": "阿哲，",
+     "startMs": 17015,
+     "endMs": 17375
+    },
+    {
+     "text": "很",
+     "startMs": 17610,
+     "endMs": 17790
+    },
+    {
+     "text": "開心",
+     "startMs": 17840,
+     "endMs": 18255
+    },
+    {
+     "text": "又",
+     "startMs": 18340,
+     "endMs": 18490
+    },
+    {
+     "text": "在",
+     "startMs": 18515,
+     "endMs": 18665
+    },
+    {
+     "text": "這裡",
+     "startMs": 18715,
+     "endMs": 19040
+    },
+    {
+     "text": "跟",
+     "startMs": 19120,
+     "endMs": 19265
+    },
+    {
+     "text": "大家",
+     "startMs": 19290,
+     "endMs": 19690
+    },
+    {
+     "text": "見面。",
+     "startMs": 19740,
+     "endMs": 20110
+    }
+   ]
+  },
+  {
+   "speaker": "小安",
+   "text": "今天要聊的是游泳，不是啦，",
+   "startMs": 20570,
+   "endMs": 22935,
+   "words": [
+    {
+     "text": "今天",
+     "startMs": 20600,
+     "endMs": 21025
+    },
+    {
+     "text": "要",
+     "startMs": 21100,
+     "endMs": 21225
+    },
+    {
+     "text": "聊",
+     "startMs": 21225,
+     "endMs": 21400
+    },
+    {
+     "text": "的",
+     "startMs": 21425,
+     "endMs": 21575
+    },
+    {
+     "text": "是",
+     "startMs": 21650,
+     "endMs": 21825
+    },
+    {
+     "text": "游泳，",
+     "startMs": 21900,
+     "endMs": 22245
+    },
+    {
+     "text": "不是",
+     "startMs": 22385,
+     "endMs": 22725
+    },
+    {
+     "text": "啦，",
+     "startMs": 22750,
+     "endMs": 22875
+    }
+   ]
+  },
+  {
+   "speaker": "小安",
+   "text": "今天要聊的是散步。",
+   "startMs": 23235,
+   "endMs": 24985,
+   "words": [
+    {
+     "text": "今天",
+     "startMs": 23265,
+     "endMs": 23690
+    },
+    {
+     "text": "要",
+     "startMs": 23765,
+     "endMs": 23890
+    },
+    {
+     "text": "聊",
+     "startMs": 23890,
+     "endMs": 24090
+    },
+    {
+     "text": "的",
+     "startMs": 24115,
+     "endMs": 24290
+    },
+    {
+     "text": "是",
+     "startMs": 24340,
+     "endMs": 24490
+    },
+    {
+     "text": "散步。",
+     "startMs": 24540,
+     "endMs": 24925
+    }
+   ]
+  },
+  {
+   "speaker": "阿哲",
+   "text": "對，就是那種沒有目的，隨便走走的散步。",
+   "startMs": 25385,
+   "endMs": 28850,
+   "words": [
+    {
+     "text": "對，",
+     "startMs": 25415,
+     "endMs": 25615
+    },
+    {
+     "text": "就是",
+     "startMs": 25665,
+     "endMs": 25965
+    },
+    {
+     "text": "那種",
+     "startMs": 25990,
+     "endMs": 26390
+    },
+    {
+     "text": "沒有",
+     "startMs": 26440,
+     "endMs": 26715
+    },
+    {
+     "text": "目的，",
+     "startMs": 26765,
+     "endMs": 27130
+    },
+    {
+     "text": "隨便",
+     "startMs": 27425,
+     "endMs": 27865
+    },
+    {
+     "text": "走走",
+     "startMs": 27915,
+     "endMs": 28265
+    },
+    {
+     "text": "的",
+     "startMs": 28290,
+     "endMs": 28365
+    },
+    {
+     "text": "散步。",
+     "startMs": 28415,
+     "endMs": 28790
+    }
+   ]
+  },
+  {
+   "speaker": "小安",
+   "text": "不用換衣服，也不用花錢，出門就可以開始。",
+   "startMs": 29200,
+   "endMs": 32805,
+   "words": [
+    {
+     "text": "不用",
+     "startMs": 29230,
+     "endMs": 29495
+    },
+    {
+     "text": "換",
+     "startMs": 29545,
+     "endMs": 29795
+    },
+    {
+     "text": "衣服，",
+     "startMs": 29795,
+     "endMs": 30170
+    },
+    {
+     "text": "也",
+     "startMs": 30270,
+     "endMs": 30370
+    },
+    {
+     "text": "不用",
+     "startMs": 30395,
+     "endMs": 30645
+    },
+    {
+     "text": "花錢，",
+     "startMs": 30695,
+     "endMs": 31160
+    },
+    {
+     "text": "出門",
+     "startMs": 31435,
+     "endMs": 31845
+    },
+    {
+     "text": "就",
+     "startMs": 31895,
+     "endMs": 32020
+    },
+    {
+     "text": "可以",
+     "startMs": 32070,
+     "endMs": 32295
+    },
+    {
+     "text": "開始。",
+     "startMs": 32345,
+     "endMs": 32745
+    }
+   ]
+  },
+  {
+   "speaker": "小安",
+   "text": "你平常最喜歡走哪一條路線？",
+   "startMs": 33805,
+   "endMs": 36555,
+   "words": [
+    {
+     "text": "你",
+     "startMs": 33835,
+     "endMs": 33955
+    },
+    {
+     "text": "平常",
+     "startMs": 34005,
+     "endMs": 34455
+    },
+    {
+     "text": "最",
+     "startMs": 34505,
+     "endMs": 34655
+    },
+    {
+     "text": "喜歡",
+     "startMs": 34705,
+     "endMs": 35070
+    },
+    {
+     "text": "走",
+     "startMs": 35260,
+     "endMs": 35480
+    },
+    {
+     "text": "哪",
+     "startMs": 35505,
+     "endMs": 35730
+    },
+    {
+     "text": "一條",
+     "startMs": 35730,
+     "endMs": 36080
+    },
+    {
+     "text": "路線？",
+     "startMs": 36105,
+     "endMs": 36495
+    }
+   ]
+  },
+  {
+   "speaker": "阿哲",
+   "text": "我最常走河堤，傍晚的風很舒服，視野也很開。",
+   "startMs": 36905,
+   "endMs": 40785,
+   "words": [
+    {
+     "text": "我",
+     "startMs": 36935,
+     "endMs": 37035
+    },
+    {
+     "text": "最",
+     "startMs": 37085,
+     "endMs": 37285
+    },
+    {
+     "text": "常",
+     "startMs": 37285,
+     "endMs": 37510
+    },
+    {
+     "text": "走",
+     "startMs": 37560,
+     "endMs": 37735
+    },
+    {
+     "text": "河堤，",
+     "startMs": 37785,
+     "endMs": 38130
+    },
+    {
+     "text": "傍晚",
+     "startMs": 38405,
+     "endMs": 38685
+    },
+    {
+     "text": "的",
+     "startMs": 38710,
+     "endMs": 38785
+    },
+    {
+     "text": "風",
+     "startMs": 38835,
+     "endMs": 39010
+    },
+    {
+     "text": "很",
+     "startMs": 39035,
+     "endMs": 39185
+    },
+    {
+     "text": "舒服，",
+     "startMs": 39235,
+     "endMs": 39640
+    },
+    {
+     "text": "視野",
+     "startMs": 39740,
+     "endMs": 40110
+    },
+    {
+     "text": "也",
+     "startMs": 40185,
+     "endMs": 40310
+    },
+    {
+     "text": "很",
+     "startMs": 40310,
+     "endMs": 40485
+    },
+    {
+     "text": "開。",
+     "startMs": 40535,
+     "endMs": 40725
+    }
+   ]
+  },
+  {
+   "speaker": "小安",
+   "text": "河堤不錯，可是夏天會不會太熱？",
+   "startMs": 41135,
+   "endMs": 43910,
+   "words": [
+    {
+     "text": "河堤",
+     "startMs": 41165,
+     "endMs": 41520
+    },
+    {
+     "text": "不錯，",
+     "startMs": 41545,
+     "endMs": 41940
+    },
+    {
+     "text": "可是",
+     "startMs": 42060,
+     "endMs": 42395
+    },
+    {
+     "text": "夏天",
+     "startMs": 42445,
+     "endMs": 42920
+    },
+    {
+     "text": "會",
+     "startMs": 43015,
+     "endMs": 43145
+    },
+    {
+     "text": "不會",
+     "startMs": 43170,
+     "endMs": 43395
+    },
+    {
+     "text": "太",
+     "startMs": 43445,
+     "endMs": 43670
+    },
+    {
+     "text": "熱？",
+     "startMs": 43695,
+     "endMs": 43850
+    }
+   ]
+  },
+  {
+   "speaker": "阿哲",
+   "text": "太陽下山以後就還好，記得帶一瓶水就行了。",
+   "startMs": 44210,
+   "endMs": 48105,
+   "words": [
+    {
+     "text": "太陽",
+     "startMs": 44240,
+     "endMs": 44595
+    },
+    {
+     "text": "下山",
+     "startMs": 44645,
+     "endMs": 45020
+    },
+    {
+     "text": "以後",
+     "startMs": 45070,
+     "endMs": 45445
+    },
+    {
+     "text": "就",
+     "startMs": 45495,
+     "endMs": 45645
+    },
+    {
+     "text": "還好，",
+     "startMs": 45695,
+     "endMs": 46105
+    },
+    {
+     "text": "記得",
+     "startMs": 46435,
+     "endMs": 46720
+    },
+    {
+     "text": "帶",
+     "startMs": 46745,
+     "endMs": 46895
+    },
+    {
+     "text": "一瓶",
+     "startMs": 46945,
+     "endMs": 47270
+    },
+    {
+     "text": "水",
+     "startMs": 47320,
+     "endMs": 47495
+    },
+    {
+     "text": "就",
+     "startMs": 47545,
+     "endMs": 47720
+    },
+    {
+     "text": "行了。",
+     "startMs": 47720,
+     "endMs": 48045
+    }
+   ]
+  },
+  {
+   "speaker": "小安",
+   "text": "我比較喜歡鑽巷子，每次都能發現沒看過的小店。",
+   "startMs": 48455,
+   "endMs": 52630,
+   "words": [
+    {
+     "text": "我",
+     "startMs": 48485,
+     "endMs": 48605
+    },
+    {
+     "text": "比較",
+     "startMs": 48605,
+     "endMs": 48955
+    },
+    {
+     "text": "喜歡",
+     "startMs": 49005,
+     "endMs": 49380
+    },
+    {
+     "text": "鑽",
+     "startMs": 49430,
+     "endMs": 49630
+    },
+    {
+     "text": "巷子，",
+     "startMs": 49680,
+     "endMs": 50035
+    },
+    {
+     "text": "每次",
+     "startMs": 50360,
+     "endMs": 50730
+    },
+    {
+     "text": "都",
+     "startMs": 50755,
+     "endMs": 50880
+    },
+    {
+     "text": "能",
+     "startMs": 50905,
+     "endMs": 51055
+    },
+    {
+     "text": "發現",
+     "startMs": 51105,
+     "endMs": 51505
+    },
+    {
+     "text": "沒",
+     "startMs": 51530,
+     "endMs": 51680
+    },
+    {
+     "text": "看過",
+     "startMs": 51730,
+     "endMs": 52030
+    },
+    {
+     "text": "的",
+     "startMs": 52055,
+     "endMs": 52130
+    },
+    {
+     "text": "小店。",
+     "startMs": 52180,
+     "endMs": 52570
+    }
+   ]
+  },
+  {
+   "speaker": "阿哲",
+   "text": "巷子很有趣，但是我常常走到迷路。",
+   "startMs": 52980,
+   "endMs": 56225,
+   "words": [
+    {
+     "text": "巷子",
+     "startMs": 53010,
+     "endMs": 53385
+    },
+    {
+     "text": "很",
+     "startMs": 53435,
+     "endMs": 53660
+    },
+    {
+     "text": "有趣，",
+     "startMs": 53660,
+     "endMs": 54025
+    },
+    {
+     "text": "但是",
+     "startMs": 54355,
+     "endMs": 54685
+    },
+    {
+     "text": "我",
+     "startMs": 54735,
+     "endMs": 54835
+    },
+    {
+     "text": "常常",
+     "startMs": 54885,
+     "endMs": 55385
+    },
+    {
+     "text": "走",
+     "startMs": 55435,
+     "endMs": 55610
+    },
+    {
+     "text": "到",
+     "startMs": 55635,
+     "endMs": 55785
+    },
+    {
+     "text": "迷路。",
+     "startMs": 55835,
+     "endMs": 56165
+    }
+   ]
+  },
+  {
+   "speaker": "小安",
+   "text": "迷路也沒關係，反正散步又不趕時間。",
+   "startMs": 56575,
+   "endMs": 59895,
+   "words": [
+    {
+     "text": "迷路",
+     "startMs": 56605,
+     "endMs": 56945
+    },
+    {
+     "text": "也",
+     "startMs": 56995,
+     "endMs": 57095
+    },
+    {
+     "text": "沒關係，",
+     "startMs": 57120,
+     "endMs": 57730
+    },
+    {
+     "text": "反正",
+     "startMs": 58070,
+     "endMs": 58445
+    },
+    {
+     "text": "散步",
+     "startMs": 58495,
+     "endMs": 58920
+    },
+    {
+     "text": "又",
+     "startMs": 58995,
+     "endMs": 59095
+    },
+    {
+     "text": "不",
+     "startMs": 59120,
+     "endMs": 59245
+    },
+    {
+     "text": "趕",
+     "startMs": 59245,
+     "endMs": 59470
+    },
+    {
+     "text": "時間。",
+     "startMs": 59470,
+     "endMs": 59835
+    }
+   ]
+  },
+  {
+   "speaker": "阿哲",
+   "text": "有道理，下次換你帶路。",
+   "startMs": 60245,
+   "endMs": 62285,
+   "words": [
+    {
+     "text": "有道理，",
+     "startMs": 60275,
+     "endMs": 60840
+    },
+    {
+     "text": "下次",
+     "startMs": 60935,
+     "endMs": 61455
+    },
+    {
+     "text": "換",
+     "startMs": 61505,
+     "endMs": 61705
+    },
+    {
+     "text": "你",
+     "startMs": 61730,
+     "endMs": 61830
+    },
+    {
+     "text": "帶路。",
+     "startMs": 61855,
+     "endMs": 62225
+    }
+   ]
+  },
+  {
+   "speaker": "阿哲",
+   "text": "欸，說到巷子，你有看到樓下那隻橘貓嗎？",
+   "startMs": 63285,
+   "endMs": 66765,
+   "words": [
+    {
+     "text": "欸，",
+     "startMs": 63315,
+     "endMs": 63530
+    },
+    {
+     "text": "說到",
+     "startMs": 63605,
+     "endMs": 63905
+    },
+    {
+     "text": "巷子，",
+     "startMs": 63955,
+     "endMs": 64385
+    },
+    {
+     "text": "你",
+     "startMs": 64720,
+     "endMs": 64880
+    },
+    {
+     "text": "有",
+     "startMs": 64880,
+     "endMs": 64980
+    },
+    {
+     "text": "看到",
+     "startMs": 65030,
+     "endMs": 65355
+    },
+    {
+     "text": "樓下",
+     "startMs": 65380,
+     "endMs": 65780
+    },
+    {
+     "text": "那",
+     "startMs": 65805,
+     "endMs": 65955
+    },
+    {
+     "text": "隻",
+     "startMs": 66005,
+     "endMs": 66155
+    },
+    {
+     "text": "橘貓",
+     "startMs": 66205,
+     "endMs": 66555
+    },
+    {
+     "text": "嗎？",
+     "startMs": 66580,
+     "endMs": 66705
+    }
+   ]
+  },
+  {
+   "speaker": "小安",
+   "text": "有啊，牠最近胖了好大一圈。",
+   "startMs": 67115,
+   "endMs": 69365,
+   "words": [
+    {
+     "text": "有啊，",
+     "startMs": 67145,
+     "endMs": 67495
+    },
+    {
+     "text": "牠",
+     "startMs": 67545,
+     "endMs": 67695
+    },
+    {
+     "text": "最近",
+     "startMs": 67745,
+     "endMs": 68145
+    },
+    {
+     "text": "胖",
+     "startMs": 68195,
+     "endMs": 68345
+    },
+    {
+     "text": "了",
+     "startMs": 68370,
+     "endMs": 68445
+    },
+    {
+     "text": "好大",
+     "startMs": 68495,
+     "endMs": 68895
+    },
+    {
+     "text": "一圈。",
+     "startMs": 68945,
+     "endMs": 69305
+    }
+   ]
+  },
+  {
+   "speaker": "阿哲",
+   "text": "牠每天都躺在機車坐墊上睡覺，叫牠也不理人。",
+   "startMs": 69715,
+   "endMs": 73825,
+   "words": [
+    {
+     "text": "牠",
+     "startMs": 69745,
+     "endMs": 69875
+    },
+    {
+     "text": "每天",
+     "startMs": 69900,
+     "endMs": 70330
+    },
+    {
+     "text": "都",
+     "startMs": 70390,
+     "endMs": 70550
+    },
+    {
+     "text": "躺",
+     "startMs": 70600,
+     "endMs": 70800
+    },
+    {
+     "text": "在",
+     "startMs": 70825,
+     "endMs": 70975
+    },
+    {
+     "text": "機車",
+     "startMs": 71025,
+     "endMs": 71400
+    },
+    {
+     "text": "坐墊",
+     "startMs": 71450,
+     "endMs": 71775
+    },
+    {
+     "text": "上",
+     "startMs": 71825,
+     "endMs": 71975
+    },
+    {
+     "text": "睡覺，",
+     "startMs": 72025,
+     "endMs": 72435
+    },
+    {
+     "text": "叫",
+     "startMs": 72755,
+     "endMs": 72900
+    },
+    {
+     "text": "牠",
+     "startMs": 72925,
+     "endMs": 73100
+    },
+    {
+     "text": "也",
+     "startMs": 73175,
+     "endMs": 73275
+    },
+    {
+     "text": "不理",
+     "startMs": 73300,
+     "endMs": 73575
+    },
+    {
+     "text": "人。",
+     "startMs": 73600,
+     "endMs": 73765
+    }
+   ]
+  },
+  {
+   "speaker": "小安",
+   "text": "我昨天跟牠打招呼，牠只動了一下尾巴。",
+   "startMs": 74175,
+   "endMs": 77515,
+   "words": [
+    {
+     "text": "我",
+     "startMs": 74205,
+     "endMs": 74305
+    },
+    {
+     "text": "昨天",
+     "startMs": 74355,
+     "endMs": 74780
+    },
+    {
+     "text": "跟",
+     "startMs": 74830,
+     "endMs": 74980
+    },
+    {
+     "text": "牠",
+     "startMs": 75005,
+     "endMs": 75130
+    },
+    {
+     "text": "打招呼，",
+     "startMs": 75155,
+     "endMs": 75775
+    },
+    {
+     "text": "牠",
+     "startMs": 76065,
+     "endMs": 76205
+    },
+    {
+     "text": "只",
+     "startMs": 76255,
+     "endMs": 76405
+    },
+    {
+     "text": "動",
+     "startMs": 76430,
+     "endMs": 76580
+    },
+    {
+     "text": "了",
+     "startMs": 76605,
+     "endMs": 76705
+    },
+    {
+     "text": "一下",
+     "startMs": 76755,
+     "endMs": 77080
+    },
+    {
+     "text": "尾巴。",
+     "startMs": 77155,
+     "endMs": 77455
+    }
+   ]
+  },
+  {
+   "speaker": "阿哲",
+   "text": "那已經很給面子了。",
+   "startMs": 77865,
+   "endMs": 79555,
+   "words": [
+    {
+     "text": "那",
+     "startMs": 77895,
+     "endMs": 78030
+    },
+    {
+     "text": "已經",
+     "startMs": 78080,
+     "endMs": 78430
+    },
+    {
+     "text": "很",
+     "startMs": 78505,
+     "endMs": 78730
+    },
+    {
+     "text": "給",
+     "startMs": 78780,
+     "endMs": 79005
+    },
+    {
+     "text": "面子",
+     "startMs": 79005,
+     "endMs": 79355
+    },
+    {
+     "text": "了。",
+     "startMs": 79380,
+     "endMs": 79495
+    }
+   ]
+  },
+  {
+   "speaker": "小安",
+   "text": "好啦，貓的事情聊太遠了，我們拉回來。",
+   "startMs": 79905,
+   "endMs": 82945,
+   "words": [
+    {
+     "text": "好啦，",
+     "startMs": 79935,
+     "endMs": 80320
+    },
+    {
+     "text": "貓",
+     "startMs": 80370,
+     "endMs": 80495
+    },
+    {
+     "text": "的",
+     "startMs": 80520,
+     "endMs": 80620
+    },
+    {
+     "text": "事情",
+     "startMs": 80670,
+     "endMs": 81045
+    },
+    {
+     "text": "聊",
+     "startMs": 81070,
+     "endMs": 81245
+    },
+    {
+     "text": "太",
+     "startMs": 81295,
+     "endMs": 81495
+    },
+    {
+     "text": "遠",
+     "startMs": 81570,
+     "endMs": 81695
+    },
+    {
+     "text": "了，",
+     "startMs": 81720,
+     "endMs": 81855
+    },
+    {
+     "text": "我們",
+     "startMs": 82140,
+     "endMs": 82345
+    },
+    {
+     "text": "拉",
+     "startMs": 82370,
+     "endMs": 82545
+    },
+    {
+     "text": "回來。",
+     "startMs": 82620,
+     "endMs": 82885
+    }
+   ]
+  }
+ ],
+ "chapters": [
+  {
+   "title": "錄音前試音",
+   "startMs": 0,
+   "endMs": 12195
+  },
+  {
+   "title": "開場",
+   "startMs": 12195,
+   "endMs": 33305
+  },
+  {
+   "title": "散步路線",
+   "startMs": 33305,
+   "endMs": 62785
+  },
+  {
+   "title": "離題聊貓",
+   "startMs": 62785,
+   "endMs": 83545
+  }
+ ]
+}
