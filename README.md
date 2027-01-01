@@ -180,7 +180,7 @@ irm https://github.com/allen365apple/new-era-boysss-cut/releases/latest/download
 
 ## 6. 叫 AI 幫忙
 
-<img src="docs/images/ai.png" alt="AI 對話：請它剪掉不要的段落" width="380" align="right">
+<img src="docs/images/ai.png" alt="AI 助手的浮動視窗：問它這一集在講什麼" width="380" align="right">
 
 右上角的機器人圖示打開 AI 助手，是一個可以拖、可以拉大小的浮動視窗；按標題列的圖釘就固定在右邊。再按一次機器人收起來，對話會留著。用的是你自己的 AI：Claude、ChatGPT、Gemini 的訂閱，或 API 金鑰。圖示上的點是綠色，表示接好了。
 
