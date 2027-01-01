@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 04:57（台北時間）
+// 最後更新：2027-01-02 05:25（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：挑配樂位置的時候先畫出放下去的樣子
+// 修改摘要：拖著交叉淡化的圖示時標出接點、放近一點就吸上去、沒放準會說
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { Mic, Music } from "lucide-react";
 import type { CutRange } from "../analysis/cuts";
@@ -53,7 +53,7 @@ const SNAP_PX = 7;
 /** 拖到離左右邊這麼近就自動捲過去。 */
 const EDGE_PX = 28;
 /** 交叉淡化拖到離接點這麼近就算放在它上面。 */
-const DROP_PX = 28;
+const DROP_PX = 48;
 
 /** 右鍵選單需要的位置資訊（選單內容由 Workspace 決定）。 */
 export interface WaveMenuInfo {
@@ -103,9 +103,11 @@ interface Live {
   tip: Scene["tip"];
   seamHot: Scene["seamHot"];
   seamDrop: ReadonlySet<string> | null;
+  /** 正拖著交叉淡化的圖示。 */
+  seamOpen: boolean;
 }
 
-const IDLE: Live = { dragging: false, draft: null, picked: null, grip: null, divider: null, ghosts: [], faint: null, snapMs: null, marquee: null, tip: null, seamHot: null, seamDrop: null };
+const IDLE: Live = { dragging: false, draft: null, picked: null, grip: null, divider: null, ghosts: [], faint: null, snapMs: null, marquee: null, tip: null, seamHot: null, seamDrop: null, seamOpen: false };
 /** 交叉淡化用拉的最短拉到這麼短；要整個拿掉是選起來按 Delete。 */
 const XFADE_MIN_MS = 20;
 const CURSOR: Record<Grip, string> = { head: "ew-resize", tail: "ew-resize", roll: "col-resize", fadeIn: "ew-resize", fadeOut: "ew-resize" };
@@ -231,6 +233,7 @@ export default function Timeline(props: TimelineProps) {
         lanePick: s.lane,
         seamHot: m.seamDrop ? null : m.seamHot,
         seamDrop: m.seamDrop,
+        seamOpen: m.seamOpen,
         // 選的字畫在它現在的位置；那幾個字剪掉了就沒有寬度
         range: s.range ?? (s.words ? outSpan(v.d, s.words) : null),
         inMs: s.markInMs,
@@ -481,10 +484,10 @@ export default function Timeline(props: TimelineProps) {
   const dropXfade = useRef<XfadeDragTarget>(() => false);
   dropXfade.current = (phase, pt) => {
     const cv = canvasRef.current;
-    const show = (ids: readonly string[] | null) => {
+    const show = (ids: readonly string[] | null, open = false) => {
       const key = (v: Iterable<string> | null) => (v ? [...v].join("|") : "");
-      if (key(live.current.seamDrop) === key(ids)) return;
-      live.current = { ...live.current, seamDrop: ids?.length ? new Set(ids) : null };
+      if (key(live.current.seamDrop) === key(ids) && live.current.seamOpen === open) return;
+      live.current = { ...live.current, seamDrop: ids?.length ? new Set(ids) : null, seamOpen: open };
       redraw();
     };
     if (phase === "cancel" || !cv) return show(null), false;
@@ -494,13 +497,14 @@ export default function Timeline(props: TimelineProps) {
     const line = inside ? tl.tracks[rowAt(rows, p.rowY)] : undefined;
     const near = (ok?: (a: Clip, b: Clip) => boolean) => (line && !line.locked ? joinNear(line, p.out, DROP_PX / p.pxPerMs, ok) : null);
     const to = near((a, b) => !!xfadeFit(a, b, sourceMs));
-    if (phase === "move") return show(to ? joinsNear(tl, to.startMs, 1, sourceMs) : null), !!to;
+    if (phase === "move") return show(to ? joinsNear(tl, to.startMs, 1, sourceMs) : null, true), !!to;
     show(null);
     if (!to) {
       if (line?.locked) sayLocked();
       else {
         const no = near();
         if (no) toast.info(whyNoXfade(no.id));
+        else if (inside) toast.info(t("放在兩段中間的接點上"));
       }
       return false;
     }

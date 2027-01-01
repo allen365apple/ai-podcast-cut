@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 04:48（台北時間）
+// 最後更新：2027-01-02 05:25（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加：AI 助手先浮著、自己搬過的不動、第一次擺的位置不擋時間軸和章節
+// 修改摘要：放在標題那一列就是疊成分頁的測試
 import { beforeEach, describe, expect, it } from "vitest";
 import { arrange, BAND, docked, EDGE, fillOf, floated, homed, popped, raised, readLayout, settled, SPLIT, START, targetAt, widened, TIMELINE_CHROME, TIMELINE_MIN, useDock, type Layout, type PanelId } from "./dock";
 
@@ -300,6 +300,14 @@ describe("疊在同一欄，用分頁切換", () => {
     expect(targetAt(r.left + r.width / 2, 300, a, START, FX, "media", W, H)).toBeNull();
     const c = a.rects.transcript!;
     expect(targetAt(c.left + c.width / 2, 200, a, START, FX, "tools", W, H)).toBeNull();
+  });
+
+  it("放在別塊的標題那一列：偏左、偏右都是疊成分頁，不會變成並排", () => {
+    const a = arrange(START, W, H, FX);
+    const r = a.rects.tools!;
+    for (const x of [r.left + 30, r.left + r.width / 2, r.left + r.width - 60]) expect(targetAt(x, r.top + 18, a, START, FX, "chapters", W, H)).toMatchObject({ area: "right", tab: "tools", rect: r });
+    // 不能疊的照舊是插在旁邊
+    expect(targetAt(r.left + 30, r.top + 18, a, START, FX, "media", W, H)?.tab).toBeUndefined();
   });
 
   it("拖到一組的邊邊是插在旁邊，不會把那一組拆開", () => {

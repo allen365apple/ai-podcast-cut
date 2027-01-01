@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 05:20（台北時間）
+// 最後更新：2027-01-02 05:25（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上排隊時的那一句話；開頭、中場配樂的字
+// 修改摘要：交叉淡化沒放在接點上的那一句話
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -10,6 +10,7 @@ const en: Catalog = {
   "分析": "Analyze",
   "AI 判讀": "AI review",
   "前一個好了就接著加": "Adding this once the one before it is done",
+  "放在兩段中間的接點上": "Drop it on the join between two clips",
   "輸出": "Export",
   "儲存專案": "Save project",
   "AI 助手": "AI assistant",
