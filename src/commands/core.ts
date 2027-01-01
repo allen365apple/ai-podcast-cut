@@ -1,7 +1,7 @@
-// 最後更新：2026-12-31 06:03（台北時間）
+// 最後更新：2027-01-02 04:46（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：「搬到…」：一章散在好幾處也能按
-import { ArrowLeftFromLine, ArrowRightFromLine, Unlink2, ArchiveRestore, PanelBottom, ArrowLeftToLine, BookMarked, Bot, Bug, ListChecks, ArrowRightToLine, AppWindow, PanelTop, Captions, ChevronsLeft, ChevronsRight, Cog, Crop, FileInput, FileMusic, FilePlus, FileText, Flag, FolderOpen, History, Info, Keyboard, Languages, Layers, LayoutPanelTop, ListOrdered, MoveHorizontal, MoveVertical, Mic, Music, Palette, Play, Redo2, Save, Scissors, Search, Copy, CopyPlus, ClipboardPaste, ArrowUpToLine, ArrowDownToLine, ListPlus, SkipBack, SkipForward, Slice, SquareDashed, Undo2, Volume2, ScanText, ZoomIn, ZoomOut, AudioLines } from "lucide-react";
+// 修改摘要：☰ 的說明多一項「新手教學」
+import { ArrowLeftFromLine, ArrowRightFromLine, Unlink2, ArchiveRestore, PanelBottom, ArrowLeftToLine, BookMarked, Bot, Bug, ListChecks, ArrowRightToLine, AppWindow, PanelTop, Captions, ChevronsLeft, ChevronsRight, Cog, Crop, FileInput, FileMusic, FilePlus, FileText, Flag, GraduationCap, FolderOpen, History, Info, Keyboard, Languages, Layers, LayoutPanelTop, ListOrdered, MoveHorizontal, MoveVertical, Mic, Music, Palette, Play, Redo2, Save, Scissors, Search, Copy, CopyPlus, ClipboardPaste, ArrowUpToLine, ArrowDownToLine, ListPlus, SkipBack, SkipForward, Slice, SquareDashed, Undo2, Volume2, ScanText, ZoomIn, ZoomOut, AudioLines } from "lucide-react";
 import { ExportIcon, PublishIcon } from "../ui/actionIcons";
 import { LANGUAGES, useLang } from "../i18n";
 import { importTimeline } from "../interchange/import";
@@ -25,6 +25,7 @@ import { isWeb } from "../web/env";
 import { canSwitchWindow, isAppWindow } from "../web/window";
 import { t } from "../i18n";
 import * as A from "./appActions";
+import { openGuide } from "../guide/progress";
 import { withUndoToast } from "./undoToast";
 import { needsAnalysis, needsClips, needsHistory, needsIdle, needsMedia, needsNotAnalyzing, needsAnyPick, needsClipsOrRange, needsSelection, needsStems } from "./guards";
 import { OK } from "./registry";
@@ -408,6 +409,7 @@ export const CORE_COMMANDS: Command[] = [
       else d.open("palette");
     },
   },
+  { id: "help.guide", title: "新手教學", group: "help", section: "說明", icon: GraduationCap, keywords: ["tutorial", "guide", "onboarding", "教學", "練習"], enabled: () => OK, run: () => openGuide() },
   { id: "help.shortcuts", title: "快捷鍵", group: "help", section: "說明", icon: Keyboard, shortcuts: ["F1", "Shift+/"], global: true, enabled: () => OK, run: () => openDialog("shortcuts") },
   { id: "help.report", title: "回報問題…", group: "help", section: "說明", icon: Bug, keywords: ["bug", "issue", "report", "feedback"], enabled: () => OK, run: () => openDialog("report") },
   { id: "help.about", title: "關於", group: "help", section: "說明", icon: Info, enabled: () => OK, run: () => openDialog("about") },

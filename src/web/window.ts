@@ -1,11 +1,12 @@
-// 最後更新：2026-12-29 17:09（台北時間）
-// 誰幫忙的：Claude Code（Claude Fable 5.2）
-// 修改摘要：更新、重新整理之後回到原本的播放線、時間軸大小與位置、入點出點
+// 最後更新：2027-01-02 04:46（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：練習場沒有東西要存，換頁、更新不用等
 import { invoke } from "@tauri-apps/api/core";
 import { heardMs, pause, seek } from "../engine/player";
 import { usePlayback } from "../store/playback";
 import { isSaving, useProject } from "../store/project";
 import { useTimeline } from "../store/timeline";
+import { practicing } from "../guide/flag";
 import { isWeb, useWebLink } from "./env";
 
 /** 開獨立視窗時網址帶的記號（src-tauri/src/web.rs 的 WINDOW_QUERY）。 */
@@ -34,6 +35,7 @@ export function isAppWindow(): boolean {
 
 /** 等到手上的修改都寫進檔案；新的那一頁是從檔案接著剪的。 */
 export async function settled(flush: () => Promise<void>): Promise<boolean> {
+  if (practicing()) return true;
   const end = Date.now() + SAVE_WAIT_MS;
   while (Date.now() < end) {
     const s = useProject.getState();

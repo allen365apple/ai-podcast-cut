@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:26（台北時間）
+// 最後更新：2027-01-02 04:51（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新檔：其他視窗先設好、設定、背景工作、面板大小、選單指令要先分類的測試
+// 修改摘要：AI 可以幫忙打開新手教學
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../engine/player", () => ({ heardMs: () => 0, seek: vi.fn(), seekSrc: vi.fn(), pause: vi.fn(), playRange: vi.fn(), setRate: vi.fn() }));
@@ -217,7 +217,7 @@ describe("選單指令", () => {
     select.all select.forward select.backward select.clear select.zoom select.markIn select.markOut select.gotoIn select.gotoOut select.clearIn select.clearOut select.clearMarks select.segment select.prevEdit select.nextEdit select.prevMarker select.nextMarker select.find
     playback.toggle playback.playSelection playback.around playback.home playback.end
     view.snap view.skim view.overview view.loudness view.follow view.zoomIn view.zoomOut view.zoomFit view.railToggle view.resetLayout view.density.compact view.density.normal view.density.comfortable view.lang view.theme view.sound view.effects
-    tool.glossary tool.glossaryCheck tool.settings ai.analyze ai.music.introOutro help.shortcuts help.report help.about repair.sound`.split(/\s+/);
+    tool.glossary tool.glossaryCheck tool.settings ai.analyze ai.music.introOutro help.shortcuts help.guide help.report help.about repair.sound`.split(/\s+/);
   it("每一個都決定過 AI 能不能按", () => {
     const rest = allCommands().map((c) => c.id).filter((id) => !NOT_FOR_AI.has(id) && !OPEN.includes(id) && !/^(effect|repair)\./.test(id));
     expect(rest).toEqual([]);

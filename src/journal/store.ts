@@ -1,8 +1,9 @@
-// 最後更新：2027-01-02 04:50（台北時間）
+// 最後更新：2027-01-02 04:46（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：剪輯紀錄認得「接上錄音」「放回主要錄音」
+// 修改摘要：練習場剪的不算剪輯經驗
 // 剪輯紀錄的 store。不改 store/edits.ts：訂閱它，比對每一筆修改前後「剪掉的範圍」，有差才記。
 // 復原、重做、併進上一筆（同一次拖曳、連按早一點晚一點）靠復原紀錄的變化分辨。
+import { practicing } from "../guide/flag";
 import { create } from "zustand";
 import type { CutRange } from "../analysis/cuts";
 import type { Outline } from "../analysis/outline";
@@ -86,7 +87,7 @@ const mark = (p: Patch, undone: boolean): void => {
 
 /** 給 useEdits.subscribe 用。匯出是為了測試。 */
 export function watch(s: Edits, prev: Edits, now: () => number = Date.now): void {
-  if (s.past === prev.past && s.future === prev.future) return;
+  if (practicing() || (s.past === prev.past && s.future === prev.future)) return;
   const top = s.past[s.past.length - 1];
   const prevTop = prev.past[prev.past.length - 1];
   const prevNext = prev.future[prev.future.length - 1];
