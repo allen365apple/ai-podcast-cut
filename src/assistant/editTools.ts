@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 08:29（台北時間）
+// 最後更新：2027-01-02 04:57（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：搬章節、放到某一章某一句旁邊，跟拖章節、「搬到…」同一段程式：分界塗在句子中間也不會切斷句子
+// 修改摘要：「放在哪裡」的判斷給配樂工具共用
 // 時間軸上做得到的事，做成 AI 能用的工具。都走使用者自己按的時候同一批函式，每個工具一筆復原。
 // 不動使用者的選取：他可能正在選別的東西。
 import { placeBed } from "../analysis/bedPlacement";
@@ -132,7 +132,7 @@ function timelineText(mediaId: string, args: Args): string {
 }
 
 /** 「放到哪裡」：開頭、結尾、某個時間、某一句前面、某一章的前面或後面。to 給搬動用，at 是成品的幾毫秒。 */
-function spotOf(mediaId: string, args: Args): { to: Spot; at: number; say: string } {
+export function spotOf(mediaId: string, args: Args): { to: Spot; at: number; say: string } {
   const { tl, d } = open(mediaId);
   const put = (to: Spot, say: string) => ({ to, at: spotAt(mediaId, to), say });
   for (const side of ["after_chapter", "before_chapter"] as const) {

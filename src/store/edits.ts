@@ -1,12 +1,13 @@
-// 最後更新：2026-12-31 06:10（台北時間）
+// 最後更新：2027-01-02 04:57（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：整則「拿回來」時，後面還沒重做的那幾步要留著
+// 修改摘要：每次改時間軸之後，讓開頭／中場配樂跟著接點走
 // 每個錄音的剪輯：軌道與片段、範圍效果（降噪…）、標記。每次修改是一筆可復原的動作。
 import { create } from "zustand";
 import type { AudioEffect } from "../analysis/effects";
 import { markerId, type Marker } from "../analysis/types";
 import type { SoundSpec } from "../sound/spec";
 import type { Stems } from "../stems/model";
+import { keepCues } from "../tracks/cues";
 import type { Timeline } from "../tracks/model";
 import type { Section } from "../tracks/sections";
 import { useProject } from "./project";
@@ -142,6 +143,8 @@ export const useEdits = create<EditsStore>((set, get) => {
   const commit: EditsStore["commit"] = (mediaId, label, next, follow = true, merge, side) => {
     const before = snapshot(mediaId);
     const after = { ...before, ...next };
+    // 改主軌的動作有好幾十種，配樂跟著接點走只在這裡做一次，哪一種都不會漏
+    if (before.timeline && after.timeline) after.timeline = keepCues(before.timeline, after.timeline);
     if ((Object.keys(after) as (keyof Snapshot)[]).every((k) => after[k] === before[k])) return false;
     const { past } = get();
     const last = past[past.length - 1];

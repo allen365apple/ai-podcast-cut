@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:28（台北時間）
+// 最後更新：2027-01-02 04:57（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：總長度最後才收，窄的時候也看得到剪完多長；更窄先收倒退、快轉
+// 修改摘要：多兩顆配樂鈕，窄的時候收進「…」
 import { useLayoutEffect, useRef, useState } from "react";
 import { Ellipsis, FastForward, Rewind } from "lucide-react";
 import { commandToMenuItem } from "../commands/menuModel";
@@ -10,9 +10,11 @@ import { useT } from "../i18n";
 import { nextShuttle } from "../preview/shuttle";
 import { MonitorControls, PlayControls } from "../preview/TransportBar";
 import { dragHandle, Grip } from "../shell/DockPanel";
+import { useCuePlace } from "../store/cuePlace";
 import { usePlayback } from "../store/playback";
 import { IconButton } from "../ui/index";
 import MenuPanel, { type MenuItem } from "../ui/MenuPanel";
+import { CueButtons, CuePicker } from "./CueTools";
 import SelectionBar, { Line } from "./SelectionBar";
 import { EditTools, ViewTools } from "./TimelineToolbar";
 
@@ -22,13 +24,15 @@ import { EditTools, ViewTools } from "./TimelineToolbar";
  * 縮放拉桿 → 縮小／放大 → 磁吸、自動接合、畫面跟隨 → 響度表 → 倒退、快轉 → 總長。
  * 切、交叉淡化、上色、播放、時間、符合畫面一直都在。
  */
-export const TIERS = { slider: 1400, zoom: 1240, toggles: 1090, meter: 960, skip: 650, total: 575 } as const;
+export const TIERS = { slider: 1400, zoom: 1240, toggles: 1090, meter: 960, skip: 650, total: 575, cue: 700 } as const;
 
 /** 選取之後接出來的那排：位置比這個窄，就先把字收掉、按鈕留著。 */
 const SELECTION_ROOMY = 360;
+/** 挑配樂位置的那一小排：章節名可以縮短，窄一點也放得下。 */
+const PICKER_ROOMY = 240;
 
 /** 收進「…」的那幾個指令。 */
-const MORE = { zoom: ["view.zoomOut", "view.zoomIn"], toggles: ["view.snap", "edit.autoJoin", "view.follow"] } as const;
+const MORE = { cue: ["music.opening", "music.break"], zoom: ["view.zoomOut", "view.zoomIn"], toggles: ["view.snap", "edit.autoJoin", "view.follow"] } as const;
 
 /** 「…」：列上放不下的那幾顆。在列上看得到的不會出現在這裡。 */
 function More({ ids, skip }: { ids: readonly string[]; skip: boolean }) {
@@ -69,8 +73,9 @@ export default function TimelineBars() {
     ro.observe(s);
     return () => ro.disconnect();
   }, []);
-  const show = { slider: w >= TIERS.slider, zoom: w >= TIERS.zoom, toggles: w >= TIERS.toggles, meter: w >= TIERS.meter, skip: w >= TIERS.skip, total: w >= TIERS.total };
-  const more = [...(show.zoom ? [] : MORE.zoom), ...(show.toggles ? [] : MORE.toggles)];
+  const show = { slider: w >= TIERS.slider, zoom: w >= TIERS.zoom, toggles: w >= TIERS.toggles, meter: w >= TIERS.meter, skip: w >= TIERS.skip, total: w >= TIERS.total, cue: w >= TIERS.cue };
+  const placing = useCuePlace((s) => !!s.now);
+  const more = [...(show.cue ? [] : MORE.cue), ...(show.zoom ? [] : MORE.zoom), ...(show.toggles ? [] : MORE.toggles)];
   return (
     <div ref={ref} {...dragHandle("timeline")} className="flex h-10 shrink-0 items-center gap-0.5 overflow-hidden border-b border-fg/10 bg-panel pl-1 pr-2" data-testid="transport" data-one-row>
       <Grip />
@@ -79,9 +84,10 @@ export default function TimelineBars() {
       </div>
       <Line />
       <EditTools />
+      {show.cue && <CueButtons icon={show.meter} />}
       {/* 寬度算 0、再撐滿剩下的：選了什麼都不會推到別的按鈕 */}
       <span ref={slot} className="flex w-0 min-w-0 flex-1 overflow-hidden">
-        <SelectionBar compact={room < SELECTION_ROOMY} />
+        {placing ? <CuePicker compact={room < PICKER_ROOMY} /> : <SelectionBar compact={room < SELECTION_ROOMY} />}
       </span>
       <span className="flex shrink-0 items-center gap-1">
         <MonitorControls meter={show.meter} follow={show.toggles} />

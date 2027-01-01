@@ -1,7 +1,7 @@
-// 最後更新：2026-12-31 06:03（台北時間）
+// 最後更新：2027-01-02 04:57（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：「搬到…」：一章散在好幾處也能按
-import { ArrowLeftFromLine, ArrowRightFromLine, Unlink2, ArchiveRestore, PanelBottom, ArrowLeftToLine, BookMarked, Bot, Bug, ListChecks, ArrowRightToLine, AppWindow, PanelTop, Captions, ChevronsLeft, ChevronsRight, Cog, Crop, FileInput, FileMusic, FilePlus, FileText, Flag, FolderOpen, History, Info, Keyboard, Languages, Layers, LayoutPanelTop, ListOrdered, MoveHorizontal, MoveVertical, Mic, Music, Palette, Play, Redo2, Save, Scissors, Search, Copy, CopyPlus, ClipboardPaste, ArrowUpToLine, ArrowDownToLine, ListPlus, SkipBack, SkipForward, Slice, SquareDashed, Undo2, Volume2, ScanText, ZoomIn, ZoomOut, AudioLines } from "lucide-react";
+// 修改摘要：加開頭配樂、加中場配樂兩個指令
+import { ArrowLeftFromLine, ArrowRightFromLine, Unlink2, ArchiveRestore, PanelBottom, ArrowLeftToLine, BookMarked, Bot, Bug, ListChecks, ArrowRightToLine, AppWindow, PanelTop, Captions, ChevronsLeft, ChevronsRight, Cog, Crop, FileInput, FileMusic, FilePlus, FileText, Flag, FolderOpen, History, Info, Keyboard, Languages, Layers, LayoutPanelTop, ListOrdered, MoveHorizontal, MoveVertical, Mic, Music, Music4, Palette, Play, Redo2, Save, Scissors, Search, Copy, CopyPlus, ClipboardPaste, ArrowUpToLine, ArrowDownToLine, ListPlus, SkipBack, SkipForward, Slice, SquareDashed, Undo2, Volume2, ScanText, ZoomIn, ZoomOut, AudioLines } from "lucide-react";
 import { ExportIcon, PublishIcon } from "../ui/actionIcons";
 import { LANGUAGES, useLang } from "../i18n";
 import { importTimeline } from "../interchange/import";
@@ -13,11 +13,13 @@ import { useProject } from "../store/project";
 import { useSettings } from "../store/settings";
 import { activeRange, hasMarks, useTimeline, ZOOM_STEP } from "../store/timeline";
 import { timelineOf } from "../tracks/current";
+import type { CueKind } from "../tracks/model";
 import { flipPanel, inFront, useDock } from "../store/dock";
 import { useUi, type Density } from "../store/ui";
 import { useTheme } from "../theme";
 import { THEMES } from "../themes";
 import * as T from "../timeline/actions";
+import { addCue, cueNow } from "../timeline/cueActions";
 import { movingRuns } from "../timeline/moveTo";
 import { toast } from "../ui";
 import { JoinIcon, SnapIcon, XfadeIcon } from "../ui/icons";
@@ -35,6 +37,13 @@ const needsPublish = (): Enabled => {
   if (!isWeb()) return { ok: false, why: "上架台要在瀏覽器版才能開" };
   const a = needsAnalysis();
   return a.ok ? needsIdle() : a;
+};
+
+/** 開頭配樂要把後面往後推，主軌鎖著就做不到；中場只是墊在下面。 */
+const needsCue = (kind: CueKind): Enabled => {
+  const a = needsMedia();
+  if (!a.ok || kind === "break") return a;
+  return timelineOf(useProject.getState().activeMediaId!).tracks[0].locked ? { ok: false, why: "主軌鎖住了，先解鎖才能改" } : a;
 };
 
 /**
@@ -375,6 +384,8 @@ export const CORE_COMMANDS: Command[] = [
     enabled: needsNotAnalyzing,
     run: () => A.recognize(),
   },
+  { id: "music.opening", title: "加開頭配樂", group: "edit", section: "聲音", icon: Music, surfaces: ["menu", "palette", "toolbar"], keywords: ["music", "opening", "intro", "片頭", "音樂"], checked: () => !!cueNow("opening"), enabled: () => needsCue("opening"), run: () => addCue("opening") },
+  { id: "music.break", title: "加中場配樂", group: "edit", section: "聲音", icon: Music4, surfaces: ["menu", "palette", "toolbar"], keywords: ["music", "break", "大哉問", "音樂"], checked: () => !!cueNow("break"), enabled: () => needsCue("break"), run: () => addCue("break") },
   {
     id: "ai.music.introOutro",
     title: "加片頭 / 片尾音樂",

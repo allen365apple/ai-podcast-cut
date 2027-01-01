@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:18（台北時間）
+// 最後更新：2027-01-02 04:57（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：查破音的指令
+// 修改摘要：內建的開頭、中場配樂
 //! Tauri command 薄層：`AppState` + 設定 / ffmpeg / 媒體 / 專案 / 開啟路徑。
 use std::path::PathBuf;
 use std::collections::HashMap;
@@ -744,6 +744,33 @@ pub async fn team_sync(app: AppHandle) -> AppResult<crate::team::Synced> {
     Ok(crate::team::sync(&crate::team::dir(&app)?).await)
 }
 
+/// 節目內建的開頭、中場配樂：第一次用到時寫到設定資料夾，之後都用那一份。
+/// 專案檔記的是路徑，所以要是磁碟上固定的檔，不能只留在程式裡。已經有的不蓋掉。
+#[tauri::command]
+pub async fn show_music(app: AppHandle, kind: String) -> AppResult<String> {
+    let bytes: &[u8] = match kind.as_str() {
+        "opening" => include_bytes!("../../resources/music/opening.mp3"),
+        "break" => include_bytes!("../../resources/music/break.mp3"),
+        _ => return Err(AppError::Invalid("沒有這首配樂".into())),
+    };
+    let dir = store::app_config_dir(&app)?.join("show-music");
+    place_music(&dir, &kind, bytes).await.map(|p| p.to_string_lossy().into_owned())
+}
+
+async fn place_music(dir: &std::path::Path, kind: &str, bytes: &[u8]) -> AppResult<std::path::PathBuf> {
+    let io = |e: std::io::Error| AppError::Io(format!("配樂寫入失敗：{e}"));
+    let to = dir.join(format!("{kind}.mp3"));
+    // 大小不對多半是上次寫到一半，重寫
+    if tokio::fs::metadata(&to).await.is_ok_and(|m| m.len() == bytes.len() as u64) {
+        return Ok(to);
+    }
+    tokio::fs::create_dir_all(dir).await.map_err(io)?;
+    let part = dir.join(format!("{kind}.mp3.part"));
+    tokio::fs::write(&part, bytes).await.map_err(io)?;
+    tokio::fs::rename(&part, &to).await.map_err(io)?;
+    Ok(to)
+}
+
 /// 這台電腦能不能傳剪輯經驗（有沒有設定收件口）。
 #[tauri::command]
 pub async fn notes_on(app: AppHandle) -> AppResult<bool> {
@@ -809,6 +836,24 @@ mod paths_exist_tests {
         let b = dir.join("b.wav");
         let r = super::paths_exist(vec![a.to_string_lossy().into_owned(), b.to_string_lossy().into_owned(), String::new()]).await.unwrap();
         assert_eq!(r, vec![true, false, false]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod show_music_tests {
+    #[tokio::test]
+    async fn writes_once_and_repairs_a_broken_copy() {
+        let dir = std::env::temp_dir().join(format!("aicut-sm-{}", uuid::Uuid::new_v4()));
+        let p = super::place_music(&dir, "opening", b"abcd").await.unwrap();
+        assert_eq!(std::fs::read(&p).unwrap(), b"abcd");
+        // 寫到一半的補好；已經完整的不再碰
+        std::fs::write(&p, b"ab").unwrap();
+        super::place_music(&dir, "opening", b"abcd").await.unwrap();
+        assert_eq!(std::fs::read(&p).unwrap(), b"abcd");
+        std::fs::write(&p, b"wxyz").unwrap();
+        super::place_music(&dir, "opening", b"abcd").await.unwrap();
+        assert_eq!(std::fs::read(&p).unwrap(), b"wxyz");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 03:32（台北時間）
+// 最後更新：2027-01-02 04:57（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：搬動之後章節、選取、效果、配樂的位置都對
+// 修改摘要：挑配樂位置的時候先畫出放下去的樣子
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { Music } from "lucide-react";
 import type { CutRange } from "../analysis/cuts";
@@ -15,6 +15,7 @@ import { useEdits } from "../store/edits";
 import { useSolo } from "../store/solo";
 import { couldLink, linkMedia } from "../stems/import";
 import { audible, lanesOf } from "../stems/model";
+import { useCuePlace } from "../store/cuePlace";
 import { usePlayback } from "../store/playback";
 import { useProject } from "../store/project";
 import { pxPerSecOf, useTimeline } from "../store/timeline";
@@ -27,6 +28,7 @@ import { endOf, findClip, lenOf, trackId, type Clip, type Timeline as Tracks } f
 import * as ops from "../tracks/ops";
 import { zoneOf, type Zone } from "../tracks/zones";
 import { addXfadeAt, applyDraft, commitMedia, dropClips, dropGroup, moveGroup, sayLocked, selectFromClip, whyNoXfade } from "./actions";
+import { cancelPlace, pickPlaceAt } from "./cueActions";
 import CutFlash from "./CutFlash";
 import { drawTimeline, lengthText, sentenceAt, type Scene } from "./draw";
 import ChapterStrip from "./ChapterStrip";
@@ -118,7 +120,10 @@ const seconds = (ms: number) => `${ms > 0 ? "+" : "−"}${(Math.abs(ms) / 1000).
  * 時間尺按住拖曳 = 找位置。滾輪左右捲，⌘ 或 ⌥ 加滾輪、觸控板兩指開合縮放：播放線留在原位，跟按鈕、快捷鍵一樣。
  */
 export default function Timeline(props: TimelineProps) {
-  const { mediaId, d, height } = props;
+  const { mediaId, height } = props;
+  /** 正在挑配樂放哪裡：先照放下去的樣子畫，還沒真的放。 */
+  const placing = useCuePlace((s) => (s.now?.mediaId === mediaId ? s.now : null));
+  const d = placing?.d ?? props.d;
   const { tl } = d;
   const t = useT();
   const stageRef = useRef<HTMLDivElement>(null);
@@ -170,8 +175,8 @@ export default function Timeline(props: TimelineProps) {
   const live = useRef<Live>({ ...IDLE });
   /** ⇧ 連選從哪一段開始算。 */
   const anchor = useRef<string | null>(null);
-  const latest = useRef({ props, rows, zones, slots, hot, stageH, top, sections, maxTop, local, media, t, lanes });
-  latest.current = { props, rows, zones, slots, hot, stageH, top, sections, maxTop, local, media, t, lanes };
+  const latest = useRef({ props, d, placing, rows, zones, slots, hot, stageH, top, sections, maxTop, local, media, t, lanes });
+  latest.current = { props, d, placing, rows, zones, slots, hot, stageH, top, sections, maxTop, local, media, t, lanes };
 
   const raf = useRef(0);
   const redraw = useRef(() => {
@@ -197,7 +202,7 @@ export default function Timeline(props: TimelineProps) {
         w: s.viewWidth,
         h: v.stageH,
         top: v.top,
-        tl: m.draft ?? p.d.tl,
+        tl: m.draft ?? v.d.tl,
         rows: v.rows,
         zones: v.zones,
         slots: v.slots,
@@ -213,7 +218,7 @@ export default function Timeline(props: TimelineProps) {
         transcript: p.transcript,
         effects: p.effects,
         sections: v.sections,
-        picked: new Set(m.picked ?? s.clips),
+        picked: new Set(m.picked ?? (v.placing ? [v.placing.clip] : s.clips)),
         // 正拖著交叉淡化要放上來：只畫預告，接點上原本的提示先不畫
         grip: m.seamDrop ? null : m.grip,
         divider: m.divider,
@@ -224,12 +229,12 @@ export default function Timeline(props: TimelineProps) {
         seamHot: m.seamDrop ? null : m.seamHot,
         seamDrop: m.seamDrop,
         // 選的字畫在它現在的位置；那幾個字剪掉了就沒有寬度
-        range: s.range ?? (s.words ? outSpan(p.d, s.words) : null),
+        range: s.range ?? (s.words ? outSpan(v.d, s.words) : null),
         inMs: s.markInMs,
         outMs: s.markOutMs,
         preview: usePlayback.getState().preview,
         ghosts: m.ghosts,
-        faint: m.faint,
+        faint: m.faint ?? v.placing?.clip ?? null,
         snapMs: m.snapMs,
         marquee: m.marquee,
         tip: m.tip,
@@ -697,6 +702,7 @@ export default function Timeline(props: TimelineProps) {
     e.preventDefault();
     (document.activeElement as HTMLElement | null)?.blur?.();
     const p = at(e);
+    if (placing) return inRows(p.y) ? pickPlaceAt(p.out) : undefined;
     if (!inRows(p.y)) return seekDrag(e);
     // 分隔線只有這幾個像素；片段邊緣整條高度都抓得到，讓給它
     const line = dividerAt(rows, p.rowY);
@@ -713,7 +719,7 @@ export default function Timeline(props: TimelineProps) {
   };
 
   const onPointerMove = (e: ReactPointerEvent) => {
-    if (live.current.dragging) return;
+    if (live.current.dragging || placing) return;
     const p = at(e);
     const divider = inRows(p.y) ? dividerAt(rows, p.rowY) : null;
     const h = inRows(p.y) && divider === null ? hit(p) : null;
@@ -741,6 +747,7 @@ export default function Timeline(props: TimelineProps) {
 
   const onContextMenu = (e: ReactMouseEvent) => {
     e.preventDefault();
+    if (placing) return;
     const p = at(e);
     const h = inRows(p.y) ? hit(p) : null;
     const ms = Math.min(d.outMs, Math.max(0, p.out));
@@ -770,6 +777,7 @@ export default function Timeline(props: TimelineProps) {
   };
 
   const onDoubleClick = (e: ReactMouseEvent) => {
+    if (placing) return;
     const p = at(e);
     const line = inRows(p.y) ? dividerAt(rows, p.rowY) : null;
     if (line !== null) return dividerReset(line);
@@ -820,7 +828,7 @@ export default function Timeline(props: TimelineProps) {
   cancelIncoming.current = () => clearIncoming(true);
   // 按 Esc、在別的地方放掉
   useEffect(() => {
-    const offs = [onMediaDragStart(() => setFresh(trackId())), onMediaDragEnd(() => (cancelIncoming.current(), setFresh(null)))];
+    const offs = [onMediaDragStart(() => (cancelPlace(), setFresh(trackId()))), onMediaDragEnd(() => (cancelIncoming.current(), setFresh(null)))];
     return () => offs.forEach((f) => f());
   }, []);
 

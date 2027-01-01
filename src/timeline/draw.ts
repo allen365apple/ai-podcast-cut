@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:16（台北時間）
+// 最後更新：2027-01-02 04:57（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：很短的一段效果也看得到：底下一條實線加名字
+// 修改摘要：配樂片段寫「開頭配樂」「中場配樂」，不寫檔名
 // 時間軸的畫面：時間尺、字幕、每條軌的片段與波形、接點、選取。只負責畫，不碰 store。
 import type { CutRange } from "../analysis/cuts";
 import { effectLabel, type AudioEffect } from "../analysis/effects";
@@ -424,7 +424,7 @@ function drawClip(g: CanvasRenderingContext2D, s: Scene, t: Track, c: Clip, top:
     g.font = SANS;
     g.textAlign = "left";
     g.textBaseline = "middle";
-    g.fillText(s.nameOf(c.mediaId), Math.max(l, 0) + 6 + clear, y + NAME_H / 2 + 0.5);
+    g.fillText((c.cue && c.name) || s.nameOf(c.mediaId), Math.max(l, 0) + 6 + clear, y + NAME_H / 2 + 0.5);
   }
   if (c.gainDb && r - l > 62) bubble(g, `${c.gainDb > 0 ? "+" : ""}${c.gainDb} dB`, Math.max(l, 0) + 4 + (named ? 0 : clear), y + head + 4, w);
   if (t.locked) hatch(g, l, y, r - l, h);
