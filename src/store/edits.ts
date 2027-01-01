@@ -1,13 +1,13 @@
-// 最後更新：2027-01-02 04:57（台北時間）
+// 最後更新：2027-01-02 06:07（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：每次改時間軸之後，讓開頭／中場配樂跟著接點走
+// 修改摘要：接上錄音之後配樂位置不重算（來源時間整個換過了）
 // 每個錄音的剪輯：軌道與片段、範圍效果（降噪…）、標記。每次修改是一筆可復原的動作。
 import { create } from "zustand";
 import type { AudioEffect } from "../analysis/effects";
 import { markerId, type Marker } from "../analysis/types";
 import type { SoundSpec } from "../sound/spec";
 import type { Stems } from "../stems/model";
-import { keepCues } from "../tracks/cues";
+import { keepCues, single } from "../tracks/cues";
 import type { Timeline } from "../tracks/model";
 import type { Section } from "../tracks/sections";
 import { useProject } from "./project";
@@ -33,6 +33,8 @@ export interface Snapshot {
 export interface Side {
   undo: () => void;
   redo: () => void;
+  /** 這一筆把錄音的時間整個往後移了（前面接上一段）：配樂的位置已經一起移好，不能再拿舊的時間去對。 */
+  rebased?: true;
   /** 寫成存得起來的樣子，重新整理之後 `sideFrom` 才做得回來。沒有的就只活到重新整理。 */
   keep?: () => Kept | null;
 }
@@ -144,7 +146,7 @@ export const useEdits = create<EditsStore>((set, get) => {
     const before = snapshot(mediaId);
     const after = { ...before, ...next };
     // 改主軌的動作有好幾十種，配樂跟著接點走只在這裡做一次，哪一種都不會漏
-    if (before.timeline && after.timeline) after.timeline = keepCues(before.timeline, after.timeline);
+    if (before.timeline && after.timeline) after.timeline = (side?.rebased ? single : keepCues)(before.timeline, after.timeline);
     if ((Object.keys(after) as (keyof Snapshot)[]).every((k) => after[k] === before[k])) return false;
     const { past } = get();
     const last = past[past.length - 1];

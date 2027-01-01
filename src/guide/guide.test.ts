@@ -1,11 +1,12 @@
-// 最後更新：2027-01-02 05:24（台北時間）
+// 最後更新：2027-01-02 06:07（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：試音的章節名認得出來
-import { describe, expect, it } from "vitest";
+// 修改摘要：加上示範到一半離開練習場的測試
+import { describe, expect, it, vi } from "vitest";
 import { placeCard } from "./place";
 import { readGuide } from "./progress";
 import { clipOf, isSoundcheck, pickWindow } from "./material";
 import { buildTranscript } from "./material";
+import { show, stopShow, wait } from "./show";
 
 const view = { width: 1440, height: 900 };
 const card = { width: 276, height: 120 };
@@ -37,6 +38,34 @@ describe("做到哪裡", () => {
   });
   it("練習到一半重新整理：回到原本的專案，不會停在練習場", () => {
     expect(readGuide('{"seen":true,"road":"practice","lesson":"keys"}')).toMatchObject({ seen: true, road: null, lesson: null });
+  });
+});
+
+describe("幫我示範", () => {
+  it("演到一半換課、離開練習場：後面的動作不做；下一次照常", async () => {
+    vi.useFakeTimers();
+    const cut = vi.fn();
+    const demo = async () => {
+      await wait(870);
+      cut();
+    };
+    const first = show(demo);
+    await vi.advanceTimersByTimeAsync(300);
+    stopShow();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect([await first, cut.mock.calls.length]).toEqual([false, 0]);
+    const next = show(demo);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect([await next, cut.mock.calls.length]).toEqual([true, 1]);
+    vi.useRealTimers();
+  });
+  it("最後一個動作做完、還在給他看的時候離開：也算沒演完，不會去復原", async () => {
+    vi.useFakeTimers();
+    const run = show(async () => void (await wait(100)));
+    stopShow();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(await run).toBe(false);
+    vi.useRealTimers();
   });
 });
 

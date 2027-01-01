@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 05:26（台北時間）
+// 最後更新：2027-01-02 06:07（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：開頭配樂前面那一段整個剪掉時，音樂變成最前面，不蓋到第一句
+// 修改摘要：接上錄音時只認一份配樂，位置不重算
 // 純函式：舊的時間軸進、新的出，不碰 store。位置從哪裡來見 analysis/cueSpots.ts。
 import { clipId, endOf, findClip, lenOf, mainOf, type Clip, type Cue, type CueFade, type CueKind, type Timeline, type Track } from "./model";
 import * as ops from "./ops";
@@ -149,7 +149,7 @@ function settle(tl: Timeline): Timeline {
 }
 
 /** 一種配樂只認一份：切成兩半的認前半，複製出來的那一份、搬進主軌的都只是普通片段。 */
-function single(before: Timeline, after: Timeline): Timeline {
+export function single(before: Timeline, after: Timeline): Timeline {
   let tl = after;
   const plain = ({ cue: _cue, ...c }: Clip): Clip => c;
   for (const kind of KINDS) {

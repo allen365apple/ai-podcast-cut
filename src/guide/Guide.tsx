@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 05:27（台北時間）
+// 最後更新：2027-01-02 06:07（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：輸出前那一步不變暗；歡迎卡還開著就拖錄音進來，直接接著帶
+// 修改摘要：示範到一半離開練習場：停下來，不復原別的專案的修改
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Check, GraduationCap, X } from "lucide-react";
@@ -17,7 +17,7 @@ import { placeCard, type Box, type Spot } from "./place";
 import { leavePractice } from "./practice";
 import { ack, useGuide, type Road } from "./progress";
 import { endGuide, finishLesson, go, skip, start } from "./run";
-import { wait } from "./show";
+import { show, wait } from "./show";
 import { el } from "./where";
 
 const TICK_MS = 120;
@@ -155,8 +155,12 @@ function useLesson(lesson: Lesson | undefined, on: boolean) {
     const edits = () => useEdits.getState();
     const top = edits().past.length;
     try {
-      await step.demo();
-      await wait(LOOK_MS);
+      const over = await show(async () => {
+        await step.demo!();
+        await wait(LOOK_MS);
+      });
+      // 中途離開了：手上已經是別的專案，不能照復原清單退
+      if (!over) return;
       if (step.back) step.back();
       else for (let i = 0; edits().past.length > top && i < 5; i++) edits().undo();
       if (now.current) now.current.note = step.enter?.();

@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 06:00（台北時間）
+// 最後更新：2027-01-02 06:07（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上重新開專案後接另一份分軌錄音的測試
+// 修改摘要：加上中場配樂遇到前面接一段錄音的測試
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MediaProbe } from "../api";
 
@@ -53,7 +53,7 @@ import { usePublish } from "../store/shownotes";
 import { useTranscript } from "../store/transcript";
 import { timelineOf } from "../tracks/current";
 import { seek } from "../engine/player";
-import { cueOf, placeOpening } from "../tracks/cues";
+import { cueOf, placeBreak, placeOpening } from "../tracks/cues";
 import { newTimeline } from "../tracks/model";
 import * as ops from "../tracks/ops";
 import { pickOpenFiles } from "../ui";
@@ -247,6 +247,22 @@ describe("一個一個加", () => {
     await joinMedia(id, "before");
     expect(clips()).toEqual([[0, 20_000, 0], [60_000, 121_000, 20_000]]);
     expect(seek).toHaveBeenLastCalledWith(20_000);
+  });
+
+  it.each([true, false])("已經放了中場配樂，前面再接一段：配樂跟著原本的接點往後移（自動接合 %s）", async (autoJoin) => {
+    await openPaths(["/r/REC002.wav"]);
+    const id = main().id;
+    const music = { mediaId: "song", inMs: 0, outMs: 5000, gainDb: 0, name: "中場" };
+    useEdits.getState().commit(id, "配樂", { timeline: placeBreak({ ...timelineOf(id), autoJoin }, 30_000, music, { out: null, in: null }, "配樂") }, false);
+    const at = () => cueOf(timelineOf(id), "break")!.clip.startMs;
+    const was = at();
+    expect(was).toBe(28_500);
+    await openPaths(["/r/REC001.wav"]);
+    expect(at()).toBe(was + 60_000);
+    useEdits.getState().undo();
+    expect(at()).toBe(was);
+    useEdits.getState().redo();
+    expect(at()).toBe(was + 60_000);
   });
 
   it("重新開專案後，沒切過去看過的那一份接上來：麥克風和它的靜音都還在", async () => {

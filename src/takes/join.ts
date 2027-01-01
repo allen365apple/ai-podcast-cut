@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 06:01（台北時間）
+// 最後更新：2027-01-02 06:07（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：接上的那一份還沒切過去看過，分軌和每支麥克風的修改也帶得過來
+// 修改摘要：接在前面時，配樂的位置已經算好，不再重算一次
 // 做法：主要錄音的代號不變，只把底下的檔案換成接好的那一份。逐字稿、剪輯、章節、復原紀錄、對話都認代號，
 // 所以都留著；復原就是把檔案換回原本那一份。接好的檔放在錄音旁邊，原本的檔都不動。
 import { listen } from "@tauri-apps/api/event";
@@ -300,7 +300,7 @@ function joined(id: string, j: Joined, locals: Map<string, LocalAnalysis>): Extr
     putWords(id, mine, mine ? inside(j.mine) : [], back(o, j.had.main, was?.main), back(f, j.had.free, was?.free));
     if (ahead) shiftNotes(-j.mine.startMs, -lines);
   };
-  return { on, undo: off, redo: on, keep: () => ({ kind: "take", data: { ...j } }) };
+  return { on, rebased: true, undo: off, redo: on, keep: () => ({ kind: "take", data: { ...j } }) };
 }
 keepable<Joined>("take", (id, j) => joined(id, { ...j }, new Map()));
 

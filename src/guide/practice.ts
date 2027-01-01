@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 05:22（台北時間）
+// 最後更新：2027-01-02 06:07（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：離開練習場時，面板疊放的前後順序也還原，並且存起來
+// 修改摘要：換課、離開練習場時，示範到一半的先停下來
 import { api, errMessage } from "../api";
 import { basisOf, normalizeOutline } from "../analysis/outline";
 import type { Transcript } from "../analysis/types";
@@ -25,6 +25,7 @@ import { keepPlayhead, restorePlayhead, settled } from "../web/window";
 import demo from "./demo.json";
 import { practicing, usePractice } from "./flag";
 import { buildTranscript, clipOf, pickWindow, type Chapter } from "./material";
+import { stopShow } from "./show";
 
 interface Habits {
   layout: Layout;
@@ -110,6 +111,7 @@ async function material(): Promise<Material> {
 
 /** 回到剛進來的樣子：切成四段、四個顏色。每一課開始時都會做，前一課剪壞了也沒關係。 */
 export function resetPractice(): void {
+  stopShow();
   if (!now) return;
   const { mediaId, transcript, chapters } = now;
   const tl = newTimeline(mediaId, transcript.durationMs);
@@ -173,6 +175,7 @@ export async function enterPractice(): Promise<boolean> {
 }
 
 async function leave(from: string | null): Promise<void> {
+  stopShow();
   pause();
   const id = now?.mediaId;
   now = null;
