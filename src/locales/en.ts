@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 05:25（台北時間）
+// 最後更新：2027-01-02 05:26（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：交叉淡化沒放在接點上的那一句話
+// 修改摘要：配樂的字：開頭、中場、幫我調好
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -3312,7 +3312,13 @@ const en: Catalog = {
   "換回內建的": "Use the built-in track",
   "換位置、換音樂、拿掉": "Move, change track or remove",
   "放在精華和正片中間，後面自動往後讓": "Goes between the teaser and the episode; everything after moves back",
-  "放在換話題的地方，左右可以換位置": "Goes where the topic changes; step left or right to pick another spot",
+  "放在換話題的地方，墊在講話下面": "Goes where the topic changes, playing softly under the talk",
+  "墊在講話下面": "Plays under the talk",
+  "後面往後讓": "Everything after moves back",
+  "幫我調好": "Fix it for me",
+  "有人說話時，配樂會自動變小聲": "Music now lowers itself when someone speaks",
+  "旁邊本來就有「{name}」，現在有兩段音樂，不要的那段刪掉": "“{name}” is already here, so there are now two pieces of music. Delete the one you don't want",
+  "最前面的「{name}」還沒剪掉，剪掉之後配樂就在最前面": "“{name}” is still at the start. Cut it and the music will come first",
   "開頭": "Opening",
   "中場": "Break",
   "前一個位置": "Previous spot",

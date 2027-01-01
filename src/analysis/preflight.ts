@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 05:08（台北時間）
+// 最後更新：2027-01-02 05:26（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：說得出哪幾項檢查過沒問題
+// 修改摘要：一鍵放的配樂不提醒「沒變小聲」：音量放的時候就照人聲算好了；說得出是哪幾軌，才能一鍵調
 // 輸出前的檢查：按下輸出之前就看得出來的事。只有整集是空的才擋，其他都是「可以先聽一下」，不處理也能輸出。
 import type { CutRange } from "./cuts";
 import type { QcFinding } from "./audioQc";
@@ -37,19 +37,23 @@ export const FIRST_SPOTS = 5;
 const MUSIC_MS = 10_000;
 
 /** 配樂跟人聲疊在一起、那一軌又沒開「有人說話時自動變小聲」：從開始疊到的地方聽。 */
-function loudMusic(d: Derived): Spot[] {
+function loudMusic(d: Derived): (Spot & { track: string })[] {
   // 不是音效配樂的軌都是錄音（可能不只一條）：錄音不用讓開，配樂疊到任何一條都算
   const said = d.tl.tracks.flatMap((x) => (x.kind === "audio" || x.muted ? [] : x.clips.filter((c) => !c.muted)));
   return d.tl.tracks.flatMap((x) =>
     x.kind !== "audio" || x.muted || x.duck
       ? []
       : x.clips.flatMap((c) => {
-          if (c.mediaId === d.mediaId || c.muted || c.outMs - c.inMs < MUSIC_MS) return [];
+          // 一鍵放的開頭、中場配樂：放的時候音量就照人聲算好了，不用再提醒
+          if (c.cue || c.mediaId === d.mediaId || c.muted || c.outMs - c.inMs < MUSIC_MS) return [];
           const over = said.filter((m) => m.startMs < endOf(c) && endOf(m) > c.startMs).map((m) => Math.max(c.startMs, m.startMs));
-          return over.length ? [{ ms: Math.min(...over), size: c.outMs - c.inMs }] : [];
+          return over.length ? [{ ms: Math.min(...over), size: c.outMs - c.inMs, track: x.id }] : [];
         }),
   );
 }
+
+/** 該打開「有人說話時自動變小聲」的那幾軌。 */
+export const loudTracks = (d: Derived): string[] => [...new Set(loudMusic(d).map((s) => s.track))];
 
 const TIP: Partial<Record<QcFinding["kind"], (v: number) => Pick<Spot, "tip" | "vars">>> = {
   clipping: (v) => ({ tip: "{n} 個波峰被切平", vars: { n: Math.round(v) } }),
@@ -77,7 +81,7 @@ export function preflight(d: Derived, qc: readonly QcFinding[] | null, range: Cu
     { id: "qc-clipping", title: "可能破音", detail: "錄音當下開太大聲，波形的頂端被切平了。聽得出來再修就好。", spots: of("clipping") },
     { id: "qc-clip-left", title: "修過還是有點破", detail: "錄音時就破了，只能減輕。聽起來很刺耳的話，剪掉那一句或重錄。", spots: of("clip_left") },
     { id: "qc-dead-air", title: "很長的空白", detail: "剪完之後還有 4 秒以上沒有聲音。刻意留的就不用管。", spots: of("dead_air") },
-    { id: "duck", title: "說話時配樂沒變小聲", detail: "配樂會一直維持原本的大小。聽起來會蓋過說話的話，打開那一軌左邊的「有人說話時自動變小聲」。", spots: inside(loudMusic(d)) },
+    { id: "duck", title: "說話時配樂沒變小聲", detail: "配樂會一直維持原本的大小。聽起來會蓋過說話的話，打開那一軌左邊的「有人說話時自動變小聲」。", spots: inside(loudMusic(d).map(({ ms, size }) => ({ ms, size }))) },
   ];
   const found = out.filter((f) => f.spots.length);
   if (d.tl.tracks[0].muted) found.unshift({ id: "muted", title: "主要錄音現在是靜音的", detail: "輸出的聲音不會有人聲。不是故意的話，先按時間軸左邊的喇叭打開。", spots: [] });
