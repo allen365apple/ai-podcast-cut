@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 04:15（台北時間）
+// 最後更新：2027-01-02 04:44（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：上架工作台：連接這台電腦的工作台
+// 修改摘要：AI 助手第一次點開是浮動視窗，標題列一顆按鈕固定在右邊或變回浮動；浮動的面板四邊都能拉大小
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -3138,6 +3138,8 @@ const en: Catalog = {
   "連接這台電腦的工作台": "Connect the publishing site on this computer",
   "這台電腦": "This computer",
   "正在打開上架工作台…": "Opening the publishing site…",
+  "固定在右邊": "Pin to the right",
+  "變成浮動視窗": "Pop out",
 };
 
 
