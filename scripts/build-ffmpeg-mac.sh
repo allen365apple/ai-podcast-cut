@@ -1,7 +1,7 @@
 #!/bin/bash
-# 最後更新：2026-12-29 05:27（台北時間）
-# 誰幫忙的：Claude Code（Claude Fable 5.2）
-# 修改摘要：新增：從原始碼編一份可以內建進 Mac 版的 ffmpeg（LGPL，不靠 Homebrew）
+# 最後更新：2027-01-02 05:34（台北時間）
+# 誰幫忙的：Claude Code（Claude Opus 5.6）
+# 修改摘要：在 Intel 機器上也編得出 Apple 晶片版
 #
 # 用法：scripts/build-ffmpeg-mac.sh <arm64|x86_64> <輸出資料夾> [工作資料夾]
 # 輸出資料夾會多出 ffmpeg、ffprobe 與 NOTICE.txt。
@@ -36,10 +36,11 @@ JOBS="$(sysctl -n hw.ncpu)"
 export MACOSX_DEPLOYMENT_TARGET="$MIN"
 CC="clang -arch $ARCH"
 CFLAGS="-O2 -mmacosx-version-min=$MIN"
-# 在 Apple 晶片上編 Intel 版：要告訴 configure 這是交叉編譯。
+# 在 Apple 晶片上編 Intel 版、在 Intel 上編 Apple 晶片版：要告訴 configure 這是交叉編譯。
 # （macOS 內建的 bash 3.2 在 set -u 底下不能直接展開空陣列，所以用到的地方寫成 ${HOST[@]+...}）
 HOST=()
-if [ "$ARCH" != "$(uname -m)" ]; then HOST=(--host="$ARCH-apple-darwin"); fi
+# 有幾包的 configure 不認得 arm64 這個寫法，要寫 aarch64。
+if [ "$ARCH" != "$(uname -m)" ]; then HOST=(--host="${ARCH/#arm64/aarch64}-apple-darwin"); fi
 
 field() { echo "$SOURCES" | awk -F'|' -v n="$1" -v i="$2" '$1==n{print $i}'; }
 

@@ -1,7 +1,7 @@
 <!--
-最後更新：2027-01-02 05:05（台北時間）
+最後更新：2027-01-02 05:33（台北時間）
 誰幫忙的：Claude Code（Claude Opus 5.6）
-修改摘要：整份重寫：先講安裝和更新，加上新手教學、一鍵配樂、上架工作台和移除方法
+修改摘要：整份重寫：先講安裝和更新，加上新手教學、一鍵配樂、上架工作台和移除方法；截圖換成新介面
 -->
 
 # 直男戰士剪輯台
@@ -117,7 +117,7 @@ irm https://github.com/allen365apple/new-era-boysss-cut/releases/latest/download
 分好之後：
 
 - 點章節名字，跳過去聽。
-- 按垃圾桶，整段剪掉。再按一下就放回來。
+- 按右邊的剪刀，整段剪掉。再按一下就放回來。
 - 剪掉一段後，下面會列出前後兩句怎麼接。按播放聽接點，按魔術棒讓 AI 找更順的接法。
 
 想改分法就再按一次分析，直接交代它，例如「第 2、3 段合成一段」。
@@ -149,7 +149,7 @@ irm https://github.com/allen365apple/new-era-boysss-cut/releases/latest/download
 
 ## 5. 調聲音和配樂
 
-<img src="docs/images/sound-effects.png" alt="左邊是聲音面板，右邊是效果面板" width="680">
+<img src="docs/images/sound.png" alt="聲音面板：自動調整、降噪、壓縮器、EQ、響度" width="360" align="right">
 
 **聲音面板**（右上角的推桿圖示）管整集。按「自動調整」，它會先聽過整集，再決定降噪、壓縮器、EQ 和響度。右邊可以切「處理前／處理後」比較。
 
@@ -169,10 +169,14 @@ irm https://github.com/allen365apple/new-era-boysss-cut/releases/latest/download
 
 **開頭和中場配樂**：時間軸工具列有兩顆按鈕，節目的兩段音樂已經裝在裡面，不用找檔案。
 
-- **加開頭配樂**：按一下就放在最前面，音量也調好。
-- **加中場配樂**：先選要放在哪兩段中間，按 `Enter` 放下。
+- **開頭**：按一下就放在最前面，錄音會往後讓，音量也調好。
+- **中場**：先選要放在哪兩段中間，按 `Enter` 放下。它會提早一點進來，墊在講話下面。
+
+![按「中場」之後，先選要放在哪兩段中間](docs/images/music.png)
 
 放好之後跟一般片段一樣可以拖、可以刪，也能請 AI 助手放。
+
+<br clear="right">
 
 ## 6. 叫 AI 幫忙
 
@@ -233,7 +237,14 @@ AI 看得到逐字稿和章節。選 ChatGPT 的 GPT-6.3 Astra 或 Gemini Neon �
 
 每一塊都能改，旁邊有複製鈕。章節時間照剪完的版本算，不用 AI 也能直接複製。匯入節目的「上架規則包」，就會照那個節目的寫法和固定段落來寫。
 
-<!--STUDIO-->
+### Mac 多一個「上架工作台」
+
+Mac 的安裝指令會一起裝好它。按「上架」會直接打開它，字幕、章節和集數自動帶過去，接著一步一步做：基本資料 → AI 寫文案 → 確認 → 封面圖 → 貼到 SoundOn → 社群文字。封面也在這裡做。
+
+- 它只在你自己的電腦上跑，寫文案用的是剪輯台接好的 Claude 或 ChatGPT。
+- 不會開機自動啟動，按「上架」才會打開。
+- **Windows 沒有**，按「上架」會用上面那個內建的上架台，標題、描述、章節、貼文一樣寫得出來。Mac 上如果沒裝成功也是這樣，不影響剪接。
+
 ## 快捷鍵
 
 | 鍵 | 做什麼 |
@@ -273,7 +284,10 @@ AI 看得到逐字稿和章節。選 ChatGPT 的 GPT-6.3 Astra 或 Gemini Neon �
 | | 程式 | 設定、暫存和下載過的語音模型 |
 | --- | --- | --- |
 | Mac | 「應用程式」裡的「直男戰士剪輯台」 | `~/Library/Application Support/net.markkulab.aimusiccut` |
+| Mac 的上架工作台 | `~/Library/Application Support/episode-studio-tools` | `~/Library/Application Support/episode-studio`（做過的文案也在裡面） |
 | Windows | `%LOCALAPPDATA%\Programs\AIPodcastCut`，還有桌面和開始功能表的捷徑 | `%APPDATA%\net.markkulab.aimusiccut` |
+
+Mac 要先關掉上架工作台再丟：在終端機貼 `"$HOME/Library/Application Support/episode-studio/stop"`。
 
 只丟程式、留著設定的話，之後再裝回來會接著用。你自己的錄音和輸出的檔案不在這些資料夾裡，不會受影響。
 
@@ -288,7 +302,7 @@ AI 看得到逐字稿和章節。選 ChatGPT 的 GPT-6.3 Astra 或 Gemini Neon �
 | 剪輯經驗 | 輸出這一集的時候（可以取消勾選） | 團隊的私人 GitHub |
 | 你回報的問題 | 你按「送出」的時候，只有卡片上看得到的那些字 | 公開的 GitHub |
 
-辨識、剪輯、輸出都在自己的電腦上做，不用 AI 就不會傳逐字稿。程式另外會上網檢查有沒有新版、抓節目共用的詞表和寫作規則。
+辨識、剪輯、輸出都在自己的電腦上做，不用 AI 就不會傳逐字稿。程式另外會上網檢查有沒有新版、抓節目共用的詞表和寫作規則；上架工作台會看節目公開的 RSS，確認最新一集是第幾集。
 
 ## 給想看程式的人
 

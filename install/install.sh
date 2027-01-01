@@ -120,7 +120,7 @@ studio() {
   local support="$HOME/Library/Application Support"
   want="$(awk '$2=="studio.tar.gz"{print $1}' "$tmp/SHA256SUMS")"
   [ -n "$want" ] || return 0
-  printf '%s\n' "3. 裝「上架工作台」（寫標題、簡介用的），大約 1–2 分鐘。裝好會自己打開，視窗先不要關…"
+  printf '%s\n' "3. 裝「上架工作台」（寫標題、簡介用的），第一次要 2–5 分鐘，看網路快慢。裝好會自己打開，視窗先不要關…"
   if (
     # 在 if 的條件裡 set -e 沒有作用，每一步都要自己寫失敗就停
     curl -fL --retry 3 -sS -o "$tmp/studio.tar.gz" "$base/studio.tar.gz" || exit 1
