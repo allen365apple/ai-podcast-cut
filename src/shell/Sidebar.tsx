@@ -1,9 +1,9 @@
-// 最後更新：2026-12-31 05:19（台北時間）
+// 最後更新：2027-01-02 04:50（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：檔案有右鍵選單、圖示說得出做什麼、檔名看得到兩行；做好的工作幾秒後自己收掉，不擠掉媒體清單
+// 修改摘要：多一顆「接下一段錄音」；右鍵可以接在前面或後面；主要錄音不在時間軸上時可以再拖
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AudioLines, Check, ListX, Mic, Music, Play, Plus, ScanText, Trash, TriangleAlert, X } from "lucide-react";
+import { ArrowLeftToLine, ArrowRightToLine, AudioLines, Check, ListX, Mic, Music, Play, Plus, ScanText, Trash, TriangleAlert, X } from "lucide-react";
 import Icon from "../ui/Icon";
 import { IconButton, Spinner } from "../ui/index";
 import MenuPanel, { type MenuItem } from "../ui/MenuPanel";
@@ -18,6 +18,7 @@ import { useTranscript } from "../store/transcript";
 import { formatDuration } from "../time";
 import * as A from "../commands/appActions";
 import { endMediaDrag, MEDIA_DRAG, startMediaDrag } from "../timeline/mediaDrag";
+import { useTakeStatus } from "../takes/status";
 import { dragHandle, Grip } from "./DockPanel";
 
 /** 雙擊主要錄音：從頭播。 */
@@ -59,6 +60,10 @@ export default function Sidebar() {
     return hide.size ? all.filter((m) => !hide.has(m.id)) : all;
   }, [all, stems]);
   const activeId = useProject((s) => s.activeMediaId);
+  // 主要錄音整段都剪掉了：可以從這裡再拖回時間軸
+  const gone = useEdits((s) => !!activeId && !!s.timelines[activeId] && !s.timelines[activeId]!.tracks.some((x) => x.clips.some((c) => c.mediaId === activeId)));
+  const takes = useTakeStatus();
+  const pending = useProject((s) => !!activeId && !!(s.analysis[activeId]?.pending as unknown[] | undefined)?.length);
   const removeMedia = useProject((s) => s.removeMedia);
   const local = useTranscript((s) => s.local);
   const everyJob = useJobs((s) => s.jobs);
@@ -90,6 +95,8 @@ export default function Sidebar() {
             { label: t("當成主要錄音"), icon: Mic, onClick: () => void A.makeMain(m.id) },
             ...(activeId
               ? [
+                  { label: t("接在主要錄音後面"), icon: ArrowRightToLine, onClick: () => void A.joinMedia(m.id, "after") },
+                  { label: t("接在主要錄音前面"), icon: ArrowLeftToLine, onClick: () => void A.joinMedia(m.id, "before") },
                   { label: t("放到播放線：錄音"), icon: Mic, onClick: () => void A.addTo("voice", [m.path]) },
                   { label: t("放到播放線：音效配樂"), icon: Music, onClick: () => void A.addTo("audio", [m.path]) },
                 ]
@@ -113,6 +120,7 @@ export default function Sidebar() {
   const rowStatus = (m: MediaItem, active: boolean) => {
     const wave = jobs.some((j) => j.kind === "waveform" && j.mediaId === m.id && j.status === "running");
     if (m.analysis === "analyzing" || wave) return <Spinner size={14} className="text-fg/60" />;
+    if (active && pending) return <IconButton icon={ScanText} label={`${t("語音辨識")}\n${t("接上的那一段還沒有逐字稿")}`} box="w-6 h-6" onClick={() => void A.recognizeRest()} />;
     if (m.analysis === "ready") {
       return (
         <span title={t("有逐字稿")} className="text-success">
@@ -152,7 +160,7 @@ export default function Sidebar() {
   const finished = jobs.some((j) => j.status !== "running" && j.status !== "queued");
 
   return (
-    <div className="flex min-h-0 w-full flex-1 flex-col bg-panel text-sm" data-testid="media">
+    <div className="flex min-h-0 w-full flex-1 flex-col bg-panel text-sm" data-testid="media" data-takes={takes.kind} data-parts={takes.parts} data-missing={takes.missing.join(",") || undefined} data-busy={takes.busy || undefined}>
       <div {...dragHandle("media")} className="flex h-9 shrink-0 cursor-grab select-none items-center gap-1 border-b border-fg/8 pl-1 pr-1.5 active:cursor-grabbing">
         <Grip />
         <span className="min-w-0 flex-1 truncate text-[13px] font-medium leading-normal text-fg/80">{t("媒體")}</span>
@@ -166,7 +174,7 @@ export default function Sidebar() {
                 key={m.id}
                 data-media={m.id}
                 data-row-name={m.name}
-                draggable={!active}
+                draggable={!active || gone}
                 onContextMenu={(e) => {
                   e.preventDefault();
                   setMenu({ id: m.id, x: e.clientX, y: e.clientY });
@@ -181,8 +189,8 @@ export default function Sidebar() {
                 }}
                 onDragEnd={endMediaDrag}
                 onDoubleClick={active ? playFromStart : undefined}
-                title={[m.name, m.probe?.audio && `${m.probe.audio.codec} · ${Math.round(m.probe.audio.sample_rate / 1000)}k · ${m.probe.audio.channels}ch`, active ? t("主要錄音") : t("拖到時間軸的「錄音」或「音效配樂」"), active && t("雙擊從頭播放")].filter(Boolean).join("\n")}
-                className={`group relative flex items-center gap-2 px-3 py-2 border-b border-fg/5 ${active ? "bg-fg/8" : "cursor-grab hover:bg-fg/5 active:cursor-grabbing"}`}
+                title={[m.name, m.probe?.audio && `${m.probe.audio.codec} · ${Math.round(m.probe.audio.sample_rate / 1000)}k · ${m.probe.audio.channels}ch`, active && !gone ? t("主要錄音") : t("拖到時間軸的「錄音」或「音效配樂」"), active && t("雙擊從頭播放")].filter(Boolean).join("\n")}
+                className={`group relative flex items-center gap-2 px-3 py-2 border-b border-fg/5 ${active ? "bg-fg/8" : "hover:bg-fg/5"} ${!active || gone ? "cursor-grab active:cursor-grabbing" : ""}`}
               >
                 <span className={`shrink-0 ${active ? "text-fg" : "text-fg/50"}`}>
                   <Icon icon={active ? Mic : Music} size={16} />
@@ -200,6 +208,19 @@ export default function Sidebar() {
               </div>
             );
           })}
+        {activeId && (
+          <button
+            type="button"
+            data-testid="add-take"
+            disabled={takes.busy}
+            onClick={() => void A.addNextTake()}
+            title={takes.kind === "missing" ? t("是同一場錄音，但中間少了第 {n} 段", { n: takes.missing.join(t("、")) }) : t("同一場錄音切成好幾檔的，接成一份")}
+            className="m-2 flex h-8 w-[calc(100%-1rem)] items-center justify-center gap-1.5 rounded-md border border-dashed border-fg/20 text-xs text-fg/60 hover:border-fg/40 hover:text-fg disabled:opacity-60"
+          >
+            {takes.busy ? <Spinner size={13} /> : <Icon icon={takes.kind === "missing" ? TriangleAlert : ArrowRightToLine} size={13} className={takes.kind === "missing" ? "text-warning" : ""} />}
+            {takes.busy ? t("正在接…") : takes.kind === "missing" ? t("少了第 {n} 段", { n: takes.missing.join(t("、")) }) : t("接下一段錄音")}
+          </button>
+        )}
       </div>
       {createPortal(
         <div ref={chip} aria-hidden data-testid="media-drag-chip" className="pointer-events-none fixed -left-24 top-0 grid h-7 w-7 place-items-center rounded-md border border-fg/20 bg-elevated text-fg">

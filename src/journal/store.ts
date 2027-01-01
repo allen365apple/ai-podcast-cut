@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:53（台北時間）
+// 最後更新：2027-01-02 04:50（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：復原紀錄重新整理後接回來時，還對得到剪輯紀錄是哪幾筆
+// 修改摘要：剪輯紀錄認得「接上錄音」「放回主要錄音」
 // 剪輯紀錄的 store。不改 store/edits.ts：訂閱它，比對每一筆修改前後「剪掉的範圍」，有差才記。
 // 復原、重做、併進上一筆（同一次拖曳、連按早一點晚一點）靠復原紀錄的變化分辨。
 import { create } from "zustand";
@@ -59,8 +59,8 @@ export function withOrigin<T>(origin: Origin, fn: () => T): T {
 
 /** 沒有特別標的修改：時間軸上拉邊緣、移動接點算修邊，匯入算匯入，其餘都是時間軸上直接剪。 */
 const TRIM_LABELS = new Set(["修剪", "移動接點"]);
-/** 只改名字，聲音沒動。 */
-const NAME_LABELS = new Set(["取名字", "拿掉名字"]);
+/** 只改名字、把下一段錄音接上來、把整份錄音放回來：都不是在剪內容。 */
+const NAME_LABELS = new Set(["取名字", "拿掉名字", "接上錄音", "放回主要錄音"]);
 const byLabel = (label: string): Origin => (TRIM_LABELS.has(label) ? "trim" : label === "匯入剪接" ? "import" : "timeline");
 
 // ---- 看著每一筆修改 ----
