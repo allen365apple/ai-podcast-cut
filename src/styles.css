@@ -1,6 +1,6 @@
-/* 最後更新：2027-01-02 05:24（台北時間） */
+/* 最後更新：2027-01-02 05:42（台北時間） */
 /* 誰幫忙的：Claude Code（Claude Opus 5.6） */
-/* 修改摘要：教學卡片的說明可以分兩行 */
+/* 修改摘要：教學卡片的按鈕不斷行 */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -462,6 +462,9 @@ svg.lucide {
   color: rgb(var(--c-fg));
   border: 1px solid rgb(var(--c-fg) / 0.14);
   box-shadow: 0 18px 50px rgb(0 0 0 / 0.45), 0 2px 8px rgb(0 0 0 / 0.25);
+}
+.guide-card button {
+  white-space: nowrap;
 }
 .guide-card {
   position: fixed;
