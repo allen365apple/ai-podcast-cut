@@ -51,6 +51,6 @@ irm https://github.com/allen365apple/new-era-boysss-cut/releases/latest/download
 
 這兩個檔不能放中文註解，修改紀錄記在這裡。
 
-- 最後更新：2026-12-29 06:48（台北時間）
-- 誰幫忙的：Claude Code（Claude Fable 5.2）
-- 修改摘要：Windows 內建的 ffmpeg 從 n8.1.2（下載連結已失效）換成 n8.1.3，來源改用 BtbN 會長期保留的月底版本；授權寫成它實際的 LGPL v3，說明檔附上 LGPL v3 與 GPL v3 全文（取自 gnu.org），執行檔旁邊也放一份
+- 最後更新：2027-01-02 05:08（台北時間）
+- 誰幫忙的：Claude Code（Claude Opus 5.6）
+- 修改摘要：說明檔加上練習錄音用的語音模型，和節目配樂不在 MIT 授權裡

@@ -15,6 +15,9 @@ const files = execSync("git ls-files", { encoding: "utf-8" })
 const PUBLIC_MEDIA = {
   // 新手教學的示範：編造的對話、合成的聲音
   "src-tauri/resources/practice/practice.mp3": "8a54290dca367c58766aa2d3746caf168c230565bf39f074655d47e969006d84",
+  // 節目的開頭和中場配樂：節目自己的，專案負責人說可以公開
+  "src-tauri/resources/music/opening.mp3": "a4b18f99977739a0969bf519ca86963362254051815a13c70003921aa814f2b8",
+  "src-tauri/resources/music/break.mp3": "9d6d0ab1fd9e7a1ef02243e4c27fa6569326ce73b2c42ea51ccd465ff0dcbce7",
 };
 const isPublic = (f) => PUBLIC_MEDIA[f] === createHash("sha256").update(readFileSync(f)).digest("hex");
 

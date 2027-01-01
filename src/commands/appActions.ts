@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 04:46（台北時間）
+// 最後更新：2027-01-02 04:50（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：在練習場開別的檔會先離開；練習的內容不存檔、不輸出
+// 修改摘要：一個一個加錄音也會接成一份；一次加好幾個先看是不是同一場；接上的那一段可以只補辨識
 import { api, errMessage } from "../api";
 import { MEDIA_EXTENSIONS } from "../brand";
 import { t } from "../i18n";

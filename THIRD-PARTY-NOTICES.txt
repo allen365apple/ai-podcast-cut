@@ -907,3 +907,23 @@ may consider it more useful to permit linking proprietary applications with
 the library.  If this is what you want to do, use the GNU Lesser General
 Public License instead of this License.  But first, please read
 <https://www.gnu.org/licenses/why-not-lgpl.html>.
+
+
+3. Kokoro-82M v1.1-zh (voice of the practice recording)
+-------------------------------------------------------
+
+The short practice recording used by the built-in tutorial
+(src-tauri/resources/practice/practice.mp3) is synthetic speech made with
+Kokoro-82M-v1.1-zh, voices zf_001 and zm_010. The model itself is not included.
+
+Model:    https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh
+License:  Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+
+
+4. Show music (not under the MIT license)
+-----------------------------------------
+
+src-tauri/resources/music/opening.mp3 and break.mp3 are the podcast's own
+theme music. They are included so the show's editors can use them. They are
+NOT covered by the MIT license of this program; please do not reuse them in
+other shows.
