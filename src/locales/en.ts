@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 04:54（台北時間）
+// 最後更新：2027-01-02 04:57（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補上新手教學的字串
+// 修改摘要：開頭、中場配樂的字
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -3298,6 +3298,41 @@ const en: Catalog = {
   "行距也可以調": "Adjust line spacing too",
   "看起來舒服最重要。": "Whatever is comfortable to read.",
   "好聽的名字": "A good name",
+  // 一鍵加開頭、中場配樂
+  "音樂": "music",
+  "加中場配樂": "Add break music",
+  "大哉問": "big question",
+  "開頭配樂": "Opening music",
+  "中場配樂": "Break music",
+  "換過的音樂找不到了，先用內建的": "Your replacement track is missing, so the built-in one is used",
+  "這首太短了，換一首": "This track is too short. Pick another one",
+  "換音樂…": "Change track…",
+  "換回內建的": "Use the built-in track",
+  "換位置、換音樂、拿掉": "Move, change track or remove",
+  "放在精華和正片中間，後面自動往後讓": "Goes between the teaser and the episode; everything after moves back",
+  "放在換話題的地方，左右可以換位置": "Goes where the topic changes; step left or right to pick another spot",
+  "開頭": "Opening",
+  "中場": "Break",
+  "前一個位置": "Previous spot",
+  "後一個位置": "Next spot",
+  "放在這裡": "Put it here",
+  "放這裡": "Put here",
+  "不放了": "Cancel",
+  "精華後面": "After the teaser",
+  "播放線這裡": "At the playhead",
+  "中間": "Middle",
+  "拿掉了{name}": "Removed {name}",
+  "換好了，下次按就用這首": "Done. This track will be used next time",
+  "{name}換好了": "{name} changed",
+  "{name}：{at}": "{name}: {at}",
+  "換開頭配樂的位置": "Move opening music",
+  "換中場配樂的位置": "Move break music",
+  "拿掉開頭配樂": "Remove opening music",
+  "拿掉中場配樂": "Remove break music",
+  "換開頭配樂": "Change opening music",
+  "換中場配樂": "Change break music",
+  "看{name}可以放哪裡": "Checked where {name} can go",
+  "時間軸上面的「{name}」鈕上": "the “{name}” button above the timeline",
 };
 
 

@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 04:53（台北時間）
+// 最後更新：2027-01-02 04:57（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：剪掉的片段留著原本的編號，開檔不會每次都換一個
+// 修改摘要：專案檔裡的配樂接點也讀回來
 // 專案檔裡 `analysis` 那一段的防禦性解析。
 //
 // 專案檔會在機器之間複製、被手改、被不同版本寫過。壞掉的時間進了 store，會變成 NaN 一路傳到
@@ -129,6 +129,17 @@ export function sanitizeTimeline(v: unknown, r: SanitizeReport): Timeline | unde
     seen.add(k);
     return k;
   };
+  /** 一鍵加的開頭／中場配樂跟著哪個接點。壞掉的就當普通的配樂。 */
+  const cueIn = (x: unknown): Pick<Clip, "cue"> => {
+    const q = rec(x);
+    if (!q || (q.kind !== "opening" && q.kind !== "break") || !fin(q.leadMs)) return {};
+    const fade = (v: unknown, key: "out" | "in") => {
+      const f = rec(v);
+      return f && str(f.id) && fin(f.ms) && f.ms > 0 ? { [key]: { id: f.id, ms: Math.round(f.ms) } } : {};
+    };
+    const gap = str(q.next) && fin(q.gapMs) && q.gapMs >= 0 ? { next: q.next, gapMs: Math.round(q.gapMs) } : {};
+    return { cue: { kind: q.kind, leadMs: Math.round(q.leadMs), ...gap, ...fade(q.out, "out"), ...fade(q.in, "in") } };
+  };
   const clip = (x: unknown): Clip | null => {
     const c = rec(x);
     if (!c || !str(c.mediaId) || !fin(c.startMs) || c.startMs < 0 || !span(c, "inMs", "outMs") || (c.inMs as number) < 0) return null;
@@ -151,6 +162,7 @@ export function sanitizeTimeline(v: unknown, r: SanitizeReport): Timeline | unde
       ...(c.muted === true ? { muted: true } : {}),
       ...(base && span(base) ? { join: { base: { startMs: base.startMs as number, endMs: base.endMs as number }, reason: typeof join?.reason === "string" ? join.reason : "", ...(join?.hand === true ? { hand: true as const } : {}) } } : {}),
       ...(xfade ? { xfade } : {}),
+      ...cueIn(c.cue),
     };
   };
   const tracks: Track[] = [];

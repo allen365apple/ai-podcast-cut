@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 04:51（台北時間）
+// 最後更新：2027-01-02 04:37（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：登記新手教學的示範錄音指令（practice_audio）；測試時可以不在 Dock 出現
+// 修改摘要：測試時可以不在 Dock 出現（AICUT_NO_DOCK）
 mod agent;
 mod agy;
 mod ai_setup;
@@ -139,6 +139,7 @@ pub fn run() {
             commands::team_read,
             commands::team_sync,
             commands::notes_on,
+            commands::show_music,
             commands::notes_send,
             commands::notes_guide,
             commands::update_check,

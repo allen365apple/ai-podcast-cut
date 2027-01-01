@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 04:51（台北時間）
+// 最後更新：2027-01-02 04:57（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新手教學的示範錄音：放到電腦上再打開
+// 修改摘要：內建配樂的指令
 import { invoke } from "@tauri-apps/api/core";
 import type { Heard as HeardTone } from "./sound/spec";
 import type { RenderFxRegion, RenderRangeFx } from "./analysis/fx/regions";
@@ -627,6 +627,8 @@ export const api = {
   timelineFileRead: (path: string) => invoke<{ name: string; text: string }[]>("timeline_file_read", { path }),
   /** 一批路徑存不存在（轉檔輸出 / 錄音 take 撞名用）。後端指令 paths_exist；還沒有時呼叫端要自己退回。 */
   pathsExist: (paths: string[]) => invoke<boolean[]>("paths_exist", { paths }),
+  /** 內建的開頭、中場配樂在這台電腦的哪裡。舊的主程式沒有這個指令，呼叫端要自己退回。 */
+  showMusic: (kind: "opening" | "break") => invoke<string>("show_music", { kind }),
   /** 團隊共用的詞表與上架規則包：手上現有的那一份（不連網路）。舊的主程式沒有這個指令，呼叫端要自己退回。 */
   teamRead: () => invoke<{ glossary: string | null; pack: string | null }>("team_read"),
   /** 去 GitHub 抓最新的共用詞表與規則包；updated = 換了新的一份。 */

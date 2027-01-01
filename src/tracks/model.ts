@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 13:51（台北時間）
+// 最後更新：2027-01-02 04:57（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：多一種軌道：錄音
+// 修改摘要：片段可以記著自己是開頭／中場配樂、跟著哪個接點
 // 時間軸的資料：好幾條軌道，每條上面放片段。設計見 docs/timeline-v2.md。
 // 時間一律是整數毫秒：48 kHz 下 1 毫秒剛好 48 個 frame，畫面、播放、輸出三邊才不會有進位差。
 import type { CutRange, Join } from "../analysis/cuts";
@@ -25,6 +25,32 @@ export interface Clip {
   join?: Join;
   /** 這一段跟前一段接起來的地方，人自己加的交叉淡化。沒有就是直接接。 */
   xfade?: Xfade;
+  /** 這一段是一鍵加的開頭／中場配樂，要跟著哪個接點走。 */
+  cue?: Cue;
+}
+
+export type CueKind = "opening" | "break";
+
+/** 順手替前後段補的淡化。配樂拿掉時還是這個數字，就跟著拿掉。 */
+export interface CueFade {
+  id: string;
+  ms: number;
+}
+
+/**
+ * 配樂跟著的接點。要讓出的空白記在配樂這邊，不記在錄音片段上：
+ * 配樂刪掉，空白自己就沒了；錄音怎麼切、怎麼搬都不用每個動作記得帶著它。
+ */
+export interface Cue {
+  kind: CueKind;
+  /** 音樂開頭比右邊的內容早多少。 */
+  leadMs: number;
+  /** 開頭配樂：主軌的哪一段前面要讓出空白、讓多少。 */
+  next?: string;
+  gapMs?: number;
+  /** 左邊尾巴補的淡出、右邊開頭補的淡入。 */
+  out?: CueFade;
+  in?: CueFade;
 }
 
 /**
