@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 05:21（台北時間）
+// 最後更新：2027-01-02 05:25（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：欄位補上名字（朗讀和 AI 助手講位置用）
+// 修改摘要：章節的說明跟著新的做法改
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, BookMarked, Copy, FileAudio, FolderOpen, ListTree, Quote, ScrollText, Sparkles, TriangleAlert, Upload, X } from "lucide-react";
 import { PublishIcon } from "../ui/actionIcons";
@@ -235,7 +235,7 @@ function Desk({ mediaId, name }: { mediaId: string; name: string }) {
           <div className="flex h-7 items-center gap-1.5 text-[12px] text-fg/55">
             <ListTree size={14} className="shrink-0 text-fg/45" />
             <span className="min-w-0 flex-1">{lines.length ? t("剪輯時分好的章節 {n} 段", { n: lines.length }) : t("還沒分析章節，AI 會自己分")}</span>
-            <Hint text={t("時間都是剪完之後的時間，現在就能複製去貼。\n寫文案時這一份會交給 AI 當參考，它會自己合併成 8 條左右。\n名字可以改，只改上架用的，不動剪輯台；清空就回到原本的名字。")} />
+            <Hint text={t("時間都是剪完之後的時間，現在就能複製去貼。\n寫文案時描述欄的章節也照這一份，超過 12 段 AI 才會合併。\n名字可以改，只改上架用的，不動剪輯台；清空就回到原本的名字。")} />
             {lines.length > 0 && <IconButton icon={Copy} label={t("複製章節時間軸")} onClick={() => copy(chapterText(lines))} />}
           </div>
           {lines.map((l) => (

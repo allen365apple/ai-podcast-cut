@@ -1,6 +1,6 @@
-// 最後更新：2026-12-30 16:27（台北時間）
+// 最後更新：2027-01-02 05:25（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：補測試：算不算這一集的界線
+// 修改摘要：章節不多時一段對一條、太多才合併的測試
 import { describe, expect, it } from "vitest";
 import type { Keep } from "../tracks/derive";
 import type { Cue } from "./captions";
@@ -17,6 +17,7 @@ import {
   sanitizeOutput,
   START_ID,
   teaserWords,
+  CHAPTERS_AS_IS,
   titledHints,
   withEpisode,
   cjkNumber,
@@ -168,8 +169,15 @@ describe("shownotesPrompt", () => {
     const p = shownotesPrompt({ pack: pack(), meta: EMPTY_META, timed, hints: [{ id: "a", ms: 65_000, title: "大橋頭", summary: "夜班的規矩", points: [{ ms: 90_000, title: "交班" }] }] });
     expect(p).toContain("- [01:05] 大橋頭：夜班的規矩");
     expect(p).toContain("  - [01:30] 交班");
+    expect(p).toContain("一段對一條，不多不少");
+    expect(p).not.toContain("這一份是參考，不是規定");
+  });
+  it("章節太多才請 AI 合併成 8 條左右", () => {
+    const hints = Array.from({ length: CHAPTERS_AS_IS + 1 }, (_, i) => ({ id: `c${i}`, ms: i * 60_000, title: `第 ${i} 段`, summary: "", points: [] }));
+    const p = shownotesPrompt({ pack: pack(), meta: EMPTY_META, timed, hints });
     expect(p).toContain("這一份是參考，不是規定");
     expect(p).toContain("8 條左右");
+    expect(shownotesPrompt({ pack: pack(), meta: EMPTY_META, timed, hints: hints.slice(1) })).toContain("一段對一條，不多不少");
   });
 });
 

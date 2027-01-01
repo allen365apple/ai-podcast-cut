@@ -2682,7 +2682,7 @@ const en: Catalog = {
   "成品檔不在原來的位置了。": "The exported file is no longer where it was.",
   "空著就用檔名認出來的 {n}。": "Leave empty to use {n}, read from the file name.",
   "剪輯時分好的章節 {n} 段": "{n} chapters from the edit",
-  "時間都是剪完之後的時間，現在就能複製去貼。\n寫文案時這一份會交給 AI 當參考，它會自己合併成 8 條左右。\n名字可以改，只改上架用的，不動剪輯台；清空就回到原本的名字。": "Times are in the finished cut and can be copied right now.\nWhen writing copy the AI gets this list as a reference and merges it down to about 8 chapters.\nYou can rename them: only the published names change, not the editor’s; clear a name to restore the original.",
+  "時間都是剪完之後的時間，現在就能複製去貼。\n寫文案時描述欄的章節也照這一份，超過 12 段 AI 才會合併。\n名字可以改，只改上架用的，不動剪輯台；清空就回到原本的名字。": "Times are in the finished cut and can be copied right now.\nWhen writing copy, the description uses this same list; the AI merges only when there are more than 12.\nYou can rename them: only the published names change, not the editor’s; clear a name to restore the original.",
   "複製章節時間軸": "Copy the chapter timeline",
   "開頭有精華，到 {time}": "Opens with a highlight reel, until {time}",
   "精華是你親手挑的。這幾句會交給 AI，當標題和貼文開頭的線索：": "You picked the highlights yourself. These lines go to the AI as leads for titles and the post opening:",
