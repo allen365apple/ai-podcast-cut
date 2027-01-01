@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 04:57（台北時間）
+// 最後更新：2027-01-02 05:10（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：開頭、中場配樂的字
+// 修改摘要：補上新手教學的字串
 import type { Catalog } from "../i18n";
 
 // 英文譯文表：key 為繁中原文。缺項自動退回中文（identity fallback）。
@@ -3189,7 +3189,6 @@ const en: Catalog = {
   "跳過這一步": "Skip this step",
   "幫我示範": "Show me",
   "接著做：{name}": "Continue: {name}",
-  "練習場：{name}": "Practice: {name}",
   "離開練習場": "Leave practice",
   "帶我做第一集": "Guide my first episode",
   "練習場": "Practice",
@@ -3242,12 +3241,7 @@ const en: Catalog = {
   "雜音變少、每個人差不多大聲。": "Less noise, and everyone at a similar level.",
   "調好了": "All set",
   "按「處理前」「處理後」，比比看差在哪。": "Switch Before and After to hear the difference.",
-  "加開頭配樂": "Add intro music",
-  "按一下就放在最前面，音量也幫你調好。": "One click puts it at the start, with the level set.",
-  "加中場音樂": "Add break music",
-  "先選放在哪兩段中間，按 ⟦Enter⟧ 放下。": "Choose a gap, then press ⟦Enter⟧ to place it.",
   "剪好了，按輸出": "Done? Press Export",
-  "不急，慢慢剪。教學先收起來，剪好再回來也可以。": "No rush. Hide this and come back when you're done.",
   "聲音和字幕會一起存好。": "Audio and subtitles are saved together.",
   "等一下就好。": "Just a moment.",
   "接著去上架台": "Next: the publishing desk",
@@ -3333,6 +3327,17 @@ const en: Catalog = {
   "換中場配樂": "Change break music",
   "看{name}可以放哪裡": "Checked where {name} can go",
   "時間軸上面的「{name}」鈕上": "the “{name}” button above the timeline",
+  "正在聽寫": "Transcribing",
+  "正在聽整集": "Listening through the episode",
+  "不急，想再剪就慢慢剪，這裡會等你。": "No rush. Keep editing as long as you like; this will wait.",
+  "我先慢慢剪": "I'll keep editing",
+  "按「開頭」，加片頭音樂": "Click Opening to add intro music",
+  "會放在正片前面，音量也調好了。": "It goes before the main part, with the level set.",
+  "按「中場」，加中間的音樂": "Click Break to add music in the middle",
+  "換話題的地方，用音樂隔開。": "Music between two topics.",
+  "放這裡可以嗎？": "Is this spot good?",
+  "左右箭頭換位置，好了按 ⟦Enter⟧。": "Use the left and right arrows to move it, then press ⟦Enter⟧.",
+  "加開頭配樂": "Add intro music",
 };
 
 
