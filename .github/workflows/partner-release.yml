@@ -1,6 +1,6 @@
-# 最後更新：2026-12-29 20:28（台北時間）
+# 最後更新：2027-01-02 05:26（台北時間）
 # 誰幫忙的：Claude Code（Claude Opus 5.6）
-# 修改摘要：併回主線：拿掉分支觸發；帶上剪輯經驗的收件口
+# 修改摘要：Apple 晶片版改在 Intel 機器上編（GitHub 的 Apple 晶片機器常常排不到，一等 15 分鐘就整個取消）
 name: partner-release
 
 # 發給夥伴的瀏覽器版。跟原本的 release.yml（桌面版安裝檔，v 開頭的標籤）分開。
@@ -41,13 +41,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # 兩種都在 Intel 的機器上編：Apple 晶片的機器常常排不到，等 15 分鐘就整個取消，發不出去。
+          # Apple 晶片版在那裡編得出來、開不起來，所以「裝起來」「更新」兩步不跑，
+          # 發布之前要把草稿裡的那一包抓到 Apple 晶片的 Mac 上裝一次。
           - arch: arm64
             target: aarch64-apple-darwin
-            os: macos-latest
-          # Intel 版放在 Intel 的機器上編和測：Apple 晶片的機器常常排不到，而且這樣測的才是真的 Intel
+            os: macos-15-intel
+            run: false
           - arch: x86_64
             target: x86_64-apple-darwin
             os: macos-15-intel
+            run: true
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -91,6 +95,7 @@ jobs:
 
       # 用跟夥伴一樣的方式裝起來、打開，確認頁面出得來、內建的 ffmpeg 能用
       - name: 裝起來試一次
+        if: matrix.run
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/srv" "$RUNNER_TEMP/apps" "$RUNNER_TEMP/home"
@@ -124,6 +129,7 @@ jobs:
       # 模擬從剪輯台裡按「更新」：程式是用「打開 App」的方式開的（沒有語系設定、名字是中文），
       # 安裝程式要關得掉它、換上新的、再用同樣的方式打開。
       - name: 更新試一次
+        if: matrix.run
         run: |
           set -euo pipefail
           APP="$(ls -d "$RUNNER_TEMP"/apps/*.app)"
