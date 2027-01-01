@@ -1,6 +1,6 @@
 // 最後更新：2027-01-02 05:20（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：拆聲道可以接著之前拆好的那一份往後寫
+// 修改摘要：拆聲道可以接著之前拆好的那一份往後寫；內建配樂的指令
 import { invoke } from "@tauri-apps/api/core";
 import type { Heard as HeardTone } from "./sound/spec";
 import type { RenderFxRegion, RenderRangeFx } from "./analysis/fx/regions";
@@ -574,6 +574,8 @@ export const api = {
     invoke<string>("media_combine", { srcs, delaysMs, outPath, gates: gates ?? null }),
   mediaClip: (path: string, fingerprint: string, startMs: number, endMs: number) =>
     invoke<string>("media_clip", { path, fingerprint, startMs, endMs }),
+  /** 新手教學練習場的內建示範錄音：放到暫存資料夾，回路徑。 */
+  practiceAudio: () => invoke<string>("practice_audio"),
   mediaCacheWriteTranscript: (fingerprint: string, doc: unknown) => invoke<void>("media_cache_write_transcript", { fingerprint, doc }),
   mediaCacheReadTranscript: (fingerprint: string) => invoke<unknown | null>("media_cache_read_transcript", { fingerprint }),
   mediaCacheClear: (fingerprint?: string) => invoke<void>("media_cache_clear", { fingerprint: fingerprint ?? null }),
@@ -627,6 +629,8 @@ export const api = {
   timelineFileRead: (path: string) => invoke<{ name: string; text: string }[]>("timeline_file_read", { path }),
   /** 一批路徑存不存在（轉檔輸出 / 錄音 take 撞名用）。後端指令 paths_exist；還沒有時呼叫端要自己退回。 */
   pathsExist: (paths: string[]) => invoke<boolean[]>("paths_exist", { paths }),
+  /** 內建的開頭、中場配樂在這台電腦的哪裡。舊的主程式沒有這個指令，呼叫端要自己退回。 */
+  showMusic: (kind: "opening" | "break") => invoke<string>("show_music", { kind }),
   /** 團隊共用的詞表與上架規則包：手上現有的那一份（不連網路）。舊的主程式沒有這個指令，呼叫端要自己退回。 */
   teamRead: () => invoke<{ glossary: string | null; pack: string | null }>("team_read"),
   /** 去 GitHub 抓最新的共用詞表與規則包；updated = 換了新的一份。 */

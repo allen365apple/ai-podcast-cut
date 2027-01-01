@@ -1,0 +1,111 @@
+// 最後更新：2027-01-02 04:57（台北時間）
+// 誰幫忙的：Claude Code（Claude Opus 5.6）
+// 修改摘要：新檔：AI 也能加、移、拿掉開頭／中場配樂
+import { bestSpot, spotHere, type CueSpot } from "../analysis/cueSpots";
+import { t as tr } from "../i18n";
+import { cueName, loadMusic } from "../pipeline/showMusic";
+import { usePlayback } from "../store/playback";
+import { useTranscript } from "../store/transcript";
+import { cancelPlace, commitCue, cueNow, musicOf, showCue, spotName, spotsOf } from "../timeline/cueActions";
+import { derivedOf, editTimeline, sourceMs } from "../tracks/current";
+import { removeCue } from "../tracks/cues";
+import { derive } from "../tracks/derive";
+import { endOf, mainOf, type CueKind } from "../tracks/model";
+import { remap } from "../tracks/ops";
+import { spotOf } from "./editTools";
+import { among, clock, editsSince, given, LINE, lengthLine, needMain, NUM, open, pastNow, ToolError, type Args, type ToolOut, type ToolSpec } from "./kit";
+
+const KINDS = ["opening", "break"] as const;
+const ACTIONS = ["add", "move", "remove", "list"] as const;
+const WHERE = ["at", "before_sentence", "before_chapter", "after_chapter"] as const;
+
+const name = (kind: CueKind) => (kind === "opening" ? "開頭配樂" : "中場配樂");
+
+const derivedFor = (mediaId: string, tl: Parameters<typeof derive>[0]) => derive(tl, mediaId, sourceMs(mediaId), useTranscript.getState().byMedia[mediaId]?.words ?? []);
+
+function read(args: Args): { kind: CueKind; action: (typeof ACTIONS)[number] } {
+  const kind = among(args.kind, "kind", KINDS);
+  if (!kind) throw new ToolError("kind 要給 opening（開頭配樂）或 break（中場配樂）。");
+  return { kind, action: among(args.action, "action", ACTIONS) ?? "add" };
+}
+
+/** 現在沒放這首的時間軸，和 AI 指定的（或最適合的）位置。 */
+function plan(mediaId: string, kind: CueKind, args: Args) {
+  const { tl } = open(mediaId);
+  const base = removeCue(tl, kind);
+  const spots = spotsOf(mediaId, kind, base, usePlayback.getState().outMs);
+  if (!WHERE.some((k) => given(args[k]))) return { tl, base, spots, spot: spots[bestSpot(spots)] };
+  const { at, say } = spotOf(mediaId, args);
+  const here = spotHere(derivedFor(mediaId, base), useTranscript.getState().byMedia[mediaId], remap(mainOf(tl).clips, mainOf(base).clips, at));
+  const spot: CueSpot = here.at ? here : { ...here, title: say };
+  return { tl, base, spots, spot };
+}
+
+/** 不用等音樂的：列位置、拿掉、換位置。要放新的回 null。 */
+function quick(mediaId: string, args: Args): ToolOut | null {
+  const { kind, action } = read(args);
+  const { tl } = open(mediaId);
+  const now = cueNow(kind, mediaId);
+  if (action === "list") {
+    const { spots } = plan(mediaId, kind, {});
+    const best = bestSpot(spots);
+    const at = now ? `現在放在 ${clock(now.clip.startMs)}–${clock(endOf(now.clip))}。` : "現在還沒放。";
+    return { label: tr("看{name}可以放哪裡", { name: cueName(kind) }), text: `${name(kind)}：${at}\n可以放的位置（時間是還沒放這首的時候）：\n${spots.map((s, i) => `- ${clock(s.atMs)} ${spotName(s)}${i === best ? "（最適合）" : ""}`).join("\n")}` };
+  }
+  if (kind === "opening") needMain(tl);
+  if (now?.track.locked) throw new ToolError("放配樂的那一軌鎖住了，請使用者先解鎖。");
+  if (action === "remove") {
+    if (!now) throw new ToolError(`本來就沒有${name(kind)}。`);
+    cancelPlace();
+    editTimeline(mediaId, kind === "opening" ? "拿掉開頭配樂" : "拿掉中場配樂", (x) => removeCue(x, kind), kind === "opening");
+    return { edit: true, label: tr("拿掉了{name}", { name: cueName(kind) }), text: `拿掉了${kind === "opening" ? "，讓出來的空白也收掉了" : ""}。${lengthLine(derivedOf(mediaId))}` };
+  }
+  if (!now) {
+    if (action === "move") throw new ToolError(`還沒有${name(kind)}，要放就用 action: add。`);
+    return null;
+  }
+  if (!WHERE.some((k) => given(args[k]))) throw new ToolError(`已經有${name(kind)}了，在 ${clock(now.clip.startMs)}。要換位置就給 at、before_sentence、before_chapter 或 after_chapter。`);
+  const { base, spot } = plan(mediaId, kind, args);
+  return put(mediaId, kind, base, spot, musicOf(now));
+}
+
+function put(mediaId: string, kind: CueKind, base: Parameters<typeof commitCue>[2], spot: CueSpot, music: Parameters<typeof commitCue>[4]): ToolOut {
+  cancelPlace();
+  if (!commitCue(mediaId, kind, base, spot, music)) throw new ToolError("沒有變化。");
+  showCue(kind);
+  const x = cueNow(kind, mediaId)!;
+  const how = kind === "opening" ? "前一段講完音樂就進來，後面的錄音整個往後讓了" : "比新話題的第一句早 1.5 秒進來，之後墊在講話下面、自動變小聲，沒有空出時間";
+  return { edit: true, label: tr("{name}：{at}", { name: cueName(kind), at: spotName(spot) }), text: `${name(kind)}放在 ${clock(x.clip.startMs)}–${clock(endOf(x.clip))}（${spotName(spot)}），${how}。之後再剪，它會跟著那個接點走。${lengthLine(derivedOf(mediaId))}` };
+}
+
+export const CUE_TOOL: ToolSpec = {
+  name: "show_music",
+  description:
+    "節目固定的兩段配樂：kind 給 opening（開頭配樂，放在精華和正片中間，沒有精華就最前面，後面自動往後讓）或 break（中場配樂，放在中段換話題的地方，墊在講話下面）。action：add 放上去（預設）、move 換位置、remove 拿掉、list 看可以放哪些地方。位置不給就自動挑最適合的；要指定就給 at（start 或 m:ss）、before_sentence、before_chapter 或 after_chapter。音樂、音量、淡化、避開講到一半的字都會自己處理，不用另外調。使用者說「加開頭音樂」「加中場音樂」「大哉問前面放音樂」用這個，不要用 add_audio。分完章節之後可以順口問一句要不要加，但他沒說要就不要放。",
+  inputSchema: {
+    type: "object",
+    properties: { kind: { type: "string", enum: KINDS }, action: { type: "string", enum: ACTIONS }, at: { type: "string" }, before_sentence: LINE, before_chapter: NUM, after_chapter: NUM },
+    required: ["kind"],
+    additionalProperties: false,
+  },
+  run: (mediaId, args) => {
+    const out = quick(mediaId, args);
+    if (!out) throw new ToolError("這裡放不了，換個方式再叫一次。");
+    return out;
+  },
+  later: async (mediaId, args) => {
+    const before = pastNow();
+    let out = quick(mediaId, args);
+    if (!out) {
+      const { kind } = read(args);
+      plan(mediaId, kind, args); // 位置有問題先講，不要等音樂準備好才說
+      const got = await loadMusic(mediaId, kind, false);
+      if (!got) throw new ToolError("這個版本的主程式沒有附音樂。請使用者按時間軸上面的「開頭」或「中場」自己選一首。");
+      const { base, spot } = plan(mediaId, kind, args);
+      const from = pastNow();
+      out = put(mediaId, kind, base, spot, got.music);
+      return { ...out, made: editsSince(from) };
+    }
+    return { ...out, made: editsSince(before) };
+  },
+};

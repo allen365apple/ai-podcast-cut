@@ -24,14 +24,23 @@
 
     function T([string]$b64) { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64)) }
     $name = T '55u055S35oiw5aOr5Ymq6Lyv5Y+w'                     # the app's display name (same as STUDIO_NAME in src/brand.ts)
-    $msgDownloading = T '5LiL6LyJ5Lit77yI5bm+5Y2BIE1C77yJ4oCm'  # Downloading (tens of MB)...
-    $msgBadFile = T '5LiL6LyJ55qE5qqU5qGI5LiN5a6M5pW077yM6KuL5YaN6Kmm5LiA5qyh'  # The download is incomplete, please try again
+    $msgDownloading = T 'MS8zIOS4i+i8ie+8iOe0hCA4MCBNQu+8jOimgeS4gOWFqeWIhumQmO+8jOS4remWk+S4jeacg+acieWLlemdnO+8ieKApg=='  # 1/3 Downloading (about 80 MB, a minute or two, no progress shown)...
+    $msgBadFile = T '5LiL6LyJ55qE5qqU5qGI5LiN5a6M5pW0'  # The download is incomplete
     $msgBadContent = T '5LiL6LyJ55qE5qqU5qGI5YWn5a655LiN5bCN'  # The downloaded file is not what we expected
-    $msgNeed64 = T '6YCZ5pSv5a6J6KOd56iL5byP6ZyA6KaBIDY0IOS9jeWFg+eahCBXaW5kb3dz'  # This installer needs 64-bit Windows
+    $msgNeed64 = T '6YCZ5pSv5a6J6KOd56iL5byP6ZyA6KaBIDY0IOS9jeWFg+eahCBXaW5kb3dzIDEwIOaIliAxMQ=='  # This installer needs 64-bit Windows 10 or 11
     $msgWebView = T '5q2j5Zyo5a6J6KOdIFdlYlZpZXcy77yIV2luZG93cyDnmoTntrLpoIHlhYPku7bvvInigKY='  # Installing WebView2 (a Windows web component)...
-    $msgDone = T '6KOd5aW95LqG77yM54CP6Ka95Zmo5pyD6Ieq5bex5omT6ZaL5Ymq6Lyv5Y+w44CC5LmL5b6M6KaB55So77ya6bue5qGM6Z2i5oiW6ZaL5aeL5Yqf6IO96KGo55qE44CMezB944CN44CC'  # Installed. The browser opens the editor by itself. Later: click "{0}" on the Desktop or in the Start Menu.
+    $msgDone = T 'CuKckyDoo53lpb3kuobvvIHmjqXkuIvkvobvvJoKICAxLiDnnIvngI/opr3lmajvvIzliarovK/lj7DmnIPoh6rlt7HmiZPplovjgILmspLnnIvliLDnmoToqbHvvIzlnKjngI/opr3lmajntrLlnYDliJfovLjlhaUgbG9jYWxob3N0OjU0ODAKICAyLiDnlavpnaLkuIrmnIPmnInmlrDmiYvmlZnlrbjvvIzot5/okZflgZrlsLHlpb3jgIIKICDkuIvmrKHopoHnlKjvvJrpu57moYzpnaLmiJbplovlp4vlip/og73ooajnmoTjgIx7MH3jgI3jgIIKCumAmeWAi+imlueql+WPr+S7pemXnOaOieS6huOAgg=='  # Installed! Next: 1. the browser opens the editor by itself (or type localhost:5480) 2. follow the beginner guide  Later: click "{0}" on the Desktop or in the Start Menu. This window can be closed.
     $msgDoneQuiet = T '6KOd5aW95LqG77yaezB9'  # Installed: {0}
-    $msgFailed = T '5a6J6KOd5rKS5pyJ5a6M5oiQ77yaezB9'  # The install did not finish: {0}
+    $msgStart = T '6ZaL5aeL5a6J6KOd44CMezB944CN44CC5LiN6ZyA6KaB57O757Wx566h55CG5ZOh77yM6YCZ5YCL6KaW56qX5YWI5LiN6KaB6Zec44CC'  # Installing "{0}". No administrator needed; keep this window open.
+    $msgPlacing = T 'Mi8zIOaUvumAsumbu+iFpuKApg=='  # 2/3 Putting it in place...
+    $msgOpening = T 'My8zIOaJk+mWi+WJqui8r+WPsOKApg=='  # 3/3 Opening the editor...
+    $msgNet = T '5LiL6LyJ5LiN5LiL5L6G'  # The download failed
+    $msgBusy = T '5o+b5LiN5o6J5Y6f5pys55qE5Ymq6Lyv5Y+w77yM5Y6f5pys55qE6YKE5Zyo77yM5rKS5pyJ6KKr5YuV5Yiw'  # Could not replace the current copy; it is still there, untouched
+    $fixAgain = T '5YaN6LK85LiA5qyh5ZCM5LiA6KGM5oyH5Luk6Kmm6Kmm44CC6YKE5piv5LiN6KGM77yM5oqK6YCZ5YCL6KaW56qX5oiq5ZyW5YKz57Wm57Wm5L2g5oyH5Luk55qE5Lq644CC'  # Paste the same line again. If it still fails, send a screenshot to whoever gave you the line.
+    $fixNet = T '56K66KqN57ay6Lev5pyJ6YCa77yI6IO95omT6ZaL57ay6aCB77yJ77yM5YaN6LK85LiA5qyh5ZCM5LiA6KGM5oyH5Luk44CC'  # Check that the internet works, then paste the same line again.
+    $fixBusy = T '5oqK6Zu76IWm6YeN5paw6ZaL5qmf77yM5YaN6LK85LiA5qyh5ZCM5LiA6KGM5oyH5Luk44CC'  # Restart the computer, then paste the same line again.
+    $fix = $fixAgain
+    $msgFailed = T 'CuKclyDlronoo53mspLmnInlrozmiJDvvJp7MH0KICDmgI7purzovqbvvJp7MX0='  # The install did not finish: {0} / What to do: {1}
 
     # Windows refuses to move a folder that is some process's current directory.
     # If this PowerShell was started inside the install folder, step out of it for the duration.
@@ -52,13 +61,22 @@
         $zip = Join-Path $tmp $asset
         $sums = Join-Path $tmp 'SHA256SUMS'
 
+        Write-Host ''
+        Write-Host ($msgStart -f $name)
+        Write-Host ''
         Write-Host $msgDownloading
-        Invoke-WebRequest -UseBasicParsing -Uri "$base/$asset" -OutFile $zip
-        Invoke-WebRequest -UseBasicParsing -Uri "$base/SHA256SUMS" -OutFile $sums
+        $fix = $fixNet
+        try {
+            Invoke-WebRequest -UseBasicParsing -Uri "$base/$asset" -OutFile $zip
+            Invoke-WebRequest -UseBasicParsing -Uri "$base/SHA256SUMS" -OutFile $sums
+        }
+        catch { throw ('{0} ({1})' -f $msgNet, $_.Exception.Message) }
         $want = (Get-Content $sums | Where-Object { ($_ -split '\s+')[1] -eq $asset } | ForEach-Object { ($_ -split '\s+')[0] } | Select-Object -First 1)
         $got = (Get-FileHash -Algorithm SHA256 -Path $zip).Hash
         if (-not $want -or ($want -ne $got)) { throw $msgBadFile }   # -ne on strings ignores case
 
+        $fix = $fixAgain
+        Write-Host $msgPlacing
         $new = Join-Path $tmp 'new'
         Expand-Archive -Path $zip -DestinationPath $new
         if (-not (Test-Path (Join-Path $new 'ai-podcast-cut.exe'))) { throw $msgBadContent }
@@ -90,7 +108,9 @@
             }
             # Its helper programs (speech engine, ffmpeg) may hold files for a moment after it dies
             Start-Sleep -Milliseconds 500
-            Move-Item -Path $dir -Destination $old
+            $fix = $fixBusy
+            try { Move-Item -Path $dir -Destination $old }
+            catch { throw ('{0} ({1})' -f $msgBusy, $_.Exception.Message) }
         }
         else {
             New-Item -ItemType Directory -Path (Split-Path $dir -Parent) -Force | Out-Null
@@ -102,6 +122,7 @@
             if (Test-Path $old) { Move-Item -Path $old -Destination $dir }
             throw
         }
+        $fix = $fixAgain
 
         if ($env:AICUT_NO_OPEN) {
             Write-Host ($msgDoneQuiet -f $dir)
@@ -120,6 +141,7 @@
                 $lnk.Save()
                 Move-Item -Path $plain -Destination (Join-Path $folder "$name.lnk") -Force
             }
+            Write-Host $msgOpening
             # AICUT_UPDATE (set when the app itself started this) is inherited: the open page reconnects, no new tab
             Start-Process -FilePath $exe -WorkingDirectory $env:USERPROFILE
             if (-not $env:AICUT_UPDATE) { Write-Host ($msgDone -f $name) }
@@ -127,7 +149,7 @@
         Remove-Item -Path $tmp -Recurse -Force -ErrorAction SilentlyContinue
     }
     catch {
-        Write-Host ($msgFailed -f $_.Exception.Message) -ForegroundColor Red
+        Write-Host ($msgFailed -f $_.Exception.Message, $fix) -ForegroundColor Red
         # No "exit": when pasted into a PowerShell window that would close the window
         $global:LASTEXITCODE = 1
     }

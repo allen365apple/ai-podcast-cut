@@ -1,6 +1,6 @@
-// 最後更新：2026-12-31 05:21（台北時間）
+// 最後更新：2027-01-02 04:51（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新檔：每一顆按鈕都要有名字、每一種右鍵選單都要登記，AI 助手才講得出在哪裡
+// 修改摘要：新手教學的卡片只是擋掉瀏覽器自己的右鍵選單，不用登記
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
@@ -63,7 +63,7 @@ function check(file: string, text: string): { bad: Bad[]; rightClick: boolean; r
 }
 
 /** 右鍵只是往上傳、或只是擋掉瀏覽器自己的選單：選單本身由上一層登記。 */
-const PASSES_UP = new Set(["ui/MenuPanel.tsx", "transcript/TranscriptEditor.tsx", "timeline/Timeline.tsx"]);
+const PASSES_UP = new Set(["ui/MenuPanel.tsx", "transcript/TranscriptEditor.tsx", "timeline/Timeline.tsx", "guide/Guide.tsx"]);
 
 describe("畫面上的按鈕，AI 助手都講得出來", () => {
   const all = Object.entries(files).map(([path, text]) => ({ f: path.replace(/^\.\.\/|^\.\//, (x) => (x === "./" ? "ui/" : "")), ...check(path, text) }));

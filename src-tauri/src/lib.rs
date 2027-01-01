@@ -1,6 +1,6 @@
 // 最後更新：2027-01-02 05:21（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：掛上看硬碟剩多少的模組（disk）
+// 修改摘要：掛上看硬碟剩多少的模組（disk）；登記新手教學的示範錄音指令
 mod agent;
 mod agy;
 mod ai_setup;
@@ -140,6 +140,7 @@ pub fn run() {
             commands::team_read,
             commands::team_sync,
             commands::notes_on,
+            commands::show_music,
             commands::notes_send,
             commands::notes_guide,
             commands::update_check,
@@ -159,6 +160,7 @@ pub fn run() {
             commands::media_cache_write_transcript,
             commands::media_cache_read_transcript,
             commands::media_cache_clear,
+            commands::practice_audio,
             commands::media_clip,
             commands::media_combine,
             commands::pcm_prepare,

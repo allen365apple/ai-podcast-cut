@@ -44,6 +44,7 @@ import { useNoisePrint } from "../store/noisePrint";
 import { useOutline } from "../store/outline";
 import { usePublish } from "../store/shownotes";
 import { needsIdle } from "./guards";
+import { leaveFirst, practicing } from "../guide/flag";
 import { switchWindow } from "../web/window";
 
 /**
@@ -227,6 +228,7 @@ export async function openPaths(paths: string[]): Promise<void> {
   if (paths.length) await inTurn(() => openAll(paths));
 }
 async function openAll(paths: string[]): Promise<void> {
+  await leaveFirst();
   await opening(() => (paths.length === 1 ? openOne(paths[0]) : openSeveral(paths)));
 }
 
@@ -353,6 +355,7 @@ export async function flushProject(): Promise<void> {
 }
 
 export async function loadProject(path: string): Promise<void> {
+  await leaveFirst();
   const cur = useProject.getState();
   if (cur.path === path) return; // 已經開著
   await flushProject();
@@ -413,6 +416,7 @@ export async function switchWebWindow(): Promise<void> {
 
 /** 連接了網頁版的工作台，就把這一集帶過去那邊做（這一頁不用停）。沒連接、連不上就開剪輯台自己的上架台：另一個分頁，這一頁會先停住，從上架台按「剪輯台」或在這一頁按「回來剪輯」就接回來。 */
 export async function openPublish(): Promise<void> {
+  if (practicing()) return void toast.info(t("這是練習用的，先離開練習場"));
   const { done, tab } = await sendToStudio(selectActiveMedia(useProject.getState())?.id ?? null);
   if (done) return;
   // 這一頁一交棒，跑到一半的工作就沒有地方收結果了
@@ -432,6 +436,7 @@ export async function openPublish(): Promise<void> {
 
 export async function newProject(): Promise<void> {
   try {
+    await leaveFirst();
     await flushProject();
     useWaiting.getState().take();
     useProject.getState().newProject();
@@ -455,6 +460,7 @@ async function saveBeside(dir: string, name: string): Promise<boolean> {
 }
 
 export async function saveProject(opts?: { as?: boolean }): Promise<void> {
+  if (practicing()) return void toast.info(t("練習場的不用存"));
   const st = useProject.getState();
   try {
     // 暫存檔不算使用者存的檔：第一次按存檔直接放在錄音旁邊
