@@ -1,4 +1,4 @@
-// 最後更新：2027-01-02 04:57（台北時間）
+// 最後更新：2027-01-02 05:05（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：新檔：一鍵加開頭／中場配樂，換位置、換音樂、拿掉
 import { bestSpot, breakSpots, openingSpots, placeCue, type CuePart, type CueSpot } from "../analysis/cueSpots";
@@ -78,9 +78,9 @@ function preview(p: Omit<CuePlacing, "d" | "clip">): CuePlacing | null {
 const look = (p: CuePlacing) => reveal(cueOf(p.d.tl, p.kind)!.clip.startMs, p.kind === "break");
 
 let off: (() => void) | null = null;
-function begin(p: Omit<CuePlacing, "d" | "clip">): void {
+function begin(p: Omit<CuePlacing, "d" | "clip" | "headMs">): void {
   cancelPlace();
-  const now = preview(p);
+  const now = preview({ ...p, headMs: usePlayback.getState().outMs });
   if (!now) return void toast.info(t("主軌鎖住了，先解鎖才能改"));
   useTimeline.getState().clearSelection();
   useCuePlace.setState({ now });
@@ -129,6 +129,7 @@ export function cancelPlace(): void {
   const { now } = useCuePlace.getState();
   if (!now) return;
   close();
+  if (active() === now.mediaId && !usePlayback.getState().playing) seek(now.headMs);
   unload(now.music, now.fresh);
 }
 

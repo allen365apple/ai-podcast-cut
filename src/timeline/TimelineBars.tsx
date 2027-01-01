@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 04:57（台北時間）
+// 最後更新：2027-01-02 05:05（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：多兩顆配樂鈕，窄的時候收進「…」
+// 修改摘要：兩首配樂的鈕；挑位置時接在後面的那一小排自己看寬度收字
 import { useLayoutEffect, useRef, useState } from "react";
 import { Ellipsis, FastForward, Rewind } from "lucide-react";
 import { commandToMenuItem } from "../commands/menuModel";
@@ -28,8 +28,6 @@ export const TIERS = { slider: 1400, zoom: 1240, toggles: 1090, meter: 960, skip
 
 /** 選取之後接出來的那排：位置比這個窄，就先把字收掉、按鈕留著。 */
 const SELECTION_ROOMY = 360;
-/** 挑配樂位置的那一小排：章節名可以縮短，窄一點也放得下。 */
-const PICKER_ROOMY = 240;
 
 /** 收進「…」的那幾個指令。 */
 const MORE = { cue: ["music.opening", "music.break"], zoom: ["view.zoomOut", "view.zoomIn"], toggles: ["view.snap", "edit.autoJoin", "view.follow"] } as const;
@@ -87,7 +85,7 @@ export default function TimelineBars() {
       {show.cue && <CueButtons icon={show.meter} />}
       {/* 寬度算 0、再撐滿剩下的：選了什麼都不會推到別的按鈕 */}
       <span ref={slot} className="flex w-0 min-w-0 flex-1 overflow-hidden">
-        {placing ? <CuePicker compact={room < PICKER_ROOMY} /> : <SelectionBar compact={room < SELECTION_ROOMY} />}
+        {placing ? <CuePicker room={room} /> : <SelectionBar compact={room < SELECTION_ROOMY} />}
       </span>
       <span className="flex shrink-0 items-center gap-1">
         <MonitorControls meter={show.meter} follow={show.toggles} />

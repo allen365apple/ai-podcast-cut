@@ -1,4 +1,4 @@
-// 最後更新：2027-01-02 04:57（台北時間）
+// 最後更新：2027-01-02 05:05（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：新檔：AI 也能加、移、拿掉開頭／中場配樂
 import { bestSpot, spotHere, type CueSpot } from "../analysis/cueSpots";
@@ -74,7 +74,7 @@ function put(mediaId: string, kind: CueKind, base: Parameters<typeof commitCue>[
   if (!commitCue(mediaId, kind, base, spot, music)) throw new ToolError("沒有變化。");
   showCue(kind);
   const x = cueNow(kind, mediaId)!;
-  const how = kind === "opening" ? "前一段講完音樂就進來，後面的錄音整個往後讓了" : "比新話題的第一句早 1.5 秒進來，之後墊在講話下面、自動變小聲，沒有空出時間";
+  const how = kind === "opening" ? "前一段講完音樂就進來，後面的錄音整個往後讓了" : "比新話題的第一句早 1.5 秒進來，之後小聲墊在講話下面，沒有空出時間";
   return { edit: true, label: tr("{name}：{at}", { name: cueName(kind), at: spotName(spot) }), text: `${name(kind)}放在 ${clock(x.clip.startMs)}–${clock(endOf(x.clip))}（${spotName(spot)}），${how}。之後再剪，它會跟著那個接點走。${lengthLine(derivedOf(mediaId))}` };
 }
 

@@ -1,4 +1,4 @@
-// 最後更新：2027-01-02 04:57（台北時間）
+// 最後更新：2027-01-02 05:05（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：新檔：配樂放進去、再剪再搬、拿掉之後的樣子
 import { describe, expect, it } from "vitest";
@@ -33,7 +33,8 @@ describe("開頭配樂", () => {
     expect(at(tl, "d")).toBe(142_600);
     expect(tl.tracks[1].clips[0].startMs).toBe(99_600);
     const { track } = cueOf(tl, "opening")!;
-    expect(track).toMatchObject({ name: "配樂", duck: true });
+    expect(track).toMatchObject({ name: "配樂" });
+    expect(track.duck).toBeUndefined();
     expect(mainOf(tl).clips[0].fadeOutMs).toBe(160);
     expect(mainOf(tl).clips[1].fadeInMs).toBe(100);
   });

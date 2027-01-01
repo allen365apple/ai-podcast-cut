@@ -1,8 +1,8 @@
-// 最後更新：2027-01-02 04:57（台北時間）
+// 最後更新：2027-01-02 05:05（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
 // 修改摘要：新檔：配樂放哪裡的挑法（內容都是編的）
 import { describe, expect, it } from "vitest";
-import { cueOf, type CueMusic } from "../tracks/cues";
+import { cueOf, removeCue, type CueMusic } from "../tracks/cues";
 import { derive } from "../tracks/derive";
 import { endOf, mainOf, type Clip, type Timeline } from "../tracks/model";
 import { bestSpot, breakSpots, openingSpots, placeCue } from "./cueSpots";
@@ -59,6 +59,12 @@ describe("中場放哪裡", () => {
     expect(pick(breakSpots(of(whole), t, named, 0)).atMs).toBe(200_000);
     expect(pick(breakSpots(of(whole), t, named, 63_000)).atMs).toBe(60_000);
   });
+  it("標題沒寫、換了話題才講「大哉問」也認得；章節沒分出來的那一句也列", () => {
+    const say = talk(Array.from({ length: N }, (_, i) => (i === 41 ? "那今天的大哉問是什麼呢" : "今天天氣真的很好對不對")));
+    expect(pick(breakSpots(of(whole, say), say, parts, 0)).atMs).toBe(200_000);
+    const late = talk(Array.from({ length: N }, (_, i) => (i === 33 ? "那今天的大哉問是什麼呢" : "今天天氣真的很好對不對")));
+    expect(breakSpots(of(whole, late), late, parts, 0).map((s) => s.atMs)).toContain(165_000);
+  });
   it("交界落在字中間就挪到那個字旁邊", () => {
     const list = breakSpots(of(whole), t, [parts[0], { ...parts[2], startMs: 130_150 }], 0);
     expect(pick(list).atMs).toBe(130_000);
@@ -77,6 +83,18 @@ describe("中場放哪裡", () => {
   it("沒有章節、沒有逐字稿也有地方放", () => {
     expect(breakSpots(of(whole), t, [], 0).length).toBeGreaterThan(1);
     expect(breakSpots(of(whole), undefined, [], 0)).toHaveLength(1);
+  });
+});
+
+describe("很短、沒有逐字稿的節目", () => {
+  it.each([1500, 8000, 20_000])("%s 毫秒也放得下去、拿得掉", (len) => {
+    const x = tl([clip("a", 0, len, 0)]);
+    const d = derive(x, M, len, []);
+    for (const [kind, spots] of [["opening", openingSpots(d, undefined, [], 0)], ["break", breakSpots(d, undefined, [], 0)]] as const) {
+      const next = placeCue(x, kind, spots[bestSpot(spots)], song, "配樂");
+      expect(cueOf(next, kind)!.clip.startMs).toBeGreaterThanOrEqual(0);
+      expect(mainOf(removeCue(next, kind)).clips).toEqual(mainOf(x).clips);
+    }
   });
 });
 
