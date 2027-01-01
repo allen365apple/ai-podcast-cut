@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 05:54（台北時間）
+// 最後更新：2027-01-02 06:01（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：接在前面時，播放線留在原本聽的那一句（主要錄音沒剪過也對）
+// 修改摘要：接上的那一份還沒切過去看過，分軌和每支麥克風的修改也帶得過來
 // 做法：主要錄音的代號不變，只把底下的檔案換成接好的那一份。逐字稿、剪輯、章節、復原紀錄、對話都認代號，
 // 所以都留著；復原就是把檔案換回原本那一份。接好的檔放在錄音旁邊，原本的檔都不動。
 import { listen } from "@tauri-apps/api/event";
@@ -30,7 +30,7 @@ import { useTranscript } from "../store/transcript";
 import { trackEnd, type Timeline } from "../tracks/model";
 import { toast } from "../ui";
 import type { Side } from "./clues";
-import { allMulti, cutPath, pieceOf, pieceOfMany, type Piece } from "./look";
+import { allMulti, cutPath, pieceOf, pieceOfMany, stemsOf, type Piece } from "./look";
 import { cutOutline, joinEdits, joinOutlines, joinTranscripts, moveJournal, movePrint, moveTitles, partOf, sentencesIn, type Half } from "./shift";
 
 const LABEL = "接上錄音";
@@ -45,6 +45,8 @@ interface Lane {
   /** 那一段沒有這支麥克風，是拿別的聲音墊的：要靜音。 */
   hush: ("first" | "second")[];
   channel?: number;
+  /** 接上的那一份的哪一支（主要錄音沒有這一支的時候）。 */
+  from?: string;
   /** 前一段已經拆好的那一份：接著它寫。 */
   base?: string;
   out: string;
@@ -127,7 +129,7 @@ async function planOf(a: Piece, b: Piece, side: Side, job: string): Promise<Plan
       return p.path;
     };
     const [l, r] = side === "after" ? [fill(x, a, "first"), fill(y, b, "second")] : [fill(y, b, "first"), fill(x, a, "second")];
-    return { stem, first: l, second: r, hush, ...(stem.channel ? { channel: stem.channel } : {}) };
+    return { stem, first: l, second: r, hush, ...(stem.channel ? { channel: stem.channel } : {}), ...(!mine && other ? { from: other.id } : {}) };
   });
   const lanes = [{ stem: null, first: first.path, second: second.path, hush: [] }, ...rows];
   const outs = await outsOf(a.dir, base, lanes, null);
@@ -325,7 +327,7 @@ async function ownWork(b: Piece): Promise<{ half: Pick<Half, "timeline" | "effec
     const old = (await api.mediaCacheReadTranscript(b.probe.fingerprint).catch(() => null)) as ServerTranscript | null;
     if (old && Array.isArray(old.segments) && b.raws.length < 2) tr = fixPart(normalizeTranscript(old));
   }
-  return { half, words: { t: tr, main: main?.parts ?? null, free: free?.parts ?? null, pending: (rec?.pending as Pending[] | undefined) ?? [] }, stems: (b.id && e.stems[b.id]) || null };
+  return { half, words: { t: tr, main: main?.parts ?? null, free: free?.parts ?? null, pending: (rec?.pending as Pending[] | undefined) ?? [] }, stems: b.id ? stemsOf(b.id) : null };
 }
 
 // ---- 接起來 ----
@@ -341,7 +343,7 @@ function joinStems(a: Stems | null, b: Stems | null, plan: Plan, media: readonly
   const list = plan.lanes.flatMap((l, i): Stem[] => {
     if (!l.stem) return [];
     const had = a?.list.some((x) => x.id === l.stem!.id);
-    const from = had ? pairs.get(l.stem.id) : [...mics.values()].find((x) => x.channel && x.channel === l.channel);
+    const from = had ? pairs.get(l.stem.id) : ((l.from && mics.get(l.from)) || [...mics.values()].find((x) => x.channel && x.channel === l.channel));
     let patches = [...moved(had ? l.stem.patches : undefined, mine.startMs), ...moved(from?.patches, other.startMs)].sort((x, y) => x.startMs - y.startMs);
     for (const h of l.hush) patches = writePatch(patches, (h === "first") === (side === "after") ? mine : other, null);
     const { patches: _was, ...rest } = l.stem;

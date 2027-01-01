@@ -1,13 +1,14 @@
-// 最後更新：2027-01-02 04:50（台北時間）
+// 最後更新：2027-01-02 06:00（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：新檔：讀檔拿線索：從拆好的檔找回原始錄音、讀接點的聲音
+// 修改摘要：還沒切過去看的那一份，分軌從專案的紀錄讀
 import { api, type MediaProbe } from "../api";
 import { loudness, namesIn, byNames, bySession, readTake, seamFits, seamMiss, together, type Side, type Span } from "./clues";
 import type { Clues } from "./guess";
 import { parseAnalysis } from "../analysis/peaks";
+import type { StoredAnalysis } from "../pipeline/persist";
 import { ensureLocalAnalysis } from "../pipeline/waveform";
 import { MULTI, sameLength } from "../stems/import";
-import type { Stem } from "../stems/model";
+import { readStems, type Stem, type Stems } from "../stems/model";
 import { useEdits } from "../store/edits";
 import { newJobId } from "../store/jobs";
 import { useProject } from "../store/project";
@@ -69,10 +70,18 @@ async function rawsOf(path: string, ms: number): Promise<MediaProbe[]> {
   return [];
 }
 
+/** 這一份的每支麥克風。重新開專案後還沒切過去看的，還在專案檔的紀錄裡。 */
+export function stemsOf(id: string): Stems | null {
+  const e = useEdits.getState();
+  if (e.stems[id] || id in e.effects) return e.stems[id] ?? null;
+  const { analysis, media } = useProject.getState();
+  return readStems((analysis[id] as StoredAnalysis | undefined)?.stems, (x) => media.some((m) => m.id === x)) ?? null;
+}
+
 export async function pieceOf(path: string, id: string | null = null): Promise<Piece> {
   const probe = await api.mediaProbe(path);
   const { dir, names } = origin(path);
-  const stems = (id && useEdits.getState().stems[id]?.list) || [];
+  const stems = (id && stemsOf(id)?.list) || [];
   const raws = channels(probe) >= MULTI ? [probe] : await rawsOf(path, probe.duration_ms);
   return { id, path, ms: probe.duration_ms, probe, stems, names, raws, dir };
 }

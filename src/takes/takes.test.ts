@@ -1,6 +1,6 @@
-// 最後更新：2027-01-02 05:54（台北時間）
+// 最後更新：2027-01-02 06:00（台北時間）
 // 誰幫忙的：Claude Code（Claude Opus 5.6）
-// 修改摘要：加上接上的那一段有開頭配樂、自己剪過時的測試
+// 修改摘要：加上重新開專案後接另一份分軌錄音的測試
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MediaProbe } from "../api";
 
@@ -247,6 +247,17 @@ describe("一個一個加", () => {
     await joinMedia(id, "before");
     expect(clips()).toEqual([[0, 20_000, 0], [60_000, 121_000, 20_000]]);
     expect(seek).toHaveBeenLastCalledWith(20_000);
+  });
+
+  it("重新開專案後，沒切過去看過的那一份接上來：麥克風和它的靜音都還在", async () => {
+    await openPaths(["/r/REC001.wav"]);
+    const id = await project().openMedia("/r/REC002.wav", { activate: false });
+    const mic = await project().openMedia("/r/Talk-03.wav", { activate: false });
+    project().setAnalysis(id, { stems: { list: [{ id: "k", mediaId: mic, name: "來賓", patches: [{ startMs: 1000, endMs: 2000, gainDb: null }] }] } });
+    await joinMedia(id, "after");
+    const [k] = useEdits.getState().stems[main().id].list;
+    expect([k.name, k.patches?.some((p) => p.startMs === 61_000 && p.endMs === 62_000)]).toEqual(["來賓", true]);
+    expect(calls.merge.some((m) => m.inputs[1].path === "/r/Talk-03.wav") || calls.extract.some(([l]) => (l as string[]).includes("/r/Talk-03.wav"))).toBe(true);
   });
 
   it("接上的那一段補辨識：插在前面，原本的字不動，不再說少了逐字稿", async () => {
